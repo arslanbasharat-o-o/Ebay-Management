@@ -3,7 +3,10 @@
 import * as React from "react";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useUserRole } from "./RoleContext";
+import { SidebarContext, SidebarProvider, useSidebar } from "./SidebarContext";
+import { ROLES, type Role } from "@/lib/rbac/roles";
+import { cn } from "@/lib/utils";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -13,36 +16,53 @@ interface AppShellProps {
   onLogout?: () => void;
 }
 
-export function AppShell({
+function AppShellInner({
   children,
   userRole,
   userEmail,
   assignedAccountsCount,
   onLogout,
 }: AppShellProps) {
-  const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
+  const contextRole = useUserRole();
+  const propRole = Object.values(ROLES).includes(userRole as Role) ? (userRole as Role) : undefined;
+  const effectiveRole: Role | undefined = contextRole ?? propRole;
+  const { isCollapsed } = useSidebar();
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="flex min-h-screen flex-col bg-background">
       <Navbar
         userRole={userRole}
         userEmail={userEmail}
         assignedAccountsCount={assignedAccountsCount}
         onLogout={onLogout}
-        onOpenMenu={() => setMobileNavOpen(true)}
       />
       <div className="flex min-h-0 flex-1">
-        <div className="hidden shrink-0 md:block">
-          <Sidebar />
+        <div
+          className={cn(
+            "sticky top-14 block h-[calc(100dvh-3.5rem)] shrink-0 transition-[width] duration-200 ease-in-out",
+            isCollapsed ? "w-16" : "w-64"
+          )}
+        >
+          <Sidebar role={effectiveRole} />
         </div>
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+          <div className="page-enter min-w-0">{children}</div>
+        </main>
       </div>
-      <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <DialogContent className="left-0 top-0 h-dvh w-[min(18rem,calc(100vw-2.5rem))] max-w-none translate-x-0 translate-y-0 gap-0 overflow-y-auto rounded-none border-r p-0 sm:rounded-none">
-          <DialogTitle className="sr-only">Primary navigation</DialogTitle>
-          <Sidebar onNavigate={() => setMobileNavOpen(false)} />
-        </DialogContent>
-      </Dialog>
     </div>
   );
+}
+
+export function AppShell(props: AppShellProps) {
+  const existingSidebar = React.useContext(SidebarContext);
+
+  if (!existingSidebar) {
+    return (
+      <SidebarProvider defaultCollapsed lockedCollapsed>
+        <AppShellInner {...props} />
+      </SidebarProvider>
+    );
+  }
+
+  return <AppShellInner {...props} />;
 }

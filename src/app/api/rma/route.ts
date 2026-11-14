@@ -4,23 +4,25 @@
  * POST /api/rma
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
-import { assertAccountAccess, buildAccountScopeFilter } from "@/lib/rbac/scoping";
+import {
+  assertAccountAccess,
+  assertRmaReadAccess,
+  buildAccountScopeFilter,
+  buildRmaReadScopeFilter,
+} from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
-import {
-  rmaRecords,
-  attachments,
-} from "@/lib/db/schema";
+import { rmaRecords, attachments } from "@/lib/db/schema";
+import { verifyUploadedObject } from "@/lib/storage/s3";
 import {
   createRma,
   DuplicateReturnRequestError,
   DuplicateTrackingWarningError,
   RmaValidationError,
-  type HardwareCategory,
 } from "@/lib/rma/intake";
 import { eq, and, sql, desc, or, ilike } from "drizzle-orm";
 import { z } from "zod";
@@ -54,28 +56,38 @@ const createRmaSchema = z.object({
       z.object({
         lineNumber: z.number().int().positive().optional(),
         sku: z.string().min(1).max(50),
-        itemId: z.string().max(100).optional().nullable(),
+        itemId: z.string().trim().min(1).max(100),
         title: z.string().min(1).max(255),
-        category: z.enum([
-          "LCD_ASSEMBLY",
-          "BATTERY",
-          "CHARGING_PORT",
-          "CAMERA",
-          "SPEAKER",
-          "FLEX_CABLE",
-          "BACK_GLASS",
-          "SMALL_PARTS",
-          "COMPLETE_DEVICE",
-        ]),
-        deviceModel: z.string().min(1).max(100),
-        modelNumber: z.string().max(100).optional().nullable(),
-        variant: z.string().max(100).optional().nullable(),
         isSerialized: z.boolean().default(false),
         expectedQuantity: z.number().int().positive(),
         lineNotes: z.string().optional().nullable(),
       })
     )
-    .min(1, "RMA must contain at least one line item"),
+    .min(1, "Add at least one product."),
+});
+
+const listRmaQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z
+    .enum([
+      "ALL",
+      "DRAFT",
+      "ACCEPTED",
+      "AWAITING_SHIPMENT",
+      "IN_TRANSIT",
+      "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+      "RECEIVED",
+      "INSPECTION_IN_PROGRESS",
+      "AWAITING_DISPOSITION_APPROVAL",
+      "APPROVED_FOR_PROCESSING",
+      "PROCESSING",
+      "COMPLETED",
+      "CANCELLED",
+    ])
+    .optional(),
+  accountId: z.string().uuid().optional(),
+  q: z.string().trim().max(200).optional(),
 });
 
 // GET /api/rma: Scoped query listing
@@ -83,31 +95,42 @@ export async function GET(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      (typeof getSessionTokenFromCookies === "function"
+        ? await getSessionTokenFromCookies(cookieStore)
+        : undefined) ||
+      cookieStore.get?.("txparts_session")?.value ||
+      cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
 
     const { searchParams } = new URL(req.url);
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
+    const parsedQuery = listRmaQuerySchema.safeParse({
+      page: searchParams.get("page") ?? undefined,
+      limit: searchParams.get("limit") ?? undefined,
+      status: searchParams.get("status") || undefined,
+      accountId: searchParams.get("accountId") || undefined,
+      q: searchParams.get("q") || undefined,
+    });
+    if (!parsedQuery.success) {
+      return NextResponse.json(
+        { error: "Check the return filters and try again.", details: parsedQuery.error.flatten() },
+        { status: 400 }
+      );
+    }
+    const { page, limit, status: statusFilter, accountId: accountFilter, q: query } = parsedQuery.data;
     const offset = (page - 1) * limit;
 
-    const statusFilter = searchParams.get("status");
-    const accountFilter = searchParams.get("accountId");
-    const query = searchParams.get("q")?.trim();
-
     // Enforce account scoping
-    const scopeFilter = buildAccountScopeFilter(session, rmaRecords.ebayAccountId);
+    const scopeFilter = buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId);
     const conditions = [];
 
     if (scopeFilter) {
@@ -115,7 +138,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (accountFilter) {
-      assertAccountAccess(session, accountFilter);
+      assertRmaReadAccess(session, accountFilter, "query RMAs for this account");
       conditions.push(eq(rmaRecords.ebayAccountId, accountFilter));
     }
 
@@ -169,7 +192,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("[GET /api/rma] Error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to list RMAs" },
+      { error: error.message || "We couldn't load the returns. Please try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -180,31 +203,52 @@ export async function POST(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      (typeof getSessionTokenFromCookies === "function"
+        ? await getSessionTokenFromCookies(cookieStore)
+        : undefined) ||
+      cookieStore.get?.("txparts_session")?.value ||
+      cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_CREATE);
 
-    const body = await req.json();
+    const body = await req.json().catch(() => undefined);
     const parseResult = createRmaSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parseResult.error.flatten() },
+        { error: "Check the form and try again.", details: parseResult.error.flatten() },
         { status: 400 }
       );
     }
 
     const data = parseResult.data;
     assertAccountAccess(session, data.ebayAccountId, "create RMAs");
+    if (data.labelAttachment) {
+      const isOwnedUpload = await verifyUploadedObject({
+        bucketType: "labels",
+        category: "RETURN_LABEL",
+        fileKey: data.labelAttachment.fileKey,
+        uploaderId: session.userId,
+        entityType: "RMA_RECORD",
+        fileName: data.labelAttachment.fileName,
+        mimeType: data.labelAttachment.mimeType,
+        fileSizeBytes: data.labelAttachment.fileSizeBytes,
+      });
+      if (!isOwnedUpload) {
+        return NextResponse.json(
+          { error: "Upload a valid return label from your account." },
+          { status: 400 }
+        );
+      }
+    }
 
     const createInput = {
       ebayAccountId: data.ebayAccountId,
@@ -226,10 +270,6 @@ export async function POST(req: NextRequest) {
         sku: li.sku,
         itemId: li.itemId,
         title: li.title,
-        category: li.category as HardwareCategory,
-        deviceModel: li.deviceModel,
-        modelNumber: li.modelNumber,
-        variant: li.variant,
         isSerialized: li.isSerialized,
         expectedQuantity: li.expectedQuantity,
         lineNotes: li.lineNotes,
@@ -314,7 +354,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to create RMA" },
+      { error: error.message || "We couldn't create this return. Check the details and try again." },
       { status: error.statusCode || 500 }
     );
   }

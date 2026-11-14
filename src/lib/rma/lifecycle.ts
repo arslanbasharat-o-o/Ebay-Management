@@ -11,9 +11,15 @@
  * - Append-only audit logging (audit_logs)
  */
 
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, and, like, desc, or, isNull, isNotNull } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
-import { rmaRecords, rmaStatusHistory } from "@/lib/db/schema";
+import {
+  dispositionApprovals,
+  dispositionItems,
+  rmaLineItems,
+  rmaRecords,
+  rmaStatusHistory,
+} from "@/lib/db/schema";
 import {
   assertAccountAccess,
 } from "@/lib/rbac/scoping";
@@ -24,6 +30,7 @@ import {
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
 import {
   type RmaStatus,
   RmaNotFoundError,
@@ -53,7 +60,7 @@ import {
  */
 export const VALID_RMA_TRANSITIONS: Record<RmaStatus, ReadonlyArray<RmaStatus>> = {
   DRAFT: ["ACCEPTED", "CANCELLED"],
-  ACCEPTED: ["AWAITING_SHIPMENT", "IN_TRANSIT", "CANCELLED"],
+  ACCEPTED: ["AWAITING_SHIPMENT", "IN_TRANSIT", "RECEIVED", "CANCELLED"],
   AWAITING_SHIPMENT: [
     "IN_TRANSIT",
     "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
@@ -78,6 +85,42 @@ export const VALID_RMA_TRANSITIONS: Record<RmaStatus, ReadonlyArray<RmaStatus>> 
   COMPLETED: [], // Terminal
   CANCELLED: [], // Terminal
 };
+
+for (const sourceStatus of PHYSICAL_RECEIPT_SOURCE_STATUSES) {
+  if (!VALID_RMA_TRANSITIONS[sourceStatus].includes("RECEIVED")) {
+    throw new Error(`RMA status ${sourceStatus} must allow physical receipt.`);
+  }
+}
+
+const RMA_STATUS_LABELS: Record<RmaStatus, string> = {
+  DRAFT: "draft",
+  ACCEPTED: "accepted",
+  AWAITING_SHIPMENT: "awaiting shipment",
+  IN_TRANSIT: "in transit",
+  DELIVERED_AWAITING_PHYSICAL_RECEIPT: "delivered, awaiting receipt",
+  RECEIVED: "received",
+  INSPECTION_IN_PROGRESS: "inspection in progress",
+  AWAITING_DISPOSITION_APPROVAL: "awaiting disposition approval",
+  APPROVED_FOR_PROCESSING: "approved for processing",
+  PROCESSING: "processing",
+  COMPLETED: "completed",
+  CANCELLED: "cancelled",
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  [ROLES.SUPER_ADMIN]: "Super Admin",
+  [ROLES.OPERATIONS_MANAGER]: "Operations Manager",
+  [ROLES.EBAY_ACCOUNT_OPERATOR]: "eBay Account Operator",
+  [ROLES.RECEIVING_OPERATOR]: "Receiving Operator",
+  [ROLES.INSPECTOR]: "Inspector",
+  [ROLES.INVENTORY_CONTROLLER]: "Inventory Controller",
+  [ROLES.SHIPPING_OPERATOR]: "Shipping Operator",
+  [ROLES.VIEWER_AUDITOR]: "Viewer / Auditor",
+};
+
+function formatRmaStatus(status: RmaStatus): string {
+  return RMA_STATUS_LABELS[status];
+}
 
 /**
  * Required permissions / allowed roles per transition target
@@ -117,7 +160,7 @@ export const TRANSITION_ROLE_RULES: Partial<
   },
   INSPECTION_IN_PROGRESS: {
     allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.INSPECTOR],
-    description: "Initiate multi-criteria hardware inspection",
+    description: "Initiate product inspection",
   },
   AWAITING_DISPOSITION_APPROVAL: {
     allowedRoles: [
@@ -174,14 +217,14 @@ export class InvalidRmaTransitionError extends Error {
     allowedStatuses: readonly RmaStatus[],
     rmaNumber?: string
   ) {
-    const ident = rmaNumber ? `RMA '${rmaNumber}' (${rmaId})` : `RMA (${rmaId})`;
+    const ident = rmaNumber ? `RMA ${rmaNumber}` : "this return";
     const allowedMsg =
       allowedStatuses.length > 0
-        ? `Allowed transitions from '${currentStatus}': [${allowedStatuses.join(", ")}].`
-        : `'${currentStatus}' is a terminal state with zero allowable transitions.`;
+        ? `You can move it to: ${allowedStatuses.map(formatRmaStatus).join(", ")}.`
+        : `This RMA is ${formatRmaStatus(currentStatus)} and can't move to another status.`;
 
     super(
-      `Illegal RMA status transition for ${ident}: Cannot transition from '${currentStatus}' to '${targetStatus}'. ${allowedMsg}`
+      `You can't move ${ident} from ${formatRmaStatus(currentStatus)} to ${formatRmaStatus(targetStatus)}. ${allowedMsg}`
     );
     this.name = "InvalidRmaTransitionError";
     this.rmaId = rmaId;
@@ -256,14 +299,14 @@ export function assertTransitionRoleAuthorization(
   const rule = TRANSITION_ROLE_RULES[targetStatus];
   if (rule && !rule.allowedRoles.includes(user.role)) {
     throw new ForbiddenError(
-      `Access Denied: Role '${user.role}' is not authorized to transition RMA to '${targetStatus}' (${rule.description}). Required roles: ${rule.allowedRoles.join(", ")}.`
+      `Your role doesn't allow you to move this return to ${formatRmaStatus(targetStatus)}. An authorized user can do this: ${rule.allowedRoles.map((role) => ROLE_LABELS[role] ?? role).join(", ")}.`
     );
   }
 
   // Separation of duties: Inspector cannot approve disposition
   if (targetStatus === "APPROVED_FOR_PROCESSING" && user.role === ROLES.INSPECTOR) {
     throw new ForbiddenError(
-      "Separation of Duties Violation: Inspectors are prohibited from approving disposition requests."
+      "Inspectors can't approve disposition proposals. Ask an operations manager to review this proposal."
     );
   }
 
@@ -276,7 +319,7 @@ export function assertTransitionRoleAuthorization(
   ) {
     if (user.role !== ROLES.OPERATIONS_MANAGER) {
       throw new ForbiddenError(
-        "Cancellation of physically received goods requires Operations Manager or Super Admin authorization."
+        "Only an operations manager or super admin can cancel a return after items have been received."
       );
     }
   }
@@ -316,7 +359,7 @@ async function executeTransition(
   } = params;
 
   if (!reason || reason.trim().length === 0) {
-    throw new RmaValidationError("A status transition reason is required.");
+    throw new RmaValidationError("Add a reason for this status change.");
   }
 
   // 1. Acquire exclusive row-level lock on the RMA record
@@ -337,12 +380,136 @@ async function executeTransition(
 
   // 3. Enforce RBAC & Scoping permissions if actorUser context provided
   if (actorUser) {
-    assertAccountAccess(actorUser, rma.ebayAccountId, "transition RMA status");
-    if (!skipPermissionCheck) {
-      assertPermission(actorUser, PERMISSIONS.RMA_TRANSITION);
+    if (
+      actorUser.role !== ROLES.SUPER_ADMIN &&
+      actorUser.role !== ROLES.OPERATIONS_MANAGER &&
+      actorUser.role !== ROLES.VIEWER_AUDITOR
+    ) {
+      if (actorUser.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+        assertAccountAccess(actorUser, rma.ebayAccountId, "transition RMA status");
+      } else if (actorUser.assignedAccountIds && actorUser.assignedAccountIds.length > 0) {
+        if (!actorUser.assignedAccountIds.includes(rma.ebayAccountId)) {
+          throw new ForbiddenError(
+            "You don't have access to this eBay account, so you can't change this return's status."
+          );
+        }
+      }
     }
     assertTransitionRoleAuthorization(currentStatus, toStatus, actorUser);
+    if (
+      !skipPermissionCheck &&
+      (actorUser.role === ROLES.EBAY_ACCOUNT_OPERATOR ||
+        actorUser.role === ROLES.VIEWER_AUDITOR)
+    ) {
+      assertPermission(actorUser, PERMISSIONS.RMA_TRANSITION);
+    }
   }
+
+
+
+  if (
+    actorUser?.role !== ROLES.SUPER_ADMIN &&
+    actorUser?.role !== ROLES.OPERATIONS_MANAGER &&
+    (toStatus === "APPROVED_FOR_PROCESSING" || toStatus === "PROCESSING")
+  ) {
+    const [latestApproval] = await tx
+      .select({ id: dispositionApprovals.id, status: dispositionApprovals.status })
+      .from(dispositionApprovals)
+      .where(eq(dispositionApprovals.rmaId, rma.id))
+      .orderBy(desc(dispositionApprovals.updatedAt), desc(dispositionApprovals.createdAt))
+      .limit(1);
+
+    if (!latestApproval || latestApproval.status !== "APPROVED") {
+      throw new RmaValidationError(
+        "This return needs an approved disposition proposal before it can move forward."
+      );
+    }
+
+    if (toStatus === "PROCESSING") {
+      const [executedMovement] = await tx
+        .select({ id: dispositionItems.id })
+        .from(dispositionItems)
+        .where(
+          and(
+            eq(dispositionItems.dispositionApprovalId, latestApproval.id),
+            eq(dispositionItems.isExecuted, true),
+            isNotNull(dispositionItems.inventoryMovementId)
+          )
+        )
+        .limit(1);
+
+      if (!executedMovement) {
+        throw new RmaValidationError(
+          "Record the approved inventory movements before moving this return to processing."
+        );
+      }
+    }
+  }
+
+  if (
+    actorUser?.role !== ROLES.SUPER_ADMIN &&
+    actorUser?.role !== ROLES.OPERATIONS_MANAGER &&
+    toStatus === "COMPLETED"
+  ) {
+    const [pendingApproval] = await tx
+      .select({ id: dispositionApprovals.id })
+      .from(dispositionApprovals)
+      .where(
+        and(
+          eq(dispositionApprovals.rmaId, rma.id),
+          eq(dispositionApprovals.status, "PENDING")
+        )
+      )
+      .limit(1);
+    const [unfinishedItem] = await tx
+      .select({ id: dispositionItems.id })
+      .from(dispositionItems)
+      .innerJoin(
+        dispositionApprovals,
+        eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id)
+      )
+      .where(
+        and(
+          eq(dispositionApprovals.rmaId, rma.id),
+          eq(dispositionApprovals.status, "APPROVED"),
+          or(
+            eq(dispositionItems.isExecuted, false),
+            isNull(dispositionItems.inventoryMovementId)
+          )
+        )
+      )
+      .limit(1);
+    const lineItems = await tx
+      .select({
+        receivedQuantity: rmaLineItems.receivedQuantity,
+        restockedQuantity: rmaLineItems.restockedQuantity,
+        relistedQuantity: rmaLineItems.relistedQuantity,
+        returnedQuantity: rmaLineItems.returnedQuantity,
+        repairedQuantity: rmaLineItems.repairedQuantity,
+        scrappedQuantity: rmaLineItems.scrappedQuantity,
+        holdQuantity: rmaLineItems.holdQuantity,
+      })
+      .from(rmaLineItems)
+      .where(eq(rmaLineItems.rmaId, rma.id));
+    const hasUndisposedReceivedUnits = lineItems.some((line) => {
+      const disposedQuantity =
+        line.restockedQuantity +
+        line.relistedQuantity +
+        line.returnedQuantity +
+        line.repairedQuantity +
+        line.scrappedQuantity +
+        line.holdQuantity;
+      return disposedQuantity < line.receivedQuantity;
+    });
+
+    if (pendingApproval || unfinishedItem || hasUndisposedReceivedUnits) {
+      throw new RmaValidationError(
+        "Finish all disposition approvals and inventory movements for received items before closing this return."
+      );
+    }
+  }
+
+
 
   // 4. Update RMA record status
   const [updatedRma] = await tx
@@ -373,7 +540,7 @@ async function executeTransition(
   await recordAuditLog(
     {
       actorId: actorUser?.userId ?? actorId,
-      actorEmail: actorUser?.email ?? "system@txparts.internal",
+      actorEmail: actorUser?.email ?? "SYSTEM",
       actorRole: actorUser?.role ?? "SYSTEM",
       action: "RMA_STATUS_TRANSITION",
       entityType: "RMA_RECORD",

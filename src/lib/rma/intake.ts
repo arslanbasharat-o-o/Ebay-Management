@@ -7,7 +7,7 @@
  * - F21: Account-scoped duplicate return request protection
  * - F22: Duplicate tracking number warning with audited supervisor override
  * - F09: Server-side RBAC account-level scoping enforcement
- * - Multi-line product details and serialized/IMEI unit registration
+ * - Multi-line product details and optional serial-number unit tracking
  * - Initial status history logging and append-only audit trail
  */
 
@@ -52,38 +52,16 @@ export type RmaStatus =
 
 export type RmaPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 
-export type HardwareCategory =
-  | "LCD_ASSEMBLY"
-  | "BATTERY"
-  | "CHARGING_PORT"
-  | "CAMERA"
-  | "SPEAKER"
-  | "FLEX_CABLE"
-  | "BACK_GLASS"
-  | "SMALL_PARTS"
-  | "COMPLETE_DEVICE";
-
 export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
-
-export interface SerialInput {
-  serialNumber?: string;
-  imei1?: string;
-  imei2?: string;
-}
 
 export interface CreateRmaLineItemInput {
   lineNumber?: number;
   sku: string;
-  itemId?: string | null;
+  itemId: string;
   title: string;
-  category: HardwareCategory;
-  deviceModel: string;
-  modelNumber?: string | null;
-  variant?: string | null;
   isSerialized?: boolean;
   expectedQuantity: number;
   lineNotes?: string | null;
-  serials?: SerialInput[];
 }
 
 export interface CreateRmaInput {
@@ -170,8 +148,8 @@ export class DuplicateReturnRequestError extends RmaError {
 
   constructor(ebayAccountId: string, returnRequestId: string, existingRmaNumber?: string) {
     const msg = existingRmaNumber
-      ? `Return Request ID '${returnRequestId}' already exists for eBay Account (${ebayAccountId}) under RMA ${existingRmaNumber}. Duplicate returns within the same seller account are strictly prohibited.`
-      : `Return Request ID '${returnRequestId}' already exists for eBay Account (${ebayAccountId}). Duplicate returns within the same seller account are strictly prohibited.`;
+      ? `Return request ${returnRequestId} already exists on this eBay account as ${existingRmaNumber}. Each request can only be added once per account.`
+      : `Return request ${returnRequestId} already exists on this eBay account. Each request can only be added once per account.`;
     super(msg, 409, "DUPLICATE_RETURN_REQUEST");
     this.name = "DuplicateReturnRequestError";
     this.ebayAccountId = ebayAccountId;
@@ -185,9 +163,11 @@ export class DuplicateTrackingWarningError extends RmaError {
   public matchingRmas: DuplicateTrackingMatch[];
 
   constructor(trackingNumber: string, matchingRmas: DuplicateTrackingMatch[]) {
-    const rmaList = matchingRmas.map((m) => `${m.rmaNumber} (${m.status})`).join(", ");
+    const rmaList = matchingRmas
+      .map((m) => `${m.rmaNumber} (${m.status.toLowerCase().replaceAll("_", " ")})`)
+      .join(", ");
     super(
-      `Duplicate tracking number detected: '${trackingNumber}' is already associated with active return(s): ${rmaList}. To proceed, a supervisor override is required with allowDuplicateTracking=true and audited resolution notes.`,
+      `Tracking number ${trackingNumber} is already linked to active returns: ${rmaList}. An operations manager or super admin must approve this exception. Add a note explaining why it should be allowed.`,
       409,
       "DUPLICATE_TRACKING_WARNING"
     );
@@ -208,7 +188,7 @@ export class RmaNotFoundError extends RmaError {
   public identifier: string;
 
   constructor(identifier: string) {
-    super(`RMA record not found: '${identifier}'.`, 404, "RMA_NOT_FOUND");
+    super("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     this.name = "RmaNotFoundError";
     this.identifier = identifier;
   }
@@ -302,35 +282,23 @@ export async function checkDuplicateTrackingNumber(
 
 function validateRmaIntakePayload(input: CreateRmaInput): void {
   if (!input.ebayAccountId || input.ebayAccountId.trim().length === 0) {
-    throw new RmaValidationError("eBay Account ID is required.");
+    throw new RmaValidationError("Choose an eBay account.");
   }
   if (!input.returnRequestId || input.returnRequestId.trim().length === 0) {
-    throw new RmaValidationError("Return Request ID is required.");
+    throw new RmaValidationError("Enter the return request ID.");
   }
   if (!input.orderId || input.orderId.trim().length === 0) {
-    throw new RmaValidationError("Order ID is required.");
+    throw new RmaValidationError("Enter the order ID.");
   }
   if (!input.buyerUsername || input.buyerUsername.trim().length === 0) {
-    throw new RmaValidationError("Buyer username is required.");
+    throw new RmaValidationError("Enter the buyer's username.");
   }
   if (!input.reasonCategory || input.reasonCategory.trim().length === 0) {
-    throw new RmaValidationError("Return reason category is required.");
+    throw new RmaValidationError("Choose a return reason.");
   }
   if (!Array.isArray(input.lineItems) || input.lineItems.length === 0) {
-    throw new RmaValidationError("RMA must contain at least one product line item.");
+    throw new RmaValidationError("Add at least one product.");
   }
-
-  const validHardwareCategories: HardwareCategory[] = [
-    "LCD_ASSEMBLY",
-    "BATTERY",
-    "CHARGING_PORT",
-    "CAMERA",
-    "SPEAKER",
-    "FLEX_CABLE",
-    "BACK_GLASS",
-    "SMALL_PARTS",
-    "COMPLETE_DEVICE",
-  ];
 
   for (let i = 0; i < input.lineItems.length; i++) {
     const line = input.lineItems[i];
@@ -338,18 +306,13 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
     const lineIdx = i + 1;
 
     if (!line.sku || line.sku.trim().length === 0) {
-      throw new RmaValidationError(`Line ${lineIdx}: SKU is required.`);
+      throw new RmaValidationError(`Line ${lineIdx}: Enter a SKU.`);
     }
     if (!line.title || line.title.trim().length === 0) {
-      throw new RmaValidationError(`Line ${lineIdx}: Title is required.`);
+      throw new RmaValidationError(`Line ${lineIdx}: Enter a product name.`);
     }
-    if (!line.deviceModel || line.deviceModel.trim().length === 0) {
-      throw new RmaValidationError(`Line ${lineIdx}: Device model is required.`);
-    }
-    if (!validHardwareCategories.includes(line.category)) {
-      throw new RmaValidationError(
-        `Line ${lineIdx}: Invalid hardware category '${line.category}'. Valid categories: ${validHardwareCategories.join(", ")}.`
-      );
+    if (!line.itemId || line.itemId.trim().length === 0) {
+      throw new RmaValidationError(`Line ${lineIdx}: Enter the eBay item ID.`);
     }
     if (
       typeof line.expectedQuantity !== "number" ||
@@ -357,7 +320,7 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
       line.expectedQuantity <= 0
     ) {
       throw new RmaValidationError(
-        `Line ${lineIdx}: Expected quantity must be a strictly positive integer (> 0). Received: ${line.expectedQuantity}.`
+        `Line ${lineIdx}: Enter a whole-number quantity greater than 0.`
       );
     }
   }
@@ -416,7 +379,7 @@ export async function createRma(
     // Audited supervisor override
     if (!input.duplicateResolutionNotes || input.duplicateResolutionNotes.trim().length < 5) {
       throw new RmaValidationError(
-        "A supervisor override for duplicate tracking requires duplicateResolutionNotes (minimum 5 characters)."
+        "Add a note of at least 5 characters explaining why this duplicate tracking number should be allowed."
       );
     }
 
@@ -425,7 +388,7 @@ export async function createRma(
       actor.role !== ROLES.OPERATIONS_MANAGER
     ) {
       throw new ForbiddenError(
-        `Role '${actor.role}' lacks permission to override duplicate tracking numbers. Operations Manager or Super Admin approval required.`
+        "Only an operations manager or super admin can approve a duplicate tracking number."
       );
     }
 
@@ -472,7 +435,7 @@ export async function createRma(
         .returning();
 
       if (!record) {
-        throw new RmaError("Failed to insert RMA record.", 500);
+        throw new RmaError("We couldn't save this return. Please try again.", 500);
       }
       insertedRma = record;
     } catch (err: any) {
@@ -488,12 +451,8 @@ export async function createRma(
       rmaId: insertedRma.id,
       lineNumber: line.lineNumber ?? idx + 1,
       sku: line.sku.trim().toUpperCase(),
-      itemId: line.itemId?.trim() ?? null,
+      itemId: line.itemId.trim(),
       title: line.title.trim(),
-      category: line.category,
-      deviceModel: line.deviceModel.trim(),
-      modelNumber: line.modelNumber?.trim() ?? null,
-      variant: line.variant?.trim() ?? null,
       isSerialized: line.isSerialized ?? false,
       expectedQuantity: line.expectedQuantity,
       receivedQuantity: 0,
@@ -531,7 +490,7 @@ export async function createRma(
       .returning();
 
     if (!insertedHistory) {
-      throw new RmaError("Failed to record RMA status history.", 500);
+      throw new RmaError("We couldn't save the return history. Please try again.", 500);
     }
 
     // e. Append-Only Audit Logging

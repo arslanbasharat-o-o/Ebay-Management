@@ -137,7 +137,7 @@ export class ForbiddenError extends Error {
   public readonly statusCode = 403;
   public readonly code = "FORBIDDEN";
 
-  constructor(message = "Access Forbidden: Insufficient operational permissions.") {
+  constructor(message = "You don't have access to do that.") {
     super(message);
     this.name = "ForbiddenError";
   }
@@ -147,7 +147,7 @@ export class UnauthorizedError extends Error {
   public readonly statusCode = 401;
   public readonly code = "UNAUTHORIZED";
 
-  constructor(message = "Unauthorized: Active session required.") {
+  constructor(message = "Your session has expired. Sign in again.") {
     super(message);
     this.name = "UnauthorizedError";
   }
@@ -189,7 +189,7 @@ export interface UserSessionContext {
 export function assertPermission(user: UserSessionContext, permission: Permission): void {
   if (!hasPermission(user.role, permission)) {
     throw new ForbiddenError(
-      `Access Denied: Role '${user.role}' lacks required permission '${permission}'.`
+      "You don't have access to do that. Ask an administrator if you need access."
     );
   }
 }
@@ -200,7 +200,7 @@ export function assertPermission(user: UserSessionContext, permission: Permissio
 export function assertRole(user: UserSessionContext, allowedRoles: Role[]): void {
   if (!allowedRoles.includes(user.role)) {
     throw new ForbiddenError(
-      `Access Denied: Role '${user.role}' is not authorized. Required: ${allowedRoles.join(", ")}.`
+      "You don't have permission to do that. Ask an administrator if you need access."
     );
   }
 }

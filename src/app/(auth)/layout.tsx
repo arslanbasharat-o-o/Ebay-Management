@@ -1,5 +1,6 @@
 import React from "react";
-import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { PackageCheck } from "lucide-react";
 
 export default function AuthLayout({
   children,
@@ -7,28 +8,15 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-4 selection:bg-blue-600 selection:text-white">
-      {/* Background radial glow */}
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-blue-950/20 via-slate-950 to-slate-950 -z-10" />
-
-      <div className="mb-6 flex flex-col items-center space-y-2 text-center">
-        <div className="flex items-center space-x-2 text-blue-500 font-bold tracking-wider text-xl uppercase">
-          <ShieldCheck className="h-8 w-8 text-blue-500" />
-          <span>TX Parts</span>
-        </div>
-        <p className="text-xs text-slate-400 font-medium">
-          Returns and warehouse operations
-        </p>
-      </div>
-
-      {/* Page Card Container */}
-      <div className="w-full max-w-md">{children}</div>
-
-      <div className="mt-8 text-center text-xs text-slate-400 max-w-sm">
-        <p className="font-semibold text-slate-400">AUTHORIZED USERS ONLY</p>
-        <p className="mt-1">
-          Sign-in and account activity is logged.
-        </p>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10 text-foreground selection:bg-primary/20 selection:text-foreground">
+      <div className="page-enter w-full max-w-md">
+        <Link href="/login" className="mb-6 flex items-center justify-center gap-2.5 font-semibold tracking-tight text-foreground">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-tr from-blue-600 via-indigo-600 to-sky-500 text-white shadow-sm ring-1 ring-blue-500/20">
+            <PackageCheck aria-hidden="true" className="h-5 w-5" />
+          </span>
+          <span className="text-base font-semibold tracking-tight">eBay Management</span>
+        </Link>
+        {children}
       </div>
     </div>
   );

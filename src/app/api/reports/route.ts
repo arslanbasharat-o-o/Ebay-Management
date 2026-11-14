@@ -1,10 +1,9 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { listReports } from "@/lib/reports/builder";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
-import type { Role } from "@/lib/rbac/roles";
-import { ROLES } from "@/lib/rbac/roles";
+import { ROLES, type Role } from "@/lib/rbac/roles";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
   const testUserId = req.headers.get("x-user-id");
@@ -26,15 +25,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test environment
     }
@@ -57,15 +54,15 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
-    const reports = listReports();
+    const reports = listReports(session);
     return NextResponse.json({ reports });
   } catch (error: any) {
     console.error("Reports list error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to list reports" },
+      { error: error.message || "We couldn't load the reports. Please try again." },
       { status: 500 }
     );
   }

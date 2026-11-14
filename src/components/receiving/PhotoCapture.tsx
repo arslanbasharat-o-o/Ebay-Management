@@ -57,7 +57,7 @@ export function PhotoCapture({
 
         if (!presignRes.ok) {
           const errData = await presignRes.json();
-          throw new Error(errData.error || "Failed to get upload authorization");
+          throw new Error(errData.error || "We couldn't prepare the photo upload. Please try again.");
         }
 
         const { data: presignData } = await presignRes.json();
@@ -72,7 +72,7 @@ export function PhotoCapture({
         });
 
         if (!uploadRes.ok) {
-          throw new Error(`Upload to storage failed for ${file.name}`);
+          throw new Error(`We couldn't upload ${file.name}`);
         }
 
         const previewUrl = URL.createObjectURL(file);
@@ -87,7 +87,7 @@ export function PhotoCapture({
 
       onChange([...photos, ...newPhotos]);
     } catch (err: any) {
-      setError(err.message || "Photo upload failed");
+      setError(err.message || "We couldn't upload the photo. Please try again.");
     } finally {
       setUploading(false);
       // Reset input
@@ -103,7 +103,7 @@ export function PhotoCapture({
   return (
     <div className="space-y-3">
       {error && (
-        <div className="text-xs text-rose-600 bg-rose-50 p-2 rounded border border-rose-200">
+        <div role="alert" className="text-sm text-destructive bg-destructive/10 p-3 rounded-md border border-destructive/20">
           {error}
         </div>
       )}
@@ -112,21 +112,21 @@ export function PhotoCapture({
         {photos.map((photo, idx) => (
           <div
             key={idx}
-            className="relative group border rounded-md p-2 bg-muted/30 flex items-center gap-2 max-w-[200px]"
+            className="relative group border border-border rounded-lg p-3 bg-card flex items-center gap-3 max-w-[240px]"
           >
             {photo.previewUrl ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
                 src={photo.previewUrl}
                 alt={photo.fileName}
-                className="h-10 w-10 object-cover rounded"
+                className="h-12 w-12 object-cover rounded-md"
               />
             ) : (
               <ImageIcon className="h-6 w-6 text-muted-foreground shrink-0" />
             )}
             <div className="overflow-hidden">
               <div className="text-xs font-medium truncate">{photo.fileName}</div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-xs tabular-nums text-muted-foreground">
                 {(photo.fileSizeBytes / 1024).toFixed(0)} KB
               </div>
             </div>
@@ -134,30 +134,30 @@ export function PhotoCapture({
               type="button"
               disabled={disabled}
               onClick={() => handleRemove(idx)}
-              className="text-muted-foreground hover:text-rose-600 ml-auto shrink-0 p-1"
+              className="text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded p-1"
               title="Remove photo"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-4 w-4" />
             </button>
           </div>
         ))}
 
         <label
-          className={`border-2 border-dashed rounded-md px-4 py-3 flex items-center gap-2 text-xs font-medium cursor-pointer transition-colors ${
+          className={`border border-dashed rounded-lg px-4 py-3 flex items-center gap-2 text-sm font-medium cursor-pointer transition-colors ${
             disabled || uploading
               ? "opacity-50 cursor-not-allowed bg-muted/20"
-              : "hover:bg-muted/40 border-muted-foreground/30"
+              : "hover:bg-muted/50 border-border"
           }`}
         >
           {uploading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              <span>Uploading to S3...</span>
+              <span>Uploading…</span>
             </>
           ) : (
             <>
-              <Camera className="h-4 w-4 text-primary" />
-              <span>+ Add Condition Photos</span>
+              <Camera className="h-4 w-4 text-muted-foreground" />
+              <span>Add package condition photos</span>
             </>
           )}
           <input

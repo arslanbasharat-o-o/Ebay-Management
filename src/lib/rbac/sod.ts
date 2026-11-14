@@ -27,7 +27,7 @@ export function assertInspectorCannotApprove(params: {
 
   if (!cleanInspector || !cleanApprover || cleanInspector === cleanApprover) {
     throw new SoDViolationError(
-      `Separation of Duties Violation: Inspector (${params.inspectorId}) cannot self-approve disposition on RMA ${params.rmaNumber ?? ""}. A distinct authorized manager must review and approve.`
+      "You can't approve a disposition for a return you inspected. Ask another authorized manager to review it."
     );
   }
 }
@@ -56,7 +56,7 @@ export function assertScrapApprovalAuthorized(params: {
     (params.scrapQuantity < 0 || Number.isNaN(params.scrapQuantity))
   ) {
     throw new ForbiddenError(
-      `Invalid scrap quantity: Scrap quantity must be a non-negative number (received: ${params.scrapQuantity}). Negative scrap write-offs are strictly prohibited.`
+      "Scrap quantity can't be negative. Check the quantity and try again."
     );
   }
 
@@ -71,7 +71,7 @@ export function assertScrapApprovalAuthorized(params: {
     params.approver.role !== ROLES.OPERATIONS_MANAGER
   ) {
     throw new ForbiddenError(
-      `Separation of Duties Violation: Scrap disposition requires a designated authorized scrap approver (Operations Manager or Super Administrator). Role '${params.approver.role}' is not authorized to write off scrap inventory.`
+      "Only an operations manager or super admin can approve scrap items."
     );
   }
 }
@@ -88,7 +88,7 @@ export function assertPhysicalReceiptAuthorized(params: {
 }): void {
   if (params.isCarrierAutomatedUpdate) {
     throw new SoDViolationError(
-      `Separation of Duties Violation: Carrier tracking events cannot confirm physical receipt. Physical receiving requires explicit physical inspection and quarantine intake by authorized receiving personnel.`
+      "Carrier tracking updates can't confirm physical receipt. A receiving team member must check and record the items at the dock."
     );
   }
 
@@ -98,7 +98,7 @@ export function assertPhysicalReceiptAuthorized(params: {
     params.actor.role !== ROLES.RECEIVING_OPERATOR
   ) {
     throw new ForbiddenError(
-      `Separation of Duties Violation: Only Receiving Operators and Warehouse Management can confirm physical receiving. Role '${params.actor.role}' cannot confirm receipt.`
+      "Only receiving staff, an operations manager, or a super admin can confirm receipt."
     );
   }
 }
@@ -123,18 +123,18 @@ export function assertDispatchEligibility(params: DispatchCheckParams): { alread
   }
 
   if (params.shipmentStatus === "CANCELLED") {
-    throw new SoDViolationError(`Cannot dispatch shipment: Order has been cancelled.`);
+    throw new SoDViolationError("You can't dispatch a canceled shipment.");
   }
 
   if (params.shipmentStatus !== "PACKED") {
     throw new SoDViolationError(
-      `Cannot dispatch shipment: Order is in status '${params.shipmentStatus}'. Shipment must be packed with 100% picked items before dispatch.`
+      "Pack all items before dispatching this shipment."
     );
   }
 
   if (params.totalPicked < params.totalRequested) {
     throw new SoDViolationError(
-      `Cannot dispatch shipment: Partial pick detected (${params.totalPicked}/${params.totalRequested}). Dispatch requires 100% item verification.`
+      `Pick all ${params.totalRequested} items before dispatching (${params.totalPicked} picked so far).`
     );
   }
 
@@ -144,7 +144,7 @@ export function assertDispatchEligibility(params: DispatchCheckParams): { alread
     params.actor.role !== ROLES.SHIPPING_OPERATOR
   ) {
     throw new ForbiddenError(
-      `Access Denied: Only Shipping Operators can confirm outbound shipment dispatch.`
+      "Only shipping staff, an operations manager, or a super admin can confirm dispatch."
     );
   }
 

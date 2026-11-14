@@ -1,9 +1,8 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
-import { type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { externalVendors, dispositionItems } from "@/lib/db/schema";
 import { eq, sql, count, desc } from "drizzle-orm";
@@ -29,15 +28,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test runner
     }
@@ -57,12 +54,12 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 }
 
 const createVendorSchema = z.object({
-  vendorName: z.string().min(2, "Vendor name is required"),
-  vendorCode: z.string().min(2, "Vendor code is required"),
-  contactPerson: z.string().min(2, "Contact person is required"),
-  contactEmail: z.string().email("Valid email required"),
-  contactPhone: z.string().min(5, "Contact phone is required"),
-  address: z.string().min(3, "Address is required"),
+  vendorName: z.string().min(2, "Enter a vendor name."),
+  vendorCode: z.string().min(2, "Enter a vendor code."),
+  contactPerson: z.string().min(2, "Enter a contact name."),
+  contactEmail: z.string().email("Enter a valid email address."),
+  contactPhone: z.string().min(5, "Enter a contact phone number."),
+  address: z.string().min(3, "Enter the vendor's address."),
   rmaPolicyNotes: z.string().optional().nullable(),
 });
 
@@ -70,7 +67,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.VENDOR_VIEW);
@@ -117,7 +114,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to fetch vendors" },
+      { error: error.message || "We couldn't load the vendors. Please try again." },
       { status: 500 }
     );
   }
@@ -127,7 +124,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.VENDOR_MANAGE);
@@ -158,7 +155,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.errors }, { status: 400 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to create vendor" },
+      { error: error.message || "We couldn't add this vendor. Check the details and try again." },
       { status: 500 }
     );
   }

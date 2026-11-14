@@ -4,10 +4,10 @@
  * PATCH /api/rma/[id]
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
-import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
@@ -25,6 +25,7 @@ const updateRmaSchema = z.object({
   buyerEmail: z.string().email().optional().nullable(),
   internalNotes: z.string().optional().nullable(),
 });
+const rmaIdSchema = z.string().uuid();
 
 export async function GET(
   req: NextRequest,
@@ -32,18 +33,20 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    if (!rmaIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "This return link doesn't look right. Check the link and try again." }, { status: 400 });
+    }
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
@@ -69,10 +72,10 @@ export async function GET(
     });
 
     if (!rma) {
-      return NextResponse.json({ error: "RMA not found" }, { status: 404 });
+      return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
     }
 
-    assertAccountAccess(session, rma.ebayAccountId);
+    assertRmaReadAccess(session, rma.ebayAccountId);
 
     // Fetch related attachments and generate fresh pre-signed GET URLs
     const entityAttachments = await db.query.attachments.findMany({
@@ -107,7 +110,7 @@ export async function GET(
   } catch (error: any) {
     console.error("[GET /api/rma/[id]] Error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to retrieve RMA" },
+      { error: error.message || "We couldn't load this return. Refresh the page and try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -119,18 +122,20 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
+    if (!rmaIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "This return link doesn't look right. Check the link and try again." }, { status: 400 });
+    }
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_UPDATE);
@@ -140,16 +145,16 @@ export async function PATCH(
     });
 
     if (!rma) {
-      return NextResponse.json({ error: "RMA not found" }, { status: 404 });
+      return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
     }
 
     assertAccountAccess(session, rma.ebayAccountId);
 
-    const body = await req.json();
+    const body = await req.json().catch(() => undefined);
     const parseResult = updateRmaSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parseResult.error.flatten() },
+        { error: "Check the form and try again.", details: parseResult.error.flatten() },
         { status: 400 }
       );
     }
@@ -184,7 +189,7 @@ export async function PATCH(
   } catch (error: any) {
     console.error("[PATCH /api/rma/[id]] Error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to update RMA" },
+      { error: error.message || "We couldn't update this return. Please try again." },
       { status: error.statusCode || 500 }
     );
   }

@@ -3,13 +3,9 @@
  *
  * Stress-tests, generators, and adversarial oracles for:
  * 1. Pre-condition bypass across all non-RECEIVED lifecycle states (upstream & downstream)
- * 2. 15-digit Luhn mod-10 IMEI mathematical invariants, check-digit corruption fuzzer, and edge cases
- * 3. 9 Category checklist schema violations (unknown categories, missing mandatory keys, out-of-bounds metrics, malformed JSON)
- * 4. Defect photo metadata and attachments table linkage (entityType: INSPECTION_SESSION, category: DEFECT_PHOTO)
- * 5. Multi-line completion lifecycle transitions (partial line inspections vs full line completion)
- * 6. Downstream Separation of Duties immutability guarantees
- *
- * Target: Live PostgreSQL 18 (port 5432)
+ * 2. Defect photo metadata and attachments table linkage (entityType: INSPECTION_SESSION, category: DEFECT_PHOTO)
+ * 3. Multi-line completion lifecycle transitions (partial line inspections vs full line completion)
+ * 4. Downstream Separation of Duties immutability guarantees
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -38,19 +34,6 @@ import {
   UnreceivedLineItemInspectionError,
   InspectionEngineError,
 } from "@/lib/inspection/engine";
-import {
-  validateCategoryChecklist,
-  validateSerialOrImei,
-  InvalidChecklistDataError,
-  InvalidImeiError,
-  InspectionChecklistError,
-  HARDWARE_CATEGORIES,
-  type HardwareCategory,
-} from "@/lib/inspection/checklists";
-import {
-  calculateLuhnCheckDigit,
-  validateLuhnChecksum,
-} from "@/lib/scanner/barcode";
 import { createRma, type RmaStatus } from "@/lib/rma/intake";
 import { confirmPhysicalReceiving } from "@/lib/receiving/session";
 import { transitionRmaStatus } from "@/lib/rma/lifecycle";
@@ -288,105 +271,6 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
     }
   });
 
-  // Valid checklist payload helper
-  function getValidChecklist(category: HardwareCategory): Record<string, unknown> {
-    switch (category) {
-      case "LCD_ASSEMBLY":
-        return {
-          touch_digitizer: "FULL_PASS",
-          display_type: "OEM_ORIGINAL",
-          dead_pixels_count: 0,
-          backlight_uniformity: "PERFECT",
-          burn_in_retention: "NONE",
-          frame_bezel_condition: "INTACT_FLUSH",
-          flex_cables_condition: "PRISTINE",
-          ic_transfer_programmable: "ORIGINAL_IC_PRESENT",
-          true_tone_supported: true,
-        };
-      case "BATTERY":
-        return {
-          swelling_check: "FLAT_NORMAL",
-          measured_voltage_v: 3.82,
-          cycle_count: 42,
-          health_capacity_pct: 98,
-          bms_flex_status: "ORIGINAL_INTACT",
-          authenticity: "OEM_ORIGINAL",
-          thermal_damage_present: false,
-        };
-      case "CHARGING_PORT":
-        return {
-          connector_type: "USB_C",
-          pin_physical_integrity: "CLEAN_INTACT",
-          fast_charge_current_a: 2.4,
-          data_sync_recognized: true,
-          integrated_microphone_test: "PASS_CLEAR",
-          antenna_cellular_passthrough: "INTACT_NORMAL",
-          headphone_audio_jack: "NOT_APPLICABLE",
-        };
-      case "CAMERA":
-        return {
-          camera_module_type: "REAR_MAIN_WIDE",
-          autofocus_speed: "FAST_CRISP",
-          ois_stabilization: "STABLE_SMOOTH",
-          sensor_spots_dust: "CLEAR_NO_SPOTS",
-          lens_glass_condition: "PRISTINE",
-          zoom_switching_pass: true,
-          low_light_noise_pass: true,
-        };
-      case "SPEAKER":
-        return {
-          speaker_type: "LOUDSPEAKER_BUZZER",
-          audio_clarity: "CRYSTAL_CLEAR",
-          measured_impedance_ohms: 7.8,
-          max_volume_distortion_free: true,
-          protective_mesh_condition: "CLEAN_UNBLOCKED",
-          spring_contacts_condition: "PRISTINE_SPRINGY",
-        };
-      case "FLEX_CABLE":
-        return {
-          flex_cable_type: "POWER_VOLUME_BUTTONS",
-          ribbon_physical_integrity: "PRISTINE_FLEXIBLE",
-          tactile_actuation_clicky: "CRISP_CLICKY",
-          electrical_continuity_pass: true,
-          connector_gold_pins: "CLEAN_INTACT",
-          surface_components_intact: true,
-          liquid_damage_indicator_red: false,
-        };
-      case "BACK_GLASS":
-        return {
-          glass_structural_integrity: "INTACT_NO_CRACKS",
-          camera_bezel_frame: "PRE_INSTALLED_PERFECT",
-          adhesive_gasket_status: "FACTORY_PRE_APPLIED",
-          magsafe_magnetic_ring: "MAGNETS_STRONG_ALIGNED",
-          branding_and_finish: "OEM_AUTHENTIC_FINISH",
-        };
-      case "SMALL_PARTS":
-        return {
-          small_part_type: "TAPTIC_ENGINE_VIBRATOR",
-          functional_actuation: "PASS_STRONG_HAPTIC",
-          screw_threads_condition: "CLEAN_UNSTRIPPED",
-          structural_alignment_straight: "STRAIGHT_FLAT",
-          waterproof_rubber_seal_intact: "INTACT_FLEXIBLE",
-        };
-      case "COMPLETE_DEVICE":
-        return {
-          power_boot_status: "BOOTS_NORMAL_OS",
-          activation_lock_status: "CLEAN_UNLOCKED",
-          carrier_sim_lock: "FACTORY_UNLOCKED",
-          display_touch_operational: true,
-          cameras_and_flash_operational: true,
-          audio_speakers_mics_operational: true,
-          wireless_connectivity_pass: true,
-          biometric_sensors_pass: "PASS_AUTHENTICATED",
-          battery_health_percentage: 95,
-          liquid_damage_indicators_clean: true,
-        };
-    }
-  }
-
-  // ============================================================================
-  // SUITE 1: PRE-CONDITION BYPASS & LIFECYCLE STATE MACHINE ADVERSARIAL STRESS
-  // ============================================================================
   describe("Suite 1: Pre-condition Bypass & Security Perimeter", () => {
     const upstreamNonReceivedStates: RmaStatus[] = [
       "DRAFT",
@@ -412,8 +296,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
               {
                 sku: `SKU-${status}`,
                 title: `Screen ${status}`,
-                category: "LCD_ASSEMBLY",
-                deviceModel: "iPhone 14",
+                itemId: "test-item-001",
                 expectedQuantity: 1,
               },
             ],
@@ -441,8 +324,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
               {
                 sku: `SKU-SUB-${status}`,
                 title: `Battery ${status}`,
-                category: "BATTERY",
-                deviceModel: "iPhone 13",
+                itemId: "test-item-001",
                 expectedQuantity: 1,
               },
             ],
@@ -456,12 +338,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             rmaLineItemId: intake.lineItems[0]!.id,
             actor: inspectorUser,
             skuVerified: true,
-            modelVerified: true,
-            serialImeiVerified: true,
+            itemIdVerified: true,
+            serialVerified: true,
             appearanceGrade: "GRADE_A",
             functionalStatus: "PASS",
             functionalTestPassed: true,
-            checklistDetails: getValidChecklist("BATTERY"),
+            inspectionDetails: {},
             recommendedDisposition: "RESTOCK",
           })
         ).rejects.toThrow(RmaNotReadyForInspectionError);
@@ -483,15 +365,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-RCVD-1",
               title: "Received Camera",
-              category: "CAMERA",
-              deviceModel: "iPhone 14",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
             {
               sku: "SKU-SHORT-2",
               title: "Missing Camera",
-              category: "CAMERA",
-              deviceModel: "iPhone 14",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -519,12 +399,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           rmaLineItemId: intake.lineItems[1]!.id,
           actor: inspectorUser,
           skuVerified: true,
-          modelVerified: true,
-          serialImeiVerified: true,
+          itemIdVerified: true,
+          serialVerified: true,
           appearanceGrade: "GRADE_A",
           functionalStatus: "PASS",
           functionalTestPassed: true,
-          checklistDetails: getValidChecklist("CAMERA"),
+          inspectionDetails: {},
           recommendedDisposition: "RESTOCK",
         })
       ).rejects.toThrow(UnreceivedLineItemInspectionError);
@@ -545,12 +425,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           rmaLineItemId: nonExistentId,
           actor: inspectorUser,
           skuVerified: true,
-          modelVerified: true,
-          serialImeiVerified: true,
+          itemIdVerified: true,
+          serialVerified: true,
           appearanceGrade: "GRADE_A",
           functionalStatus: "PASS",
           functionalTestPassed: true,
-          checklistDetails: getValidChecklist("LCD_ASSEMBLY"),
+          inspectionDetails: {},
           recommendedDisposition: "RESTOCK",
         })
       ).rejects.toThrow(InspectionEngineError);
@@ -571,8 +451,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-CROSS-A",
               title: "Speaker A",
-              category: "SPEAKER",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -592,8 +471,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-CROSS-B",
               title: "Speaker B",
-              category: "SPEAKER",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -626,12 +504,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           rmaLineItemId: intakeA.lineItems[0]!.id, // From RMA A!
           actor: inspectorUser,
           skuVerified: true,
-          modelVerified: true,
-          serialImeiVerified: true,
+          itemIdVerified: true,
+          serialVerified: true,
           appearanceGrade: "GRADE_A",
           functionalStatus: "PASS",
           functionalTestPassed: true,
-          checklistDetails: getValidChecklist("SPEAKER"),
+          inspectionDetails: {},
           recommendedDisposition: "RESTOCK",
         })
       ).rejects.toThrow(InspectionEngineError);
@@ -652,8 +530,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-ROLE-TEST",
               title: "Flex Cable",
-              category: "FLEX_CABLE",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -684,310 +561,9 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
   });
 
   // ============================================================================
-  // SUITE 2: 15-DIGIT IMEI LUHN MOD-10 MATHEMATICAL ORACLE & FUZZER
+  // Defect photo handling and attachment metadata
   // ============================================================================
-  describe("Suite 2: 15-Digit IMEI Luhn Mod-10 Mathematical Oracle & Fuzzer", () => {
-    // Known genuine IMEIs
-    const genuineImeis = [
-      "356938035643809",
-      "862991040123454",
-      "012345678901237",
-      "490154203237518",
-      "990000862471838",
-    ];
-
-    it("verifies genuine 15-digit IMEIs pass Luhn mod-10 checksum validation", () => {
-      for (const imei of genuineImeis) {
-        expect(validateLuhnChecksum(imei)).toBe(true);
-        const result = validateSerialOrImei(imei);
-        expect(result.isValid).toBe(true);
-        expect(result.isImei).toBe(true);
-        expect(result.error).toBeUndefined();
-      }
-    });
-
-    it("Luhn Oracle Invariant: For every 14-digit prefix, exactly 1 check digit (0-9) passes and 9 fail", () => {
-      const prefixes = [
-        "35693803564380",
-        "86299104012345",
-        "01234567890123",
-        "49015420323751",
-        "99000086247183",
-        "10293847561029",
-      ];
-
-      for (const prefix of prefixes) {
-        const expectedCheck = calculateLuhnCheckDigit(prefix);
-        let passCount = 0;
-        let failCount = 0;
-
-        for (let digit = 0; digit <= 9; digit++) {
-          const testImei = `${prefix}${digit}`;
-          const isValid = validateLuhnChecksum(testImei);
-          if (digit === expectedCheck) {
-            expect(isValid).toBe(true);
-            passCount++;
-          } else {
-            expect(isValid).toBe(false);
-            failCount++;
-          }
-        }
-
-        expect(passCount).toBe(1);
-        expect(failCount).toBe(9);
-      }
-    });
-
-    it("rejects 15-digit IMEIs with corrupted check digit in submitInspectionChecklist", async () => {
-      if (!isDbConnected) return;
-
-      const intake = await createRma(
-        {
-          ebayAccountId: testAccountId,
-          returnRequestId: `RET-ADV-LUHN-FAIL-${testSuffix}`,
-          orderId: `ORD-ADV-LUHN-FAIL`,
-          buyerUsername: "buyer_luhn_fail",
-          reasonCategory: "DEFECTIVE",
-          initialStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-          lineItems: [
-            {
-              sku: "SKU-DEVICE-LUHN",
-              title: "iPhone 14 Pro Max",
-              category: "COMPLETE_DEVICE",
-              deviceModel: "iPhone 14 Pro Max",
-              isSerialized: true,
-              expectedQuantity: 1,
-            },
-          ],
-        },
-        managerUser
-      );
-
-      await confirmPhysicalReceiving({
-        rmaId: intake.rma.id,
-        actor: receivingUser,
-        packageCount: 1,
-        packageCondition: "INTACT",
-        receivingLocationId: dockLocationId,
-        items: [
-          {
-            rmaLineItemId: intake.lineItems[0]!.id,
-            quantityReceived: 1,
-            serializedUnits: [{ imei1: "356938035643809" }],
-          },
-        ],
-      });
-
-      // Submitting 15 digits with invalid check digit (356938035643800 vs valid 356938035643809)
-      await expect(
-        submitInspectionChecklist({
-          rmaId: intake.rma.id,
-          rmaLineItemId: intake.lineItems[0]!.id,
-          actor: inspectorUser,
-          skuVerified: true,
-          modelVerified: true,
-          serialImeiVerified: true,
-          imei: "356938035643800", // Check digit 0 instead of 9
-          appearanceGrade: "GRADE_A",
-          functionalStatus: "PASS",
-          functionalTestPassed: true,
-          checklistDetails: getValidChecklist("COMPLETE_DEVICE"),
-          recommendedDisposition: "RESTOCK",
-        })
-      ).rejects.toThrow(InvalidImeiError);
-    });
-
-    it("accepts genuine 15-digit Luhn IMEI in submitInspectionChecklist and persists to serialized unit", async () => {
-      if (!isDbConnected) return;
-
-      const validImei = "356938035643809";
-
-      const intake = await createRma(
-        {
-          ebayAccountId: testAccountId,
-          returnRequestId: `RET-ADV-LUHN-PASS-${testSuffix}`,
-          orderId: `ORD-ADV-LUHN-PASS`,
-          buyerUsername: "buyer_luhn_pass",
-          reasonCategory: "DEFECTIVE",
-          initialStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-          lineItems: [
-            {
-              sku: "SKU-DEVICE-PASS",
-              title: "iPhone 14 Pro Max",
-              category: "COMPLETE_DEVICE",
-              deviceModel: "iPhone 14 Pro Max",
-              isSerialized: true,
-              expectedQuantity: 1,
-            },
-          ],
-        },
-        managerUser
-      );
-
-      await confirmPhysicalReceiving({
-        rmaId: intake.rma.id,
-        actor: receivingUser,
-        packageCount: 1,
-        packageCondition: "INTACT",
-        receivingLocationId: dockLocationId,
-        items: [
-          {
-            rmaLineItemId: intake.lineItems[0]!.id,
-            quantityReceived: 1,
-            serializedUnits: [{ imei1: validImei }],
-          },
-        ],
-      });
-
-      const submission = await submitInspectionChecklist({
-        rmaId: intake.rma.id,
-        rmaLineItemId: intake.lineItems[0]!.id,
-        actor: inspectorUser,
-        skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
-        imei: validImei,
-        appearanceGrade: "GRADE_A",
-        functionalStatus: "PASS",
-        functionalTestPassed: true,
-        checklistDetails: getValidChecklist("COMPLETE_DEVICE"),
-        recommendedDisposition: "RESTOCK",
-      });
-
-      expect(submission.session.id).toBeDefined();
-
-      // Verify serialized unit record has updated IMEI and grades
-      const [unit] = await db
-        .select()
-        .from(serializedUnits)
-        .where(eq(serializedUnits.rmaLineItemId, intake.lineItems[0]!.id));
-      expect(unit).toBeDefined();
-      expect(unit!.imei1).toBe(validImei);
-      expect(unit!.conditionGrade).toBe("GRADE_A");
-    });
-
-    it("boundary test: validateLuhnChecksum rejects non-15-digit lengths and non-numeric strings", () => {
-      // 14 digits (missing check digit)
-      expect(validateLuhnChecksum("35693803564380")).toBe(false);
-      // 16 digits (too long / IMEISV)
-      expect(validateLuhnChecksum("3569380356438091")).toBe(false);
-      // Non-numeric alphabetic
-      expect(validateLuhnChecksum("35693803564380A")).toBe(false);
-      expect(validateLuhnChecksum("NOTANIMEI123456")).toBe(false);
-      // Punctuation & whitespace
-      expect(validateLuhnChecksum("3569-3803-56438-09")).toBe(false);
-      expect(validateLuhnChecksum("")).toBe(false);
-    });
-  });
-
-  // ============================================================================
-  // SUITE 3: CATEGORY CHECKLIST SCHEMA VIOLATIONS & FUZZING
-  // ============================================================================
-  describe("Suite 3: 9 Category Checklist Schema Violations & Fuzzing", () => {
-    it("rejects unknown hardware category", () => {
-      expect(() =>
-        validateCategoryChecklist("UNKNOWN_CAT" as any, {})
-      ).toThrow(InspectionChecklistError);
-    });
-
-    it("rejects empty object payload for every category (missing mandatory fields)", () => {
-      for (const cat of HARDWARE_CATEGORIES) {
-        expect(() => validateCategoryChecklist(cat, {})).toThrow(InvalidChecklistDataError);
-      }
-    });
-
-    it("rejects corrupted / non-object JSON payloads", () => {
-      expect(() => validateCategoryChecklist("LCD_ASSEMBLY", null)).toThrow(InvalidChecklistDataError);
-      expect(() => validateCategoryChecklist("LCD_ASSEMBLY", "string_payload")).toThrow(InvalidChecklistDataError);
-      expect(() => validateCategoryChecklist("LCD_ASSEMBLY", [1, 2, 3])).toThrow(InvalidChecklistDataError);
-      expect(() => validateCategoryChecklist("LCD_ASSEMBLY", 12345)).toThrow(InvalidChecklistDataError);
-    });
-
-    it("LCD_ASSEMBLY: rejects invalid enum and negative dead pixel counts", () => {
-      const valid = getValidChecklist("LCD_ASSEMBLY");
-
-      expect(() =>
-        validateCategoryChecklist("LCD_ASSEMBLY", { ...valid, touch_digitizer: "NOT_AN_ENUM" })
-      ).toThrow(InvalidChecklistDataError);
-
-      expect(() =>
-        validateCategoryChecklist("LCD_ASSEMBLY", { ...valid, dead_pixels_count: -5 })
-      ).toThrow(InvalidChecklistDataError);
-    });
-
-    it("BATTERY: rejects out-of-bounds voltage, cycle counts, and capacity percentages", () => {
-      const valid = getValidChecklist("BATTERY");
-
-      // Voltage > 5.0V (unsafe single cell)
-      expect(() =>
-        validateCategoryChecklist("BATTERY", { ...valid, measured_voltage_v: 6.5 })
-      ).toThrow(InvalidChecklistDataError);
-
-      // Voltage < 0V
-      expect(() =>
-        validateCategoryChecklist("BATTERY", { ...valid, measured_voltage_v: -1.0 })
-      ).toThrow(InvalidChecklistDataError);
-
-      // Negative cycle count
-      expect(() =>
-        validateCategoryChecklist("BATTERY", { ...valid, cycle_count: -10 })
-      ).toThrow(InvalidChecklistDataError);
-
-      // Capacity > 100%
-      expect(() =>
-        validateCategoryChecklist("BATTERY", { ...valid, health_capacity_pct: 125 })
-      ).toThrow(InvalidChecklistDataError);
-
-      // Capacity < 0%
-      expect(() =>
-        validateCategoryChecklist("BATTERY", { ...valid, health_capacity_pct: -1 })
-      ).toThrow(InvalidChecklistDataError);
-    });
-
-    it("CHARGING_PORT: rejects negative fast charge current", () => {
-      const valid = getValidChecklist("CHARGING_PORT");
-
-      expect(() =>
-        validateCategoryChecklist("CHARGING_PORT", { ...valid, fast_charge_current_a: -0.5 })
-      ).toThrow(InvalidChecklistDataError);
-
-      expect(() =>
-        validateCategoryChecklist("CHARGING_PORT", { ...valid, connector_type: "INVALID_CONNECTOR" })
-      ).toThrow(InvalidChecklistDataError);
-    });
-
-    it("SPEAKER: rejects negative and out-of-range voice coil impedance", () => {
-      const valid = getValidChecklist("SPEAKER");
-
-      // Negative impedance
-      expect(() =>
-        validateCategoryChecklist("SPEAKER", { ...valid, measured_impedance_ohms: -2.0 })
-      ).toThrow(InvalidChecklistDataError);
-
-      // Impedance > 50 ohms (standard smartphone speakers are 4-32 ohms)
-      expect(() =>
-        validateCategoryChecklist("SPEAKER", { ...valid, measured_impedance_ohms: 75.0 })
-      ).toThrow(InvalidChecklistDataError);
-    });
-
-    it("COMPLETE_DEVICE: rejects battery health > 100 and missing activation lock status", () => {
-      const valid = getValidChecklist("COMPLETE_DEVICE");
-
-      expect(() =>
-        validateCategoryChecklist("COMPLETE_DEVICE", { ...valid, battery_health_percentage: 105 })
-      ).toThrow(InvalidChecklistDataError);
-
-      const { activation_lock_status, ...missingKey } = valid;
-      expect(() =>
-        validateCategoryChecklist("COMPLETE_DEVICE", missingKey)
-      ).toThrow(InvalidChecklistDataError);
-    });
-  });
-
-  // ============================================================================
-  // SUITE 4: DEFECT PHOTO ATTACHMENT & METADATA REPOSITORY
-  // ============================================================================
-  describe("Suite 4: Defect Photo Handling & Private S3 Metadata Integrity", () => {
+  describe("Suite 2: Defect Photo Handling & Private S3 Metadata Integrity", () => {
     it("persists defect photos with entityType: 'INSPECTION_SESSION' and category: 'DEFECT_PHOTO'", async () => {
       if (!isDbConnected) return;
 
@@ -1003,8 +579,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-GLASS-DEFECT",
               title: "Back Glass Housing",
-              category: "BACK_GLASS",
-              deviceModel: "iPhone 14",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -1041,13 +616,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         rmaLineItemId: intake.lineItems[0]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_C",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        visibleDamage: ["HAIRLINE_CRACKS", "DEEP_SCRATCH"],
-        checklistDetails: getValidChecklist("BACK_GLASS"),
+        inspectionDetails: {},
         recommendedDisposition: "REPAIR",
         photoAttachments: photoInput,
       });
@@ -1099,8 +673,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-PARTS-1",
               title: "Taptic Engine Vibrator",
-              category: "SMALL_PARTS",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -1122,12 +695,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         rmaLineItemId: intake.lineItems[0]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_A",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        checklistDetails: getValidChecklist("SMALL_PARTS"),
+        inspectionDetails: {},
         recommendedDisposition: "RESTOCK",
         photoAttachments: [],
       });
@@ -1137,9 +710,9 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
   });
 
   // ============================================================================
-  // SUITE 5: MULTI-LINE COMPLETION LIFECYCLE STATE TRANSITIONS
+  // SUITE 3: MULTI-LINE COMPLETION LIFECYCLE STATE TRANSITIONS
   // ============================================================================
-  describe("Suite 5: Multi-Line Completion Lifecycle State Transitions", () => {
+  describe("Suite 3: Multi-Line Completion Lifecycle State Transitions", () => {
     it("strictly prevents premature transition to AWAITING_DISPOSITION_APPROVAL until ALL lines are inspected", async () => {
       if (!isDbConnected) return;
 
@@ -1156,22 +729,19 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-ML-1",
               title: "iPhone 13 Speaker",
-              category: "SPEAKER",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
             {
               sku: "SKU-ML-2",
               title: "iPhone 13 Port",
-              category: "CHARGING_PORT",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
             {
               sku: "SKU-ML-3",
               title: "iPhone 13 Battery",
-              category: "BATTERY",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -1198,12 +768,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         rmaLineItemId: intake.lineItems[0]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_A",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        checklistDetails: getValidChecklist("SPEAKER"),
+        inspectionDetails: {},
         recommendedDisposition: "RESTOCK",
       });
 
@@ -1221,12 +791,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         rmaLineItemId: intake.lineItems[1]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_B",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        checklistDetails: getValidChecklist("CHARGING_PORT"),
+        inspectionDetails: {},
         recommendedDisposition: "RELIST",
       });
 
@@ -1243,12 +813,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         rmaLineItemId: intake.lineItems[2]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_A",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        checklistDetails: getValidChecklist("BATTERY"),
+        inspectionDetails: {},
         recommendedDisposition: "RESTOCK",
       });
 
@@ -1275,8 +845,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
             {
               sku: "SKU-NOADV-1",
               title: "Single Item",
-              category: "SPEAKER",
-              deviceModel: "iPhone 13",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -1298,12 +867,12 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         rmaLineItemId: intake.lineItems[0]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_A",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        checklistDetails: getValidChecklist("SPEAKER"),
+        inspectionDetails: {},
         recommendedDisposition: "RESTOCK",
         autoAdvanceRma: false, // Explicitly suppress transition
       });
@@ -1318,9 +887,9 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
   });
 
   // ============================================================================
-  // SUITE 6: DOWNSTREAM SEPARATION OF DUTIES (SoD) GUARANTEES
+  // SUITE 4: DOWNSTREAM SEPARATION OF DUTIES (SoD) GUARANTEES
   // ============================================================================
-  describe("Suite 6: Downstream Separation of Duties (SoD) Immutability", () => {
+  describe("Suite 4: Downstream Separation of Duties (SoD) Immutability", () => {
     it("guarantees the physical inspector cannot self-approve split disposition", async () => {
       if (!isDbConnected) return;
 

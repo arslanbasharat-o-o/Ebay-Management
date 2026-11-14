@@ -1,14 +1,14 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import {
   getUserNotifications,
   markNotificationRead,
   markAllNotificationsRead,
   createNotification,
 } from "@/lib/notifications/service";
-import type { UserSessionContext } from "@/lib/rbac/permissions";
-import type { Role } from "@/lib/rbac/roles";
+import { UserSessionContext } from "@/lib/rbac/permissions";
+import { ROLES, type Role } from "@/lib/rbac/roles";
 import { z } from "zod";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
@@ -31,15 +31,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test environment
     }
@@ -61,30 +59,43 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 const createNotificationSchema = z.object({
   userId: z.string().optional().nullable(),
   role: z.string().optional().nullable(),
-  type: z.string().min(1, "Notification type is required"),
-  title: z.string().min(1, "Title is required"),
-  message: z.string().min(1, "Message is required"),
+  type: z.string().min(1, "Choose a notification type."),
+  title: z.string().min(1, "Enter a notification title."),
+  message: z.string().min(1, "Enter a notification message."),
   linkUrl: z.string().optional().nullable(),
 });
+const updateNotificationSchema = z.union([
+  z.object({ markAll: z.literal(true) }).strict(),
+  z.object({ id: z.string().uuid() }).strict(),
+]);
 
 export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
     const unreadOnly = searchParams.get("unread") === "true";
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
-    const offset = Math.max(0, parseInt(searchParams.get("offset") || "0", 10));
+    const rawLimit = searchParams.get("limit");
+    const rawOffset = searchParams.get("offset");
+    const requestedLimit = rawLimit === null ? 50 : Number(rawLimit);
+    const offset = rawOffset === null ? 0 : Number(rawOffset);
+    if (
+      !Number.isInteger(requestedLimit) || requestedLimit < 1 ||
+      !Number.isInteger(offset) || offset < 0 || offset > 1_000_000
+    ) {
+      return NextResponse.json({ error: "Enter a limit greater than 0 and an offset of 0 or more." }, { status: 400 });
+    }
+    const limit = Math.min(100, requestedLimit);
 
     const result = await getUserNotifications(session, { unreadOnly, limit, offset });
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("Notifications GET error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to fetch notifications" },
+      { error: error.message || "We couldn't load your notifications. Please try again." },
       { status: 500 }
     );
   }
@@ -94,28 +105,28 @@ export async function PATCH(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
-    const body = await req.json();
-    if (body.markAll) {
+    const body = await req.json().catch(() => null);
+    const parsed = updateNotificationSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Choose a notification or select all notifications.", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+    if ("markAll" in parsed.data) {
       const count = await markAllNotificationsRead(session);
       return NextResponse.json({ success: true, count });
     }
 
-    if (body.id) {
-      const success = await markNotificationRead(body.id, session);
-      return NextResponse.json({ success });
-    }
-
-    return NextResponse.json(
-      { error: "Provide either id or markAll: true" },
-      { status: 400 }
-    );
+    const success = await markNotificationRead(parsed.data.id, session);
+    return NextResponse.json({ success });
   } catch (error: any) {
     console.error("Notifications PATCH error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to update notification" },
+      { error: error.message || "We couldn't update this notification. Please try again." },
       { status: 500 }
     );
   }
@@ -125,10 +136,14 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
-    const body = await req.json();
+    if (session.role !== ROLES.SUPER_ADMIN) {
+      return NextResponse.json({ error: "Only a Super Admin can do this." }, { status: 403 });
+    }
+
+    const body = await req.json().catch(() => undefined);
     const parsed = createNotificationSchema.parse(body);
 
     const created = await createNotification(parsed);
@@ -139,7 +154,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.errors }, { status: 400 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to create notification" },
+      { error: error.message || "We couldn't create the notification. Please try again." },
       { status: 500 }
     );
   }

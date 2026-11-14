@@ -1,8 +1,8 @@
 {
-  "name": "txparts-enterprise-system",
+  "name": "ebay-management",
   "version": "1.0.0",
   "private": true,
-  "description": "TX Parts enterprise multi-account eBay RMA, receiving, inspection, inventory ledger, and shipping dispatch application",
+  "description": "eBay Management system for returns and warehouse operations",
   "scripts": {
     "dev": "NEXT_DIST_DIR=.next-local next dev",
     "build": "rm -rf .next && next build",
@@ -24,7 +24,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "db:seed": "tsx src/seed/seed.ts"
+    "db:bootstrap-admin": "tsx scripts/bootstrap-admin.ts",
+    "db:verify-sequences": "tsx scripts/verify-rma-sequences.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.740.0",

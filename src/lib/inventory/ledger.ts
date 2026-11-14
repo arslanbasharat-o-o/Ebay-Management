@@ -6,7 +6,7 @@
  * - Deterministic row-level locking (SELECT ... FOR UPDATE) ordered canonically by (sku, location, state)
  * - Absolute non-negative balance enforcement (InsufficientStockError + DB check constraint)
  * - Universally unique idempotency key protection against duplicate movements
- * - Serialized and IMEI unit lifecycle tracking and single-location constraints
+ * - Serialized unit lifecycle tracking and single-location constraints
  * - Materialized inventory balance cache (inventory_balances)
  * - Strict normalization (whitespace stripping, lowercase location UUIDs, uppercase SKUs and states)
  * - Rejection of identical source and destination location AND state (prevents no-op self-transfers and balance inflation)
@@ -228,7 +228,7 @@ export class SerializedStateMismatchError extends LedgerError {
 export class InvalidSerializedTransitionError extends LedgerError {
   constructor(fromState: string, toState: string) {
     super(
-      `Invalid serialized unit state transition from '${fromState}' to '${toState}'.`,
+      `This item can't move from ${fromState.toLowerCase().replaceAll("_", " ")} to ${toState.toLowerCase().replaceAll("_", " ")} right now.`,
       409,
       "INVALID_SERIALIZED_TRANSITION"
     );
@@ -250,8 +250,19 @@ export class InvalidIdempotencyKeyError extends LedgerError {
   }
 }
 
+export class IdempotencyKeyReuseError extends LedgerError {
+  constructor() {
+    super(
+      "Idempotency key is already associated with a different inventory movement.",
+      409,
+      "23505"
+    );
+    this.name = "IdempotencyKeyReuseError";
+  }
+}
+
 export class InvalidSkuError extends LedgerError {
-  constructor(message = "SKU must be a non-empty string.") {
+  constructor(message = "Enter a SKU.") {
     super(message, 400, "INVALID_SKU");
     this.name = "InvalidSkuError";
   }
@@ -378,7 +389,7 @@ export async function executeInventoryMovement(
     // --------------------------------------------------------------------------
     // 1. SKU validation
     if (!params.sku || typeof params.sku !== "string" || !params.sku.trim()) {
-      throw new InvalidSkuError("SKU must be a non-empty string.");
+      throw new InvalidSkuError("Enter a SKU.");
     }
     const normSku = params.sku.trim().toUpperCase();
 
@@ -397,7 +408,7 @@ export async function executeInventoryMovement(
     // 3. Quantity validation
     if (!Number.isInteger(params.quantity) || params.quantity <= 0) {
       throw new InvalidMovementQuantityError(
-        `Movement quantity must be a strictly positive integer. Received: ${params.quantity}`
+        "Enter a whole-number movement quantity greater than 0."
       );
     }
 
@@ -406,13 +417,13 @@ export async function executeInventoryMovement(
     if (params.serializedUnitIds) {
       if (!Array.isArray(params.serializedUnitIds)) {
         throw new LedgerError(
-          "serializedUnitIds must be an array of strings.",
+          "Choose valid items for this inventory movement.",
           400,
           "INVALID_SERIALIZED_UNIT_IDS"
         );
       }
       normSerializedIds = params.serializedUnitIds.map((id) =>
-        typeof id === "string" ? id.trim() : ""
+        typeof id === "string" ? id.trim().toLowerCase() : ""
       );
 
       if (normSerializedIds.some((id) => !id)) {
@@ -469,6 +480,17 @@ export async function executeInventoryMovement(
     const normDestLoc = hasDestination ? rawDestLoc!.toLowerCase() : null;
     const normDestState = rawDestState ? (rawDestState.toUpperCase() as InventoryState) : null;
 
+    if (
+      hasSource &&
+      !hasDestination &&
+      normDestState !== "SHIPPED" &&
+      normDestState !== "SCRAPPED"
+    ) {
+      throw new MissingLocationOrStateError(
+        "A source-only movement must end in SHIPPED or SCRAPPED; other destination states require a destination location."
+      );
+    }
+
     // 6. Source and Destination Equality Check
     // Rejects if source and destination resolve to the identical balance row (same location AND same state).
     // Note: Intra-location state changes (same location, different states) have different canonical keys and are permitted.
@@ -488,6 +510,14 @@ export async function executeInventoryMovement(
     // --------------------------------------------------------------------------
     // B. IDEMPOTENCY PRE-CHECK
     // --------------------------------------------------------------------------
+    // Serialize retries by idempotency key before checking or mutating balances.
+    // Hash collisions only cause unrelated keys to wait; they cannot merge movements.
+    if (typeof (tx as any).execute === "function") {
+      await (tx as any).execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${normIdempotencyKey}))`
+      );
+    }
+
     const existing = await tx
       .select()
       .from(inventoryMovements)
@@ -627,7 +657,7 @@ export async function executeInventoryMovement(
         const foundSet = new Set(units.map((u) => u.id));
         const missing = sortedIds.filter((id) => !foundSet.has(id));
         throw new SerializedUnitNotFoundError(
-          `Serialized units not found: ${missing.join(", ")}`
+          "We couldn't find one or more selected items. Refresh the page and try again."
         );
       }
 
@@ -709,7 +739,7 @@ export async function executeInventoryMovement(
       .returning();
 
     if (!createdMovement) {
-      throw new LedgerError("Failed to persist inventory movement record", 500);
+      throw new LedgerError("We couldn't record this inventory movement. Please try again.", 500);
     }
 
     // Link serialized units in junction table

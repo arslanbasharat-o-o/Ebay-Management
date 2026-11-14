@@ -1,0 +1,129 @@
+/**
+ * Registers an uploaded carrier label for its shipment.
+ * POST /api/shipping/[id]/label
+ */
+
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
+import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { db } from "@/lib/db";
+import { attachments, outboundShipments } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { verifyUploadedObject, ALLOWED_LABEL_MIME_TYPES } from "@/lib/storage/s3";
+import { canPerformShipmentAction } from "@/lib/shipping/states";
+import { z } from "zod";
+
+const shipmentIdSchema = z.string().uuid();
+const registerLabelSchema = z.object({
+  fileName: z.string().min(1).max(255),
+  fileKey: z.string().min(1),
+  mimeType: z.enum(ALLOWED_LABEL_MIME_TYPES),
+  fileSizeBytes: z.number().int().positive(),
+});
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    if (!shipmentIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "This shipment link does not look right. Check the link and try again." }, { status: 400 });
+    }
+
+    const cookieStore = await cookies();
+    const sessionToken = await getSessionTokenFromCookies(cookieStore);
+    if (!sessionToken) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+
+    const session = await validateAndTouchSession(sessionToken);
+    if (!session) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+    assertPermission(session, PERMISSIONS.SHIPPING_PACK);
+
+    const shipment = await db.query.outboundShipments.findFirst({
+      where: eq(outboundShipments.id, id),
+      columns: { id: true, ebayAccountId: true, status: true },
+    });
+    if (!shipment) return NextResponse.json({ error: "We couldn't find this shipment. Refresh the page and try again." }, { status: 404 });
+    if (!canPerformShipmentAction(shipment.status, "UPLOAD_LABEL")) {
+      return NextResponse.json({ error: "This shipment is no longer being packed, so you can't add a label." }, { status: 409 });
+    }
+    if (session.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+      if (!shipment.ebayAccountId || !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
+        throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
+      }
+    }
+
+    const parsed = registerLabelSchema.safeParse(await req.json().catch(() => undefined));
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Check the form and try again.", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+    const data = parsed.data;
+    const validUpload = await verifyUploadedObject({
+      bucketType: "labels",
+      category: "CARRIER_LABEL",
+      entityType: "SHIPMENT_ORDER",
+      entityId: shipment.id,
+      fileName: data.fileName,
+      uploaderId: session.userId,
+      fileKey: data.fileKey,
+      mimeType: data.mimeType,
+      fileSizeBytes: data.fileSizeBytes,
+    });
+    if (!validUpload) {
+      return NextResponse.json(
+        { error: "Choose a carrier label uploaded for this shipment." },
+        { status: 400 }
+      );
+    }
+
+    const existing = await db.query.attachments.findFirst({
+      where: and(
+        eq(attachments.entityType, "SHIPMENT_ORDER"),
+        eq(attachments.entityId, shipment.id),
+        eq(attachments.fileKey, data.fileKey),
+        eq(attachments.category, "CARRIER_LABEL")
+      ),
+    });
+    const attachment = existing ?? (await db
+      .insert(attachments)
+      .values({
+        entityType: "SHIPMENT_ORDER",
+        entityId: shipment.id,
+        fileName: data.fileName,
+        fileKey: data.fileKey,
+        mimeType: data.mimeType,
+        fileSizeBytes: data.fileSizeBytes,
+        category: "CARRIER_LABEL",
+        uploadedBy: session.userId,
+      })
+      .returning())[0];
+
+    if (!attachment) {
+      return NextResponse.json({ error: "We couldn't save the carrier label. Please try again." }, { status: 500 });
+    }
+
+    await db
+      .update(outboundShipments)
+      .set({ shippingLabelAttachmentId: attachment.id, updatedAt: new Date() })
+      .where(eq(outboundShipments.id, shipment.id));
+
+    return NextResponse.json({
+      success: true,
+      data: { attachmentId: attachment.id, attachment },
+    }, { status: existing ? 200 : 201 });
+  } catch (error: any) {
+    console.error("[POST /api/shipping/[id]/label] Error:", error);
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    return NextResponse.json(
+      { error: error.message || "We couldn't save the carrier label. Please try again." },
+      { status: error.statusCode || 500 }
+    );
+  }
+}

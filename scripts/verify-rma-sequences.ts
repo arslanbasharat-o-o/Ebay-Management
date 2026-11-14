@@ -1,27 +1,38 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
 import { Client } from "pg";
-import { db, pool } from "../src/lib/db";
-import {
-  getNextRmaNumber,
-  getNextRmaNumberWithSelectForUpdate,
-  getCurrentRmaSequence,
-  parseRmaNumber,
-  isValidRmaNumber,
-  formatRmaNumber,
-  InvalidYearError,
-  InvalidSequenceError,
-  InvalidRmaFormatError,
-} from "../src/lib/db/sequences";
+import { getRequiredEnv } from "../src/lib/config/env";
 
 async function main() {
+  const testEnvPath = path.resolve(process.cwd(), ".env.test");
+  if (existsSync(testEnvPath)) {
+    process.loadEnvFile(testEnvPath);
+  }
+
+  const testDatabaseUrl = getRequiredEnv("TEST_DATABASE_URL");
+  process.env.DATABASE_URL = testDatabaseUrl;
+  const [{ db, pool }, sequenceModule] = await Promise.all([
+    import("../src/lib/db"),
+    import("../src/lib/db/sequences"),
+  ]);
+  const {
+    getNextRmaNumber,
+    getNextRmaNumberWithSelectForUpdate,
+    getCurrentRmaSequence,
+    parseRmaNumber,
+    isValidRmaNumber,
+    formatRmaNumber,
+    InvalidYearError,
+    InvalidSequenceError,
+    InvalidRmaFormatError,
+  } = sequenceModule;
+
   console.log("================================================================================");
   console.log("CHALLENGER M2-FIX-1: EMPIRICAL ADVERSARIAL STRESS TEST SUITE");
   console.log("================================================================================");
 
-  const client = new Client({
-    connectionString:
-      process.env.DATABASE_URL ||
-      "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db",
-  });
+  const client = new Client({ connectionString: testDatabaseUrl });
   await client.connect();
 
   const TEST_YEARS = [2080, 2081, 2082, 2083, 2084, 2085, 2086];

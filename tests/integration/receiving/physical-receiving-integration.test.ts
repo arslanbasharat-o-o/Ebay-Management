@@ -85,10 +85,10 @@ describe("F24-F25: Physical Receiving & Quarantine Dock PostgreSQL Integration T
 
       // Seed line items: Line 1 (Non-serialized, qty 5), Line 2 (Serialized, qty 1)
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
         VALUES 
-          ('${testLine1Id}', '${testRmaId}', 1, '${skuNonSerialized}', 'Galaxy S23 Battery', 'BATTERY', 'Galaxy S23', false, 5, 0),
-          ('${testLine2Id}', '${testRmaId}', 2, '${skuSerialized}', 'iPhone 14 Pro Screen', 'LCD_ASSEMBLY', 'iPhone 14 Pro', true, 1, 0)
+          ('${testLine1Id}', '${testRmaId}', 1, '${skuNonSerialized}', 'Galaxy S23 Battery', false, 5, 0),
+          ('${testLine2Id}', '${testRmaId}', 2, '${skuSerialized}', 'iPhone 14 Pro Screen', true, 1, 0)
         ON CONFLICT (id) DO NOTHING;
       `);
     } catch (err) {
@@ -141,7 +141,6 @@ describe("F24-F25: Physical Receiving & Quarantine Dock PostgreSQL Integration T
     if (!isDbConnected) return;
 
     // Operator receives partial shipment: 3 out of 5 batteries (SHORT), and 1 serialized screen (EXACT)
-    // Valid 15-digit Luhn IMEI for testing: 356938035643803
     const result = await confirmPhysicalReceiving({
       rmaId: testRmaId,
       actor: {
@@ -171,7 +170,6 @@ describe("F24-F25: Physical Receiving & Quarantine Dock PostgreSQL Integration T
           serializedUnits: [
             {
               serialNumber: "SCR-2026-X01",
-              imei1: "354890098765437", // Luhn valid
             },
           ],
         },
@@ -231,7 +229,6 @@ describe("F24-F25: Physical Receiving & Quarantine Dock PostgreSQL Integration T
     expect(serUnit).toBeDefined();
     expect(serUnit!.currentState).toBe("QUARANTINE");
     expect(serUnit!.serialNumber).toBe("SCR-2026-X01");
-    expect(serUnit!.imei1).toBe("354890098765437");
 
     // 6. Verify Status History entry
     const history = await db

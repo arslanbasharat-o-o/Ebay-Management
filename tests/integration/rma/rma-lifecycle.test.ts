@@ -91,15 +91,13 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
           {
             sku: "IP13-BATT",
             title: "iPhone 13 Replacement Battery",
-            category: "BATTERY",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 5,
           },
           {
             sku: "S23-CHGPORT",
             title: "Galaxy S23 USB-C Charging Port Board",
-            category: "CHARGING_PORT",
-            deviceModel: "Samsung Galaxy S23",
+            itemId: "test-item-001",
             expectedQuantity: 2,
           },
         ],
@@ -137,8 +135,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
           {
             sku: "TEST-SKU",
             title: "Test Item",
-            category: "SMALL_PARTS",
-            deviceModel: "Generic",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],
@@ -159,8 +156,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
             {
               sku: "TEST-SKU",
               title: "Test Item",
-              category: "SMALL_PARTS",
-              deviceModel: "Generic",
+              itemId: "test-item-001",
               expectedQuantity: 1,
             },
           ],
@@ -186,8 +182,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
           {
             sku: "TEST-FLEX",
             title: "Flex Cable",
-            category: "FLEX_CABLE",
-            deviceModel: "iPad Air 4",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],

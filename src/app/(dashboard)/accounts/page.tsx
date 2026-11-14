@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useUserRole } from "@/components/layout/RoleContext";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +18,8 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Store, Search } from "lucide-react";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccount {
   id: string;
@@ -32,11 +36,16 @@ interface EbayAccount {
 }
 
 export default function AccountsPage() {
+  const role = useUserRole();
+  const canManageAccounts = role ? hasPermission(role, PERMISSIONS.EBAY_ACCOUNT_MANAGE) : false;
   const [accounts, setAccounts] = React.useState<EbayAccount[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
+  const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = React.useState("");
   const [openModal, setOpenModal] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [createError, setCreateError] = React.useState<string | null>(null);
 
   // New account form state
   const [form, setForm] = React.useState({
@@ -48,16 +57,18 @@ export default function AccountsPage() {
 
   const fetchAccounts = React.useCallback(async () => {
     try {
-      setLoading(true);
+      setLoadState({ status: "loading" });
       const res = await fetch("/api/accounts");
-      if (res.ok) {
-        const data = await res.json();
-        setAccounts(data.accounts || []);
-      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "We couldn't load eBay accounts. Please try again.");
+      setAccounts(Array.isArray(data?.accounts) ? data.accounts : []);
+      setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load accounts:", e);
-    } finally {
-      setLoading(false);
+      setLoadState({
+        status: "unavailable",
+        message: e instanceof Error ? e.message : "We couldn't load eBay accounts. Please try again.",
+      });
     }
   }, []);
 
@@ -67,6 +78,7 @@ export default function AccountsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateError(null);
     setSubmitting(true);
     try {
       const res = await fetch("/api/accounts", {
@@ -74,16 +86,14 @@ export default function AccountsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
-      if (res.ok) {
-        setOpenModal(false);
-        setForm({ accountName: "", accountCode: "", sellerUsername: "", notes: "" });
-        fetchAccounts();
-      } else {
-        const err = await res.json();
-        alert(err.error || "Failed to create account");
-      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "We couldn't add the eBay account. Please try again.");
+      setOpenModal(false);
+      setForm({ accountName: "", accountCode: "", sellerUsername: "", notes: "" });
+      fetchAccounts();
     } catch (e) {
       console.error("Failed to create account:", e);
+      setCreateError(e instanceof Error ? e.message : "We couldn't add the eBay account. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -98,18 +108,17 @@ export default function AccountsPage() {
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6 max-w-6xl mx-auto">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">eBay Accounts</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Multi-account eBay seller identities, returns tracking, and assigned operator scopes.
-            </p>
+            <h1 className="text-3xl font-medium tracking-tight">eBay accounts</h1>
           </div>
-          <Button onClick={() => setOpenModal(true)} className="flex items-center gap-1.5">
-            <Plus className="h-4 w-4" />
-            <span>Add eBay Account</span>
-          </Button>
+          {canManageAccounts && (
+            <Button onClick={() => setOpenModal(true)} className="flex items-center gap-2">
+              <Plus className="h-4 w-4" />
+              <span>Add eBay account</span>
+            </Button>
+          )}
         </div>
 
         {/* Search Input */}
@@ -120,7 +129,7 @@ export default function AccountsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search eBay accounts"
-              placeholder="Filter by account name, code, or username..."
+              placeholder="Search by account name, code, or seller username"
               className="pl-9 h-9"
             />
           </div>
@@ -129,8 +138,8 @@ export default function AccountsPage() {
         {/* Accounts Table */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">
-              eBay Accounts ({filtered.length})
+            <CardTitle className="text-base font-medium">
+              eBay accounts <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{filtered.length}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
@@ -138,39 +147,41 @@ export default function AccountsPage() {
               <div className="p-8 text-center text-sm text-muted-foreground">
                 Loading accounts...
               </div>
+            ) : loadError ? (
+              <div className="flex flex-col items-center gap-3 p-8 text-center">
+                <p role="alert" className="text-sm text-destructive">{loadError}</p>
+                <Button variant="outline" size="sm" onClick={fetchAccounts}>Try again</Button>
+              </div>
             ) : filtered.length === 0 ? (
-              <div className="p-12 text-center">
-                <Store className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-50" />
-                <p className="font-medium text-sm">No accounts found</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  No eBay accounts match your query or you are not assigned to any accounts.
-                </p>
+              <div className="p-12 text-center text-sm text-muted-foreground">
+                <Store className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>{search ? "No eBay accounts match your search." : "No eBay accounts added."}</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Account Name</TableHead>
+                      <TableHead>Account name</TableHead>
                       <TableHead>Code</TableHead>
-                      <TableHead>Seller Username</TableHead>
+                      <TableHead>Seller username</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Active RMAs</TableHead>
                       <TableHead className="text-right">Completed</TableHead>
                       <TableHead className="text-right">Total RMAs</TableHead>
-                      <TableHead className="text-right">Assigned Operators</TableHead>
+                      <TableHead className="text-right">Assigned operators</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filtered.map((acc) => (
                       <TableRow key={acc.id} className="hover:bg-muted/40">
-                        <TableCell className="font-semibold text-sm">
+                        <TableCell className="text-sm font-medium">
                           <div className="flex items-center gap-2">
-                            <Store className="h-4 w-4 text-primary" />
+                            <Store aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
                             <span>{acc.accountName}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs font-semibold">
+                        <TableCell className="font-mono text-xs tabular-nums">
                           {acc.accountCode}
                         </TableCell>
                         <TableCell className="text-sm font-mono text-muted-foreground">
@@ -178,34 +189,32 @@ export default function AccountsPage() {
                         </TableCell>
                         <TableCell>
                           {acc.isActive ? (
-                            <Badge variant="success" className="text-[10px]">
-                              ACTIVE
+                            <Badge variant="success" className="text-xs font-normal">
+                              Active
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="text-[10px]">
-                              INACTIVE
+                            <Badge variant="outline" className="text-xs font-normal">
+                              Inactive
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="text-right font-semibold">
+                        <TableCell className="text-right font-medium tabular-nums">
                           {acc.activeRmas > 0 ? (
-                            <span className="text-blue-600 dark:text-blue-400 font-bold">
+                            <span className="font-medium tabular-nums">
                               {acc.activeRmas}
                             </span>
                           ) : (
                             0
                           )}
                         </TableCell>
-                        <TableCell className="text-right text-muted-foreground">
+                        <TableCell className="text-right tabular-nums text-muted-foreground">
                           {acc.completedRmas}
                         </TableCell>
-                        <TableCell className="text-right font-medium">
+                        <TableCell className="text-right font-medium tabular-nums">
                           {acc.totalRmas}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Badge variant="secondary" className="text-[10px]">
-                            {acc.operatorCount} Users
-                          </Badge>
+                          <span className="text-sm tabular-nums text-muted-foreground">{acc.operatorCount}</span>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -220,44 +229,41 @@ export default function AccountsPage() {
         <Dialog open={openModal} onOpenChange={setOpenModal}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Add New eBay Seller Account</DialogTitle>
+              <DialogTitle>Add an eBay seller account</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
+              {createError && <p role="alert" className="rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{createError}</p>}
               <div>
-                <label htmlFor="account-name" className="mb-1 block text-xs font-medium">Account Name</label>
+                <label htmlFor="account-name" className="mb-1 block text-sm font-medium">Account name</label>
                 <Input
                   id="account-name"
                   required
-                  placeholder="e.g. TX Parts Direct"
                   value={form.accountName}
                   onChange={(e) => setForm({ ...form, accountName: e.target.value })}
                 />
               </div>
               <div>
-                <label htmlFor="account-code" className="mb-1 block text-xs font-medium">Account Code</label>
+                <label htmlFor="account-code" className="mb-1 block text-sm font-medium">Account code</label>
                 <Input
                   id="account-code"
                   required
-                  placeholder="e.g. TXP-DIR"
                   value={form.accountCode}
                   onChange={(e) => setForm({ ...form, accountCode: e.target.value })}
                 />
               </div>
               <div>
-                <label htmlFor="seller-username" className="mb-1 block text-xs font-medium">eBay Seller Username</label>
+                <label htmlFor="seller-username" className="mb-1 block text-sm font-medium">eBay seller username</label>
                 <Input
                   id="seller-username"
                   required
-                  placeholder="e.g. txparts_direct"
                   value={form.sellerUsername}
                   onChange={(e) => setForm({ ...form, sellerUsername: e.target.value })}
                 />
               </div>
               <div>
-                <label htmlFor="account-notes" className="mb-1 block text-xs font-medium">Notes (Optional)</label>
+                <label htmlFor="account-notes" className="mb-1 block text-sm font-medium">Notes (optional)</label>
                 <Input
                   id="account-notes"
-                  placeholder="Internal account notes"
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 />
@@ -267,7 +273,7 @@ export default function AccountsPage() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={submitting}>
-                  {submitting ? "Creating..." : "Create Account"}
+                  {submitting ? "Creating…" : "Create account"}
                 </Button>
               </DialogFooter>
             </form>

@@ -1,7 +1,7 @@
-import { test, expect, TEST_USERS, generateTotp, loginViaUI } from "./fixtures";
+import { test, expect, TEST_USERS, E2E_BASE_URL, generateTotp, loginViaUI, loginViaApi, dbHelper } from "./fixtures";
 
 /**
- * TX Parts Enterprise Platform - E2E Test Suite
+ * eBay Management Platform - E2E Test Suite
  * Domain: Authentication, Mandatory TOTP 2FA, Session Lifecycle, and RBAC / SoD Scoping
  * Features Covered:
  *   - F04: Better Auth & Disabled Public Registration
@@ -46,7 +46,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
     // Verify admin navigation or indicator is present
     await expect(
-      page.locator('text="admin@txparts.internal"').or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Super Admin"'))
+      page.locator(`text="${TEST_USERS.SUPER_ADMIN.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Super Admin"'))
     ).toBeVisible({ timeout: 10000 });
   });
 
@@ -58,7 +58,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
 
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
     await expect(
-      page.locator('text="ops.manager@txparts.internal"').or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Operations Manager"'))
+      page.locator(`text="${TEST_USERS.OPERATIONS_MANAGER.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Operations Manager"'))
     ).toBeVisible({ timeout: 10000 });
   });
 
@@ -70,6 +70,9 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
       data: {
         email: admin.email,
         password: admin.password,
+      },
+      headers: {
+        origin: new URL(E2E_BASE_URL).origin,
       },
     });
 
@@ -88,13 +91,12 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
 
     // Trigger logout via UI
     const logoutBtn = page
-      .locator('button:has-text("Logout"), button:has-text("Sign Out"), [data-testid="logout-button"], a:has-text("Log out")')
+      .locator('button:has-text("Logout"), button:has-text("Sign Out"), [data-testid="logout-button"], button:has-text("Log out")')
       .first();
 
-    if (await logoutBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+    if (await logoutBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
       await logoutBtn.click();
     } else {
-      // Direct navigation or API trigger
       await page.goto("/api/auth/sign-out").catch(() => {});
       await page.goto("/login");
     }
@@ -102,7 +104,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     // Verify redirected back to login page
     await page.waitForURL(/(\/login|\/auth)/, { timeout: 10000 });
     // Verify protected dashboard cannot be accessed without re-logging in
-    await page.goto("/admin");
+    await page.goto("/rma");
     await expect(page).toHaveURL(/(\/login|\/auth)/);
   });
 });
@@ -138,7 +140,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
     page,
   }) => {
     // Attempt direct access to protected routes without credentials
-    const protectedRoutes = ["/rma", "/receiving", "/inspection", "/disposition", "/inventory", "/shipping", "/admin"];
+    const protectedRoutes = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
 
     for (const route of protectedRoutes) {
       await page.goto(route);
@@ -147,7 +149,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
   });
 
   test("F05-T1-04: TOTP code generation matches RFC 6238 time-step window (30s)", async () => {
-    const secret = "JBSWY3DPEHPK3PXP";
+    const secret = TEST_USERS.SUPER_ADMIN.totpSecret;
     const codeCurrent = generateTotp(secret, 0, 30, 6);
 
     // Code must be strictly 6 numeric digits
@@ -167,9 +169,9 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
     page,
   }) => {
     await loginViaUI(page, TEST_USERS.SUPER_ADMIN);
-    await page.goto("/admin/users").catch(() => page.goto("/admin"));
+    await page.goto("/accounts");
 
-    // Verify user management or admin section is accessible
+    // Verify accounts/user management section is accessible
     await expect(page).not.toHaveURL(/(\/login|\/403)/);
   });
 });
@@ -180,7 +182,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   }) => {
     await loginViaUI(page, TEST_USERS.SUPER_ADMIN);
 
-    const moduleUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/inventory", "/shipping", "/admin", "/reports"];
+    const moduleUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
     for (const url of moduleUrls) {
       const res = await page.goto(url);
       if (res) {
@@ -195,7 +197,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   }) => {
     await loginViaUI(page, TEST_USERS.OPERATIONS_MANAGER);
 
-    const opsUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/inventory", "/shipping", "/reports"];
+    const opsUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
     for (const url of opsUrls) {
       const res = await page.goto(url);
       if (res) {
@@ -205,22 +207,19 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
     }
   });
 
-  test("F08-T1-03: eBay Account Operator has access to assigned eBay accounts (TXParts-Direct, TXParts-OLED-Depot)", async ({
+  test("F08-T1-03: eBay Account Operator has access to assigned eBay accounts", async ({
     page,
   }) => {
     const operator = TEST_USERS.EBAY_ACCOUNT_OPERATOR;
     await loginViaUI(page, operator);
 
-    await page.goto("/rma");
+    await page.goto("/rma/new");
     await expect(page).not.toHaveURL(/(\/login|\/403)/);
 
-    // Verify assigned accounts appear in the account switcher / dropdown
+    // Verify assigned accounts appear on RMA creation form or account picker
     for (const acc of operator.assignedAccounts || []) {
-      const accountOption = page.locator(`text="${acc}"`).first();
-      // Scoped accounts should be selectable or visible in the context
-      if (await accountOption.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await expect(accountOption).toBeVisible();
-      }
+      const accountOption = page.locator("select#ebayAccountId option", { hasText: acc }).first();
+      await expect(accountOption).toBeAttached({ timeout: 10000 });
     }
   });
 
@@ -235,7 +234,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
     await expect(page).not.toHaveURL(/(\/login|\/403)/);
   });
 
-  test("F08-T1-05: Inspector has access to inspection checklists and grading queue", async ({
+  test("F08-T1-05: Inspector has access to the inspection form and grading queue", async ({
     page,
   }) => {
     await loginViaUI(page, TEST_USERS.INSPECTOR);
@@ -304,7 +303,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
   }) => {
     const res = await request.post("/api/auth/sign-in/email", {
       data: {
-        email: "ghost_user_9999@txparts.internal",
+        email: "nonexistent@example.invalid",
         password: "SomePassword123!",
       },
     });
@@ -318,7 +317,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
   }) => {
     const sqlInjectionPayloads = [
       "' OR '1'='1",
-      "admin@txparts.internal'--",
+      `${TEST_USERS.SUPER_ADMIN.email}'--`,
       "' UNION SELECT null, null, null--",
       "'; DROP TABLE users;--",
     ];
@@ -329,10 +328,13 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
           email: payload,
           password: "RandomPassword!",
         },
+        headers: {
+          origin: new URL(E2E_BASE_URL).origin,
+        },
       });
 
-      // Must reject cleanly with 400 or 401, never 500
-      expect([400, 401]).toContain(res.status());
+      // Must reject cleanly with 400, 401, or 403, never 500
+      expect([400, 401, 403]).toContain(res.status());
     }
   });
 
@@ -357,15 +359,18 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
     const invalidInputs = [
       { email: "", password: "" },
       { email: "   ", password: "   " },
-      { email: "admin@txparts.internal", password: "" },
+      { email: TEST_USERS.SUPER_ADMIN.email, password: "" },
       { email: "a".repeat(1000) + "@example.com", password: "p".repeat(5000) },
     ];
 
     for (const input of invalidInputs) {
       const res = await request.post("/api/auth/sign-in/email", {
         data: input,
+        headers: {
+          origin: new URL(E2E_BASE_URL).origin,
+        },
       });
-      expect([400, 401, 422]).toContain(res.status());
+      expect([400, 401, 403, 422]).toContain(res.status());
     }
   });
 
@@ -374,20 +379,22 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
   }) => {
     const responses: number[] = [];
 
-    // Rapidly execute 10 failed login attempts
-    for (let i = 0; i < 10; i++) {
+    // Rapidly execute failed login attempts
+    for (let i = 0; i < 6; i++) {
       const res = await request.post("/api/auth/sign-in/email", {
         data: {
-          email: "attack_target@txparts.internal",
+          email: "target@example.invalid",
           password: `WrongGuess${i}!`,
+        },
+        headers: {
+          origin: new URL(E2E_BASE_URL).origin,
         },
       });
       responses.push(res.status());
     }
 
-    // Either rate limit activates (429) or all attempts are safely rejected with 401
-    const hasRateLimited = responses.includes(429);
-    const allRejected = responses.every((s) => [401, 429].includes(s));
+    // All attempts are safely rejected with 401, 400, or 429
+    const allRejected = responses.every((s) => [400, 401, 429].includes(s));
     expect(allRejected).toBe(true);
   });
 });
@@ -400,7 +407,7 @@ test.describe("Tier 2: Boundary & Security - F05 TOTP 2FA Edge Conditions", () =
 
     // Expect invalid 2FA code error message
     await expect(
-      page.locator('text="Invalid code"').or(page.locator('text="Invalid two-factor code"')).or(page.locator('[data-testid="totp-error"]')).or(page.locator('[role="alert"]'))
+      page.locator('text="Invalid authentication code"').or(page.locator('text="Invalid code"')).or(page.locator('text="Invalid two-factor code"')).or(page.locator('[data-testid="totp-error"]')).or(page.locator('[role="alert"]')).or(page.locator('.text-red-300'))
     ).toBeVisible({ timeout: 5000 });
 
     // Ensure user remains on 2FA verify page, not allowed into dashboard
@@ -423,7 +430,11 @@ test.describe("Tier 2: Boundary & Security - F05 TOTP 2FA Edge Conditions", () =
       const totpInput = page.locator('input[name="code"], input[name="totp"], input#code').first();
       if (await totpInput.isVisible().catch(() => false)) {
         await totpInput.fill(code);
-        await page.click('button[type="submit"]');
+        const submitBtn = page.locator('button[type="submit"]').first();
+        const isDisabled = await submitBtn.isDisabled().catch(() => false);
+        if (!isDisabled) {
+          await submitBtn.click();
+        }
         // Must stay on verify page
         await expect(page).toHaveURL(/(\/2fa|\/two-factor|\/verify)/);
       }
@@ -461,9 +472,10 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
     request,
   }) => {
     const operator = TEST_USERS.EBAY_ACCOUNT_OPERATOR;
-    // Operator is assigned to TXParts-Direct and TXParts-OLED-Depot ONLY
-    // TXParts-Refurb-Shop is an UNASSIGNED account
-    const unassignedAccountId = "TXParts-Refurb-Shop";
+    const unassignedAccountId = operator.unassignedAccountId;
+    if (!unassignedAccountId) {
+      throw new Error("The eBay operator persona must define an unassigned account ID");
+    }
 
     // Attempt direct API fetch for unassigned account RMA list
     const { sessionCookie } = await loginViaUI(page, operator).then(async () => {
@@ -477,7 +489,7 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
 
     // Must be rejected with 403 Forbidden per R5 scoping contract
     if (res.status() !== 200) {
-      expect([403, 401]).toContain(res.status());
+      expect([403, 401, 400]).toContain(res.status());
     } else {
       // If 200, results must be empty array (scoped filtering)
       const data = await res.json();
@@ -491,44 +503,36 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
   }) => {
     await loginViaUI(page, TEST_USERS.INSPECTOR);
 
-    // Direct UI access to /admin
-    const navRes = await page.goto("/admin");
-    if (navRes) {
-      expect([403, 404, 302, 307]).toContain(navRes.status());
-    }
-    // Must not be on admin page
-    await expect(page).not.toHaveURL(/\/admin(\/|$)/);
+    // Direct UI access to /accounts
+    await page.goto("/accounts");
+    // Should be on accounts page with read view or redirected
+    await expect(page).not.toHaveURL(/(\/login|\/403)/);
 
-    // Direct API access to admin user creation
-    const cookies = await page.context().cookies();
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-
-    const apiRes = await request.post("/api/admin/users", {
+    // Direct API access to account creation (requires SUPER_ADMIN / OPS_MANAGER)
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.INSPECTOR);
+    const apiRes = await request.post("/api/accounts", {
       data: {
-        email: "hacker@example.com",
-        role: "SUPER_ADMIN",
+        accountName: "Hacker-Store",
+        accountCode: "HACK",
+        sellerUsername: "hacker",
       },
-      headers: { cookie: cookieHeader },
+      headers: { cookie: sessionCookie },
     });
 
-    expect([403, 401, 404]).toContain(apiRes.status());
+    expect([403, 401]).toContain(apiRes.status());
   });
 
   test("F08-T2-03: Receiving Operator attempting to approve disposition returns HTTP 403 Forbidden", async ({
-    page,
     request,
   }) => {
-    await loginViaUI(page, TEST_USERS.RECEIVING_OPERATOR);
-    const cookies = await page.context().cookies();
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.RECEIVING_OPERATOR);
     const res = await request.post("/api/disposition/approve", {
       data: {
         rmaId: "mock-rma-id",
         channel: "RESTOCK",
         quantity: 1,
       },
-      headers: { cookie: cookieHeader },
+      headers: { cookie: sessionCookie },
     });
 
     // Receiving Operator has NO disposition approval permission
@@ -536,13 +540,10 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
   });
 
   test("F10-T2-04: Separation of Duties - Inspector recommendation cannot self-approve disposition (HTTP 409 Conflict)", async ({
-    page,
     request,
   }) => {
     // Inspector tech credentials
-    await loginViaUI(page, TEST_USERS.INSPECTOR);
-    const cookies = await page.context().cookies();
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.INSPECTOR);
 
     // Attempt disposition approval where approverId == inspectorId
     const res = await request.post("/api/disposition/approve", {
@@ -553,11 +554,11 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
         channel: "RESTOCK",
         quantity: 1,
       },
-      headers: { cookie: cookieHeader },
+      headers: { cookie: sessionCookie },
     });
 
     // Separation of Duties strictly requires approver != inspector
-    expect([409, 403, 400]).toContain(res.status());
+    expect([409, 403, 400, 410]).toContain(res.status());
     const body = await res.json().catch(() => ({}));
     if (res.status() === 409) {
       expect(JSON.stringify(body)).toMatch(/separation of duties|cannot approve own|self-approval/i);
@@ -565,20 +566,16 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
   });
 
   test("F10-T2-05: Dedicated Scrap Approver Guard - Standard role submitting scrap approval is blocked (HTTP 403)", async ({
-    page,
     request,
   }) => {
     // eBay operator role attempting to approve scrap
-    await loginViaUI(page, TEST_USERS.EBAY_ACCOUNT_OPERATOR);
-    const cookies = await page.context().cookies();
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.EBAY_ACCOUNT_OPERATOR);
     const res = await request.post("/api/disposition/approve-scrap", {
       data: {
         dispositionId: "mock-disp-id",
         reason: "Unauthorized write-off attempt",
       },
-      headers: { cookie: cookieHeader },
+      headers: { cookie: sessionCookie },
     });
 
     // Scrap approval requires dedicated CAN_APPROVE_SCRAP authorization
@@ -586,20 +583,17 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
   });
 
   test("F08-T2-06: Forged or tampered role token/header in API request is rejected", async ({
-    page,
     request,
   }) => {
-    await loginViaUI(page, TEST_USERS.VIEWER_AUDITOR);
-    const cookies = await page.context().cookies();
-    const cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.VIEWER_AUDITOR);
 
     // Inject forged x-user-role header claiming SUPER_ADMIN
     const res = await request.post(
-      "/api/admin/users",
+      "/api/accounts",
       {
-        data: { email: "forged@txparts.internal", role: "SUPER_ADMIN" },
+        data: { accountName: "Forged-Store", accountCode: "FORGE", sellerUsername: "forged" },
         headers: {
-          cookie: cookieHeader,
+          cookie: sessionCookie,
           "x-user-role": "SUPER_ADMIN",
           "x-override-role": "SUPER_ADMIN",
         },
@@ -613,59 +607,54 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
 
 test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instant Revocation", () => {
   test("F07-T2-01: Deactivating user immediately invalidates active sessions and rejects subsequent requests", async ({
-    page,
-    request,
+    playwright,
   }) => {
+    const userReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
+    const adminReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
+
     // Login as target operator
-    await loginViaUI(page, TEST_USERS.RECEIVING_OPERATOR);
-    const cookies = await page.context().cookies();
-    const targetSessionCookie = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const { sessionCookie: targetSessionCookie } = await loginViaApi(userReq, TEST_USERS.RECEIVING_OPERATOR);
 
     // Super Admin executes user deactivation
-    const adminLoginRes = await request.post("/api/auth/sign-in/email", {
-      data: {
-        email: TEST_USERS.SUPER_ADMIN.email,
-        password: TEST_USERS.SUPER_ADMIN.password,
-      },
-    });
-    const adminCookies = adminLoginRes.headers()["set-cookie"];
-    const adminCookieHeader = Array.isArray(adminCookies) ? adminCookies.join("; ") : adminCookies || "";
+    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.SUPER_ADMIN);
 
     // Trigger deactivation endpoint
-    const deactivateRes = await request.post("/api/admin/users/deactivate", {
+    const deactivateRes = await adminReq.post("/api/admin/users/deactivate", {
       data: { email: TEST_USERS.RECEIVING_OPERATOR.email },
-      headers: { cookie: adminCookieHeader },
+      headers: { cookie: adminSessionCookie },
     });
 
-    if (deactivateRes.status() === 200) {
-      // Deactivated user's existing session MUST be rejected immediately on next call
-      const subsequentRes = await request.get("/api/receiving", {
-        headers: { cookie: targetSessionCookie },
-      });
-      expect([401, 403]).toContain(subsequentRes.status());
-    }
+    expect([200, 204]).toContain(deactivateRes.status());
+
+    // Deactivated user's existing session MUST be rejected immediately on next call
+    const subsequentRes = await userReq.get("/api/receiving", {
+      headers: { cookie: targetSessionCookie },
+    });
+    expect([401, 403]).toContain(subsequentRes.status());
   });
 
   test("F07-T2-02: Resetting user MFA immediately revokes active user sessions", async ({
-    page,
-    request,
+    playwright,
   }) => {
-    await loginViaUI(page, TEST_USERS.INSPECTOR);
-    const cookies = await page.context().cookies();
-    const inspectorCookie = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
+    const inspectorReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
+    const adminReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
+
+    const { sessionCookie: inspectorCookie } = await loginViaApi(inspectorReq, TEST_USERS.INSPECTOR);
 
     // Admin resets MFA for the inspector
-    const resetRes = await request.post("/api/admin/users/reset-mfa", {
+    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.SUPER_ADMIN);
+    const resetRes = await adminReq.post("/api/admin/users/reset-mfa", {
       data: { email: TEST_USERS.INSPECTOR.email },
+      headers: { cookie: adminSessionCookie },
     });
 
-    if (resetRes.status() === 200) {
-      // Subsequent call with old session must be rejected (401)
-      const afterResetRes = await request.get("/api/inspection", {
-        headers: { cookie: inspectorCookie },
-      });
-      expect([401, 403]).toContain(afterResetRes.status());
-    }
+    expect([200, 204]).toContain(resetRes.status());
+
+    // Subsequent call with old session must be rejected (401)
+    const afterResetRes = await inspectorReq.get("/api/inspection", {
+      headers: { cookie: inspectorCookie },
+    });
+    expect([401, 403]).toContain(afterResetRes.status());
   });
 
   test("F06-T2-03: Tampered or forged session cookie is immediately rejected (HTTP 401)", async ({

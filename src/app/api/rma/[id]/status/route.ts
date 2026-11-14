@@ -3,9 +3,9 @@
  * POST /api/rma/[id]/status
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -38,6 +38,7 @@ const transitionSchema = z.object({
   reason: z.string().min(1).max(255),
   notes: z.string().optional().nullable(),
 });
+const rmaIdSchema = z.string().uuid();
 
 export async function POST(
   req: NextRequest,
@@ -45,18 +46,24 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
+    if (!rmaIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "This return link doesn't look right. Check the link and try again." }, { status: 400 });
+    }
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      (typeof getSessionTokenFromCookies === "function"
+        ? await getSessionTokenFromCookies(cookieStore)
+        : undefined) ||
+      cookieStore.get?.("txparts_session")?.value ||
+      cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_TRANSITION);
@@ -66,28 +73,65 @@ export async function POST(
     });
 
     if (!rma) {
-      return NextResponse.json({ error: "RMA not found" }, { status: 404 });
+      return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
     }
 
     assertAccountAccess(session, rma.ebayAccountId);
 
-    const body = await req.json();
+    const body = await req.json().catch(() => undefined);
     const parseResult = transitionSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parseResult.error.flatten() },
+        { error: "Check the form and try again.", details: parseResult.error.flatten() },
         { status: 400 }
       );
     }
 
     const { toStatus, reason, notes } = parseResult.data;
 
-    // Special Guard: Direct manual transition to RECEIVED requires physical intake confirmation!
+    // Receiving and inspection workflow states are advanced only by their
+    // dedicated operations, so a generic status request cannot bypass them.
     if (toStatus === "RECEIVED") {
       return NextResponse.json(
         {
-          error: "Direct status transition to RECEIVED is prohibited. Physical receipt must be confirmed via /api/receiving.",
+          error: "Confirm physical receipt from the receiving screen.",
           code: "PHYSICAL_RECEIPT_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+    if (toStatus === "INSPECTION_IN_PROGRESS") {
+      return NextResponse.json(
+        {
+          error: "Close receiving before starting the inspection.",
+          code: "RECEIVING_CLOSURE_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+    if (toStatus === "AWAITING_DISPOSITION_APPROVAL") {
+      return NextResponse.json(
+        {
+          error: "Complete an inspection before moving this return to disposition approval.",
+          code: "INSPECTION_SUBMISSION_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+    if (toStatus === "APPROVED_FOR_PROCESSING") {
+      return NextResponse.json(
+        {
+          error: "Approve the disposition proposal before moving this return to processing.",
+          code: "DISPOSITION_APPROVAL_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+    if (toStatus === "PROCESSING") {
+      return NextResponse.json(
+        {
+          error: "Approve and complete the disposition before moving this return to processing.",
+          code: "INVENTORY_EXECUTION_REQUIRED",
         },
         { status: 400 }
       );
@@ -134,7 +178,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to transition status" },
+      { error: error.message || "We couldn't update this return's status. Please try again." },
       { status: error.statusCode || 500 }
     );
   }

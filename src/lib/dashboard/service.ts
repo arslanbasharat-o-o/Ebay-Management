@@ -7,14 +7,20 @@ import {
   dispositionApprovals,
   dispositionItems,
   outboundShipments,
+  outboundShipmentItems,
+  shipmentPicks,
   physicalReceivingSessions,
   physicalReceivingItems,
-  inspectionSessions,
+  inventoryMovements,
   ebayAccounts,
+  rmaStatusHistory,
 } from "@/lib/db/schema";
-import { eq, and, or, inArray, notInArray, sql, count, desc, gte } from "drizzle-orm";
+import { eq, and, or, inArray, notInArray, sql, count, desc, gte, exists, notExists, like } from "drizzle-orm";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES } from "@/lib/rbac/roles";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
+import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
 
 export interface ManagementDashboardMetrics {
   totalActiveRmas: number;
@@ -48,7 +54,6 @@ export interface WorkQueuesData {
   };
   inspector?: {
     readyForInspection: any[];
-    highValueUnits: any[];
   };
   inventoryController?: {
     approvedRestock: any[];
@@ -62,11 +67,87 @@ export interface WorkQueuesData {
   };
 }
 
+function isGlobalLocationRole(role: UserSessionContext["role"]): boolean {
+  return role === ROLES.SUPER_ADMIN ||
+    role === ROLES.OPERATIONS_MANAGER ||
+    role === ROLES.INVENTORY_CONTROLLER;
+}
+
+function isQueueSupervisor(role: UserSessionContext["role"]): boolean {
+  return role === ROLES.SUPER_ADMIN ||
+    role === ROLES.OPERATIONS_MANAGER ||
+    role === ROLES.VIEWER_AUDITOR;
+}
+
+function canViewRoleQueue(
+  user: UserSessionContext,
+  queueRole: UserSessionContext["role"],
+  permission: (typeof PERMISSIONS)[keyof typeof PERMISSIONS]
+): boolean {
+  return hasPermission(user.role, permission) &&
+    (user.role === queueRole || isQueueSupervisor(user.role));
+}
+
+function getShipmentAccountFilter(user: UserSessionContext) {
+  if (user.role !== ROLES.EBAY_ACCOUNT_OPERATOR) return undefined;
+  const assigned = user.assignedAccountIds || [];
+  return assigned.length > 0
+    ? inArray(outboundShipments.ebayAccountId, assigned)
+    : sql`1 = 0`;
+}
+
+function getInventoryLocationFilter(user: UserSessionContext) {
+  if (isGlobalLocationRole(user.role)) {
+    return undefined;
+  }
+  if (isLocationScopedOperationalRole(user.role) && user.assignedLocationIds.length === 0) {
+    return sql`1 = 0`;
+  }
+  if (user.assignedLocationIds.length === 0) return undefined;
+  return inArray(inventoryBalances.locationId, user.assignedLocationIds);
+}
+
+function getShipmentLocationConditions(user: UserSessionContext) {
+  if (user.role !== ROLES.SHIPPING_OPERATOR) return [];
+  const assigned = user.assignedLocationIds;
+  if (assigned.length === 0) return [sql`1 = 0`];
+
+  const reservationRows = db
+    .select({ id: inventoryMovements.id })
+    .from(inventoryMovements)
+    .where(and(
+      eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+      eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+      eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+    ));
+  const outOfScopeReservationRows = db
+    .select({ id: inventoryMovements.id })
+    .from(inventoryMovements)
+    .where(and(
+      eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+      eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+      eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION"),
+      notInArray(inventoryMovements.sourceLocationId, assigned)
+    ));
+  const outOfScopePicks = db
+    .select({ id: shipmentPicks.id })
+    .from(shipmentPicks)
+    .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
+    .where(and(
+      eq(outboundShipmentItems.shipmentId, outboundShipments.id),
+      notInArray(shipmentPicks.locationId, assigned)
+    ));
+
+  return [exists(reservationRows), notExists(outOfScopeReservationRows), notExists(outOfScopePicks)];
+}
+
 export async function getManagementDashboardMetrics(
   user: UserSessionContext
 ): Promise<ManagementDashboardMetrics> {
   const isOperator = user.role === ROLES.EBAY_ACCOUNT_OPERATOR;
   const assigned = user.assignedAccountIds || [];
+  const accountShipmentFilter = getShipmentAccountFilter(user);
+  const inventoryLocationFilter = getInventoryLocationFilter(user);
 
   let rmaAccountFilter = undefined;
   if (isOperator) {
@@ -94,7 +175,7 @@ export async function getManagementDashboardMetrics(
       units: sql<number>`coalesce(sum(${inventoryBalances.quantityOnHand}), 0)::int`,
     })
     .from(inventoryBalances)
-    .where(eq(inventoryBalances.state, "QUARANTINE"));
+    .where(and(eq(inventoryBalances.state, "QUARANTINE"), inventoryLocationFilter));
 
   // Pending dispositions
   const [pendingDisp] = await db
@@ -113,7 +194,7 @@ export async function getManagementDashboardMetrics(
       units: sql<number>`coalesce(sum(${inventoryBalances.quantityOnHand}), 0)::int`,
     })
     .from(inventoryBalances)
-    .where(eq(inventoryBalances.state, "AVAILABLE"));
+    .where(and(eq(inventoryBalances.state, "AVAILABLE"), inventoryLocationFilter));
 
   // Start of today UTC
   const startOfToday = new Date();
@@ -126,7 +207,8 @@ export async function getManagementDashboardMetrics(
     .where(
       and(
         eq(outboundShipments.status, "DISPATCHED"),
-        gte(outboundShipments.dispatchedAt, startOfToday)
+        gte(outboundShipments.dispatchedAt, startOfToday),
+        accountShipmentFilter
       )
     );
 
@@ -155,13 +237,21 @@ export async function getManagementDashboardMetrics(
     .limit(10);
 
   // Disposition channel distribution
-  const dispositionSplits = await db
+  const dispositionSplitsQuery = db
     .select({
       channel: dispositionItems.dispositionChannel,
       totalUnits: sql<number>`coalesce(sum(${dispositionItems.quantity}), 0)::int`,
     })
-    .from(dispositionItems)
-    .groupBy(dispositionItems.dispositionChannel);
+    .from(dispositionItems);
+  const dispositionSplits = isOperator
+    ? assigned.length === 0
+      ? []
+      : await dispositionSplitsQuery
+          .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+          .innerJoin(rmaRecords, eq(dispositionApprovals.rmaId, rmaRecords.id))
+          .where(inArray(rmaRecords.ebayAccountId, assigned))
+          .groupBy(dispositionItems.dispositionChannel)
+    : await dispositionSplitsQuery.groupBy(dispositionItems.dispositionChannel);
 
   // Recent active RMAs
   const recentActiveRmas = await db
@@ -187,18 +277,24 @@ export async function getManagementDashboardMetrics(
   return {
     totalActiveRmas: Number(activeRmaCount?.count ?? 0),
     quarantineUnits: Number(quarantineSum?.units ?? 0),
-    pendingDispositions: Number(pendingDisp?.count ?? 0),
+    pendingDispositions: hasPermission(user.role, PERMISSIONS.DISPOSITION_VIEW)
+      ? Number(pendingDisp?.count ?? 0)
+      : 0,
     availableStockUnits: Number(availableSum?.units ?? 0),
-    dispatchedToday: Number(dispatchedCount?.count ?? 0),
+    dispatchedToday: hasPermission(user.role, PERMISSIONS.SHIPPING_VIEW)
+      ? Number(dispatchedCount?.count ?? 0)
+      : 0,
     intakeToday: Number(intakeCount?.count ?? 0),
     accountDistribution: accountDistribution.map((a) => ({
       accountName: a.accountName,
       count: Number(a.count),
     })),
-    dispositionSplits: dispositionSplits.map((d) => ({
-      channel: d.channel,
-      totalUnits: Number(d.totalUnits),
-    })),
+    dispositionSplits: hasPermission(user.role, PERMISSIONS.DISPOSITION_VIEW)
+      ? dispositionSplits.map((d) => ({
+          channel: d.channel,
+          totalUnits: Number(d.totalUnits),
+        }))
+      : [],
     recentActiveRmas,
   };
 }
@@ -206,6 +302,7 @@ export async function getManagementDashboardMetrics(
 export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQueuesData> {
   const isOperator = user.role === ROLES.EBAY_ACCOUNT_OPERATOR;
   const assigned = user.assignedAccountIds || [];
+  const accountShipmentFilter = getShipmentAccountFilter(user);
 
   let rmaFilter = undefined;
   if (isOperator) {
@@ -216,7 +313,11 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
     }
   }
 
-  // 1. eBay Operator Queues
+  const queues: WorkQueuesData = {};
+
+  // RMA queues are visible to roles that can view RMAs. eBay operators stay
+  // restricted to their assigned accounts by rmaFilter.
+  if (canViewRoleQueue(user, ROLES.EBAY_ACCOUNT_OPERATOR, PERMISSIONS.RMA_VIEW)) {
   const [draftRmas, inTransitRmas, completedRmas] = await Promise.all([
     db
       .select({
@@ -267,7 +368,23 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       .limit(10),
   ]);
 
+  queues.ebayOperator = { draftRmas, inTransitRmas, completedRmas };
+  }
+
   // 2. Receiving Operator Queues
+  if (canViewRoleQueue(user, ROLES.RECEIVING_OPERATOR, PERMISSIONS.RECEIVING_VIEW)) {
+  const receivingLocationFilter = user.assignedLocationIds.length > 0
+    ? undefined
+    : sql`1 = 0`;
+  const assignedReceivingSessions = user.assignedLocationIds.length > 0
+    ? exists(db
+        .select({ id: physicalReceivingSessions.id })
+        .from(physicalReceivingSessions)
+        .where(and(
+          eq(physicalReceivingSessions.rmaId, rmaRecords.id),
+          inArray(physicalReceivingSessions.receivingLocationId, user.assignedLocationIds)
+        )))
+    : sql`1 = 0`;
   const [expectedInbound, unprocessedDock, discrepantPackages] = await Promise.all([
     db
       .select({
@@ -281,7 +398,10 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       .from(rmaRecords)
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
       .where(
-        inArray(rmaRecords.status, ["IN_TRANSIT", "DELIVERED_AWAITING_PHYSICAL_RECEIPT"])
+        and(
+          inArray(rmaRecords.status, [...PHYSICAL_RECEIPT_SOURCE_STATUSES]),
+          receivingLocationFilter
+        )
       )
       .limit(10),
     db
@@ -295,7 +415,7 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       })
       .from(rmaRecords)
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
-      .where(eq(rmaRecords.status, "RECEIVED"))
+      .where(and(eq(rmaRecords.status, "RECEIVED"), assignedReceivingSessions))
       .limit(10),
     db
       .select({
@@ -310,14 +430,25 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       })
       .from(physicalReceivingItems)
       .innerJoin(rmaLineItems, eq(physicalReceivingItems.rmaLineItemId, rmaLineItems.id))
-      .where(notInArray(physicalReceivingItems.discrepancyType, ["NONE"]))
+      .innerJoin(physicalReceivingSessions, eq(physicalReceivingItems.receivingSessionId, physicalReceivingSessions.id))
+      .where(and(
+        notInArray(physicalReceivingItems.discrepancyType, ["NONE"]),
+        user.assignedLocationIds.length > 0 && !isGlobalLocationRole(user.role)
+          ? inArray(physicalReceivingSessions.receivingLocationId, user.assignedLocationIds)
+          : isLocationScopedOperationalRole(user.role)
+            ? sql`1 = 0`
+            : undefined
+      ))
       .orderBy(desc(physicalReceivingItems.createdAt))
       .limit(10),
   ]);
 
+  queues.receiving = { expectedInbound, unprocessedDock, discrepantPackages };
+  }
+
   // 3. Inspector Queues
-  const [readyForInspection, highValueUnits] = await Promise.all([
-    db
+  if (canViewRoleQueue(user, ROLES.INSPECTOR, PERMISSIONS.INSPECTION_VIEW)) {
+    const readyForInspection = await db
       .select({
         id: rmaRecords.id,
         rmaNumber: rmaRecords.rmaNumber,
@@ -327,28 +458,32 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       })
       .from(rmaRecords)
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
-      .where(inArray(rmaRecords.status, ["RECEIVED", "INSPECTION_IN_PROGRESS"]))
+      .where(and(
+        eq(rmaRecords.status, "INSPECTION_IN_PROGRESS"),
+        exists(
+          db
+            .select({ id: rmaStatusHistory.id })
+            .from(rmaStatusHistory)
+            .where(and(
+              eq(rmaStatusHistory.rmaId, rmaRecords.id),
+              eq(rmaStatusHistory.oldStatus, "RECEIVED"),
+              eq(rmaStatusHistory.newStatus, "INSPECTION_IN_PROGRESS"),
+              or(
+                sql`${rmaStatusHistory.metadata}->>'receivingClosed' = 'true'`,
+                like(rmaStatusHistory.reason, "Receiving closed:%")
+              )
+            ))
+        ),
+        user.assignedLocationIds.length === 0 ? sql`1 = 0` : undefined
+      ))
       .orderBy(desc(rmaRecords.createdAt))
-      .limit(10),
-    db
-      .select({
-        id: rmaLineItems.id,
-        rmaId: rmaLineItems.rmaId,
-        sku: rmaLineItems.sku,
-        title: rmaLineItems.title,
-        category: rmaLineItems.category,
-        expectedQuantity: rmaLineItems.expectedQuantity,
-        rmaNumber: rmaRecords.rmaNumber,
-      })
-      .from(rmaLineItems)
-      .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
-      .where(
-        inArray(rmaLineItems.category, ["COMPLETE_DEVICE", "LCD_ASSEMBLY"])
-      )
-      .limit(10),
-  ]);
+      .limit(10);
+
+    queues.inspector = { readyForInspection };
+  }
 
   // 4. Inventory Controller Queues
+  if (canViewRoleQueue(user, ROLES.INVENTORY_CONTROLLER, PERMISSIONS.INVENTORY_VIEW)) {
   const [approvedRestock, relistReserved, scrapPending] = await Promise.all([
     db
       .select({
@@ -359,12 +494,15 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
         createdAt: dispositionItems.createdAt,
       })
       .from(dispositionItems)
-      .where(
-        and(
+      .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+      .where(and(
           eq(dispositionItems.dispositionChannel, "RESTOCK"),
-          eq(dispositionItems.isExecuted, false)
-        )
-      )
+          eq(dispositionItems.isExecuted, false),
+          eq(dispositionApprovals.status, "APPROVED"),
+          user.assignedLocationIds.length > 0 && !isGlobalLocationRole(user.role)
+            ? inArray(dispositionItems.targetLocationId, user.assignedLocationIds)
+            : undefined
+        ))
       .limit(10),
     db
       .select({
@@ -374,7 +512,15 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
         currentState: serializedUnits.currentState,
       })
       .from(serializedUnits)
-      .where(eq(serializedUnits.currentState, "RESERVED_FOR_LISTING"))
+      .innerJoin(rmaLineItems, eq(serializedUnits.rmaLineItemId, rmaLineItems.id))
+      .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
+      .where(and(
+        eq(serializedUnits.currentState, "RESERVED_FOR_LISTING"),
+        rmaFilter,
+        user.assignedLocationIds.length > 0 && !isGlobalLocationRole(user.role)
+          ? inArray(serializedUnits.currentLocationId, user.assignedLocationIds)
+          : undefined
+      ))
       .limit(10),
     db
       .select({
@@ -385,11 +531,24 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
         createdAt: dispositionItems.createdAt,
       })
       .from(dispositionItems)
-      .where(eq(dispositionItems.dispositionChannel, "SCRAP"))
+      .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+      .where(and(
+        eq(dispositionItems.dispositionChannel, "SCRAP"),
+        eq(dispositionApprovals.status, "APPROVED"),
+        eq(dispositionItems.isExecuted, true),
+        user.assignedLocationIds.length > 0 && !isGlobalLocationRole(user.role)
+          ? inArray(dispositionItems.targetLocationId, user.assignedLocationIds)
+          : undefined
+      ))
       .limit(10),
   ]);
 
+  queues.inventoryController = { approvedRestock, relistReserved, scrapPending };
+  }
+
   // 5. Shipping Operator Queues
+  if (canViewRoleQueue(user, ROLES.SHIPPING_OPERATOR, PERMISSIONS.SHIPPING_VIEW)) {
+  const shipmentLocationConditions = getShipmentLocationConditions(user);
   const [openShipments, activePicks, readyForDispatch] = await Promise.all([
     db
       .select({
@@ -401,7 +560,7 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
         createdAt: outboundShipments.createdAt,
       })
       .from(outboundShipments)
-      .where(inArray(outboundShipments.status, ["PENDING", "DRAFT"]))
+      .where(and(inArray(outboundShipments.status, ["PENDING", "DRAFT"]), accountShipmentFilter, ...shipmentLocationConditions))
       .orderBy(desc(outboundShipments.createdAt))
       .limit(10),
     db
@@ -412,7 +571,7 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
         status: outboundShipments.status,
       })
       .from(outboundShipments)
-      .where(inArray(outboundShipments.status, ["PICKING", "PARTIALLY_PICKED"]))
+      .where(and(inArray(outboundShipments.status, ["PICKING", "PARTIALLY_PICKED"]), accountShipmentFilter, ...shipmentLocationConditions))
       .limit(10),
     db
       .select({
@@ -424,34 +583,12 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
         status: outboundShipments.status,
       })
       .from(outboundShipments)
-      .where(eq(outboundShipments.status, "PACKED"))
+      .where(and(eq(outboundShipments.status, "PACKED"), accountShipmentFilter, ...shipmentLocationConditions))
       .limit(10),
   ]);
 
-  return {
-    ebayOperator: {
-      draftRmas,
-      inTransitRmas,
-      completedRmas,
-    },
-    receiving: {
-      expectedInbound,
-      unprocessedDock,
-      discrepantPackages,
-    },
-    inspector: {
-      readyForInspection,
-      highValueUnits,
-    },
-    inventoryController: {
-      approvedRestock,
-      relistReserved,
-      scrapPending,
-    },
-    shippingOperator: {
-      openShipments,
-      activePicks,
-      readyForDispatch,
-    },
-  };
+  queues.shippingOperator = { openShipments, activePicks, readyForDispatch };
+  }
+
+  return queues;
 }

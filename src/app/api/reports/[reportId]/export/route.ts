@@ -1,16 +1,10 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
-import {
-  runReport,
-  exportReportToCsv,
-  exportReportToXlsx,
-} from "@/lib/reports/builder";
-import type { UserSessionContext } from "@/lib/rbac/permissions";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { runReport, exportReportToCsv, exportReportToXlsx, ReportValidationError, ReportNotFoundError } from "@/lib/reports/builder";
+import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
-import type { Role } from "@/lib/rbac/roles";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
   const testUserId = req.headers.get("x-user-id");
@@ -32,15 +26,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test runner
     }
@@ -66,7 +58,7 @@ export async function GET(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     // Server-Side RBAC Guard: Blocking unauthorized data exfiltration
@@ -76,6 +68,9 @@ export async function GET(
     const { searchParams } = new URL(req.url);
 
     const format = (searchParams.get("format") || "csv").toLowerCase();
+    if (format !== "csv" && format !== "xlsx") {
+      return NextResponse.json({ error: "Choose CSV or Excel as the export format." }, { status: 400 });
+    }
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     const accountId = searchParams.get("accountId");
@@ -100,14 +95,14 @@ export async function GET(
         format,
         reportId,
         rowCount: data.length,
-        filters: { startDate, endDate, accountId },
+        filters: { startDate, endDate, accountId, accountIds },
       },
-      requestIp: req.headers.get("x-forwarded-for") || "127.0.0.1",
-      userAgent: req.headers.get("user-agent") || "txparts-export-client",
+      requestIp: req.headers.get("x-forwarded-for") ?? "unknown",
+      userAgent: req.headers.get("user-agent") ?? "unknown",
     });
 
     const dateStr = new Date().toISOString().split("T")[0];
-    const filename = `${reportId}-${dateStr}.${format === "xlsx" ? "xlsx" : "csv"}`;
+    const filename = `${definition.id}-${dateStr}.${format}`;
 
     if (format === "xlsx") {
       const xlsxBuffer = exportReportToXlsx(definition.title, definition.columns, data);
@@ -136,8 +131,14 @@ export async function GET(
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
+    if (error instanceof ReportValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    if (error instanceof ReportNotFoundError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
     return NextResponse.json(
-      { error: error.message || "Failed to export report" },
+      { error: error.message || "We couldn't export this report. Please try again." },
       { status: 500 }
     );
   }

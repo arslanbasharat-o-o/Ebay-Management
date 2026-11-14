@@ -3,9 +3,9 @@
  * GET /api/inspection/[id]: Retrieves RMA inspection details or inspection session by ID
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
@@ -23,16 +23,15 @@ export async function GET(
     const { id } = await params;
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.INSPECTION_VIEW);
@@ -106,7 +105,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to retrieve inspection session" },
+      { error: error.message || "We couldn't load this inspection. Please try again." },
       { status: 500 }
     );
   }

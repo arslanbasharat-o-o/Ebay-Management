@@ -17,15 +17,15 @@ export interface StatusHistoryItem {
 
 export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
   if (!history || history.length === 0) {
-    return <div className="text-sm text-muted-foreground p-4">No status history recorded yet.</div>;
+    return <div className="text-sm text-muted-foreground p-4">No updates have been recorded yet.</div>;
   }
 
   return (
-    <div className="relative pl-6 border-l-2 border-muted space-y-6">
+    <div className="relative pl-6 border-l border-border space-y-6">
       {history.map((item) => (
         <div key={item.id} className="relative group">
           {/* Timeline node icon */}
-          <div className="absolute -left-[31px] top-1 h-4 w-4 rounded-full border-2 border-primary bg-background" />
+          <div className="absolute -left-[29px] top-1 h-3 w-3 rounded-full border-2 border-primary bg-background" />
 
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2 flex-wrap">
@@ -36,19 +36,19 @@ export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
                 </>
               )}
               <RmaStatusBadge status={item.newStatus} />
-              <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
-                <Clock className="h-3 w-3" />
+              <span className="text-xs tabular-nums text-muted-foreground flex items-center gap-1 ml-auto">
+                <Clock className="h-3.5 w-3.5" />
                 {format(new Date(item.createdAt), "MMM d, yyyy HH:mm:ss")}
               </span>
             </div>
 
             <div className="text-sm font-medium mt-1">{item.reason}</div>
 
-            {item.notes && <div className="text-xs text-muted-foreground italic">{item.notes}</div>}
+            {item.notes && <div className="text-sm text-muted-foreground">{item.notes}</div>}
 
             <div className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-              <User className="h-3 w-3" />
-              <span>{item.actor?.name || "System Operator"}</span>
+              <User className="h-3.5 w-3.5" />
+              <span>{item.actor?.name || "System"}</span>
             </div>
           </div>
         </div>

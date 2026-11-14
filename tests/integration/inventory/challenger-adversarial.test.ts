@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
+import { getTestEnv } from "../../support/env";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
   executeInventoryMovement,
@@ -11,9 +12,6 @@ import {
 import {
   sanitizeBarcodeInput,
   parseWedgeBuffer,
-  calculateLuhnCheckDigit,
-  validateLuhnChecksum,
-  isValidImei,
   classifyBarcode,
   attachWedgeScannerListener,
 } from "@/lib/scanner/barcode";
@@ -26,9 +24,7 @@ import {
   serializedUnits,
 } from "@/lib/db/schema";
 
-const CONNECTION_STRING =
-  process.env.DATABASE_URL ||
-  "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db";
+const CONNECTION_STRING = getTestEnv("TEST_DATABASE_URL");
 
 describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & Barcode Scanner", () => {
   let client: Client;
@@ -287,8 +283,8 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
 
     // Seed serialized unit in QUARANTINE at Loc A
     await client.query(`
-      INSERT INTO serialized_units (id, sku, serial_number, imei_1, current_location_id, current_state)
-      VALUES ('${unitId}', '${serializedSku}', 'SN-STRESS-001', '863412041234561', '${locAId}', 'QUARANTINE');
+      INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state)
+      VALUES ('${unitId}', '${serializedSku}', 'SN-STRESS-001', '${locAId}', 'QUARANTINE');
     `);
 
     // Two competing transactions:
@@ -343,9 +339,9 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
   });
 
   // ============================================================================
-  // 5. BARCODE SCANNER TIMING & LUHN MOD-10 ADVERSARIAL STRESS
+  // 5. BARCODE SCANNER TIMING ADVERSARIAL STRESS
   // ============================================================================
-  describe("Barcode Scanner Keystroke Timing & Luhn Mod-10 Edge Cases", () => {
+  describe("Barcode Scanner Keystroke Timing", () => {
     it("distinguishes scanner speed (< 50ms) from human typing (> 50ms) and resets buffer on inter-key pause", async () => {
       let scanResult: any = null;
       const mockTarget = {
@@ -398,23 +394,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
       expect(parsed.hasControlChars).toBe(true);
     });
 
-    it("validates Luhn mod-10 edge cases: zeros, nines, boundary TACs", () => {
-      // All zeros: sum is 0, 0 % 10 === 0 -> valid
-      expect(validateLuhnChecksum("000000000000000")).toBe(true);
 
-      // All nines: sum is 135, 135 % 10 === 5 !== 0 -> invalid
-      expect(validateLuhnChecksum("999999999999999")).toBe(false);
-
-      // TAC + SNR check digit calculation
-      const imei14 = "86341204123456";
-      const checkDigit = calculateLuhnCheckDigit(imei14);
-      expect(checkDigit).toBe(1);
-      expect(validateLuhnChecksum(imei14 + checkDigit)).toBe(true);
-      expect(isValidImei(imei14 + checkDigit)).toBe(true);
-
-      // Mutated check digit
-      expect(validateLuhnChecksum(imei14 + "2")).toBe(false);
-      expect(isValidImei(imei14 + "2")).toBe(false);
-    });
   });
 });

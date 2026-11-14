@@ -7,7 +7,7 @@
  * 2. Two-Tier Double-Dispatch Idempotency Under High Concurrency (F37)
  * 3. Strict Partial Pick Blocking Invariant (F35)
  * 4. Shipment Cancellation Stock Release & Dispatched Protection (F38)
- * 5. Barcode Wedge Sanitization, Serial Segregation & Luhn IMEI Invariants (F34)
+ * 5. Barcode Wedge Sanitization & Serial Number Tracking (F34)
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -24,7 +24,6 @@ import {
   SerializedScanRequiredError,
   ShipmentNotPackedError,
   CannotCancelDispatchedShipmentError,
-  InvalidPickBarcodeError,
   DuplicatePickError,
   PickQuantityExceededError,
   ShippingError,
@@ -64,11 +63,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
   // Serialized Unit IDs & Barcodes
   const unitValidId = `a0000006-0000-0000-0000-000000000001`;
   const unitValidSerial = `SN-ADV-${RUN_ID}-01`.toUpperCase();
-  const unitValidImei = `359339079999016`; // Valid Luhn: sum=70, % 10 === 0
 
   const unitQuarantineId = `a0000006-0000-0000-0000-000000000002`;
   const unitQuarantineSerial = `SN-ADV-${RUN_ID}-02`.toUpperCase();
-  const unitQuarantineImei = `359339079999024`; // Valid Luhn: sum=70, % 10 === 0
 
   // Personas
   const shippingOp: UserSessionContext = {
@@ -129,12 +126,12 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
 
       // 5. Seed Serialized Units: one AVAILABLE, one QUARANTINE
       await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, imei_1, current_location_id, current_state, condition_grade, functional_status)
+        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
         VALUES 
-          ('${unitValidId}', '${skuStressSer}', '${unitValidSerial}', '${unitValidImei}', '${locStorageId}', 'AVAILABLE', 'GRADE_A', 'PASS'),
-          ('${unitQuarantineId}', '${skuStressSer}', '${unitQuarantineSerial}', '${unitQuarantineImei}', '${locStorageId}', 'QUARANTINE', 'GRADE_C', 'FAIL')
+          ('${unitValidId}', '${skuStressSer}', '${unitValidSerial}', '${locStorageId}', 'AVAILABLE', 'GRADE_A', 'PASS'),
+          ('${unitQuarantineId}', '${skuStressSer}', '${unitQuarantineSerial}', '${locStorageId}', 'QUARANTINE', 'GRADE_C', 'FAIL')
         ON CONFLICT (id) 
-        DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, imei_1 = EXCLUDED.imei_1, current_state = EXCLUDED.current_state;
+        DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = EXCLUDED.current_state;
       `);
     } catch (e) {
       console.warn("PostgreSQL connection error during adversarial test setup:", e);
@@ -973,9 +970,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
   });
 
   // ==============================================================================
-  // 5. BARCODE WEDGE SANITIZATION & SERIAL/IMEI SEGREGATION INVARIANTS (F34)
+  // 5. BARCODE WEDGE SANITIZATION & SERIAL NUMBER TRACKING (F34)
   // ==============================================================================
-  describe("5. Barcode Wedge Sanitization & Serial/IMEI Segregation Invariants (F34)", () => {
+  describe("5. Barcode Wedge Sanitization & Serial Number Tracking (F34)", () => {
     it("prohibits picking serialized items via generic SKU scan (SerializedScanRequiredError)", async () => {
       if (!isDbConnected) return;
 
@@ -993,7 +990,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
         userContext: opsManager,
       });
 
-      // Scanning SKU instead of Serial/IMEI throws SerializedScanRequiredError
+      // Scanning SKU instead of a serial number throws SerializedScanRequiredError
       await expect(
         verifyPickItem({
           shipmentId: order.id,
@@ -1020,34 +1017,6 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       expect(pickRes.status).toBe(422);
     });
 
-    it("rejects 15-digit barcodes that fail Luhn mod-10 check digit verification", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Luhn Corrupt ${RUN_ID}`,
-        shippingAddress: {
-          street1: "700 Luhn St",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuStressSer, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // 15 digits with corrupted checksum
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: "359339079999017", // Corrupted check digit (sum=71)
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(InvalidPickBarcodeError);
-    });
-
     it("rejects picking a unit that is in QUARANTINE state", async () => {
       if (!isDbConnected) return;
 
@@ -1069,7 +1038,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       await expect(
         verifyPickItem({
           shipmentId: order.id,
-          scannedBarcode: unitQuarantineImei,
+          scannedBarcode: unitQuarantineSerial,
           actorId: shippingOp.userId,
           userContext: shippingOp,
         })
@@ -1094,7 +1063,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       });
 
       // Barcode with USB wedge STX (\x02), ETX (\x03), CR (\r), LF (\n)
-      const dirtyBarcode = `\x02${unitValidImei}\x03\r\n`;
+      const dirtyBarcode = `\x02${unitValidSerial}\x03\r\n`;
 
       const result = await verifyPickItem({
         shipmentId: order.id,

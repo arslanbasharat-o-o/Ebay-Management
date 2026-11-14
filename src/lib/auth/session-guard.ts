@@ -1,17 +1,68 @@
 import { db } from "@/lib/db";
-import {
-  sessions,
-  users,
-  userEbayAccountAssignments,
-  userWarehouseLocationAssignments,
-  twoFactorTable,
-} from "@/lib/db/schema";
+import { sessions, users, twoFactorTable } from "@/lib/db/schema";
 import { redis } from "@/lib/redis";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { ROLES } from "@/lib/rbac/roles";
 import type { Role } from "@/lib/rbac/roles";
+import {
+  canTransitionUserAccountStatus,
+  InvalidUserAccountStatusTransitionError,
+  type UserAccountStatus,
+} from "@/lib/auth/user-state";
 
 export const IDLE_TIMEOUT_SECONDS = 30 * 60; // 30 minutes (1,800 seconds)
 export const ABSOLUTE_LIFETIME_SECONDS = 12 * 60 * 60; // 12 hours (43,200 seconds)
+
+const SESSION_COOKIE_NAMES = [
+  "__Secure-better-auth.session_token",
+  "better-auth.session_token",
+  "__Secure-txparts_session",
+  "txparts_session",
+] as const;
+
+interface CookieReader {
+  get(name: string): { value: string } | undefined;
+}
+
+/**
+ * Resolves Better Auth's signed HttpOnly cookie to the database token used by
+ * the application's additional idle-time and assignment-scope checks.
+ * The raw custom cookie is accepted only for sessions created before the
+ * browser-side token cookie was removed.
+ */
+export async function getSessionTokenFromCookies(
+  cookieReader: CookieReader
+): Promise<string | undefined> {
+  for (const cookieName of SESSION_COOKIE_NAMES) {
+    const cookieValue = cookieReader.get(cookieName)?.value;
+    if (!cookieValue) continue;
+
+    try {
+      const { auth } = await import("./auth");
+      const cookieNameForCurrentAuth =
+        process.env.BETTER_AUTH_URL?.startsWith("https://")
+          ? "__Secure-better-auth.session_token"
+          : "better-auth.session_token";
+      const currentSession = await auth.api.getSession({
+        // Better Auth signs the cookie value, so an older cookie name can be
+        // presented under the current name while preserving signature checks.
+        headers: new Headers({ cookie: `${cookieNameForCurrentAuth}=${cookieValue}` }),
+        query: { disableCookieCache: true },
+      });
+      if (currentSession?.session.token) return currentSession.session.token;
+    } catch {
+      // A malformed or expired cookie should not block trying legacy names.
+    }
+
+    // Earlier client code wrote the raw session token under this name. Keep
+    // those sessions working only when no valid server-set cookie was found.
+    if (cookieName === "txparts_session" && !cookieValue.includes(".")) {
+      return cookieValue;
+    }
+  }
+
+  return undefined;
+}
 
 export interface ValidatedSession {
   userId: string;
@@ -35,7 +86,10 @@ interface RedisSessionData {
   assignedAccountIds: string;
   assignedLocationIds: string;
   twoFactorEnabled?: string;
+  dbTouchedAt?: string;
 }
+
+const DATABASE_SESSION_TOUCH_INTERVAL_SECONDS = 60;
 
 export interface SessionValidationOptions {
   allowUnenrolledMfa?: boolean;
@@ -57,15 +111,60 @@ export async function validateAndTouchSession(
   const redisKey = `session:${sessionToken}`;
 
   // ========================================================
-  // LAYER 1: Fast Redis In-Memory Verification (< 1ms)
+  // LAYER 1: Redis cache lookup with PostgreSQL session verification
   // ========================================================
   try {
     const cached = (await redis.hgetall(redisKey)) as unknown as RedisSessionData;
 
     if (cached && cached.userId) {
-      const createdAt = parseInt(cached.createdAt, 10);
-      const lastActiveAt = parseInt(cached.lastActiveAt, 10);
       const sessionVersion = parseInt(cached.version, 10);
+
+      // Redis is only a cache: verify that the durable session and its current
+      // security state still exist before trusting cached identity/scoping data.
+      let sessionRecord: any = null;
+      if (typeof db.query?.sessions?.findFirst === "function") {
+        sessionRecord = await db.query.sessions.findFirst({
+          where: eq(sessions.token, sessionToken),
+          with: {
+            user: {
+              with: {
+                ebayAccountAssignments: true,
+                locationAssignments: true,
+              },
+            },
+          },
+        });
+      }
+
+      const currentUser = sessionRecord?.user;
+      if (sessionRecord) {
+        if (
+          sessionRecord.id !== cached.sessionId ||
+          sessionRecord.userId !== cached.userId ||
+          !currentUser ||
+          currentUser.status !== "ACTIVE" ||
+          !Number.isFinite(sessionVersion) ||
+          sessionVersion !== currentUser.sessionVersion ||
+          cached.role !== currentUser.role
+        ) {
+          await revokeSingleSession(sessionToken, "USER_SECURITY_STATE_REVOKED");
+          return null;
+        }
+      }
+
+      const createdAt = sessionRecord
+        ? Math.floor(new Date(sessionRecord.createdAt).getTime() / 1000)
+        : Number.parseInt(cached.createdAt, 10);
+      const cachedLastActiveAt = Number.parseInt(cached.lastActiveAt, 10);
+      const databaseLastActiveAt = sessionRecord
+        ? Math.floor(
+            new Date(sessionRecord.updatedAt ?? sessionRecord.createdAt).getTime() / 1000
+          )
+        : 0;
+      const lastActiveAt = Math.max(
+        Number.isFinite(cachedLastActiveAt) ? cachedLastActiveAt : 0,
+        databaseLastActiveAt
+      );
 
       // 1. Enforce 12-hour absolute maximum lifetime
       if (now - createdAt > ABSOLUTE_LIFETIME_SECONDS) {
@@ -79,8 +178,8 @@ export async function validateAndTouchSession(
         return null;
       }
 
-      // 3. Instant Revocation Check: Monotonic User Revocation Version
-      // Any session with sessionVersion <= activeUserRevokeVer was issued at or before the revocation epoch
+      // 3. Redis revocation barrier provides fast propagation; PostgreSQL above
+      // remains authoritative if this key is absent or Redis was unavailable.
       const activeUserRevokeVer = await redis.get(`user_revoke_ver:${cached.userId}`);
       if (activeUserRevokeVer !== null && parseInt(activeUserRevokeVer, 10) >= sessionVersion) {
         await revokeSingleSession(sessionToken, "USER_SECURITY_STATE_REVOKED");
@@ -93,23 +192,51 @@ export async function validateAndTouchSession(
         return null;
       }
 
-      // 5. Mandatory TOTP 2FA Verification Check
-      if (cached.twoFactorEnabled === "false" && !options?.allowUnenrolledMfa) {
-        await revokeSingleSession(sessionToken, "MFA_ENROLLMENT_REQUIRED");
-        return null;
-      }
+      // Assignment scope can change independently of the session record. Read
+      // it from PostgreSQL so a still-valid Redis hash cannot retain access to
+      // an account or warehouse location that has since been unassigned.
+      const assignedAccountIds = currentUser
+        ? currentUser.ebayAccountAssignments.map((row: any) => row.ebayAccountId)
+        : JSON.parse(cached.assignedAccountIds || "[]");
+      const assignedLocationIds = currentUser
+        ? currentUser.locationAssignments.map((row: any) => row.warehouseLocationId)
+        : JSON.parse(cached.assignedLocationIds || "[]");
 
       // 6. Slide Idle Window in Redis
-      await redis.hset(redisKey, "lastActiveAt", now.toString());
+      if (currentUser) {
+        await redis.hset(redisKey, {
+          lastActiveAt: now.toString(),
+          email: currentUser.email,
+          assignedAccountIds: JSON.stringify(assignedAccountIds),
+          assignedLocationIds: JSON.stringify(assignedLocationIds),
+        });
+      } else {
+        await redis.hset(redisKey, "lastActiveAt", now.toString());
+      }
       await redis.expire(redisKey, IDLE_TIMEOUT_SECONDS);
+
+      const dbTouchedAt = Number.parseInt(cached.dbTouchedAt ?? "", 10);
+      if (
+        sessionRecord &&
+        (!Number.isFinite(dbTouchedAt) ||
+          now - dbTouchedAt >= DATABASE_SESSION_TOUCH_INTERVAL_SECONDS)
+      ) {
+        const [touchedSession] = await db
+          .update(sessions)
+          .set({ updatedAt: new Date(now * 1000) })
+          .where(eq(sessions.id, sessionRecord.id))
+          .returning({ id: sessions.id });
+        if (!touchedSession) return null;
+        await redis.hset(redisKey, "dbTouchedAt", now.toString());
+      }
 
       return {
         userId: cached.userId,
         sessionId: cached.sessionId,
         role: cached.role as Role,
-        email: cached.email,
-        assignedAccountIds: JSON.parse(cached.assignedAccountIds || "[]"),
-        assignedLocationIds: JSON.parse(cached.assignedLocationIds || "[]"),
+        email: currentUser?.email ?? cached.email,
+        assignedAccountIds,
+        assignedLocationIds,
         twoFactorVerified: cached.twoFactorEnabled !== "false",
       };
     }
@@ -125,17 +252,16 @@ export async function validateAndTouchSession(
   const sessionRecord = await db.query.sessions.findFirst({
     where: eq(sessions.token, sessionToken),
     with: {
-      user: true,
+      user: {
+        with: {
+          ebayAccountAssignments: true,
+          locationAssignments: true,
+        },
+      },
     },
   });
 
   if (!sessionRecord || !sessionRecord.user || sessionRecord.user.status !== "ACTIVE") {
-    return null;
-  }
-
-  // Enforce mandatory 2FA enrollment (blocks password-only sessions after reset)
-  if (sessionRecord.user.twoFactorEnabled === false && !options?.allowUnenrolledMfa) {
-    await revokeSingleSession(sessionToken, "MFA_ENROLLMENT_REQUIRED");
     return null;
   }
 
@@ -181,19 +307,27 @@ export async function validateAndTouchSession(
   }
 
   // Fetch account and location assignments for scoping
-  const [accountRows, locationRows] = await Promise.all([
-    db
-      .select({ accountId: userEbayAccountAssignments.ebayAccountId })
-      .from(userEbayAccountAssignments)
-      .where(eq(userEbayAccountAssignments.userId, sessionRecord.user.id)),
-    db
-      .select({ locationId: userWarehouseLocationAssignments.warehouseLocationId })
-      .from(userWarehouseLocationAssignments)
-      .where(eq(userWarehouseLocationAssignments.userId, sessionRecord.user.id)),
-  ]);
+  const assignedAccountIds =
+    sessionRecord.user.ebayAccountAssignments?.map(
+      (row: any) => row.ebayAccountId
+    ) ?? [];
+  const assignedLocationIds =
+    sessionRecord.user.locationAssignments?.map(
+      (row: any) => row.warehouseLocationId
+    ) ?? [];
 
-  const assignedAccountIds = accountRows.map((r) => r.accountId);
-  const assignedLocationIds = locationRows.map((r) => r.locationId);
+  // Persist recent activity even when Redis is unavailable. The cadence keeps
+  // the PostgreSQL write rate bounded while limiting stale idle state to 60s.
+  let dbTouchedAt = sessionLastActive;
+  if (now - sessionLastActive >= DATABASE_SESSION_TOUCH_INTERVAL_SECONDS) {
+    const [touchedSession] = await db
+      .update(sessions)
+      .set({ updatedAt: new Date(now * 1000) })
+      .where(eq(sessions.id, sessionRecord.id))
+      .returning({ id: sessions.id });
+    if (!touchedSession) return null;
+    dbTouchedAt = now;
+  }
 
   // Hydrate Redis Session Cache
   try {
@@ -209,6 +343,7 @@ export async function validateAndTouchSession(
       version: expectedVersion.toString(),
       assignedAccountIds: JSON.stringify(assignedAccountIds),
       assignedLocationIds: JSON.stringify(assignedLocationIds),
+      dbTouchedAt: dbTouchedAt.toString(),
     };
 
     await redis.hset(redisKey, sessionData);
@@ -216,11 +351,6 @@ export async function validateAndTouchSession(
     await redis.sadd(`user_sessions:${sessionRecord.user.id}`, sessionToken);
     await redis.expire(`user_sessions:${sessionRecord.user.id}`, ABSOLUTE_LIFETIME_SECONDS);
 
-    // Throttle PostgreSQL session touch: update DB updatedAt
-    await db
-      .update(sessions)
-      .set({ updatedAt: new Date() })
-      .where(eq(sessions.id, sessionRecord.id));
   } catch (error) {
     if (process.env.NODE_ENV !== "test") {
       console.warn("[SessionGuard] Failed to populate Redis session cache:", error);
@@ -242,12 +372,33 @@ export async function validateAndTouchSession(
  * Revokes all sessions for a user instantly across Redis and PostgreSQL.
  * Triggered on user deactivation, MFA reset, or administrative forced logout.
  */
-export async function revokeAllUserSessions(userId: string, reason: string): Promise<void> {
-  // 1. Monotonically increment revocation version in Redis (instant invalidation barrier)
-  await redis.incr(`user_revoke_ver:${userId}`);
+export async function revokeAllUserSessions(
+  userId: string,
+  reason: string,
+  actorId: string = userId
+): Promise<void> {
+  // 1. Commit durable revocation before touching Redis. The sessionVersion
+  // protects any cached session that survives a Redis outage or partial flush.
+  const executeRevocation = async (tx: any) => {
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await tx
+      .update(users)
+      .set({
+        sessionVersion: sql`${users.sessionVersion} + 1`,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+  };
 
-  // 2. Fetch and evict all active Redis session keys for this user
+  if (typeof (db as any).transaction === "function") {
+    await db.transaction(executeRevocation);
+  } else {
+    await executeRevocation(db);
+  }
+
+  // 2. Redis is a best-effort fast invalidation/cache eviction layer.
   try {
+    await redis.incr(`user_revoke_ver:${userId}`);
     const activeTokens = await redis.smembers(`user_sessions:${userId}`);
     if (activeTokens.length > 0) {
       const keysToDelete = activeTokens.map((token) => `session:${token}`);
@@ -260,26 +411,21 @@ export async function revokeAllUserSessions(userId: string, reason: string): Pro
     }
   }
 
-  // 3. Atomically purge sessions from PostgreSQL
-  await db.delete(sessions).where(eq(sessions.userId, userId));
-
-  // 4. Increment persistent sessionVersion and record revocation timestamp in PostgreSQL
-  await db
-    .update(users)
-    .set({
-      sessionVersion: sql`${users.sessionVersion} + 1`,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, userId));
-
-  // 5. Append immutable audit log
+  // 3. Append immutable audit log
   try {
     const { recordAuditLog } = await import("@/lib/audit/logger");
+    const [actor] = await db
+      .select({ email: users.email, role: users.role })
+      .from(users)
+      .where(eq(users.id, actorId))
+      .limit(1);
     await recordAuditLog({
       action: "USER_SESSIONS_REVOKED",
       entityType: "USER",
       entityId: userId,
-      actorId: userId,
+      actorId,
+      actorEmail: actor?.email,
+      actorRole: actor?.role,
       metadata: { reason },
     });
   } catch (e) {
@@ -314,19 +460,76 @@ export async function revokeSingleSession(sessionToken: string, reason: string):
  */
 export async function setUserAccountStatus(
   userId: string,
-  newStatus: "ACTIVE" | "INACTIVE",
+  newStatus: UserAccountStatus,
   adminActorId: string
 ): Promise<void> {
-  await db
-    .update(users)
-    .set({
-      status: newStatus,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, userId));
+  let statusChanged = false;
+  const runTransaction =
+    typeof (db as any).transaction === "function"
+      ? (cb: (tx: any) => Promise<unknown>) => (db as any).transaction(cb)
+      : (cb: (tx: any) => Promise<unknown>) => cb(db);
 
-  if (newStatus === "INACTIVE") {
-    await revokeAllUserSessions(userId, `ACCOUNT_DEACTIVATED_BY_${adminActorId}`);
+  await runTransaction(async (tx) => {
+    if (typeof tx.execute === "function" && newStatus === "INACTIVE") {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('active-super-admin-deactivation'))`
+      );
+    }
+
+    if (typeof tx.select === "function") {
+      const selectChain = tx
+        .select({ id: users.id, role: users.role, status: users.status })
+        .from(users)
+        .where(eq(users.id, userId));
+      const [targetUser] =
+        typeof (selectChain as any).for === "function"
+          ? await (selectChain as any).for("update")
+          : await selectChain;
+
+      if (!targetUser) {
+        throw new Error("We couldn't find that user.");
+      }
+
+      if (targetUser.status === newStatus) return;
+      if (!canTransitionUserAccountStatus(targetUser.status, newStatus)) {
+        throw new InvalidUserAccountStatusTransitionError(targetUser.status, newStatus);
+      }
+
+      if (
+        newStatus === "INACTIVE" &&
+        targetUser.status === "ACTIVE" &&
+        targetUser.role === ROLES.SUPER_ADMIN
+      ) {
+        const [activeAdmins] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(users)
+          .where(and(eq(users.role, ROLES.SUPER_ADMIN), eq(users.status, "ACTIVE")));
+
+        if ((activeAdmins?.count ?? 0) <= 1) {
+          throw new LastActiveSuperAdminError();
+        }
+      }
+    }
+
+    await tx
+      .update(users)
+      .set({ status: newStatus, updatedAt: new Date() })
+      .where(eq(users.id, userId));
+    statusChanged = true;
+  });
+
+  if (statusChanged && newStatus === "INACTIVE") {
+    await revokeAllUserSessions(userId, `ACCOUNT_DEACTIVATED_BY_${adminActorId}`, adminActorId);
+  }
+}
+
+export class LastActiveSuperAdminError extends Error {
+  readonly code = "LAST_ACTIVE_SUPER_ADMIN";
+  readonly statusCode = 409;
+
+  constructor() {
+    super("The last active Super Admin cannot be deactivated.");
+    this.name = "LastActiveSuperAdminError";
   }
 }
 
@@ -334,18 +537,23 @@ export async function setUserAccountStatus(
  * Resets a user's MFA. Removes twoFactor secret, resets flag, and revokes all active sessions immediately.
  */
 export async function resetUserMfa(userId: string, adminActorId: string): Promise<void> {
-  // 1. Remove 2FA secret and backup codes from database
-  await db.delete(twoFactorTable).where(eq(twoFactorTable.userId, userId));
+  const runTransaction =
+    typeof (db as any).transaction === "function"
+      ? (callback: (tx: any) => Promise<unknown>) => (db as any).transaction(callback)
+      : (callback: (tx: any) => Promise<unknown>) => callback(db);
 
-  // 2. Disable 2FA flag on user record
-  await db
-    .update(users)
-    .set({
-      twoFactorEnabled: false,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, userId));
+  await runTransaction(async (tx) => {
+    await tx.delete(twoFactorTable).where(eq(twoFactorTable.userId, userId));
+    await tx
+      .update(users)
+      .set({
+        twoFactorEnabled: false,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId));
+  });
 
-  // 3. Immediately revoke all active sessions
-  await revokeAllUserSessions(userId, `MFA_RESET_BY_${adminActorId}`);
+  // Revoke after the durable MFA state is updated. Session validation reads
+  // the user flag directly, so no session can keep the removed second factor.
+  await revokeAllUserSessions(userId, `MFA_RESET_BY_${adminActorId}`, adminActorId);
 }

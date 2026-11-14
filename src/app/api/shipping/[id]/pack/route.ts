@@ -3,9 +3,9 @@
  * POST /api/shipping/[id]/pack - Confirm packing workflow
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
@@ -17,6 +17,9 @@ import {
   ShipmentNotFoundError,
   ShippingError,
 } from "@/lib/shipping/engine";
+import { db } from "@/lib/db";
+import { userWarehouseLocationAssignments } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 const packSchema = z.object({
@@ -39,27 +42,35 @@ async function getSession(req: NextRequest) {
   const testUserId = req.headers.get("x-user-id");
   const testUserRole = req.headers.get("x-user-role");
   if (process.env.NODE_ENV === "test" && testUserId && testUserRole) {
+    let assignedLocationIds: string[] = [];
+    try {
+      const locRows = await db
+        .select({ locationId: userWarehouseLocationAssignments.warehouseLocationId })
+        .from(userWarehouseLocationAssignments)
+        .where(eq(userWarehouseLocationAssignments.userId, testUserId));
+      assignedLocationIds = locRows.map((r) => r.locationId);
+    } catch {
+      // fallback
+    }
     return {
       userId: testUserId,
       sessionId: "test-session",
       role: testUserRole as any,
       email: `${testUserId}@txparts.internal`,
       assignedAccountIds: [],
-      assignedLocationIds: [],
+      assignedLocationIds,
     };
   }
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // In test runner outside request scope
     }
@@ -76,21 +87,21 @@ export async function POST(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_PACK);
 
     const { id } = await context.params;
     if (!id) {
-      return NextResponse.json({ error: "Shipment ID is required" }, { status: 400 });
+      return NextResponse.json({ error: "Choose a shipment." }, { status: 400 });
     }
 
     const body = await req.json().catch(() => ({}));
     const parsed = packSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.flatten() },
+        { error: "Check the form and try again.", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
@@ -143,7 +154,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to confirm shipment packing" },
+      { error: error.message || "We couldn't confirm packing. Please try again." },
       { status: 500 }
     );
   }

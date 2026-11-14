@@ -3,7 +3,7 @@
  *
  * Covers Full Lifecycle:
  * 1. F33: Shipment Order Creation & Atomic Stock Reservation (AVAILABLE -> RESERVED_FOR_SHIPMENT)
- * 2. F34: Item-by-Item Barcode Wedge Picking with SKU & Serialized / IMEI Verification
+ * 2. F34: Item-by-Item Barcode Wedge Picking with SKU & Serial Number Verification
  * 3. F35: Partial Pick Handling (PARTIALLY_PICKED) & Strict Packing Blocking Invariant (HTTP 409)
  * 4. F36: Packing Workflow (box type, package count, weight, notes) & Advance to PACKED
  * 5. F37: Idempotent Dispatch Confirmation (RESERVED_FOR_SHIPMENT -> SHIPPED) & No Double-Deduction
@@ -77,7 +77,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
   // Serialized Unit
   const testUnitId = `a0000005-0000-0000-0000-000000000001`;
   const testSerialNum = `SN-SHP-${RUN_ID}`.toUpperCase();
-  const testImeiNum = `359339079999008`;
 
   // Personas
   const shippingOpUser: UserSessionContext = {
@@ -157,11 +156,11 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
 
       // 5. Seed Serialized Unit in AVAILABLE
       await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, imei_1, current_location_id, current_state, condition_grade, functional_status)
+        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
         VALUES 
-          ('${testUnitId}', '${testSkuSerialized}', '${testSerialNum}', '${testImeiNum}', '${locBinAId}', 'AVAILABLE', 'GRADE_A', 'PASS')
+          ('${testUnitId}', '${testSkuSerialized}', '${testSerialNum}', '${locBinAId}', 'AVAILABLE', 'GRADE_A', 'PASS')
         ON CONFLICT (id) 
-        DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, imei_1 = EXCLUDED.imei_1, current_state = 'AVAILABLE', current_location_id = '${locBinAId}';
+        DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = 'AVAILABLE', current_location_id = '${locBinAId}';
       `);
     } catch (e) {
       console.warn("PostgreSQL connection error during test setup:", e);
@@ -392,7 +391,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       expect(pickRes2.shipmentStatus).toBe("PICKING");
     });
 
-    it("verifies serialized unit by IMEI or Serial Number scan and rejects duplicates", async () => {
+    it("verifies serialized unit by Serial Number scan and rejects duplicates", async () => {
       if (!isDbConnected) return;
 
       const order = await createShipmentOrder({
@@ -416,10 +415,10 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
         actorId: opsManagerUser.userId,
       });
 
-      // Pick by IMEI
+      // Pick by serial number
       const pickRes = await verifyPickItem({
         shipmentId: order.id,
-        scannedBarcode: testImeiNum,
+        scannedBarcode: testSerialNum,
         actorId: shippingOpUser.userId,
         userContext: shippingOpUser,
       });
@@ -446,12 +445,11 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       // Seed a new serialized unit in AVAILABLE
       const dynUnitId = `a0000005-0000-0000-0000-000000000099`;
       const dynSerial = `SN-DYN-${RUN_ID}`.toUpperCase();
-      const dynImei = `359339079999099`;
 
       await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, imei_1, current_location_id, current_state, condition_grade, functional_status)
-        VALUES ('${dynUnitId}', '${testSkuSerialized}', '${dynSerial}', '${dynImei}', '${locBinAId}', 'AVAILABLE', 'GRADE_A', 'PASS')
-        ON CONFLICT (id) DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, imei_1 = EXCLUDED.imei_1, current_state = 'AVAILABLE', current_location_id = '${locBinAId}';
+        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
+        VALUES ('${dynUnitId}', '${testSkuSerialized}', '${dynSerial}', '${locBinAId}', 'AVAILABLE', 'GRADE_A', 'PASS')
+        ON CONFLICT (id) DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = 'AVAILABLE', current_location_id = '${locBinAId}';
       `);
 
       // 1. Create order WITHOUT pre-allocating serializedUnitIds
@@ -475,10 +473,10 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
         actorId: opsManagerUser.userId,
       });
 
-      // 2. Pick by scanning dynamic serial/IMEI at shelf
+      // 2. Pick by scanning dynamic serial number at shelf
       const pickRes = await verifyPickItem({
         shipmentId: order.id,
-        scannedBarcode: dynImei,
+        scannedBarcode: dynSerial,
         actorId: shippingOpUser.userId,
       });
 
@@ -593,40 +591,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
           userContext: shippingOpUser,
         })
       ).rejects.toThrow(SerializedScanRequiredError);
-    });
-
-    it("rejects 15-digit IMEI scans that fail Luhn mod-10 verification", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Corrupt Luhn Test ${RUN_ID}`,
-        shippingAddress: {
-          street1: "700 Luhn Fail Rd",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [
-          {
-            sku: testSkuSerialized,
-            quantity: 1,
-            locationId: locBinAId,
-            isSerialized: true,
-          },
-        ],
-        actorId: opsManagerUser.userId,
-      });
-
-      // Corrupted 15-digit IMEI with bad check digit (sum % 10 !== 0)
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: "359339079999001",
-          actorId: shippingOpUser.userId,
-          userContext: shippingOpUser,
-        })
-      ).rejects.toThrow(InvalidPickBarcodeError);
     });
 
     it("rejects picking serialized units in ineligible states (SCRAPPED, QUARANTINE, SHIPPED)", async () => {

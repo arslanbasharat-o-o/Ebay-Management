@@ -4,7 +4,6 @@
  * Implements:
  * - Keyboard-wedge barcode input parser (< 50ms keystroke timing detection)
  * - ASCII control character sanitization (\x00-\x1F, \x7F, STX, ETX, GS, CR, LF, Tab)
- * - 15-digit IMEI Luhn mod-10 check digit calculation and validation
  * - Format validators for SKUs, RMA Numbers, Location barcodes, and Serial numbers
  * - Intelligent barcode classifier automatically routing scanned barcodes
  * - DOM event listener & React hook for hands-free warehouse scanning stations
@@ -20,7 +19,6 @@ import { useEffect, useRef } from "react";
 
 export type BarcodeType =
   | "RMA_NUMBER"
-  | "IMEI"
   | "LOCATION"
   | "SKU"
   | "SERIAL_NUMBER"
@@ -33,7 +31,6 @@ export interface ClassifiedBarcode {
   isValid: boolean;
   validationMessage?: string;
   metadata?: {
-    luhnValid?: boolean;
     locationPrefix?: string;
     suggestedRoute?: string;
   };
@@ -97,84 +94,8 @@ export function parseWedgeBuffer(rawBuffer: string): ParsedWedgeBuffer {
 }
 
 // ==============================================================================
-// 3. LUHN MOD-10 ALGORITHM FOR 15-DIGIT IMEI
+// 3. FORMAT VALIDATORS
 // ==============================================================================
-
-/**
- * Calculates the expected 15th Luhn check digit from the first 14 digits of an IMEI (TAC + SNR).
- */
-export function calculateLuhnCheckDigit(first14Digits: string): number {
-  const clean = first14Digits.replace(/\D/g, "");
-  if (clean.length !== 14) {
-    throw new Error(
-      `First 14 digits required for Luhn calculation, received: ${first14Digits}`
-    );
-  }
-
-  let sum = 0;
-  for (let i = 0; i < 14; i++) {
-    let digit = parseInt(clean.charAt(i), 10);
-    // Double every second digit (0-indexed odd positions: 1, 3, 5, 7, 9, 11, 13)
-    if (i % 2 === 1) {
-      digit *= 2;
-      if (digit > 9) {
-        digit -= 9;
-      }
-    }
-    sum += digit;
-  }
-
-  const remainder = sum % 10;
-  return remainder === 0 ? 0 : 10 - remainder;
-}
-
-/**
- * Validates a 15-digit IMEI against the standard 3GPP TS 23.003 Luhn mod-10 checksum algorithm.
- */
-export function validateLuhnChecksum(imei: string): boolean {
-  const clean = sanitizeBarcodeInput(imei).replace(/\s+/g, "");
-
-  // Standard IMEI must consist of exactly 15 decimal digits
-  if (!/^\d{15}$/.test(clean)) {
-    return false;
-  }
-
-  let sum = 0;
-  for (let i = 0; i < 15; i++) {
-    let digit = parseInt(clean.charAt(i), 10);
-    // Double alternate digits starting from index 1 (odd indices: 1, 3, 5, 7, 9, 11, 13)
-    if (i % 2 === 1) {
-      digit *= 2;
-      if (digit > 9) {
-        digit -= 9;
-      }
-    }
-    sum += digit;
-  }
-
-  return sum % 10 === 0;
-}
-
-// ==============================================================================
-// 4. FORMAT VALIDATORS
-// ==============================================================================
-
-/**
- * Validates IMEI format (15 numeric digits) and optional Luhn check digit.
- */
-export function isValidImei(
-  imei: string,
-  options: { requireLuhn?: boolean } = { requireLuhn: true }
-): boolean {
-  const clean = sanitizeBarcodeInput(imei);
-  if (!/^\d{15}$/.test(clean)) {
-    return false;
-  }
-  if (options.requireLuhn) {
-    return validateLuhnChecksum(clean);
-  }
-  return true;
-}
 
 /**
  * Validates sequential gapless RMA format (RMA-YYYY-XXXXXX).
@@ -201,7 +122,7 @@ export function isValidLocationBarcode(barcode: string): boolean {
 }
 
 /**
- * Validates serialized hardware serial number format (6-40 alphanumeric chars).
+ * Validates serial number format (6-40 alphanumeric characters).
  */
 export function isValidSerialNumber(serial: string): boolean {
   const clean = sanitizeBarcodeInput(serial).toUpperCase();
@@ -209,7 +130,7 @@ export function isValidSerialNumber(serial: string): boolean {
 }
 
 // ==============================================================================
-// 5. INTELLIGENT SCANNER CLASSIFIER
+// 4. INTELLIGENT SCANNER CLASSIFIER
 // ==============================================================================
 
 /**
@@ -243,24 +164,7 @@ export function classifyBarcode(rawInput: string): ClassifiedBarcode {
     };
   }
 
-  // 2. IMEI Check (15 digits)
-  if (/^\d{15}$/.test(cleaned)) {
-    const luhnValid = validateLuhnChecksum(cleaned);
-    return {
-      type: "IMEI",
-      rawValue: rawInput,
-      cleanedValue: cleaned,
-      isValid: luhnValid,
-      validationMessage: luhnValid
-        ? undefined
-        : "Invalid IMEI check digit (failed Luhn mod-10 checksum).",
-      metadata: {
-        luhnValid,
-      },
-    };
-  }
-
-  // 3. Location Barcode Check (LOC-, BIN-, DOCK-, STATION-)
+  // 2. Location Barcode Check (LOC-, BIN-, DOCK-, STATION-)
   if (/^(LOC|BIN|DOCK|STATION|RACK|SHELF)-[A-Z0-9_\-]+$/i.test(cleaned)) {
     const prefix = cleaned.split("-")[0]?.toUpperCase() ?? "";
     return {
@@ -274,7 +178,7 @@ export function classifyBarcode(rawInput: string): ClassifiedBarcode {
     };
   }
 
-  // 4. SKU Check (standard hardware part pattern: e.g. IP14P-OLED-BLK, SAM-S23-BAT)
+  // 3. SKU Check
   if (/^[A-Z0-9]{2,12}-[A-Z0-9]{2,12}(-[A-Z0-9]{2,12})?$/i.test(cleaned)) {
     return {
       type: "SKU",
@@ -284,7 +188,7 @@ export function classifyBarcode(rawInput: string): ClassifiedBarcode {
     };
   }
 
-  // 5. Serial Number Check (general alphanumeric 6-35 characters)
+  // 4. Serial Number Check (general alphanumeric 6-35 characters)
   if (/^[A-Z0-9]{6,35}$/i.test(cleaned)) {
     return {
       type: "SERIAL_NUMBER",
@@ -294,18 +198,18 @@ export function classifyBarcode(rawInput: string): ClassifiedBarcode {
     };
   }
 
-  // 6. Unknown / Unclassified
+  // 5. Unknown / Unclassified
   return {
     type: "UNKNOWN",
     rawValue: rawInput,
     cleanedValue: cleaned,
     isValid: false,
-    validationMessage: "Barcode does not match any recognized TX Parts pattern.",
+    validationMessage: "Barcode does not match any recognized system pattern.",
   };
 }
 
 // ==============================================================================
-// 6. KEYBOARD-WEDGE EVENT LISTENER & REACT HOOK
+// 5. KEYBOARD-WEDGE EVENT LISTENER & REACT HOOK
 // ==============================================================================
 
 export interface WedgeScannerOptions {

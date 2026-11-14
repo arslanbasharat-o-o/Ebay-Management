@@ -1,6 +1,6 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { DashboardView } from "@/components/dashboard/DashboardView";
 
 export const dynamic = "force-dynamic";
@@ -8,8 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function DashboardRoutePage() {
   const cookieStore = await cookies();
   const sessionToken =
-    cookieStore.get("txparts_session")?.value ||
-    cookieStore.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(cookieStore);
 
   if (!sessionToken) {
     redirect("/login");

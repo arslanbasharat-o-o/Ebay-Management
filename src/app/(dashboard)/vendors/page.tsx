@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
+import { useUserRole } from "@/components/layout/RoleContext";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +18,8 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Building2, Plus, Mail, Phone, Search } from "lucide-react";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface Vendor {
   id: string;
@@ -33,11 +37,16 @@ interface Vendor {
 }
 
 export default function VendorsPage() {
+  const role = useUserRole();
+  const canManageVendors = role ? hasPermission(role, PERMISSIONS.VENDOR_MANAGE) : false;
   const [vendors, setVendors] = React.useState<Vendor[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
+  const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = React.useState("");
   const [openModal, setOpenModal] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [createError, setCreateError] = React.useState<string | null>(null);
 
   const [form, setForm] = React.useState({
     vendorName: "",
@@ -51,16 +60,18 @@ export default function VendorsPage() {
 
   const fetchVendors = React.useCallback(async () => {
     try {
-      setLoading(true);
+      setLoadState({ status: "loading" });
       const res = await fetch("/api/vendors");
-      if (res.ok) {
-        const data = await res.json();
-        setVendors(data.vendors || []);
-      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "We couldn't load vendors. Please try again.");
+      setVendors(Array.isArray(data?.vendors) ? data.vendors : []);
+      setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load vendors:", e);
-    } finally {
-      setLoading(false);
+      setLoadState({
+        status: "unavailable",
+        message: e instanceof Error ? e.message : "We couldn't load vendors. Please try again.",
+      });
     }
   }, []);
 
@@ -70,6 +81,7 @@ export default function VendorsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCreateError(null);
     setSubmitting(true);
     try {
       const res = await fetch("/api/vendors", {
@@ -77,24 +89,22 @@ export default function VendorsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
-      if (res.ok) {
-        setOpenModal(false);
-        setForm({
-          vendorName: "",
-          vendorCode: "",
-          contactPerson: "",
-          contactEmail: "",
-          contactPhone: "",
-          address: "",
-          rmaPolicyNotes: "",
-        });
-        fetchVendors();
-      } else {
-        const err = await res.json();
-        alert(err.error || "Failed to create vendor");
-      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "We couldn't add the vendor. Please try again.");
+      setOpenModal(false);
+      setForm({
+        vendorName: "",
+        vendorCode: "",
+        contactPerson: "",
+        contactEmail: "",
+        contactPhone: "",
+        address: "",
+        rmaPolicyNotes: "",
+      });
+      fetchVendors();
     } catch (e) {
       console.error("Failed to create vendor:", e);
+      setCreateError(e instanceof Error ? e.message : "We couldn't add the vendor. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -109,18 +119,17 @@ export default function VendorsPage() {
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6 max-w-6xl mx-auto">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Vendors</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Supplier RMA policies, contact details, and linked return transaction history.
-            </p>
+            <h1 className="text-3xl font-medium tracking-tight">Vendors</h1>
           </div>
-          <Button onClick={() => setOpenModal(true)} className="flex items-center gap-1.5">
-            <Plus className="h-4 w-4" />
-            <span>Add Supplier</span>
-          </Button>
+          {canManageVendors && (
+            <Button onClick={() => setOpenModal(true)} className="flex items-center gap-2">
+              <Plus className="h-4 w-4" />
+              <span>Add vendor</span>
+            </Button>
+          )}
         </div>
 
         {/* Search Input */}
@@ -131,7 +140,7 @@ export default function VendorsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search vendors"
-              placeholder="Search vendor name, code, contact..."
+              placeholder="Search by vendor name, code, or contact"
               className="pl-9 h-9"
             />
           </div>
@@ -140,69 +149,71 @@ export default function VendorsPage() {
         {/* Vendors Table */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">
-              Vendors ({filtered.length})
+            <CardTitle className="text-base font-medium">
+              Vendors <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{filtered.length}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading suppliers...
+                Loading vendors…
+              </div>
+            ) : loadError ? (
+              <div className="flex flex-col items-center gap-3 p-8 text-center">
+                <p role="alert" className="text-sm text-destructive">{loadError}</p>
+                <Button variant="outline" size="sm" onClick={fetchVendors}>Try again</Button>
               </div>
             ) : filtered.length === 0 ? (
-              <div className="p-12 text-center">
-                <Building2 className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-50" />
-                <p className="font-medium text-sm">No suppliers found</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Add a supplier above to track vendor RMAs, warranties, and credit recovery.
-                </p>
+              <div className="p-12 text-center text-sm text-muted-foreground">
+                <Building2 className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>{search ? "No vendors match your search." : "No vendors added."}</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Vendor Name</TableHead>
+                      <TableHead>Vendor name</TableHead>
                       <TableHead>Code</TableHead>
-                      <TableHead>Contact Person</TableHead>
-                      <TableHead>Contact Info</TableHead>
-                      <TableHead>RMA Policy Terms</TableHead>
-                      <TableHead className="text-right">Returns Filed</TableHead>
-                      <TableHead className="text-right">Units Returned</TableHead>
+                      <TableHead>Contact person</TableHead>
+                      <TableHead>Contact details</TableHead>
+                      <TableHead>Return policy</TableHead>
+                      <TableHead className="text-right">Returns filed</TableHead>
+                      <TableHead className="text-right">Units returned</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filtered.map((v) => (
                       <TableRow key={v.id} className="hover:bg-muted/40">
-                        <TableCell className="font-semibold text-sm">
+                        <TableCell className="text-sm font-medium">
                           <div className="flex items-center gap-2">
-                            <Building2 className="h-4 w-4 text-primary" />
+                            <Building2 aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
                             <span>{v.vendorName}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs font-semibold">
+                        <TableCell className="font-mono text-xs tabular-nums">
                           {v.vendorCode}
                         </TableCell>
                         <TableCell className="text-sm">
                           {v.contactPerson}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="flex items-center gap-1">
-                              <Mail className="h-3 w-3" /> {v.contactEmail}
+                          <div className="flex flex-col gap-1">
+                            <span className="flex items-center gap-2">
+                              <Mail aria-hidden="true" className="h-4 w-4 shrink-0" /> {v.contactEmail}
                             </span>
-                            <span className="flex items-center gap-1">
-                              <Phone className="h-3 w-3" /> {v.contactPhone}
+                            <span className="flex items-center gap-2">
+                              <Phone aria-hidden="true" className="h-4 w-4 shrink-0" /> {v.contactPhone}
                             </span>
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs max-w-[200px] truncate text-muted-foreground">
+                        <TableCell className="max-w-[240px] truncate text-xs text-muted-foreground">
                           {v.rmaPolicyNotes || "Not provided"}
                         </TableCell>
-                        <TableCell className="text-right font-semibold">
+                        <TableCell className="text-right font-medium tabular-nums">
                           {v.totalReturns}
                         </TableCell>
-                        <TableCell className="text-right font-medium">
+                        <TableCell className="text-right font-medium tabular-nums">
                           {v.totalUnitsReturned} units
                         </TableCell>
                       </TableRow>
@@ -218,77 +229,71 @@ export default function VendorsPage() {
         <Dialog open={openModal} onOpenChange={setOpenModal}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Add New External Vendor</DialogTitle>
+              <DialogTitle>Add vendor</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
+              {createError && <p role="alert" className="rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{createError}</p>}
               <div>
-                <label htmlFor="vendor-name" className="mb-1 block text-xs font-medium">Vendor / Supplier Name</label>
+                <label htmlFor="vendor-name" className="mb-1 block text-sm font-medium">Vendor name</label>
                 <Input
                   id="vendor-name"
                   required
-                  placeholder="e.g. Shenzhen Opto-Tech Co."
                   value={form.vendorName}
                   onChange={(e) => setForm({ ...form, vendorName: e.target.value })}
                 />
               </div>
               <div>
-                <label htmlFor="vendor-code" className="mb-1 block text-xs font-medium">Vendor Code</label>
+                <label htmlFor="vendor-code" className="mb-1 block text-sm font-medium">Vendor code</label>
                 <Input
                   id="vendor-code"
                   required
-                  placeholder="e.g. VND-SZ-OPTO"
                   value={form.vendorCode}
                   onChange={(e) => setForm({ ...form, vendorCode: e.target.value })}
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label htmlFor="vendor-contact-person" className="mb-1 block text-xs font-medium">Contact Person</label>
+                  <label htmlFor="vendor-contact-person" className="mb-1 block text-sm font-medium">Contact person</label>
                   <Input
                     id="vendor-contact-person"
                     required
-                    placeholder="e.g. John Zhang"
                     value={form.contactPerson}
                     onChange={(e) => setForm({ ...form, contactPerson: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label htmlFor="vendor-contact-phone" className="mb-1 block text-xs font-medium">Contact Phone</label>
+                  <label htmlFor="vendor-contact-phone" className="mb-1 block text-sm font-medium">Contact phone</label>
                   <Input
                     id="vendor-contact-phone"
                     required
-                    placeholder="+1 (555) 019-2834"
                     value={form.contactPhone}
                     onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
                   />
                 </div>
               </div>
               <div>
-                <label htmlFor="vendor-contact-email" className="mb-1 block text-xs font-medium">Contact Email</label>
+                <label htmlFor="vendor-contact-email" className="mb-1 block text-sm font-medium">Contact email</label>
                 <Input
                   id="vendor-contact-email"
                   required
                   type="email"
-                  placeholder="rma@supplier.com"
                   value={form.contactEmail}
                   onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
                 />
               </div>
               <div>
-                <label htmlFor="vendor-address" className="mb-1 block text-xs font-medium">Address</label>
+                <label htmlFor="vendor-address" className="mb-1 block text-sm font-medium">Address</label>
                 <Input
                   id="vendor-address"
                   required
-                  placeholder="Street, City, Postal Code, Country"
                   value={form.address}
                   onChange={(e) => setForm({ ...form, address: e.target.value })}
                 />
               </div>
               <div>
-                <label htmlFor="vendor-rma-policy" className="mb-1 block text-xs font-medium">RMA Policy Notes (Optional)</label>
+                <label htmlFor="vendor-rma-policy" className="mb-1 block text-sm font-medium">Return policy notes (optional)</label>
                 <Input
                   id="vendor-rma-policy"
-                  placeholder="e.g. 90-day warranty, 15% restocking fee on non-defects"
                   value={form.rmaPolicyNotes}
                   onChange={(e) => setForm({ ...form, rmaPolicyNotes: e.target.value })}
                 />
@@ -298,7 +303,7 @@ export default function VendorsPage() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={submitting}>
-                  {submitting ? "Saving..." : "Save Vendor"}
+                  {submitting ? "Saving…" : "Save vendor"}
                 </Button>
               </DialogFooter>
             </form>

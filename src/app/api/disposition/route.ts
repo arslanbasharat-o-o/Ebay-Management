@@ -3,9 +3,9 @@
  * POST /api/disposition: Propose split disposition allocations across 6 channels
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, assertRole, ForbiddenError } from "@/lib/rbac/permissions";
 import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS } from "@/lib/rbac/roles";
 import {
@@ -48,7 +48,6 @@ const splitDispositionSchema = z.object({
           .optional(),
         quantity: z.number().int().positive(),
         targetLocationId: z.string().uuid(),
-        sourceLocationId: z.string().uuid().optional().nullable(),
         conditionGrade: z
           .enum(["GRADE_A", "GRADE_B", "GRADE_C", "DEFECTIVE", "UNTESTED"])
           .optional()
@@ -64,25 +63,24 @@ const splitDispositionSchema = z.object({
         scrapReason: z.string().optional().nullable(),
         holdReason: z.string().optional().nullable(),
         notes: z.string().optional().nullable(),
-      })
+      }).strict()
     )
-    .min(1, "At least one disposition item must be defined"),
+    .min(1, "Add at least one item to the disposition."),
 });
 
 export async function POST(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
@@ -91,7 +89,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json(
-        { error: "Invalid JSON request body" },
+        { error: "We couldn't read the request. Check the details and try again." },
         { status: 400 }
       );
     }
@@ -99,7 +97,7 @@ export async function POST(req: NextRequest) {
     const parsed = splitDispositionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.flatten() },
+        { error: "Check the form and try again.", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
@@ -117,7 +115,6 @@ export async function POST(req: NextRequest) {
         channel,
         quantity: item.quantity,
         targetLocationId: item.targetLocationId,
-        sourceLocationId: item.sourceLocationId ?? undefined,
         conditionGrade: item.conditionGrade ?? undefined,
         serializedUnitIds: item.serializedUnitIds,
         relistEbayAccountId: item.relistEbayAccountId ?? undefined,
@@ -166,7 +163,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to submit disposition proposal" },
+      { error: error.message || "We couldn't submit this disposition. Check the details and try again." },
       { status: 500 }
     );
   }

@@ -29,7 +29,7 @@ import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
 import { eq } from "drizzle-orm";
 
-describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checklists", () => {
+describe("Milestone 4 Integration: Item Inspection Workflow", () => {
   let isDbConnected = false;
   let testAccountId: string;
   let dockLocationId: string;
@@ -232,8 +232,7 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
           {
             sku: "IP14-LCD",
             title: "iPhone 14 Replacement Screen",
-            category: "LCD_ASSEMBLY",
-            deviceModel: "iPhone 14",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],
@@ -254,22 +253,12 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
         rmaLineItemId: rma.lineItems![0]!.id,
         actor: inspectorUser,
         skuVerified: true,
-        modelVerified: true,
-        serialImeiVerified: true,
+        itemIdVerified: true,
+        serialVerified: true,
         appearanceGrade: "GRADE_A",
         functionalStatus: "PASS",
         functionalTestPassed: true,
-        checklistDetails: {
-          touch_digitizer: "FULL_PASS",
-          display_type: "OEM_ORIGINAL",
-          dead_pixels_count: 0,
-          backlight_uniformity: "PERFECT",
-          burn_in_retention: "NONE",
-          frame_bezel_condition: "INTACT_FLUSH",
-          flex_cables_condition: "PRISTINE",
-          ic_transfer_programmable: "ORIGINAL_IC_PRESENT",
-          true_tone_supported: true,
-        },
+        inspectionDetails: {},
         recommendedDisposition: "RESTOCK",
       })
     ).rejects.toThrow(RmaNotReadyForInspectionError);
@@ -291,8 +280,7 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
           {
             sku: "IP13-BATT",
             title: "iPhone 13 Battery Cell",
-            category: "BATTERY",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],
@@ -337,8 +325,7 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
           {
             sku: "IP14-SER-CAM",
             title: "iPhone 14 Rear Camera Module",
-            category: "CAMERA",
-            deviceModel: "iPhone 14",
+            itemId: "test-item-001",
             isSerialized: true,
             expectedQuantity: 1,
           },
@@ -371,23 +358,12 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
       rmaLineItemId: rma.lineItems![0]!.id,
       actor: inspectorUser,
       skuVerified: true,
-      modelVerified: true,
-      serialImeiVerified: true,
-      serialNumber: serialNum,
+      itemIdVerified: true,
+      serialVerified: true,
       appearanceGrade: "GRADE_B",
       functionalStatus: "PASS",
       functionalTestPassed: true,
-      visibleDamage: ["MICRO_SCRATCHES"],
-      missingAccessories: ["ORIGINAL_BOX"],
-      checklistDetails: {
-        camera_module_type: "REAR_MAIN_WIDE",
-        autofocus_speed: "FAST_CRISP",
-        ois_stabilization: "STABLE_SMOOTH",
-        sensor_spots_dust: "CLEAR_NO_SPOTS",
-        lens_glass_condition: "MICRO_SCRATCHES",
-        zoom_switching_pass: true,
-        low_light_noise_pass: true,
-      },
+      inspectionDetails: {},
       recommendedDisposition: "RELIST",
       inspectorNotes: "Minor micro-scratches on camera outer bezel. Glass pristine, AF sharp.",
       photoAttachments: [
@@ -434,15 +410,13 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
           {
             sku: "LINE-1-SPK",
             title: "iPhone 13 Earpiece Speaker",
-            category: "SPEAKER",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
           {
             sku: "LINE-2-PRT",
             title: "iPhone 13 Charging Port",
-            category: "CHARGING_PORT",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],
@@ -469,19 +443,12 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
       rmaLineItemId: rma.lineItems![0]!.id,
       actor: inspectorUser,
       skuVerified: true,
-      modelVerified: true,
-      serialImeiVerified: true,
+      itemIdVerified: true,
+      serialVerified: true,
       appearanceGrade: "GRADE_A",
       functionalStatus: "PASS",
       functionalTestPassed: true,
-      checklistDetails: {
-        speaker_type: "EARPIECE_RECEIVER",
-        audio_clarity: "CRYSTAL_CLEAR",
-        measured_impedance_ohms: 8.0,
-        max_volume_distortion_free: true,
-        protective_mesh_condition: "CLEAN_UNBLOCKED",
-        spring_contacts_condition: "PRISTINE_SPRINGY",
-      },
+      inspectionDetails: {},
       recommendedDisposition: "RESTOCK",
     });
 
@@ -494,20 +461,12 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
       rmaLineItemId: rma.lineItems![1]!.id,
       actor: inspectorUser,
       skuVerified: true,
-      modelVerified: true,
-      serialImeiVerified: true,
+      itemIdVerified: true,
+      serialVerified: true,
       appearanceGrade: "GRADE_A",
       functionalStatus: "PASS",
       functionalTestPassed: true,
-      checklistDetails: {
-        connector_type: "LIGHTNING",
-        pin_physical_integrity: "CLEAN_INTACT",
-        fast_charge_current_a: 2.1,
-        data_sync_recognized: true,
-        integrated_microphone_test: "PASS_CLEAR",
-        antenna_cellular_passthrough: "INTACT_NORMAL",
-        headphone_audio_jack: "NOT_APPLICABLE",
-      },
+      inspectionDetails: {},
       recommendedDisposition: "RESTOCK",
     });
 
@@ -560,8 +519,7 @@ describe("Milestone 4 Integration: Hardware Inspection Engine & Category Checkli
           {
             sku: "IP13-FLX",
             title: "iPhone 13 Volume Flex",
-            category: "FLEX_CABLE",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],

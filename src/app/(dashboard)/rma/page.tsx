@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
+import { useUserRole } from "@/components/layout/RoleContext";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,53 +18,68 @@ import {
 } from "@/components/ui/table";
 import { Plus, Search, RotateCcw, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 
 export default function RmaListPage() {
+  const role = useUserRole();
+  const canCreateRma = role ? hasPermission(role, PERMISSIONS.RMA_CREATE) : false;
   const [rmas, setRmas] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
+  const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const requestId = React.useRef(0);
 
   const fetchRmas = React.useCallback(async () => {
+    const currentRequestId = ++requestId.current;
     try {
-      setLoading(true);
+      setLoadState({ status: "loading" });
       const params = new URLSearchParams();
       if (search) params.set("q", search);
       if (statusFilter !== "ALL") params.set("status", statusFilter);
 
       const res = await fetch(`/api/rma?${params.toString()}`);
-      if (res.ok) {
-        const json = await res.json();
-        setRmas(json.data || []);
-      }
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "We couldn't load the returns. Please try again.");
+      if (currentRequestId !== requestId.current) return;
+      setRmas(Array.isArray(json?.data) ? json.data : []);
+      setLoadState({ status: "ready" });
     } catch (e) {
+      if (currentRequestId !== requestId.current) return;
       console.error("Failed to load RMAs:", e);
-    } finally {
-      setLoading(false);
+      setLoadState({
+        status: "unavailable",
+        message: e instanceof Error ? e.message : "We couldn't load the returns. Please try again.",
+      });
     }
   }, [search, statusFilter]);
 
   React.useEffect(() => {
     const timer = setTimeout(fetchRmas, 250);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      requestId.current += 1;
+    };
   }, [fetchRmas]);
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6">
-        <div className="flex items-center justify-between">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">RMA Management</h1>
-            <p className="text-sm text-muted-foreground">
-              Centralized multi-account eBay return lifecycle management
-            </p>
+            <h1 className="text-3xl font-medium tracking-tight">Returns</h1>
           </div>
-          <Link href="/rma/new">
-            <Button className="gap-2">
-              <Plus className="h-4 w-4" />
-              New RMA Intake
+          {canCreateRma && (
+            <Button asChild className="gap-2">
+              <Link href="/rma/new">
+                <Plus className="h-4 w-4" />
+                New return
+              </Link>
             </Button>
-          </Link>
+          )}
         </div>
 
         {/* Filters and Search Bar */}
@@ -72,7 +88,8 @@ export default function RmaListPage() {
             <div className="relative w-full md:w-96">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search RMA #, return ID, order, tracking..."
+                aria-label="Search returns"
+                placeholder="Search by RMA, return ID, order, or tracking number"
                 className="pl-9"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -80,20 +97,20 @@ export default function RmaListPage() {
             </div>
             <div className="flex items-center gap-2 w-full md:w-auto">
               <select
-                className="h-9 px-3 rounded-md border text-sm bg-background"
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
-                <option value="ALL">All Statuses</option>
+                <option value="ALL">All statuses</option>
                 <option value="ACCEPTED">Accepted</option>
-                <option value="IN_TRANSIT">In Transit</option>
-                <option value="DELIVERED_AWAITING_PHYSICAL_RECEIPT">Delivered (Pending Receipt)</option>
-                <option value="RECEIVED">Received in Quarantine</option>
-                <option value="INSPECTION_IN_PROGRESS">Inspection in Progress</option>
+                <option value="IN_TRANSIT">In transit</option>
+                <option value="DELIVERED_AWAITING_PHYSICAL_RECEIPT">Delivered · ready to receive</option>
+                <option value="RECEIVED">Received · waiting for inspection</option>
+                <option value="INSPECTION_IN_PROGRESS">Inspection in progress</option>
                 <option value="COMPLETED">Completed</option>
                 <option value="CANCELLED">Cancelled</option>
               </select>
-              <Button variant="outline" size="sm" onClick={fetchRmas}>
+              <Button variant="outline" size="sm" onClick={fetchRmas} aria-label="Refresh returns">
                 <RotateCcw className="h-4 w-4" />
               </Button>
             </div>
@@ -105,37 +122,46 @@ export default function RmaListPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>RMA Number</TableHead>
-                <TableHead>eBay Account</TableHead>
-                <TableHead>Return ID / Order</TableHead>
+                <TableHead>RMA number</TableHead>
+                <TableHead>eBay account</TableHead>
+                <TableHead>Return ID / order</TableHead>
                 <TableHead>Buyer</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Lines</TableHead>
-                <TableHead>Carrier / Tracking</TableHead>
-                <TableHead>Date Created</TableHead>
+                <TableHead>Items</TableHead>
+                <TableHead>Carrier / tracking</TableHead>
+                <TableHead>Date created</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                    Loading return records...
+                    <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
+                    Loading returns…
+                  </TableCell>
+                </TableRow>
+              ) : loadError ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="py-8 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <span role="alert" className="text-sm text-destructive">{loadError}</span>
+                      <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ) : rmas.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                    No RMA records found matching filter criteria.
+                    <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
+                    No returns match these filters.
                   </TableCell>
                 </TableRow>
               ) : (
                 rmas.map((rma) => (
                   <TableRow key={rma.id} className="hover:bg-muted/50 cursor-pointer">
-                    <TableCell className="font-semibold text-primary">
+                    <TableCell className="font-medium text-primary">
                       <Link href={`/rma/${rma.id}`} className="hover:underline flex items-center gap-1">
                         {rma.rmaNumber}
                         {rma.duplicateWarningFlag && (
-                          <span title="Duplicate tracking warning flagged">
+                          <span title="This tracking number is already linked to an active return.">
                             <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
                           </span>
                         )}
@@ -143,16 +169,16 @@ export default function RmaListPage() {
                     </TableCell>
                     <TableCell>{rma.ebayAccount?.accountName || "Unknown"}</TableCell>
                     <TableCell>
-                      <div className="text-xs font-mono">{rma.returnRequestId}</div>
+                      <div className="font-mono text-xs">{rma.returnRequestId}</div>
                       <div className="text-xs text-muted-foreground">{rma.orderId}</div>
                     </TableCell>
                     <TableCell>{rma.buyerUsername}</TableCell>
                     <TableCell>
                       <RmaStatusBadge status={rma.status} />
                     </TableCell>
-                    <TableCell>{rma.lineItems?.length || 1} lines</TableCell>
+                    <TableCell>{rma.lineItems?.length || 1} items</TableCell>
                     <TableCell>
-                      <div className="text-xs font-mono">{rma.carrier || "—"}</div>
+                      <div className="font-mono text-xs">{rma.carrier || "—"}</div>
                       <div className="text-xs text-muted-foreground truncate max-w-[120px]">
                         {rma.trackingNumber || "—"}
                       </div>

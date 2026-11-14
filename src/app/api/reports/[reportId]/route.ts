@@ -1,9 +1,8 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
-import { runReport } from "@/lib/reports/builder";
-import type { UserSessionContext } from "@/lib/rbac/permissions";
-import { ForbiddenError } from "@/lib/rbac/permissions";
+import { runReport, ReportValidationError, ReportNotFoundError } from "@/lib/reports/builder";
+import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
 import type { Role } from "@/lib/rbac/roles";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
@@ -26,15 +25,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test runner
     }
@@ -60,7 +57,7 @@ export async function GET(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const { reportId } = await params;
@@ -75,12 +72,15 @@ export async function GET(
     const rawOffset = searchParams.get("offset");
     const parsedLimit = rawLimit === null ? undefined : Number(rawLimit);
     const parsedOffset = rawOffset === null ? undefined : Number(rawOffset);
-    const limit = parsedLimit !== undefined && Number.isSafeInteger(parsedLimit) && parsedLimit > 0
-      ? Math.min(parsedLimit, 10_000)
-      : undefined;
-    const offset = parsedOffset !== undefined && Number.isSafeInteger(parsedOffset) && parsedOffset >= 0
-      ? parsedOffset
-      : undefined;
+    if (
+      (parsedLimit !== undefined && (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1)) ||
+      (parsedOffset !== undefined &&
+        (!Number.isSafeInteger(parsedOffset) || parsedOffset < 0 || parsedOffset > 1_000_000))
+    ) {
+      return NextResponse.json({ error: "Check the report filters and try again." }, { status: 400 });
+    }
+    const limit = parsedLimit === undefined ? undefined : Math.min(parsedLimit, 10_000);
+    const offset = parsedOffset;
 
     const result = await runReport(
       reportId,
@@ -94,8 +94,14 @@ export async function GET(
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
+    if (error instanceof ReportValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    if (error instanceof ReportNotFoundError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
+    }
     return NextResponse.json(
-      { error: error.message || "Failed to execute report" },
+      { error: error.message || "We couldn't run this report. Please try again." },
       { status: 500 }
     );
   }

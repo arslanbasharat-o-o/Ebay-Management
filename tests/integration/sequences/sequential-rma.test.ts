@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
+import { getTestEnv } from "../../support/env";
 import { db } from "@/lib/db";
 import { getNextRmaNumber, parseRmaNumber } from "@/lib/db/sequences";
 
@@ -12,9 +13,7 @@ describe("F14 Adversarial Integration: Gapless Sequential RMA Generator", () => 
 
   beforeAll(async () => {
     client = new Client({
-      connectionString:
-        process.env.DATABASE_URL ||
-        "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db",
+      connectionString: getTestEnv("TEST_DATABASE_URL"),
     });
 
     await client.connect();

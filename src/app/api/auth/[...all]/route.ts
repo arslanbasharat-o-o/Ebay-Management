@@ -20,9 +20,11 @@ export async function POST(req: NextRequest) {
         asResponse: true,
       });
       return res;
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Two factor verification failed";
-      return NextResponse.json({ error: { message: msg } }, { status: 400 });
+    } catch {
+      return NextResponse.json(
+        { error: { message: "We couldn't verify your sign-in. Please try again." } },
+        { status: 400 }
+      );
     }
   }
 

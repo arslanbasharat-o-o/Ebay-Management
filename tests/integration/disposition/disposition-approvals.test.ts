@@ -105,10 +105,26 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await pool.query(`DELETE FROM rma_line_items WHERE rma_id = '${testRmaId}';`);
       await pool.query(`DELETE FROM rma_records WHERE id = '${testRmaId}';`);
 
+      // 0. Ensure test ebay account and users exist
+      await pool.query(`
+        INSERT INTO ebay_accounts (id, account_name, account_code, seller_username, is_active)
+        VALUES ('${testAccountId}', 'Test Account 1', 'ACC-TEST-1', 'seller_test_1', true)
+        ON CONFLICT (id) DO NOTHING;
+      `);
+      await pool.query(`
+        INSERT INTO users (id, name, email, role, status)
+        VALUES
+          ('${inspectorUser.userId}', 'Inspector Tech', '${inspectorUser.email}', 'INSPECTOR', 'ACTIVE'),
+          ('${opsManagerUser.userId}', 'Ops Manager', '${opsManagerUser.email}', 'OPERATIONS_MANAGER', 'ACTIVE'),
+          ('${inventoryCtrlUser.userId}', 'Inventory Controller', '${inventoryCtrlUser.email}', 'INVENTORY_CONTROLLER', 'ACTIVE'),
+          ('${ebayOperatorUser.userId}', 'Ebay Op', '${ebayOperatorUser.email}', 'EBAY_ACCOUNT_OPERATOR', 'ACTIVE')
+        ON CONFLICT (id) DO NOTHING;
+      `);
+
       // 2. Ensure test locations exist
       await pool.query(`
         INSERT INTO warehouse_locations (id, code, name, zone, location_type, barcode, is_active)
-        VALUES 
+        VALUES
           ('${dockLocId}', 'RCV-DOCK-1', 'Receiving Dock 1', 'ZONE-RCV', 'RECEIVING', 'LOC-RCV-01', true),
           ('${binA01Id}', 'BIN-A01', 'Storage Bin A01', 'ZONE-STORAGE', 'AVAILABLE_STOCK', 'LOC-BIN-A01', true),
           ('${vendorStagingId}', 'VND-RETURN-STAGING', 'Vendor Staging', 'ZONE-VND-RTM', 'VENDOR_RETURNS', 'LOC-VND-RET', true),
@@ -134,10 +150,10 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
       // 5. Seed Line Items: Line 1 (10 units expected, 10 received), Line 2 (2 units expected, 2 received)
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES 
-          ('${line1NonSerializedId}', '${testRmaId}', 1, '${skuNonSerialized}', 'Galaxy S23 Battery', 'BATTERY', 'Galaxy S23', false, 10, 10),
-          ('${line2SerializedId}', '${testRmaId}', 2, '${skuSerialized}', 'iPhone 14 Pro Screen', 'LCD_ASSEMBLY', 'iPhone 14 Pro', true, 2, 2)
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES
+          ('${line1NonSerializedId}', '${testRmaId}', 1, '${skuNonSerialized}', 'Galaxy S23 Battery', false, 10, 10),
+          ('${line2SerializedId}', '${testRmaId}', 2, '${skuSerialized}', 'iPhone 14 Pro Screen', true, 2, 2)
         ON CONFLICT (id) DO NOTHING;
       `);
 
@@ -152,7 +168,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       // 7. Seed Initial Quarantine Stock Balances
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
-        VALUES 
+        VALUES
           (gen_random_uuid(), '${skuNonSerialized}', '${dockLocId}', 'QUARANTINE', 10, 0),
           (gen_random_uuid(), '${skuSerialized}', '${dockLocId}', 'QUARANTINE', 2, 0)
         ON CONFLICT (sku, location_id, state) DO UPDATE SET quantity_on_hand = EXCLUDED.quantity_on_hand;
@@ -160,19 +176,19 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
       // 8. Seed Serialized Units in QUARANTINE
       await pool.query(`
-        INSERT INTO serialized_units (id, rma_line_item_id, sku, serial_number, imei_1, current_location_id, current_state, condition_grade, functional_status)
-        VALUES 
-          ('${serializedUnit1Id}', '${line2SerializedId}', '${skuSerialized}', 'SN-IP14-001', '359339071234567', '${dockLocId}', 'QUARANTINE', 'GRADE_A', 'PASS'),
-          ('${serializedUnit2Id}', '${line2SerializedId}', '${skuSerialized}', 'SN-IP14-002', '359339071234575', '${dockLocId}', 'QUARANTINE', 'DEFECTIVE', 'FAIL')
+        INSERT INTO serialized_units (id, rma_line_item_id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
+        VALUES
+          ('${serializedUnit1Id}', '${line2SerializedId}', '${skuSerialized}', 'SN-IP14-001', '${dockLocId}', 'QUARANTINE', 'GRADE_A', 'PASS'),
+          ('${serializedUnit2Id}', '${line2SerializedId}', '${skuSerialized}', 'SN-IP14-002', '${dockLocId}', 'QUARANTINE', 'DEFECTIVE', 'FAIL')
         ON CONFLICT (id) DO NOTHING;
       `);
 
       // 9. Seed Inspection Sessions performed by inspectorUser (Aisha Patel)
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES 
-          (gen_random_uuid(), '${line1NonSerializedId}', '${inspectorUser.userId}', 'BATTERY', 'GRADE_B', 'PASS', '{}', 'RESTOCK'),
-          (gen_random_uuid(), '${line2SerializedId}', '${inspectorUser.userId}', 'LCD_ASSEMBLY', 'GRADE_A', 'PARTIAL_FAIL', '{}', 'SCRAP')
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES
+          (gen_random_uuid(), '${line1NonSerializedId}', '${inspectorUser.userId}', 'GRADE_B', 'PASS', 'RESTOCK'),
+          (gen_random_uuid(), '${line2SerializedId}', '${inspectorUser.userId}', 'GRADE_A', 'PARTIAL_FAIL', 'SCRAP')
         ON CONFLICT (id) DO NOTHING;
       `);
     } catch (err) {
@@ -195,6 +211,8 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         await pool.query(`DELETE FROM rma_status_history WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_line_items WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_records WHERE id = '${testRmaId}';`);
+        await pool.query(`DELETE FROM users WHERE id IN ('${inspectorUser.userId}', '${opsManagerUser.userId}', '${inventoryCtrlUser.userId}', '${ebayOperatorUser.userId}');`);
+        await pool.query(`DELETE FROM ebay_accounts WHERE id = '${testAccountId}';`);
       } catch (err) {
         console.warn("Cleanup warning:", err);
       }
@@ -236,6 +254,10 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
       expect(appr).toBeDefined();
       expect(appr!.status).toBe("PENDING");
+
+      // Clean up unapproved proposal so subsequent tests can create proposals
+      await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
+      await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
     });
 
     it("enforces F31: Scrap disposition requires dedicated authorized approver (HTTP 403 Forbidden)", async () => {
@@ -262,6 +284,10 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
           approver: inventoryCtrlUser,
         })
       ).rejects.toThrow(ForbiddenError);
+
+      // Clean up unapproved proposal so subsequent tests can create proposals
+      await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
+      await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
     });
 
     it("enforces F29: Conservation of Quantity Invariant (sum Q_disp <= Q_received)", async () => {

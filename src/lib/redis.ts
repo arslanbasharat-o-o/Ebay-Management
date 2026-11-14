@@ -1,6 +1,5 @@
 import Redis from "ioredis";
-
-const redisUrl = process.env.REDIS_URL || "redis://:redis_secure_pass@localhost:6379/0";
+import { getRequiredEnv } from "@/lib/config/env";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -9,7 +8,7 @@ declare global {
 
 export const redis =
   globalThis.__redisClient ||
-  new Redis(redisUrl, {
+  new Redis(getRequiredEnv("REDIS_URL"), {
     maxRetriesPerRequest: 3,
     enableReadyCheck: false,
     retryStrategy(times) {

@@ -9,7 +9,7 @@
  *    (4) eBay Item ID
  *    (5) Product SKU
  *    (6) Inbound & Outbound Tracking Numbers
- *    (7) Device IMEI & Manufacturer Serial Number
+ *    (7) Manufacturer Serial Number
  *    (8) Outbound Shipment Number
  *    (9) Vendor RMA & Vendor Name
  * 2. RBAC Account-level scoping (operators strictly limited to assigned accounts)
@@ -66,7 +66,6 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
   const testInboundTracking = `1Z999INBOUND${ts}`;
   const testSku = `SKU-SRCH-${ts}`;
   const testEbayItemId = `ITEM-SRCH-${ts}`;
-  const testImei = `359876543${String(ts).slice(-6)}`;
   const testSerial = `SN-SRCH-${ts}`;
 
   let testShipmentNumber: string;
@@ -175,8 +174,6 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
             sku: testSku,
             itemId: testEbayItemId,
             title: `Screen Assembly ${ts}`,
-            category: "LCD_ASSEMBLY",
-            deviceModel: "iPhone 13 Pro",
             expectedQuantity: 2,
           },
         ],
@@ -186,12 +183,11 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
     testRma1Id = rmaRes.rma.id;
     testRma1Number = rmaRes.rma.rmaNumber;
 
-    // 5. Create Serialized Unit with IMEI & Serial
+    // 5. Create a serialized unit
     await db.insert(serializedUnits).values({
       rmaLineItemId: rmaRes.lineItems[0]!.id,
       sku: testSku,
       serialNumber: testSerial,
-      imei1: testImei,
       currentLocationId: locationId,
       currentState: "AVAILABLE",
     });
@@ -372,18 +368,7 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
     expect(outHit?.entityType).toBe("SHIPMENT");
   });
 
-  it("Identifier 7: searches by IMEI and Serial Number", async () => {
-    // 7a: IMEI (15-digit)
-    const imeiRes = await executeGlobalSearch({
-      query: testImei,
-      user: adminContext,
-    });
-    expect(imeiRes.hits.length).toBeGreaterThan(0);
-    const imeiHit = imeiRes.hits.find((h) => h.matchedValue === testImei);
-    expect(imeiHit).toBeDefined();
-    expect(imeiHit?.identifierType).toBe("IMEI");
-
-    // 7b: Serial Number
+  it("Identifier 7: searches by serial number", async () => {
     const serRes = await executeGlobalSearch({
       query: testSerial,
       user: adminContext,

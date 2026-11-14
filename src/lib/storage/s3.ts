@@ -11,10 +11,12 @@ import {
   GetObjectCommand,
   CreateBucketCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
   DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "crypto";
+import { getRequiredEnv } from "@/lib/config/env";
 
 // Allowed MIME types for private uploads
 export const ALLOWED_LABEL_MIME_TYPES = [
@@ -45,8 +47,18 @@ export const MAX_LABEL_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_PHOTO_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
 export const DEFAULT_PRESIGN_EXPIRATION_SECONDS = 15 * 60; // 15 minutes (900 seconds)
 
+export class StorageValidationError extends Error {
+  readonly statusCode = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "StorageValidationError";
+  }
+}
+
 export interface PresignedUploadParams {
   bucketType: StorageBucketType;
+  category: "RETURN_LABEL" | "CARRIER_LABEL" | "RECEIVING_PHOTO" | "DEFECT_PHOTO" | "PACKING_PHOTO" | "OTHER";
   fileName: string;
   mimeType: AllowedMimeType | string;
   fileSizeBytes: number;
@@ -72,13 +84,15 @@ export function getS3Client(): S3Client {
     return s3ClientInstance;
   }
 
-  const endpoint = process.env.S3_ENDPOINT || "http://localhost:9000";
-  const accessKeyId = process.env.S3_ACCESS_KEY || "minio_admin_user";
-  const secretAccessKey = process.env.S3_SECRET_KEY || "minio_admin_super_secret_key";
-  const region = process.env.S3_REGION || "us-east-1";
+  const endpoint = getRequiredEnv("S3_ENDPOINT");
+  const accessKeyId = getRequiredEnv("S3_ACCESS_KEY");
+  const secretAccessKey = getRequiredEnv("S3_SECRET_KEY");
+  const region = getRequiredEnv("S3_REGION");
 
-  // When connecting to MinIO or local endpoint, forcePathStyle must be true
-  const isCustomEndpoint = !!process.env.S3_ENDPOINT || endpoint.includes("minio") || endpoint.includes("localhost");
+  const forcePathStyle =
+    process.env.S3_FORCE_PATH_STYLE === "true" ||
+    endpoint.includes("minio") ||
+    endpoint.includes("localhost");
 
   s3ClientInstance = new S3Client({
     endpoint,
@@ -87,7 +101,7 @@ export function getS3Client(): S3Client {
       accessKeyId,
       secretAccessKey,
     },
-    forcePathStyle: isCustomEndpoint,
+    forcePathStyle,
   });
 
   return s3ClientInstance;
@@ -98,9 +112,9 @@ export function getS3Client(): S3Client {
  */
 export function resolveBucketName(bucketType: StorageBucketType): string {
   if (bucketType === "labels") {
-    return process.env.S3_BUCKET_LABELS || "txparts-labels";
+    return process.env.S3_BUCKET_LABELS || getRequiredEnv("S3_BUCKET");
   }
-  return process.env.S3_BUCKET_PHOTOS || "txparts-photos";
+  return process.env.S3_BUCKET_PHOTOS || getRequiredEnv("S3_BUCKET");
 }
 
 /**
@@ -159,22 +173,20 @@ export async function ensureBucketsExist(): Promise<void> {
 export async function generatePresignedUploadUrl(
   params: PresignedUploadParams
 ): Promise<PresignedUploadResult> {
-  const { bucketType, fileName, mimeType, fileSizeBytes, entityType, entityId } = params;
+  const { bucketType, category, fileName, mimeType, fileSizeBytes, entityType, entityId } = params;
 
   // 1. Validate MIME Type
   if (!ALL_ALLOWED_MIME_TYPES.includes(mimeType as AllowedMimeType)) {
-    throw new Error(
-      `Invalid MIME type: "${mimeType}". Allowed types: ${ALL_ALLOWED_MIME_TYPES.join(", ")}`
+    throw new StorageValidationError(
+      "Use a supported file type. Labels can be PDF, JPG, PNG, or WebP; photos can be JPG, PNG, or WebP."
     );
   }
 
   // 2. Validate Size Limit
   const maxBytes = bucketType === "labels" ? MAX_LABEL_SIZE_BYTES : MAX_PHOTO_SIZE_BYTES;
   if (fileSizeBytes > maxBytes) {
-    throw new Error(
-      `File size (${(fileSizeBytes / 1024 / 1024).toFixed(1)}MB) exceeds maximum limit of ${(
-        maxBytes / 1024 / 1024
-      )}MB.`
+    throw new StorageValidationError(
+      `This file is too large. ${bucketType === "labels" ? "Shipping labels must be 10 MB or less." : "Photos must be 25 MB or less."}`
     );
   }
 
@@ -186,11 +198,13 @@ export async function generatePresignedUploadUrl(
     Bucket: bucket,
     Key: fileKey,
     ContentType: mimeType,
+    ContentLength: fileSizeBytes,
     Metadata: {
       "uploaded-by": params.uploaderId,
       "original-filename": encodeURIComponent(fileName),
       "entity-type": entityType,
       "entity-id": entityId || "unassigned",
+      "attachment-category": category,
     },
   });
 
@@ -206,6 +220,44 @@ export async function generatePresignedUploadUrl(
     fileName,
     mimeType,
   };
+}
+
+/**
+ * Confirms an uploaded object was created by the current user for the expected
+ * entity before an API route persists a reference to it.
+ */
+export async function verifyUploadedObject(params: {
+  bucketType: StorageBucketType;
+  fileKey: string;
+  uploaderId: string;
+  entityType: PresignedUploadParams["entityType"];
+  mimeType: string;
+  fileSizeBytes: number;
+  fileName: string;
+  category: PresignedUploadParams["category"];
+  entityId?: string;
+}): Promise<boolean> {
+  const { bucketType, fileKey, uploaderId, entityType, mimeType, fileSizeBytes, fileName, category, entityId } = params;
+  const objectEntityId = entityId || "draft";
+  const prefix = `${bucketType}/${entityType.toLowerCase()}/${objectEntityId}/`;
+  if (!fileKey.startsWith(prefix) || fileKey.split("/").includes("..")) return false;
+
+  try {
+    const result = await getS3Client().send(
+      new HeadObjectCommand({ Bucket: resolveBucketName(bucketType), Key: fileKey })
+    );
+    return (
+      result.Metadata?.["uploaded-by"] === uploaderId &&
+      result.Metadata?.["entity-type"] === entityType &&
+      result.Metadata?.["entity-id"] === (entityId || "unassigned") &&
+      result.Metadata?.["attachment-category"] === category &&
+      result.Metadata?.["original-filename"] === encodeURIComponent(fileName) &&
+      result.ContentType === mimeType &&
+      result.ContentLength === fileSizeBytes
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

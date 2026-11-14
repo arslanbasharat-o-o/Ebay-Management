@@ -3,9 +3,9 @@
  * POST /api/disposition/[id]/approve: Supervisor approval or rejection of split disposition
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { SoDViolationError } from "@/lib/rbac/sod";
@@ -20,13 +20,12 @@ import { z } from "zod";
 const approveDispositionSchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]).default("APPROVE"),
   rejectionReason: z.string().optional().nullable(),
-  idempotencyKey: z.string().optional(),
 }).superRefine((value, context) => {
   if (value.action === "REJECT" && !value.rejectionReason?.trim()) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["rejectionReason"],
-      message: "A rejection reason is required.",
+      message: "Add a reason for rejecting this disposition.",
     });
   }
 });
@@ -39,16 +38,15 @@ export async function POST(
     const { id } = await params;
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
@@ -57,12 +55,12 @@ export async function POST(
     const parsed = approveDispositionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.flatten() },
+        { error: "Check the form and try again.", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
 
-    const { action, rejectionReason, idempotencyKey } = parsed.data;
+    const { action, rejectionReason } = parsed.data;
 
     const result = await approveDisposition({
       dispositionApprovalId: id,
@@ -107,7 +105,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to approve disposition" },
+      { error: error.message || "We couldn't approve this disposition. Please try again." },
       { status: 500 }
     );
   }

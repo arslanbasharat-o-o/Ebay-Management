@@ -22,6 +22,7 @@ let mockSession: UserSessionContext | null = null;
 
 vi.mock("@/lib/auth/session-guard", () => ({
   validateAndTouchSession: vi.fn(async () => mockSession),
+  getSessionTokenFromCookies: vi.fn(async (cookies: any) => cookies?.get?.("txparts_session")?.value || "valid-test-session-token"),
 }));
 
 vi.mock("next/headers", () => ({
@@ -115,8 +116,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
         {
           sku: "API-SKU-1",
           title: "API Test Item",
-          category: "BATTERY",
-          deviceModel: "iPhone 14",
+          itemId: "test-item-001",
           expectedQuantity: 1,
         },
       ],
@@ -172,8 +172,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
           {
             sku: "API-SKU-TRK",
             title: "API Trk Item",
-            category: "LCD_ASSEMBLY",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],
@@ -198,8 +197,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
           {
             sku: "API-SKU-TRK",
             title: "API Trk Item",
-            category: "LCD_ASSEMBLY",
-            deviceModel: "iPhone 13",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],
@@ -235,8 +233,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
           {
             sku: "API-SKU-UNAUTH",
             title: "Unauth Item",
-            category: "BATTERY",
-            deviceModel: "iPhone 12",
+            itemId: "test-item-001",
             expectedQuantity: 1,
           },
         ],

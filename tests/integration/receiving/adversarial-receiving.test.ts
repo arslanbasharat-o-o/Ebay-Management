@@ -25,7 +25,6 @@ import {
   rmaStatusHistory,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { calculateLuhnCheckDigit, validateLuhnChecksum } from "@/lib/scanner/barcode";
 
 describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling & Quarantine Invariants (Challenger M3-2)", () => {
   let isDbConnected = false;
@@ -184,19 +183,8 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
 
     for (const item of lineItemsList) {
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES (
-          '${item.id}',
-          '${rmaId}',
-          ${item.lineNumber},
-          '${item.sku}',
-          'Adv Item ${item.sku}',
-          'BATTERY',
-          'Test Model',
-          ${item.isSerialized},
-          ${item.expectedQuantity},
-          0
-        ) ON CONFLICT (id) DO NOTHING;
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${item.id}', '${rmaId}', ${item.lineNumber}, '${item.sku}', 'Adv Item ${item.sku}', ${item.isSerialized}, ${item.expectedQuantity}, 0) ON CONFLICT (id) DO NOTHING;
       `);
     }
   }
@@ -663,256 +651,10 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
   });
 
   // ==============================================================================
-  // 4. SERIALIZED INTAKE WITH INVALID 15-DIGIT LUHN IMEIS
+  // 4. PARTIAL RECEIVING & OVER-RECEIVING HANDLING
   // ==============================================================================
-  describe("4. Serialized Intake with Invalid 15-Digit Luhn IMEIs", () => {
-    // Valid reference IMEI: "354890098765437" (15 digits, passes Luhn check)
-    const validImei = "354890098765437";
-
-    it("4.1: Rejects non-numeric characters in IMEI (e.g. alphanumeric, letters)", async () => {
-      if (!isDbConnected) return;
-
-      const rmaId = "c0000002-4444-0000-0000-000000000001";
-      const lineId = "d0000002-4444-0000-0000-000000000001";
-      await createTestRma(rmaId, "RMA-2026-888012", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
-        { id: lineId, lineNumber: 1, sku: skuScreen, isSerialized: true, expectedQuantity: 1 },
-      ]);
-
-      const badImeis = [
-        "35489009876543A", // letter at end
-        "3548-9009-87654", // hyphens
-        "ABCDEFGHIJKLMNO", // all letters
-        "354890 09876543", // space
-      ];
-
-      for (const badImei of badImeis) {
-        await expect(
-          confirmPhysicalReceiving({
-            rmaId,
-            actor: operatorContext,
-            packageCount: 1,
-            packageCondition: "INTACT",
-            receivingLocationId: dockLocId,
-            items: [
-              {
-                rmaLineItemId: lineId,
-                quantityReceived: 1,
-                serializedUnits: [{ imei1: badImei }],
-              },
-            ],
-          })
-        ).rejects.toThrow(PhysicalReceivingError);
-      }
-    });
-
-    it("4.2: Rejects truncated and excess-length IMEIs (< 15 or > 15 digits)", async () => {
-      if (!isDbConnected) return;
-
-      const rmaId = "c0000002-4444-0000-0000-000000000002";
-      const lineId = "d0000002-4444-0000-0000-000000000002";
-      await createTestRma(rmaId, "RMA-2026-888013", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
-        { id: lineId, lineNumber: 1, sku: skuScreen, isSerialized: true, expectedQuantity: 1 },
-      ]);
-
-      const invalidLengths = [
-        "35489009876543",    // 14 digits (missing check digit)
-        "3548900987654371",  // 16 digits
-        "12345678",          // 8 digits
-        "",                  // empty string
-      ];
-
-      for (const badImei of invalidLengths) {
-        await expect(
-          confirmPhysicalReceiving({
-            rmaId,
-            actor: operatorContext,
-            packageCount: 1,
-            packageCondition: "INTACT",
-            receivingLocationId: dockLocId,
-            items: [
-              {
-                rmaLineItemId: lineId,
-                quantityReceived: 1,
-                serializedUnits: [{ imei1: badImei }],
-              },
-            ],
-          })
-        ).rejects.toThrow(PhysicalReceivingError);
-      }
-    });
-
-    it("4.3: Rejects 15-digit IMEIs with invalid Luhn mod-10 check digits", async () => {
-      if (!isDbConnected) return;
-
-      const rmaId = "c0000002-4444-0000-0000-000000000003";
-      const lineId = "d0000002-4444-0000-0000-000000000003";
-      await createTestRma(rmaId, "RMA-2026-888014", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
-        { id: lineId, lineNumber: 1, sku: skuScreen, isSerialized: true, expectedQuantity: 1 },
-      ]);
-
-      // Calculate actual check digit for prefix "35489009876543" -> 7
-      expect(calculateLuhnCheckDigit("35489009876543")).toBe(7);
-      expect(validateLuhnChecksum(validImei)).toBe(true);
-
-      // Invalidate check digit to 8, 9, 0, 1
-      const invalidChecksumImeis = [
-        "354890098765438",
-        "354890098765439",
-        "354890098765430",
-        "354890098765431",
-        "354890098765473", // transposed digits
-      ];
-
-      for (const badImei of invalidChecksumImeis) {
-        expect(validateLuhnChecksum(badImei)).toBe(false);
-
-        await expect(
-          confirmPhysicalReceiving({
-            rmaId,
-            actor: operatorContext,
-            packageCount: 1,
-            packageCondition: "INTACT",
-            receivingLocationId: dockLocId,
-            items: [
-              {
-                rmaLineItemId: lineId,
-                quantityReceived: 1,
-                serializedUnits: [{ imei1: badImei }],
-              },
-            ],
-          })
-        ).rejects.toThrow(PhysicalReceivingError);
-      }
-    });
-
-    it("4.4: Rejects when serialized units array length does NOT match quantityReceived", async () => {
-      if (!isDbConnected) return;
-
-      const rmaId = "c0000002-4444-0000-0000-000000000004";
-      const lineId = "d0000002-4444-0000-0000-000000000004";
-      await createTestRma(rmaId, "RMA-2026-888015", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
-        { id: lineId, lineNumber: 1, sku: skuScreen, isSerialized: true, expectedQuantity: 2 },
-      ]);
-
-      // quantityReceived = 2, but only 1 serialized unit provided
-      await expect(
-        confirmPhysicalReceiving({
-          rmaId,
-          actor: operatorContext,
-          packageCount: 1,
-          packageCondition: "INTACT",
-          receivingLocationId: dockLocId,
-          items: [
-            {
-              rmaLineItemId: lineId,
-              quantityReceived: 2,
-              serializedUnits: [{ imei1: validImei }],
-            },
-          ],
-        })
-      ).rejects.toThrow(SerializedIntakeMismatchError);
-    });
-
-    it("4.5: Rejects duplicate serial/IMEI intake within the same receiving session", async () => {
-      if (!isDbConnected) return;
-
-      const rmaId = "c0000002-4444-0000-0000-000000000005";
-      const lineId = "d0000002-4444-0000-0000-000000000005";
-      await createTestRma(rmaId, "RMA-2026-888016", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
-        { id: lineId, lineNumber: 1, sku: skuScreen, isSerialized: true, expectedQuantity: 2 },
-      ]);
-
-      // Both units provide the exact same valid IMEI
-      await expect(
-        confirmPhysicalReceiving({
-          rmaId,
-          actor: operatorContext,
-          packageCount: 1,
-          packageCondition: "INTACT",
-          receivingLocationId: dockLocId,
-          items: [
-            {
-              rmaLineItemId: lineId,
-              quantityReceived: 2,
-              serializedUnits: [
-                { imei1: validImei },
-                { imei1: validImei }, // Duplicate!
-              ],
-            },
-          ],
-        })
-      ).rejects.toThrow(DuplicateSerialIntakeError);
-    });
-
-    it("4.6: Transactional Atomicity: Invalid IMEI triggers full rollback with ZERO partial DB writes", async () => {
-      if (!isDbConnected) return;
-
-      const rmaId = "c0000002-4444-0000-0000-000000000006";
-      const lineId1 = "d0000002-4444-0000-0000-000000000006";
-      const lineId2 = "d0000002-4444-0000-0000-000000000007";
-      const rollbackSku = "ADV-ROLLBACK-SKU-001";
-
-      await createTestRma(rmaId, "RMA-2026-888017", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
-        { id: lineId1, lineNumber: 1, sku: rollbackSku, isSerialized: false, expectedQuantity: 5 },
-        { id: lineId2, lineNumber: 2, sku: skuScreen, isSerialized: true, expectedQuantity: 1 },
-      ]);
-
-      // Multi-line receiving where line 1 is valid, but line 2 has an invalid Luhn IMEI
-      try {
-        await confirmPhysicalReceiving({
-          rmaId,
-          actor: operatorContext,
-          packageCount: 1,
-          packageCondition: "INTACT",
-          receivingLocationId: dockLocId,
-          items: [
-            {
-              rmaLineItemId: lineId1,
-              quantityReceived: 5,
-            },
-            {
-              rmaLineItemId: lineId2,
-              quantityReceived: 1,
-              serializedUnits: [{ imei1: "354890098765438" }], // Bad Luhn
-            },
-          ],
-        });
-      } catch (err: any) {
-        expect(err).toBeInstanceOf(PhysicalReceivingError);
-      }
-
-      // Assert rollback: Line 1 receivedQuantity must still be 0!
-      const [line1InDb] = await db.select().from(rmaLineItems).where(eq(rmaLineItems.id, lineId1));
-      expect(line1InDb!.receivedQuantity).toBe(0);
-
-      // Assert rollback: ZERO receiving sessions persisted
-      const sessions = await db
-        .select()
-        .from(physicalReceivingSessions)
-        .where(eq(physicalReceivingSessions.rmaId, rmaId));
-      expect(sessions.length).toBe(0);
-
-      // Assert rollback: ZERO inventory movements created for rollbackSku
-      const movements = await db
-        .select()
-        .from(inventoryMovements)
-        .where(eq(inventoryMovements.sku, rollbackSku));
-      expect(movements.length).toBe(0);
-
-      // Assert rollback: RMA status remained DELIVERED_AWAITING_PHYSICAL_RECEIPT
-      const [rmaInDb] = await db.select().from(rmaRecords).where(eq(rmaRecords.id, rmaId));
-      expect(rmaInDb!.status).toBe("DELIVERED_AWAITING_PHYSICAL_RECEIPT");
-
-      // Clean up
-      await pool.query(`DELETE FROM inventory_balances WHERE sku = '${rollbackSku}';`);
-    });
-  });
-
-  // ==============================================================================
-  // 5. PARTIAL RECEIVING & OVER-RECEIVING HANDLING
-  // ==============================================================================
-  describe("5. Partial and Over-Receiving Handling", () => {
-    it("5.1: Multi-session partial receiving: remaining quantity stays open and converges cleanly", async () => {
+  describe("4. Partial and Over-Receiving Handling", () => {
+    it("4.1: Multi-session partial receiving: remaining quantity stays open and converges cleanly", async () => {
       if (!isDbConnected) return;
 
       const rmaId = "c0000002-5555-0000-0000-000000000001";
@@ -1029,7 +771,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
       await pool.query(`DELETE FROM inventory_balances WHERE sku = '${partialSku}';`);
     });
 
-    it("5.2: Over-receiving handling: received > expected records OVER discrepancy and increases quarantine stock", async () => {
+    it("4.2: Over-receiving handling: received > expected records OVER discrepancy and increases quarantine stock", async () => {
       if (!isDbConnected) return;
 
       const rmaId = "c0000002-5555-0000-0000-000000000002";

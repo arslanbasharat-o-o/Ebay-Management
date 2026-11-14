@@ -7,71 +7,122 @@ import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCa
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { validateLuhnChecksum } from "@/lib/scanner/barcode";
-import { CATEGORY_CHECKLIST_DEFINITIONS } from "@/lib/inspection/checklists";
-import { CheckCircle2, XCircle, ArrowLeft, Camera, ShieldCheck, AlertCircle } from "lucide-react";
-
-// Build the form from the same question metadata used by server-side validation.
+import { ArrowLeft, Camera, ShieldCheck, AlertCircle } from "lucide-react";
+import { useUserRole } from "@/components/layout/RoleContext";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 
 export default function InspectionDetailPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
+  const role = useUserRole();
+  const canExecuteInspection = role ? hasPermission(role, PERMISSIONS.INSPECTION_EXECUTE) : false;
 
   const [rma, setRma] = React.useState<any>(null);
   const [selectedLineId, setSelectedLineId] = React.useState<string>("");
-  const [loading, setLoading] = React.useState(true);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
   const [submitting, setSubmitting] = React.useState(false);
+  const loadError = getResourceLoadError(loadState);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const requestId = React.useRef(0);
 
   // Inspection Form States
-  const [skuVerified, setSkuVerified] = React.useState(true);
-  const [modelVerified, setModelVerified] = React.useState(true);
-  const [serialImeiVerified, setSerialImeiVerified] = React.useState(true);
-  const [imeiInput, setImeiInput] = React.useState("");
-  const [appearanceGrade, setAppearanceGrade] = React.useState("GRADE_A");
-  const [functionalStatus, setFunctionalStatus] = React.useState("PASS");
-  const [functionalTestPassed, setFunctionalTestPassed] = React.useState(true);
-  const [checklistData, setChecklistData] = React.useState<Record<string, any>>({});
-  const [recommendation, setRecommendation] = React.useState("RESTOCK");
+  const [skuVerified, setSkuVerified] = React.useState<boolean | null>(null);
+  const [itemIdVerified, setItemIdVerified] = React.useState<boolean | null>(null);
+  const [serialVerified, setSerialVerified] = React.useState<boolean | null>(null);
+  const [appearanceGrade, setAppearanceGrade] = React.useState("UNTESTED");
+  const [functionalStatus, setFunctionalStatus] = React.useState("UNTESTED");
+  const [functionalTestPassed, setFunctionalTestPassed] = React.useState(false);
+  const [recommendation, setRecommendation] = React.useState("");
   const [inspectorNotes, setInspectorNotes] = React.useState("");
   const [photos, setPhotos] = React.useState<CapturedPhoto[]>([]);
 
+  const resetLineAnswers = React.useCallback(() => {
+    setSkuVerified(null);
+    setItemIdVerified(null);
+    setSerialVerified(null);
+    setAppearanceGrade("UNTESTED");
+    setFunctionalStatus("UNTESTED");
+    setFunctionalTestPassed(false);
+    setRecommendation("");
+    setInspectorNotes("");
+    setPhotos([]);
+  }, []);
+
   React.useEffect(() => {
+    const currentRequestId = ++requestId.current;
     async function load() {
       try {
-        setLoading(true);
+        setLoadState({ status: "loading" });
         // Try inspection API first, then RMA API
         let res = await fetch(`/api/inspection/${id}`);
-        if (!res.ok) {
+        if (res.status === 404) {
           res = await fetch(`/api/rma/${id}`);
+        } else if (!res.ok) {
+          const error = await res.json().catch(() => null);
+          throw new Error(error?.error || "We couldn't load this return. Refresh the page and try again.");
         }
-        if (res.ok) {
-          const json = await res.json();
-          const rmaData = json.data?.rma || json.data;
-          setRma(rmaData);
-          if (rmaData?.lineItems?.length > 0) {
-            const first = rmaData.lineItems[0];
-            setSelectedLineId(first.id);
-            setChecklistData({});
-          }
+        if (!res.ok) {
+          const error = await res.json().catch(() => null);
+          throw new Error(error?.error || "We couldn't load this return. Refresh the page and try again.");
         }
+        const json = await res.json();
+        if (currentRequestId !== requestId.current) return;
+        const details = json.data;
+        // The inspection endpoint returns { rma, ebayAccount, lineItems, ... }.
+        // Keep the related data alongside the RMA for the workstation form.
+        const rmaData = details?.rma
+          ? {
+              ...details.rma,
+              ebayAccount: details.ebayAccount,
+              lineItems: details.lineItems ?? [],
+            }
+          : details;
+        if (!rmaData?.id) throw new Error("We couldn't find the inspection details for this return.");
+        setRma(rmaData);
+        const inspectableLineItems = (rmaData.lineItems ?? []).filter(
+          (line: any) => (line.receivedQuantity ?? 0) > 0
+        );
+        if (inspectableLineItems.length > 0) {
+          setSelectedLineId(inspectableLineItems[0].id);
+          resetLineAnswers();
+        }
+        setLoadState({ status: "ready" });
       } catch (e) {
+        if (currentRequestId !== requestId.current) return;
         console.error("Failed to load RMA for inspection:", e);
-      } finally {
-        setLoading(false);
+        setLoadState({
+          status: "unavailable",
+          message: e instanceof Error ? e.message : "We couldn't load this return. Refresh the page and try again.",
+        });
       }
     }
     if (id) load();
-  }, [id]);
+    return () => {
+      requestId.current += 1;
+    };
+  }, [id, resetLineAnswers]);
 
-  const activeLine = rma?.lineItems?.find((l: any) => l.id === selectedLineId);
-  const category = activeLine?.category || "LCD_ASSEMBLY";
-  const categoryDefinition = CATEGORY_CHECKLIST_DEFINITIONS[category as keyof typeof CATEGORY_CHECKLIST_DEFINITIONS];
-  const isLuhnValid = imeiInput.length === 15 ? validateLuhnChecksum(imeiInput) : null;
+  const inspectableLineItems = (rma?.lineItems ?? []).filter(
+    (line: any) => (line.receivedQuantity ?? 0) > 0
+  );
+  const activeLine = inspectableLineItems.find((l: any) => l.id === selectedLineId);
 
   const handleSubmit = async () => {
     if (!activeLine) return;
+    if (
+      skuVerified === null ||
+      itemIdVerified === null ||
+      (activeLine.isSerialized && serialVerified === null) ||
+      !recommendation
+    ) {
+      setErrorMessage("Complete each check and choose what should happen to the item before submitting.");
+      return;
+    }
+
     try {
       setSubmitting(true);
       setErrorMessage(null);
@@ -82,15 +133,13 @@ export default function InspectionDetailPage() {
         body: JSON.stringify({
           rmaId: rma.id,
           rmaLineItemId: activeLine.id,
-          category: activeLine.category,
           skuVerified,
-          modelVerified,
-          serialImeiVerified,
-          imei: imeiInput || undefined,
+          itemIdVerified,
+          serialVerified: serialVerified ?? !activeLine.isSerialized,
           appearanceGrade,
           functionalStatus,
           functionalTestPassed,
-          checklistDetails: checklistData,
+          inspectionDetails: {},
           recommendedDisposition: recommendation,
           inspectorNotes,
           photoAttachments: photos.map((p) => ({
@@ -106,60 +155,83 @@ export default function InspectionDetailPage() {
         router.push("/disposition");
       } else {
         const err = await res.json();
-        setErrorMessage(err.error || "Inspection submission failed");
+        setErrorMessage(err.error || "We couldn't save the inspection. Please try again.");
       }
     } catch (e: any) {
       console.error("Submit error:", e);
-      setErrorMessage(e.message || "An unexpected error occurred during submission.");
+      setErrorMessage(e.message || "Something went wrong while saving the inspection. Please try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading || !rma) {
+  if (loading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-muted-foreground">Loading inspection details...</div>
+        <div className="p-8 text-center text-sm text-muted-foreground">Loading inspection…</div>
+      </AppShell>
+    );
+  }
+
+  if (loadError || !rma) {
+    return (
+      <AppShell>
+        <div className="mx-auto flex max-w-xl flex-col items-center gap-4 p-8 text-center">
+          <p role="alert" className="text-sm text-destructive">
+            {loadError || "We couldn't load this inspection."}
+          </p>
+          <Button variant="outline" onClick={() => router.push("/inspection")}>
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Back to inspection queue
+          </Button>
+        </div>
       </AppShell>
     );
   }
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6 max-w-4xl mx-auto">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" onClick={() => router.push("/inspection")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-xl font-bold tracking-tight">Inspection Triage — {rma.rmaNumber}</h1>
-            <p className="text-xs text-muted-foreground">
-              Account: {rma.ebayAccount?.accountName || "eBay Seller"} | Carrier: {rma.carrier || "Standard"} ({rma.trackingNumber || "No tracking"})
+            <h1 className="text-3xl font-medium tracking-tight">Inspect return {rma.rmaNumber}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {rma.ebayAccount?.accountName || "eBay seller"} · {rma.carrier || "Carrier pending"} · {rma.trackingNumber || "No tracking number"}
             </p>
           </div>
         </div>
 
         {errorMessage && (
-          <div className="p-4 rounded border border-rose-500/50 bg-rose-500/10 text-rose-600 text-xs flex items-center gap-2">
+          <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
         )}
 
+        {!canExecuteInspection && (
+          <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+            You can view this inspection, but you don't have permission to enter or submit results.
+          </p>
+        )}
+
+        <fieldset disabled={!canExecuteInspection} className="contents">
         {/* Line Selector */}
-        {rma.lineItems?.length > 1 && (
+        {inspectableLineItems.length > 1 && (
           <div className="flex gap-2 flex-wrap">
-            {rma.lineItems.map((line: any, idx: number) => (
+            {inspectableLineItems.map((line: any, idx: number) => (
               <Button
                 key={line.id}
                 size="sm"
                 variant={selectedLineId === line.id ? "default" : "outline"}
                 onClick={() => {
                   setSelectedLineId(line.id);
-                  setChecklistData({});
+                  resetLineAnswers();
                 }}
               >
-                Line #{idx + 1}: {line.sku} ({line.category})
+                Line {idx + 1} · {line.itemId || line.sku} · {line.title}
               </Button>
             ))}
           </div>
@@ -168,170 +240,85 @@ export default function InspectionDetailPage() {
         {/* 1. General Verification */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-base font-medium">
               <ShieldCheck className="h-4 w-4 text-primary" />
-              1. General Multi-Criteria Verification ({activeLine?.sku})
+              Check item details · {activeLine?.itemId || activeLine?.sku}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <label className="flex items-center gap-2 border p-3 rounded cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={skuVerified}
-                  onChange={(e) => setSkuVerified(e.target.checked)}
-                />
-                <span className="text-xs font-medium">SKU Verified Match</span>
-              </label>
-
-              <label className="flex items-center gap-2 border p-3 rounded cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={modelVerified}
-                  onChange={(e) => setModelVerified(e.target.checked)}
-                />
-                <span className="text-xs font-medium">Device Model Matches</span>
-              </label>
-
-              <label className="flex items-center gap-2 border p-3 rounded cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={serialImeiVerified}
-                  onChange={(e) => setSerialImeiVerified(e.target.checked)}
-                />
-                <span className="text-xs font-medium">Serial / IMEI Verified</span>
-              </label>
-            </div>
-
-            {/* Serial / IMEI Check */}
-            <div>
-              <label className="text-xs font-medium block mb-1">
-                Hardware IMEI / Serial Barcode (15-Digit Mod-10 Luhn Validation)
-              </label>
-              <div className="flex items-center gap-2">
-                <Input
-                  placeholder="Scan or enter 15-digit IMEI..."
-                  value={imeiInput}
-                  onChange={(e) => setImeiInput(e.target.value.trim())}
-                  className="font-mono text-xs max-w-sm"
-                />
-                {isLuhnValid === true && (
-                  <span className="text-xs text-emerald-600 flex items-center gap-1 font-semibold">
-                    <CheckCircle2 className="h-4 w-4" /> Luhn Mod-10 Valid
-                  </span>
-                )}
-                {isLuhnValid === false && (
-                  <span className="text-xs text-rose-600 flex items-center gap-1 font-semibold">
-                    <XCircle className="h-4 w-4" /> Invalid Luhn Check Digit
-                  </span>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* 2. Category-Specific Checklist */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold">
-              2. Category Checklist — {category}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {categoryDefinition?.questions.map((question) => {
-              const key = question.id;
-              const val = checklistData[key];
-              return (
-                <div key={key} className="flex items-center justify-between border-b pb-2 text-xs">
-                  <span title={question.description}>{question.label}{question.required ? " *" : ""}</span>
-                  {question.type === "BOOLEAN" ? (
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={val === true ? "default" : "outline"}
-                        className="h-7 text-xs"
-                        onClick={() => setChecklistData((prev) => ({ ...prev, [key]: true }))}
-                      >
-                        Pass
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={val === false ? "destructive" : "outline"}
-                        className="h-7 text-xs"
-                        onClick={() => setChecklistData((prev) => ({ ...prev, [key]: false }))}
-                      >
-                        Fail
-                      </Button>
-                    </div>
-                  ) : question.type === "SELECT" ? (
-                    <select
-                      value={typeof val === "string" ? val : ""}
-                      onChange={(e) => setChecklistData((prev) => ({ ...prev, [key]: e.target.value }))}
-                      className="max-w-xs text-xs border rounded p-1.5 bg-background"
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {[
+                { label: "SKU", value: skuVerified, setValue: setSkuVerified },
+                { label: "eBay item ID", value: itemIdVerified, setValue: setItemIdVerified },
+                ...(activeLine?.isSerialized
+                  ? [{ label: "Serial number", value: serialVerified, setValue: setSerialVerified }]
+                  : []),
+              ].map((verification) => (
+                <div key={verification.label} role="group" aria-label={`${verification.label} verification`} className="rounded-lg border border-border p-4">
+                  <p className="mb-3 text-sm font-medium">{verification.label} match</p>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={verification.value === true ? "default" : "outline"}
+                      aria-pressed={verification.value === true}
+                      onClick={() => verification.setValue(true)}
                     >
-                      <option value="">Select…</option>
-                      {question.options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </select>
-                  ) : question.type === "NUMBER" ? (
-                    <Input
-                      type="number"
-                      value={checklistData[key] ?? ""}
-                      min={question.min}
-                      max={question.max}
-                      step={question.unit === "V" || question.unit === "A" || question.unit === "Ohms" ? "any" : 1}
-                      onChange={(e) =>
-                        setChecklistData((prev) => ({
-                          ...prev,
-                          [key]: e.target.value === "" ? undefined : Number(e.target.value),
-                        }))
-                      }
-                      className="w-24 h-7 text-xs font-mono"
-                    />
-                  ) : <Input value={String(val ?? "")} onChange={(e) => setChecklistData((prev) => ({ ...prev, [key]: e.target.value }))} />}
+                      Match
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={verification.value === false ? "destructive" : "outline"}
+                      aria-pressed={verification.value === false}
+                      onClick={() => verification.setValue(false)}
+                    >
+                      Mismatch
+                    </Button>
+                  </div>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+
           </CardContent>
         </Card>
 
-        {/* 3. Grading & Triage */}
+        {/* 2. Grading & Triage */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">
-              3. Cosmetic & Functional Grading
+            <CardTitle className="text-base font-medium">
+              Condition and function
             </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-medium block mb-1">Cosmetic Condition Grade</label>
+              <label className="mb-1 block text-sm font-medium">Appearance</label>
               <select
                 value={appearanceGrade}
                 onChange={(e) => setAppearanceGrade(e.target.value)}
-                className="w-full text-xs border rounded p-2 bg-background"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <option value="GRADE_A">Grade A (Pristine / Like-New)</option>
-                <option value="GRADE_B">Grade B (Light wear / micro-scratches)</option>
-                <option value="GRADE_C">Grade C (Heavy cosmetic scratches/dents)</option>
-                <option value="DEFECTIVE">Defective / Cracked Component</option>
-                <option value="UNTESTED">Untested Condition</option>
+                <option value="GRADE_A">Grade A · Like new</option>
+                <option value="GRADE_B">Grade B · Light wear</option>
+                <option value="GRADE_C">Grade C · Visible wear or damage</option>
+                <option value="DEFECTIVE">Defective or damaged</option>
+                <option value="UNTESTED">Not tested</option>
               </select>
             </div>
 
             <div>
-              <label className="text-xs font-medium block mb-1">Functional Status</label>
+              <label className="mb-1 block text-sm font-medium">Functional status</label>
               <select
                 value={functionalStatus}
                 onChange={(e) => {
                   setFunctionalStatus(e.target.value);
                   setFunctionalTestPassed(e.target.value === "PASS");
                 }}
-                className="w-full text-xs border rounded p-2 bg-background"
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <option value="PASS">Pass (Fully Functional)</option>
-                <option value="PARTIAL_FAIL">Partial Fail (Minor secondary failure)</option>
-                <option value="FAIL">Fail (Non-functional defect)</option>
+                <option value="PASS">Pass · Fully functional</option>
+                <option value="PARTIAL_FAIL">Partial failure · Minor issue</option>
+                <option value="FAIL">Fail · Not working</option>
                 <option value="UNTESTED">Untested</option>
               </select>
             </div>
@@ -341,9 +328,9 @@ export default function InspectionDetailPage() {
         {/* 4. Photos */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-base font-medium">
               <Camera className="h-4 w-4" />
-              4. Inspection Defect & Proof Photos
+              Inspection photos
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -358,34 +345,34 @@ export default function InspectionDetailPage() {
         {/* 5. Recommendation & Submission */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-semibold">
-              5. Inspector Recommendation
+            <CardTitle className="text-base font-medium">
+              Recommended disposition
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
               {["RESTOCK", "RELIST", "RETURN_TO_VENDOR", "REPAIR", "SCRAP", "HOLD"].map((ch) => (
                 <Button
                   key={ch}
                   type="button"
                   variant={recommendation === ch ? "default" : "outline"}
                   size="sm"
-                  className="text-xs"
+                  className="h-auto min-h-8 whitespace-normal text-center text-sm leading-tight"
                   onClick={() => setRecommendation(ch)}
                 >
-                  {ch}
+                  {ch === "RETURN_TO_VENDOR" ? "Return to vendor" : ch.charAt(0) + ch.slice(1).toLowerCase()}
                 </Button>
               ))}
             </div>
 
             <div>
-              <label className="text-xs font-medium block mb-1">Inspector Notes</label>
+              <label htmlFor="inspector-notes" className="mb-1 block text-sm font-medium">Inspection notes</label>
               <textarea
+                id="inspector-notes"
                 value={inspectorNotes}
                 onChange={(e) => setInspectorNotes(e.target.value)}
                 rows={3}
-                placeholder="Diagnostic notes, observed defects, or disposition guidance..."
-                className="w-full text-xs border rounded p-2 bg-background"
+                className="w-full rounded-md border border-input bg-background p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
 
@@ -394,10 +381,11 @@ export default function InspectionDetailPage() {
               disabled={submitting}
               className="w-full"
             >
-              {submitting ? "Submitting Inspection..." : "Submit Inspection & Advance to Disposition"}
+              {submitting ? "Submitting inspection…" : "Submit inspection"}
             </Button>
           </CardContent>
         </Card>
+        </fieldset>
       </div>
     </AppShell>
   );

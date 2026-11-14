@@ -4,7 +4,10 @@ import { twoFactor } from "better-auth/plugins";
 import * as argon2 from "argon2";
 import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
-import { BETTER_AUTH_SECRET } from "./secret";
+import { getRequiredEnv } from "@/lib/config/env";
+import { hashPassword } from "./password";
+
+const betterAuthUrl = getRequiredEnv("BETTER_AUTH_URL");
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -17,9 +20,9 @@ export const auth = betterAuth({
       twoFactor: schema.twoFactorTable,
     },
   }),
-  appName: "TX Parts",
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
-  secret: BETTER_AUTH_SECRET,
+  appName: "eBay Management",
+  baseURL: betterAuthUrl,
+  secret: getRequiredEnv("BETTER_AUTH_SECRET"),
 
   // STRICTLY DISABLE PUBLIC SIGNUP (Acceptance Criteria 1)
   signUp: {
@@ -32,12 +35,7 @@ export const auth = betterAuth({
     requireEmailVerification: false,
     password: {
       hash: async (password: string) => {
-        return argon2.hash(password, {
-          type: argon2.argon2id,
-          memoryCost: 65536, // 64 MB
-          timeCost: 3, // 3 iterations
-          parallelism: 4, // 4 threads
-        });
+        return hashPassword(password);
       },
       verify: async ({ password, hash }: { password: string; hash: string }) => {
         return argon2.verify(hash, password);
@@ -47,7 +45,7 @@ export const auth = betterAuth({
 
   plugins: [
     twoFactor({
-      issuer: "TX Parts",
+      issuer: "eBay Management",
       otpOptions: {
         period: 30, // 30-second RFC 6238 time step
         window: 1, // +/- 1 step window for network/clock tolerance
@@ -59,20 +57,26 @@ export const auth = betterAuth({
     }),
   ],
 
+  advanced: {
+    cookies: {
+      session_token: {
+        attributes: {
+          httpOnly: true,
+          secure:
+            process.env.NODE_ENV === "production" ||
+            betterAuthUrl.startsWith("https://"),
+          sameSite: "lax",
+          path: "/",
+        },
+      },
+    },
+  },
+
   session: {
     expiresIn: 12 * 60 * 60, // 12 hours absolute maximum lifetime (43,200 seconds)
     updateAge: 60, // Throttle DB activity timestamp updates to 60s
     cookieCache: {
       enabled: false, // Always validate server-side against DB and Redis
-    },
-    cookie: {
-      name: "txparts_session",
-      attributes: {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-      },
     },
   },
 });
