@@ -26,7 +26,7 @@ const submitInspectionSchema = z.object({
   appearanceGrade: z.enum(["GRADE_A", "GRADE_B", "GRADE_C", "DEFECTIVE", "UNTESTED"]),
   functionalStatus: z.enum(["PASS", "FAIL", "PARTIAL_FAIL", "UNTESTED"]),
   functionalTestPassed: z.boolean(),
-  inspectionDetails: z.record(z.unknown()).default({}),
+  inspectionDetails: z.record(z.string(), z.unknown()).default({}),
   recommendedDisposition: z.enum([
     "RESTOCK",
     "RELIST",

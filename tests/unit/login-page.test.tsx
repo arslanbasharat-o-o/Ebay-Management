@@ -87,11 +87,11 @@ describe("Login Page UI", () => {
 });
 
 describe("Two-Factor Setup Page UI", () => {
-  it("renders clean 'Set up two-factor sign-in' heading without subtitles or icon tile", () => {
+  it("renders clean 'Set up two-step sign-in' heading without subtitles or icon tile", () => {
     render(<TwoFactorEnrollPage />);
 
     const heading = screen.getByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe("Set up two-factor sign-in");
+    expect(heading.textContent).toBe("Set up two-step sign-in");
 
     // Strictly no AI helper subtitles
     expect(screen.queryByText(/Enter your password, then scan the QR code/i)).toBeNull();

@@ -59,12 +59,14 @@ vi.mock("@/lib/db", () => {
           where: vi.fn().mockImplementation(() => ({
             limit: vi.fn().mockImplementation(() => Promise.resolve(existingCheckReturn)),
             orderBy: vi.fn().mockImplementation(() => Promise.resolve(existingLocations)),
+              then: (resolve: any, reject: any) => Promise.resolve([{ count: 0 }]).then(resolve, reject),
           })),
           innerJoin: vi.fn().mockImplementation(() => ({
             where: vi.fn().mockImplementation(() => Promise.resolve(mockAccounts)),
           })),
           limit: vi.fn().mockImplementation(() => Promise.resolve(existingCheckReturn)),
           orderBy: vi.fn().mockImplementation(() => Promise.resolve(existingLocations)),
+          then: (resolve: any, reject: any) => Promise.resolve([{ count: 0 }]).then(resolve, reject),
         })),
       })),
       update: vi.fn().mockImplementation(() => ({

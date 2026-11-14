@@ -173,7 +173,7 @@ export async function resetTestEnvironment(): Promise<void> {
   let configuredUsers: Record<string, z.infer<typeof configuredTestUserSchema>>;
 
   try {
-    configuredUsers = z.record(configuredTestUserSchema).parse(JSON.parse(encodedUsers));
+    configuredUsers = z.record(z.string(), configuredTestUserSchema).parse(JSON.parse(encodedUsers));
   } catch {
     throw new Error("E2E_TEST_USERS_JSON must contain test users with email and totpSecret fields.");
   }

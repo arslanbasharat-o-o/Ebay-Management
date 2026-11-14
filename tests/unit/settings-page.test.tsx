@@ -200,6 +200,7 @@ describe("Settings Page UI", () => {
     );
 
     const workstationTab = screen.getByRole("tab", { name: "Preferences" });
+    fireEvent.mouseDown(workstationTab, { button: 0, ctrlKey: false });
     fireEvent.click(workstationTab);
 
     expect(await screen.findByText("Barcode scanner")).toBeDefined();
@@ -223,6 +224,7 @@ describe("Settings Page UI", () => {
     );
 
     const locationsTab = screen.getByRole("tab", { name: "Work areas" });
+    fireEvent.mouseDown(locationsTab, { button: 0, ctrlKey: false });
     fireEvent.click(locationsTab);
 
     expect(await screen.findByText("DOCK-01")).toBeDefined();
@@ -241,6 +243,7 @@ describe("Settings Page UI", () => {
     );
 
     const systemTab = screen.getByRole("tab", { name: "App status" });
+    fireEvent.mouseDown(systemTab, { button: 0, ctrlKey: false });
     fireEvent.click(systemTab);
 
     expect(await screen.findByText("App data")).toBeDefined();

@@ -13,12 +13,12 @@ describe("GlobalSearchModal UI", () => {
     render(<GlobalSearchModal open={true} onOpenChange={vi.fn()} />);
 
     const input = screen.getByRole("textbox", {
-      name: /Search returns, shipments, inventory, or vendors/i,
+      name: /Search returns, shipments, stock, or suppliers/i,
     }) as HTMLInputElement;
 
     expect(input).toBeDefined();
     // Concise placeholder that fits cleanly without colliding with close button
-    expect(input.placeholder).toBe("Search returns, SKUs, serials, or tracking numbers…");
+    expect(input.placeholder).toBe("Search returns, item codes, serial numbers, or tracking numbers…");
     // Has padding to avoid collision with right-side controls
     expect(input.className).toContain("pr-16");
   });
@@ -28,7 +28,7 @@ describe("GlobalSearchModal UI", () => {
 
     expect(screen.getByText("Search all")).toBeDefined();
     expect(screen.getAllByText("Close").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("Search returns, inventory, or accounts")).toBeDefined();
+    expect(screen.getByText("Search returns, stock, or accounts")).toBeDefined();
   });
 
   it("renders clear button when query is entered and query is not loading", async () => {

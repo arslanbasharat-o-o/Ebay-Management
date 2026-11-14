@@ -7,8 +7,8 @@ import {
   type ConfirmPhysicalReceivingParams,
 } from "@/lib/receiving/session";
 import { SoDViolationError } from "@/lib/rbac/sod";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES } from "@/lib/rbac/roles";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import * as ledgerModule from "@/lib/inventory/ledger";
 
 vi.mock("@/lib/audit/logger", () => ({
@@ -53,6 +53,11 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
     email: "inspector@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-insp-1"],
+    permissions: resolvePermissions(ROLES.WAREHOUSE_STAFF, [
+      { permission: PERMISSIONS.RECEIVING_VIEW, effect: "REVOKE" },
+      { permission: PERMISSIONS.RECEIVING_CONFIRM, effect: "REVOKE" },
+      { permission: PERMISSIONS.RECEIVING_LOG_DISCREPANCY, effect: "REVOKE" },
+    ]),
   };
 
   const shippingOp: UserSessionContext = {
@@ -61,6 +66,11 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
     email: "ship@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-ship-1"],
+    permissions: resolvePermissions(ROLES.WAREHOUSE_STAFF, [
+      { permission: PERMISSIONS.RECEIVING_VIEW, effect: "REVOKE" },
+      { permission: PERMISSIONS.RECEIVING_CONFIRM, effect: "REVOKE" },
+      { permission: PERMISSIONS.RECEIVING_LOG_DISCREPANCY, effect: "REVOKE" },
+    ]),
   };
 
   beforeEach(() => {
@@ -113,7 +123,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
       };
 
       await expect(confirmPhysicalReceiving(params)).rejects.toThrow(PhysicalReceivingError);
-      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/package count of 1 or more/);
+      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/at least one package/i);
     });
 
     it("rejects invalid package condition enum values", async () => {
@@ -127,7 +137,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
       };
 
       await expect(confirmPhysicalReceiving(params)).rejects.toThrow(PhysicalReceivingError);
-      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/valid package condition/);
+      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/choose the package condition/i);
     });
 
     it("rejects empty line items list", async () => {
@@ -141,7 +151,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
       };
 
       await expect(confirmPhysicalReceiving(params)).rejects.toThrow(PhysicalReceivingError);
-      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/at least one product/);
+      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/at least one item/i);
     });
   });
 

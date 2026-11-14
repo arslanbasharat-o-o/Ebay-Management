@@ -37,4 +37,14 @@ describe("simplified user-role migration", () => {
     expect(migration).toContain("('SHIPPING_OPERATOR', 'INSPECTION_EXECUTE')");
     expect(migration).toContain("('UNKNOWN', 'RMA_VIEW')");
   });
+
+  it("does not duplicate permission overrides in a single insert batch", () => {
+    const extraPermissions = migration.split("extra_permissions(old_role, permission) AS (VALUES")[1]
+      ?.split("),\npreserved_permissions(old_role, permission) AS")[0] ?? "";
+    const tuples = [...extraPermissions.matchAll(/\('([A-Z_]+)', '([A-Z_]+)'\)/g)]
+      .map(([, role, permission]) => `${role}:${permission}`);
+
+    expect(tuples.length).toBeGreaterThan(0);
+    expect(new Set(tuples).size).toBe(tuples.length);
+  });
 });

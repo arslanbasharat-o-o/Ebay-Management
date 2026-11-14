@@ -11,7 +11,7 @@
  *    (R18) Discrepancies, (R19) Shipment History.
  * 2. Date range and scope filtering across reports.
  * 3. Account-level RBAC scoping (EBAY_STAFF restricted to assigned accounts).
- * 4. Streaming CSV generation via fast-csv and XLSX buffer generation via xlsx.
+ * 4. Streaming CSV generation via fast-csv and XLSX buffer generation via ExcelJS.
  * 5. Server-side RBAC checks on report export (VIEW_ONLY blocked with 403 Forbidden).
  * 6. Audit logging of report data exfiltration into audit_logs.
  * 7. HTTP API Route Handlers GET /api/reports, /api/reports/[reportId], /api/reports/[reportId]/export.
@@ -305,7 +305,11 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     expect(xlsxBuffer.length).toBeGreaterThan(100);
 
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(xlsxBuffer);
+    const arrayBuffer = xlsxBuffer.buffer.slice(
+      xlsxBuffer.byteOffset,
+      xlsxBuffer.byteOffset + xlsxBuffer.byteLength
+    ) as ArrayBuffer;
+    await workbook.xlsx.load(arrayBuffer);
     expect(workbook.worksheets.length).toBeGreaterThan(0);
     expect(workbook.worksheets[0]?.name).toBe(definition.title.replace(/[\\/?*[\]]/g, "_").slice(0, 31));
   });

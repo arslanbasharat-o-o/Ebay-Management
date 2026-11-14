@@ -108,7 +108,7 @@ describe("Reports Page UI", () => {
     await waitFor(() => {
       expect(screen.getByText("RMA-001")).toBeDefined();
       expect(screen.getByText("RMA-002")).toBeDefined();
-      expect(screen.getByText("2 records")).toBeDefined();
+      expect(screen.getByText("2 rows")).toBeDefined();
     });
   });
 
