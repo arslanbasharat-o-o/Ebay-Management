@@ -1,0 +1,191 @@
+/**
+ * Single RMA Detail & Update API Route
+ * GET /api/rma/[id]
+ * PATCH /api/rma/[id]
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { validateAndTouchSession } from "@/lib/auth/session-guard";
+import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { db } from "@/lib/db";
+import { rmaRecords, attachments } from "@/lib/db/schema";
+import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
+import { recordAuditLog } from "@/lib/audit/logger";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
+
+const updateRmaSchema = z.object({
+  carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
+  trackingNumber: z.string().max(100).optional().nullable(),
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).optional(),
+  buyerName: z.string().max(100).optional().nullable(),
+  buyerEmail: z.string().email().optional().nullable(),
+  internalNotes: z.string().optional().nullable(),
+});
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const cookieStore = await cookies();
+    const sessionToken =
+      cookieStore.get("txparts_session")?.value ||
+      cookieStore.get("better-auth.session_token")?.value;
+
+    if (!sessionToken) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const session = await validateAndTouchSession(sessionToken);
+    if (!session) {
+      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+    }
+
+    assertPermission(session, PERMISSIONS.RMA_VIEW);
+
+    const rma = await db.query.rmaRecords.findFirst({
+      where: eq(rmaRecords.id, id),
+      with: {
+        ebayAccount: true,
+        lineItems: true,
+        statusHistory: {
+          with: {
+            actor: true,
+          },
+        },
+        receivingSessions: {
+          with: {
+            items: true,
+            receivedByUser: true,
+            receivingLocation: true,
+          },
+        },
+      },
+    });
+
+    if (!rma) {
+      return NextResponse.json({ error: "RMA not found" }, { status: 404 });
+    }
+
+    assertAccountAccess(session, rma.ebayAccountId);
+
+    // Fetch related attachments and generate fresh pre-signed GET URLs
+    const entityAttachments = await db.query.attachments.findMany({
+      where: and(
+        eq(attachments.entityType, "RMA_RECORD"),
+        eq(attachments.entityId, rma.id)
+      ),
+    });
+
+    const attachmentsWithUrls = await Promise.all(
+      entityAttachments.map(async (att) => {
+        try {
+          const bucket =
+            att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL"
+              ? resolveBucketName("labels")
+              : resolveBucketName("photos");
+          const viewUrl = await generatePresignedViewUrl(bucket, att.fileKey);
+          return { ...att, viewUrl };
+        } catch {
+          return { ...att, viewUrl: null };
+        }
+      })
+    );
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...rma,
+        attachments: attachmentsWithUrls,
+      },
+    });
+  } catch (error: any) {
+    console.error("[GET /api/rma/[id]] Error:", error);
+    return NextResponse.json(
+      { error: error.message || "Failed to retrieve RMA" },
+      { status: error.statusCode || 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const cookieStore = await cookies();
+    const sessionToken =
+      cookieStore.get("txparts_session")?.value ||
+      cookieStore.get("better-auth.session_token")?.value;
+
+    if (!sessionToken) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const session = await validateAndTouchSession(sessionToken);
+    if (!session) {
+      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+    }
+
+    assertPermission(session, PERMISSIONS.RMA_UPDATE);
+
+    const rma = await db.query.rmaRecords.findFirst({
+      where: eq(rmaRecords.id, id),
+    });
+
+    if (!rma) {
+      return NextResponse.json({ error: "RMA not found" }, { status: 404 });
+    }
+
+    assertAccountAccess(session, rma.ebayAccountId);
+
+    const body = await req.json();
+    const parseResult = updateRmaSchema.safeParse(body);
+    if (!parseResult.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parseResult.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const updates = parseResult.data;
+
+    const [updatedRma] = await db
+      .update(rmaRecords)
+      .set({
+        ...updates,
+        updatedAt: new Date(),
+      })
+      .where(eq(rmaRecords.id, id))
+      .returning();
+
+    await recordAuditLog({
+      actorId: session.userId,
+      actorEmail: session.email,
+      actorRole: session.role,
+      action: "RMA_UPDATED",
+      entityType: "RMA_RECORD",
+      entityId: id,
+      oldValues: {
+        carrier: rma.carrier,
+        trackingNumber: rma.trackingNumber,
+        priority: rma.priority,
+      },
+      newValues: updates,
+    });
+
+    return NextResponse.json({ success: true, data: updatedRma });
+  } catch (error: any) {
+    console.error("[PATCH /api/rma/[id]] Error:", error);
+    return NextResponse.json(
+      { error: error.message || "Failed to update RMA" },
+      { status: error.statusCode || 500 }
+    );
+  }
+}

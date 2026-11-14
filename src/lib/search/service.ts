@@ -1,0 +1,487 @@
+import { db } from "@/lib/db";
+import {
+  rmaRecords,
+  rmaLineItems,
+  outboundShipments,
+  serializedUnits,
+  dispositionItems,
+  externalVendors,
+  ebayAccounts,
+} from "@/lib/db/schema";
+import { eq, and, or, ilike, inArray, sql } from "drizzle-orm";
+import type { UserSessionContext } from "@/lib/rbac/permissions";
+import { ROLES } from "@/lib/rbac/roles";
+
+export type SearchEntityType = "RMA" | "SHIPMENT" | "INVENTORY_UNIT" | "VENDOR" | "DISPOSITION";
+
+export type SearchIdentifierType =
+  | "RMA_NUMBER"
+  | "RETURN_ID"
+  | "ORDER_ID"
+  | "ITEM_ID"
+  | "SKU"
+  | "INBOUND_TRACKING"
+  | "OUTBOUND_TRACKING"
+  | "IMEI"
+  | "SERIAL"
+  | "SHIPMENT_NUMBER"
+  | "VENDOR_RMA"
+  | "VENDOR_NAME";
+
+export interface SearchHit {
+  id: string;
+  entityType: SearchEntityType;
+  identifierType: SearchIdentifierType;
+  matchedValue: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  accountId?: string | null;
+  accountName?: string | null;
+  url: string;
+  createdAt?: Date | string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface SearchOptions {
+  query: string;
+  user: UserSessionContext;
+  entityType?: "ALL" | "RMA" | "SHIPMENT" | "INVENTORY" | "VENDOR";
+  page?: number;
+  limit?: number;
+}
+
+export interface SearchResult {
+  hits: SearchHit[];
+  totalHits: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  query: string;
+}
+
+/**
+ * Global Search Service Across All 9 Identifiers:
+ * (1) RMA number
+ * (2) eBay Return Request ID
+ * (3) eBay Order ID
+ * (4) eBay Item ID
+ * (5) SKU
+ * (6) Inbound & Outbound Tracking numbers
+ * (7) IMEI / Serial number
+ * (8) Shipment number
+ * (9) Vendor RMA / Vendor Name
+ *
+ * Enforces RBAC account-level scopes (EBAY_ACCOUNT_OPERATOR only sees records for assigned eBay accounts).
+ */
+export async function executeGlobalSearch(options: SearchOptions): Promise<SearchResult> {
+  const { query, user, entityType = "ALL", page = 1, limit = 20 } = options;
+  const cleanQuery = (query || "").trim();
+
+  if (!cleanQuery) {
+    return {
+      hits: [],
+      totalHits: 0,
+      page,
+      limit,
+      totalPages: 0,
+      query: "",
+    };
+  }
+
+  const isOperator = user.role === ROLES.EBAY_ACCOUNT_OPERATOR;
+  const assignedAccounts = user.assignedAccountIds || [];
+
+  // If operator has 0 assigned accounts, they cannot access any account-scoped RMA or shipment data
+  if (isOperator && assignedAccounts.length === 0 && (entityType === "RMA" || entityType === "SHIPMENT")) {
+    return {
+      hits: [],
+      totalHits: 0,
+      page,
+      limit,
+      totalPages: 0,
+      query: cleanQuery,
+    };
+  }
+
+  const term = `%${cleanQuery}%`;
+  const hits: SearchHit[] = [];
+
+  // --------------------------------------------------------------------------
+  // 1, 2, 3, 6(Inbound): RMA Records Search (RMA #, Return ID, Order ID, Inbound Tracking)
+  // --------------------------------------------------------------------------
+  if (entityType === "ALL" || entityType === "RMA") {
+    const rmaConditions = [
+      ilike(rmaRecords.rmaNumber, term),
+      ilike(rmaRecords.returnRequestId, term),
+      ilike(rmaRecords.orderId, term),
+      ilike(rmaRecords.trackingNumber, term),
+      ilike(rmaRecords.buyerUsername, term),
+    ];
+
+    let whereClause = or(...rmaConditions);
+    if (isOperator) {
+      if (assignedAccounts.length > 0) {
+        whereClause = and(whereClause, inArray(rmaRecords.ebayAccountId, assignedAccounts));
+      } else {
+        whereClause = sql`1 = 0`;
+      }
+    }
+
+    const rmaMatches = await db
+      .select({
+        id: rmaRecords.id,
+        rmaNumber: rmaRecords.rmaNumber,
+        returnRequestId: rmaRecords.returnRequestId,
+        orderId: rmaRecords.orderId,
+        trackingNumber: rmaRecords.trackingNumber,
+        status: rmaRecords.status,
+        buyerUsername: rmaRecords.buyerUsername,
+        accountId: rmaRecords.ebayAccountId,
+        accountName: ebayAccounts.accountName,
+        createdAt: rmaRecords.createdAt,
+      })
+      .from(rmaRecords)
+      .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
+      .where(whereClause)
+      .limit(50);
+
+    for (const r of rmaMatches) {
+      let identifierType: SearchIdentifierType = "RMA_NUMBER";
+      let matchedVal = r.rmaNumber;
+
+      const qLower = cleanQuery.toLowerCase();
+      if (r.returnRequestId && r.returnRequestId.toLowerCase().includes(qLower)) {
+        identifierType = "RETURN_ID";
+        matchedVal = r.returnRequestId;
+      } else if (r.orderId && r.orderId.toLowerCase().includes(qLower)) {
+        identifierType = "ORDER_ID";
+        matchedVal = r.orderId;
+      } else if (r.trackingNumber && r.trackingNumber.toLowerCase().includes(qLower)) {
+        identifierType = "INBOUND_TRACKING";
+        matchedVal = r.trackingNumber;
+      }
+
+      hits.push({
+        id: r.id,
+        entityType: "RMA",
+        identifierType,
+        matchedValue: matchedVal,
+        title: `${r.rmaNumber} - ${r.buyerUsername}`,
+        subtitle: `Acct: ${r.accountName || "Unknown"} | Order: ${r.orderId || "N/A"} | Return: ${r.returnRequestId || "N/A"}`,
+        status: r.status,
+        accountId: r.accountId,
+        accountName: r.accountName,
+        url: `/rma/${r.id}`,
+        createdAt: r.createdAt,
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 4, 5: RMA Line Items (Item ID, SKU)
+  // --------------------------------------------------------------------------
+  if (entityType === "ALL" || entityType === "RMA" || entityType === "INVENTORY") {
+    const lineConditions = [
+      ilike(rmaLineItems.itemId, term),
+      ilike(rmaLineItems.sku, term),
+      ilike(rmaLineItems.title, term),
+      ilike(rmaLineItems.deviceModel, term),
+    ];
+
+    let lineWhere = or(...lineConditions);
+    if (isOperator) {
+      if (assignedAccounts.length > 0) {
+        lineWhere = and(lineWhere, inArray(rmaRecords.ebayAccountId, assignedAccounts));
+      } else {
+        lineWhere = sql`1 = 0`;
+      }
+    }
+
+    const lineMatches = await db
+      .select({
+        lineId: rmaLineItems.id,
+        rmaId: rmaLineItems.rmaId,
+        sku: rmaLineItems.sku,
+        itemId: rmaLineItems.itemId,
+        title: rmaLineItems.title,
+        category: rmaLineItems.category,
+        rmaNumber: rmaRecords.rmaNumber,
+        rmaStatus: rmaRecords.status,
+        accountId: rmaRecords.ebayAccountId,
+        accountName: ebayAccounts.accountName,
+        createdAt: rmaLineItems.createdAt,
+      })
+      .from(rmaLineItems)
+      .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
+      .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
+      .where(lineWhere)
+      .limit(50);
+
+    for (const l of lineMatches) {
+      const qLower = cleanQuery.toLowerCase();
+      let idType: SearchIdentifierType = "SKU";
+      let matchedVal = l.sku;
+
+      if (l.itemId && l.itemId.toLowerCase().includes(qLower)) {
+        idType = "ITEM_ID";
+        matchedVal = l.itemId;
+      }
+
+      hits.push({
+        id: l.rmaId,
+        entityType: "RMA",
+        identifierType: idType,
+        matchedValue: matchedVal,
+        title: `${l.sku} - ${l.title || l.category}`,
+        subtitle: `RMA: ${l.rmaNumber} | Item ID: ${l.itemId || "N/A"}`,
+        status: l.rmaStatus,
+        accountId: l.accountId,
+        accountName: l.accountName,
+        url: `/rma/${l.rmaId}`,
+        createdAt: l.createdAt,
+        metadata: {
+          sku: l.sku,
+          itemId: l.itemId,
+        },
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 6(Outbound), 8: Outbound Shipments (Shipment #, Outbound Tracking)
+  // --------------------------------------------------------------------------
+  if (entityType === "ALL" || entityType === "SHIPMENT") {
+    const shpConditions = [
+      ilike(outboundShipments.shipmentNumber, term),
+      ilike(outboundShipments.trackingNumber, term),
+      ilike(outboundShipments.customerName, term),
+      ilike(outboundShipments.externalOrderId, term),
+    ];
+
+    let shpWhere = or(...shpConditions);
+    if (isOperator) {
+      if (assignedAccounts.length > 0) {
+        shpWhere = and(
+          shpWhere,
+          or(
+            inArray(outboundShipments.ebayAccountId, assignedAccounts),
+            sql`${outboundShipments.ebayAccountId} IS NULL`
+          )
+        );
+      } else {
+        shpWhere = sql`1 = 0`;
+      }
+    }
+
+    const shpMatches = await db
+      .select({
+        id: outboundShipments.id,
+        shipmentNumber: outboundShipments.shipmentNumber,
+        trackingNumber: outboundShipments.trackingNumber,
+        carrier: outboundShipments.carrier,
+        status: outboundShipments.status,
+        customerName: outboundShipments.customerName,
+        externalOrderId: outboundShipments.externalOrderId,
+        accountId: outboundShipments.ebayAccountId,
+        accountName: ebayAccounts.accountName,
+        createdAt: outboundShipments.createdAt,
+      })
+      .from(outboundShipments)
+      .leftJoin(ebayAccounts, eq(outboundShipments.ebayAccountId, ebayAccounts.id))
+      .where(shpWhere)
+      .limit(50);
+
+    for (const s of shpMatches) {
+      const qLower = cleanQuery.toLowerCase();
+      let idType: SearchIdentifierType = "SHIPMENT_NUMBER";
+      let matchedVal = s.shipmentNumber;
+
+      if (s.trackingNumber && s.trackingNumber.toLowerCase().includes(qLower)) {
+        idType = "OUTBOUND_TRACKING";
+        matchedVal = s.trackingNumber;
+      } else if (s.externalOrderId && s.externalOrderId.toLowerCase().includes(qLower)) {
+        idType = "ORDER_ID";
+        matchedVal = s.externalOrderId;
+      }
+
+      hits.push({
+        id: s.id,
+        entityType: "SHIPMENT",
+        identifierType: idType,
+        matchedValue: matchedVal,
+        title: `${s.shipmentNumber} - ${s.customerName}`,
+        subtitle: `Carrier: ${s.carrier || "N/A"} | Tracking: ${s.trackingNumber || "N/A"} | Order: ${s.externalOrderId || "N/A"}`,
+        status: s.status,
+        accountId: s.accountId,
+        accountName: s.accountName,
+        url: `/shipping/${s.id}`,
+        createdAt: s.createdAt,
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 7: Serialized Units & IMEIs (Serial Number & IMEI in Inventory Units)
+  // --------------------------------------------------------------------------
+  if (entityType === "ALL" || entityType === "INVENTORY") {
+    const serConditions = [
+      ilike(serializedUnits.serialNumber, term),
+      ilike(serializedUnits.imei1, term),
+      ilike(serializedUnits.imei2, term),
+      ilike(serializedUnits.sku, term),
+    ];
+
+    const serMatches = await db
+      .select({
+        id: serializedUnits.id,
+        sku: serializedUnits.sku,
+        serialNumber: serializedUnits.serialNumber,
+        imei1: serializedUnits.imei1,
+        imei2: serializedUnits.imei2,
+        currentState: serializedUnits.currentState,
+        conditionGrade: serializedUnits.conditionGrade,
+        functionalStatus: serializedUnits.functionalStatus,
+        createdAt: serializedUnits.createdAt,
+      })
+      .from(serializedUnits)
+      .where(or(...serConditions))
+      .limit(30);
+
+    for (const su of serMatches) {
+      const qLower = cleanQuery.toLowerCase();
+      let idType: SearchIdentifierType = "SERIAL";
+      let matchedVal = su.serialNumber || su.imei1 || su.sku;
+
+      if (
+        (su.imei1 && su.imei1.toLowerCase().includes(qLower)) ||
+        (su.imei2 && su.imei2.toLowerCase().includes(qLower))
+      ) {
+        idType = "IMEI";
+        matchedVal = su.imei1 || su.imei2 || "";
+      } else if (su.sku && su.sku.toLowerCase().includes(qLower)) {
+        idType = "SKU";
+        matchedVal = su.sku;
+      }
+
+      hits.push({
+        id: su.id,
+        entityType: "INVENTORY_UNIT",
+        identifierType: idType,
+        matchedValue: matchedVal,
+        title: `${su.sku} (Unit)`,
+        subtitle: `SN: ${su.serialNumber || "N/A"} | IMEI: ${su.imei1 || "N/A"} | State: ${su.currentState}`,
+        status: su.currentState,
+        url: `/inventory`,
+        createdAt: su.createdAt,
+        metadata: {
+          sku: su.sku,
+          serial: su.serialNumber,
+          imei: su.imei1,
+        },
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 9: Vendor RMA & External Vendors (Vendor RMA #, Vendor Name, Vendor Code)
+  // --------------------------------------------------------------------------
+  if (entityType === "ALL" || entityType === "VENDOR") {
+    // 9a. Disposition items with Vendor RMA number
+    const dispVendorMatches = await db
+      .select({
+        id: dispositionItems.id,
+        vendorRmaNumber: dispositionItems.vendorRmaNumber,
+        dispositionApprovalId: dispositionItems.dispositionApprovalId,
+        dispositionChannel: dispositionItems.dispositionChannel,
+        quantity: dispositionItems.quantity,
+        vendorId: dispositionItems.vendorId,
+        vendorName: externalVendors.vendorName,
+        createdAt: dispositionItems.createdAt,
+      })
+      .from(dispositionItems)
+      .leftJoin(externalVendors, eq(dispositionItems.vendorId, externalVendors.id))
+      .where(ilike(dispositionItems.vendorRmaNumber, term))
+      .limit(30);
+
+    for (const d of dispVendorMatches) {
+      if (d.vendorRmaNumber) {
+        hits.push({
+          id: d.id,
+          entityType: "DISPOSITION",
+          identifierType: "VENDOR_RMA",
+          matchedValue: d.vendorRmaNumber,
+          title: `Vendor Return: ${d.vendorRmaNumber}`,
+          subtitle: `Vendor: ${d.vendorName || "Unknown"} | Qty: ${d.quantity} | Channel: ${d.dispositionChannel}`,
+          status: "VENDOR_RETURN",
+          url: `/disposition/${d.dispositionApprovalId}`,
+          createdAt: d.createdAt,
+        });
+      }
+    }
+
+    // 9b. External Vendors by Name or Code
+    const vendorMatches = await db
+      .select({
+        id: externalVendors.id,
+        vendorName: externalVendors.vendorName,
+        vendorCode: externalVendors.vendorCode,
+        contactPerson: externalVendors.contactPerson,
+        contactEmail: externalVendors.contactEmail,
+        createdAt: externalVendors.createdAt,
+      })
+      .from(externalVendors)
+      .where(or(ilike(externalVendors.vendorName, term), ilike(externalVendors.vendorCode, term)))
+      .limit(20);
+
+    for (const v of vendorMatches) {
+      hits.push({
+        id: v.id,
+        entityType: "VENDOR",
+        identifierType: "VENDOR_NAME",
+        matchedValue: v.vendorName,
+        title: `${v.vendorName} (${v.vendorCode})`,
+        subtitle: `Contact: ${v.contactPerson || "N/A"} | Email: ${v.contactEmail || "N/A"}`,
+        status: "ACTIVE",
+        url: `/vendors`,
+        createdAt: v.createdAt,
+      });
+    }
+  }
+
+  // Deduplicate hits by (entityType + id + identifierType)
+  const seen = new Set<string>();
+  const uniqueHits: SearchHit[] = [];
+  for (const h of hits) {
+    const key = `${h.entityType}:${h.id}:${h.identifierType}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      uniqueHits.push(h);
+    }
+  }
+
+  // Exact matches first, then partial
+  const qClean = cleanQuery.toLowerCase();
+  uniqueHits.sort((a, b) => {
+    const aExact = a.matchedValue.toLowerCase() === qClean ? 1 : 0;
+    const bExact = b.matchedValue.toLowerCase() === qClean ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    const aStartsWith = a.matchedValue.toLowerCase().startsWith(qClean) ? 1 : 0;
+    const bStartsWith = b.matchedValue.toLowerCase().startsWith(qClean) ? 1 : 0;
+    return bStartsWith - aStartsWith;
+  });
+
+  const totalHits = uniqueHits.length;
+  const totalPages = Math.ceil(totalHits / limit) || 1;
+  const startIndex = (page - 1) * limit;
+  const paginatedHits = uniqueHits.slice(startIndex, startIndex + limit);
+
+  return {
+    hits: paginatedHits,
+    totalHits,
+    page,
+    limit,
+    totalPages,
+    query: cleanQuery,
+  };
+}

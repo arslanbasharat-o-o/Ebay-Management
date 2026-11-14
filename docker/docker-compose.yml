@@ -1,0 +1,129 @@
+services:
+  # Caddy Reverse Proxy & Automated HTTPS
+  caddy:
+    image: caddy:2-alpine
+    container_name: txparts_caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    networks:
+      - public_net
+      - internal_net
+
+  # Next.js 15 Monolithic Application Container
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: txparts_web
+    restart: unless-stopped
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://txparts_admin:txparts_secure_pass@db:5432/txparts_db
+      - REDIS_URL=redis://:redis_secure_pass@redis:6379/0
+      - BETTER_AUTH_SECRET=txparts_enterprise_production_auth_secret_key_32bytes_min
+      - BETTER_AUTH_URL=https://txparts.local
+      - NEXT_PUBLIC_APP_URL=https://txparts.local
+      - S3_ENDPOINT=http://minio:9000
+      - S3_ACCESS_KEY=minio_admin_user
+      - S3_SECRET_KEY=minio_admin_super_secret_key
+      - S3_BUCKET=txparts-storage
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - internal_net
+
+  # PostgreSQL 18 Enterprise Relational Database (Strictly Private)
+  db:
+    image: postgres:18-alpine
+    container_name: txparts_db
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      - POSTGRES_USER=txparts_admin
+      - POSTGRES_PASSWORD=txparts_secure_pass
+      - POSTGRES_DB=txparts_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-audit-trigger.sql:/docker-entrypoint-initdb.d/01-init-audit-trigger.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U txparts_admin -d txparts_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal_net
+
+  # Redis 7 In-Memory Session Cache & Invalidation Pub/Sub (Strictly Private)
+  redis:
+    image: redis:7-alpine
+    container_name: txparts_redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "redis_secure_pass"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "redis_secure_pass", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal_net
+
+  # MinIO Private Object Storage (Strictly Private)
+  minio:
+    image: minio/minio:latest
+    container_name: txparts_minio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    command: server /data --console-address ":9001"
+    environment:
+      - MINIO_ROOT_USER=minio_admin_user
+      - MINIO_ROOT_PASSWORD=minio_admin_super_secret_key
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal_net
+
+networks:
+  public_net:
+    driver: bridge
+  internal_net:
+    driver: bridge
+    internal: false
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,77 @@
+/**
+ * Disposition Approvals Queue API Route
+ * GET /api/disposition/queue: Queue of RMAs awaiting supervisor disposition review
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { validateAndTouchSession } from "@/lib/auth/session-guard";
+import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { db } from "@/lib/db";
+import { rmaRecords } from "@/lib/db/schema";
+import { eq, desc } from "drizzle-orm";
+
+export async function GET(req: NextRequest) {
+  try {
+    const cookieStore = await cookies();
+    const sessionToken =
+      cookieStore.get("txparts_session")?.value ||
+      cookieStore.get("better-auth.session_token")?.value;
+
+    if (!sessionToken) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const session = await validateAndTouchSession(sessionToken);
+    if (!session) {
+      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+    }
+
+    assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
+
+    const pendingDispositions = await db.query.rmaRecords.findMany({
+      where: eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"),
+      orderBy: [desc(rmaRecords.updatedAt)],
+      with: {
+        ebayAccount: true,
+        lineItems: {
+          with: {
+            inspectionSessions: {
+              with: { inspector: true },
+            },
+            serializedUnits: true,
+          },
+        },
+        dispositionApprovals: {
+          with: { items: true },
+        },
+      },
+    });
+
+    // Annotate items where current session user was the inspector (SoD detection)
+    const annotated = pendingDispositions.map((rma) => {
+      const inspectorIds = rma.lineItems.flatMap((l) =>
+        (l.inspectionSessions || []).map((s) => s.inspectorId)
+      );
+      const isViewerInspector = inspectorIds.includes(session.userId);
+      return {
+        ...rma,
+        isViewerInspector,
+      };
+    });
+
+    return NextResponse.json({ success: true, data: annotated });
+  } catch (error: any) {
+    console.error("[GET /api/disposition/queue] Error:", error);
+
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+
+    return NextResponse.json(
+      { error: error.message || "Failed to load disposition queue" },
+      { status: error.statusCode || 500 }
+    );
+  }
+}
