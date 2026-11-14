@@ -106,6 +106,19 @@ interface WarehouseLocationItem {
   isActive: boolean;
 }
 
+const WORK_AREA_PURPOSES = {
+  RECEIVING: { label: "Check-in", zone: "RECEIVING", locationType: "RECEIVING" },
+  INSPECTION: { label: "Item checks", zone: "INSPECTION", locationType: "INSPECTION" },
+  AVAILABLE_STOCK: { label: "Available stock", zone: "AVAILABLE_STOCK", locationType: "AVAILABLE_STOCK" },
+  REPAIR: { label: "Repair", zone: "REPAIR", locationType: "REPAIR" },
+  VENDOR_RETURNS: { label: "Supplier returns", zone: "VENDOR_RETURNS", locationType: "VENDOR_RETURNS" },
+  SCRAP: { label: "Disposal", zone: "SCRAP", locationType: "SCRAP" },
+  HOLD: { label: "Set aside", zone: "HOLD", locationType: "HOLD" },
+  SHIPPING: { label: "Shipping", zone: "SHIPPING", locationType: "SHIPPING_DISPATCH" },
+} as const;
+
+type WorkAreaPurpose = keyof typeof WORK_AREA_PURPOSES;
+
 interface SystemSettingsData {
   services: {
     database: "healthy" | "unhealthy";
@@ -204,8 +217,7 @@ export default function SettingsPage() {
   const [locationCreateError, setLocationCreateError] = React.useState<string | null>(null);
   const [newLocCode, setNewLocCode] = React.useState("");
   const [newLocName, setNewLocName] = React.useState("");
-  const [newLocZone, setNewLocZone] = React.useState("RECEIVING");
-  const [newLocType, setNewLocType] = React.useState("RECEIVING");
+  const [newLocPurpose, setNewLocPurpose] = React.useState<WorkAreaPurpose>("RECEIVING");
   const [newLocBarcode, setNewLocBarcode] = React.useState("");
 
   // System Diagnostics state
@@ -455,6 +467,7 @@ export default function SettingsPage() {
     e.preventDefault();
     setLocationCreateError(null);
     setCreatingLocation(true);
+    const purpose = WORK_AREA_PURPOSES[newLocPurpose];
 
     try {
       const res = await fetch("/api/locations", {
@@ -463,8 +476,8 @@ export default function SettingsPage() {
         body: JSON.stringify({
           code: newLocCode.trim(),
           name: newLocName.trim(),
-          zone: newLocZone,
-          locationType: newLocType,
+          zone: purpose.zone,
+          locationType: purpose.locationType,
           barcode: newLocBarcode.trim() || undefined,
         }),
       });
@@ -1327,18 +1340,17 @@ export default function SettingsPage() {
                       <TableRow>
                         <TableHead>Code</TableHead>
                         <TableHead>Name</TableHead>
-                        <TableHead>Area</TableHead>
-                        <TableHead>Type</TableHead>
+                        <TableHead>Purpose</TableHead>
                         <TableHead>Barcode</TableHead>
                         <TableHead>Status</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {loadingLocations ? (
-                        <TableSkeletonRows columns={6} label="Loading work areas" />
+                        <TableSkeletonRows columns={5} label="Loading work areas" />
                       ) : filteredLocations.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                          <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
                             No work areas found.
                           </TableCell>
                         </TableRow>
@@ -1351,11 +1363,8 @@ export default function SettingsPage() {
                             <TableCell className="font-medium">{loc.name}</TableCell>
                             <TableCell>
                               <Badge variant="outline" className="text-xs">
-                                {formatDisplayValue(loc.zone)}
+                                {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
                               </Badge>
-                            </TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {formatDisplayValue(loc.locationType)}
                             </TableCell>
                             <TableCell className="font-mono text-xs text-muted-foreground">
                               {loc.barcode || `LOC-${loc.code}`}
@@ -1403,7 +1412,7 @@ export default function SettingsPage() {
                   </div>
 
                   <div className="grid gap-1.5">
-                    <label htmlFor="location-name" className="text-sm font-medium text-foreground">Area name</label>
+                    <label htmlFor="location-name" className="text-sm font-medium text-foreground">Name</label>
                     <Input
                       id="location-name"
                       value={newLocName}
@@ -1413,44 +1422,21 @@ export default function SettingsPage() {
                     />
                   </div>
 
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div className="grid gap-1.5">
-                      <label htmlFor="location-zone" className="text-sm font-medium text-foreground">Area</label>
-                      <Select value={newLocZone} onValueChange={setNewLocZone}>
-                        <SelectTrigger id="location-zone">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="RECEIVING">Check-in</SelectItem>
-                          <SelectItem value="INSPECTION">Item checks</SelectItem>
-                          <SelectItem value="AVAILABLE_STOCK">Available stock</SelectItem>
-                          <SelectItem value="REPAIR">Repair</SelectItem>
-                          <SelectItem value="VENDOR_RETURNS">Supplier returns</SelectItem>
-                          <SelectItem value="SCRAP">Disposal</SelectItem>
-                          <SelectItem value="HOLD">Set aside</SelectItem>
-                          <SelectItem value="SHIPPING">Shipping</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="grid gap-1.5">
-                      <label htmlFor="location-type" className="text-sm font-medium text-foreground">Type</label>
-                      <Select value={newLocType} onValueChange={setNewLocType}>
-                        <SelectTrigger id="location-type">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="RECEIVING">Check-in</SelectItem>
-                          <SelectItem value="INSPECTION">Item checks</SelectItem>
-                          <SelectItem value="AVAILABLE_STOCK">Available stock</SelectItem>
-                          <SelectItem value="REPAIR">Repair</SelectItem>
-                          <SelectItem value="VENDOR_RETURNS">Supplier returns</SelectItem>
-                          <SelectItem value="SCRAP">Disposal</SelectItem>
-                          <SelectItem value="HOLD">Set aside</SelectItem>
-                          <SelectItem value="SHIPPING_DISPATCH">Shipping</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                  <div className="grid gap-1.5">
+                    <label htmlFor="location-purpose" className="text-sm font-medium text-foreground">Purpose</label>
+                    <Select
+                      value={newLocPurpose}
+                      onValueChange={(value) => setNewLocPurpose(value as WorkAreaPurpose)}
+                    >
+                      <SelectTrigger id="location-purpose">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(WORK_AREA_PURPOSES).map(([value, purpose]) => (
+                          <SelectItem key={value} value={value}>{purpose.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
 
                   <div className="grid gap-1.5">
