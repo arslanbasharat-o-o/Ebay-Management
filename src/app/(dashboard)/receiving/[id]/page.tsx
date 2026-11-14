@@ -25,7 +25,7 @@ import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface SerializedEntry {
-  serialNumber?: string;
+  serialNumber: string;
 }
 
 interface ReceivingLocationOption {
@@ -78,7 +78,7 @@ export default function ReceivingWorkstationPage() {
 
     void fetch("/api/locations")
       .then((response) => {
-        if (!response.ok) throw new Error("We couldn't load receiving locations. Please try again.");
+        if (!response.ok) throw new Error("Couldn't load work areas. Try again.");
         return response.json();
       })
       .then((data: { locations?: ReceivingLocationOption[] }) => {
@@ -126,9 +126,7 @@ export default function ReceivingWorkstationPage() {
 
           json.data?.lineItems?.forEach((l: any) => {
             initQtys[l.id] = 0;
-            if (l.isSerialized) {
-              initSerials[l.id] = [];
-            }
+            if (l.isSerialized) initSerials[l.id] = [];
           });
 
           setReceivedQtys(initQtys);
@@ -138,7 +136,7 @@ export default function ReceivingWorkstationPage() {
           if (currentRequestId !== requestId.current) return;
           setLoadState({
             status: "unavailable",
-            message: "We couldn't load this return. Go back to the receiving queue and try again.",
+            message: "Couldn't load this return. Go back to the check-in list and try again.",
           });
         }
       } catch (err) {
@@ -146,7 +144,7 @@ export default function ReceivingWorkstationPage() {
         console.error("Failed to load RMA details:", err);
         setLoadState({
           status: "unavailable",
-          message: "We couldn't load this return. Go back to the receiving queue and try again.",
+          message: "Couldn't load this return. Go back to the check-in list and try again.",
         });
       }
     }
@@ -168,9 +166,8 @@ export default function ReceivingWorkstationPage() {
             serialNumber: "",
           }));
           return { ...prev, [lineId]: [...currentList, ...added] };
-        } else {
-          return { ...prev, [lineId]: currentList.slice(0, validQty) };
         }
+        return { ...prev, [lineId]: currentList.slice(0, validQty) };
       });
     }
   };
@@ -194,7 +191,7 @@ export default function ReceivingWorkstationPage() {
   const handleConfirmReceiving = async () => {
     if (!rma) return;
     if (!receivingLocationId) {
-      setErrorMessage("Choose a receiving dock before confirming the package.");
+      setErrorMessage("Choose a work area before checking in the package.");
       return;
     }
     if (packageCount === "" || !Number.isInteger(packageCount) || packageCount < 1) {
@@ -202,7 +199,7 @@ export default function ReceivingWorkstationPage() {
       return;
     }
     if (!packageCondition) {
-      setErrorMessage("Record the package's condition before confirming receipt.");
+      setErrorMessage("Choose the package condition before checking it in.");
       return;
     }
     const lineWithUnexplainedDifference = rma.lineItems?.find((line: any) => {
@@ -212,6 +209,17 @@ export default function ReceivingWorkstationPage() {
     });
     if (lineWithUnexplainedDifference) {
       setErrorMessage(`Add a reason for the quantity difference on item ${lineWithUnexplainedDifference.lineNumber}.`);
+      return;
+    }
+    const lineWithMissingSerial = rma.lineItems?.find((line: any) => {
+      if (!line.isSerialized) return false;
+      const quantityReceived = receivedQtys[line.id] ?? 0;
+      if (quantityReceived === 0) return false;
+      const serials = serialsMap[line.id] ?? [];
+      return serials.length !== quantityReceived || serials.some((entry) => !entry.serialNumber?.trim());
+    });
+    if (lineWithMissingSerial) {
+      setErrorMessage(`Enter a serial number for each unit received on item ${lineWithMissingSerial.lineNumber}.`);
       return;
     }
     try {
@@ -252,7 +260,7 @@ export default function ReceivingWorkstationPage() {
       });
 
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "We couldn't finish receiving. Please try again.");
+      if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
 
       router.push(`/rma/${rma.id}`);
     } catch (err: any) {
@@ -270,7 +278,7 @@ export default function ReceivingWorkstationPage() {
       0
     );
     if (remainingQuantity > 0 && !closureReason.trim()) {
-      setErrorMessage("Add a reason for finishing intake with items still expected.");
+      setErrorMessage("Add a reason for finishing check-in with items still expected.");
       return;
     }
     try {
@@ -282,10 +290,10 @@ export default function ReceivingWorkstationPage() {
         body: JSON.stringify({ rmaId: rma.id, reason: closureReason.trim() || undefined }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "We couldn't finish receiving. Please try again.");
+      if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
       router.push(`/rma/${rma.id}`);
     } catch (err: any) {
-      setErrorMessage(err.message || "We couldn't finish receiving. Please try again.");
+      setErrorMessage(err.message || "Couldn't finish check-in. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -293,7 +301,7 @@ export default function ReceivingWorkstationPage() {
 
   const handleReopenLegacyReceiving = async () => {
     if (!legacyReopenReason.trim()) {
-      setErrorMessage("Tell us why this older receipt needs to be reopened.");
+      setErrorMessage("Tell us why this earlier check-in needs to be reopened.");
       return;
     }
     try {
@@ -305,10 +313,10 @@ export default function ReceivingWorkstationPage() {
         body: JSON.stringify({ rmaId: rma.id, reason: legacyReopenReason.trim() }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "We couldn't reopen this receipt. Please try again.");
+      if (!res.ok) throw new Error(json.error || "Couldn't reopen this check-in. Try again.");
       router.push(`/rma/${rma.id}`);
     } catch (err: any) {
-      setErrorMessage(err.message || "We couldn't reopen this receipt. Please try again.");
+      setErrorMessage(err.message || "Couldn't reopen this check-in. Try again.");
     } finally {
       setLegacyReopening(false);
     }
@@ -317,7 +325,7 @@ export default function ReceivingWorkstationPage() {
   if (loading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-muted-foreground">Loading package details…</div>
+        <div className="p-8 text-center text-muted-foreground">Loading return details…</div>
       </AppShell>
     );
   }
@@ -326,12 +334,12 @@ export default function ReceivingWorkstationPage() {
     return (
       <AppShell>
         <div className="mx-auto max-w-lg rounded-lg border p-6 text-center">
-          <h1 className="font-semibold">Return unavailable</h1>
+          <h1 className="font-semibold">Return not found</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {loadError || "We couldn't load this return. Refresh the page and try again."}
+            {loadError || "Couldn't load this return. Refresh the page and try again."}
           </p>
           <Button className="mt-4" variant="outline" onClick={() => router.push("/receiving")}>
-            Back to receiving queue
+            Back to check-in list
           </Button>
         </div>
       </AppShell>
@@ -345,9 +353,9 @@ export default function ReceivingWorkstationPage() {
     return (
       <AppShell>
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6 text-center">
-          <h1 className="text-xl font-medium">Receiving is complete</h1>
+          <h1 className="text-xl font-medium">Check-in complete</h1>
           <p className="text-sm text-muted-foreground">
-            This return is ready for inspection. No more units can be received.
+            This return is ready for an item check. No more items can be added.
           </p>
           <Button variant="outline" onClick={() => router.push(`/rma/${rma.id}`)}>
             View return
@@ -362,28 +370,28 @@ export default function ReceivingWorkstationPage() {
     return (
       <AppShell>
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6">
-          <h1 className="text-xl font-medium">Older receipt needs review</h1>
+          <h1 className="text-xl font-medium">Earlier check-in needs review</h1>
           {reopenable && canConfirmReceiving ? (
             <>
               <p className="text-sm text-muted-foreground">
-                No inspection or disposition records exist. An authorized receiver may reopen receiving, review the physical counts, then close intake explicitly.
+                No item check or next step has been recorded. A staff member with access can reopen this check-in, confirm the item counts, and save it again.
               </p>
               <Input
-                aria-label="Reason for reopening this receipt"
-                placeholder="Tell us why this receipt needs to be reopened"
+                aria-label="Why reopen this check-in?"
+                placeholder="Why does this check-in need to be reopened?"
                 value={legacyReopenReason}
                 onChange={(event) => setLegacyReopenReason(event.target.value)}
                 maxLength={1000}
               />
               <Button onClick={handleReopenLegacyReceiving} disabled={legacyReopening}>
-                {legacyReopening ? "Reopening receiving…" : "Reopen receiving"}
+                {legacyReopening ? "Reopening check-in…" : "Reopen check-in"}
               </Button>
             </>
           ) : (
             <p role="alert" className="text-sm text-destructive">
               {reopenable && !canConfirmReceiving
-                ? "Your role can view this legacy receipt but cannot reopen it."
-                : `Admin review required${legacyRecovery?.reason ? `: ${legacyRecovery.reason}.` : "."} This return cannot be reopened through receiving.`}
+                ? "You can view this earlier check-in, but you can't reopen it."
+                : `A manager needs to review this${legacyRecovery?.reason ? `: ${legacyRecovery.reason}.` : "."} This return can't be reopened here.`}
             </p>
           )}
           <Button variant="outline" onClick={() => router.push(`/rma/${rma.id}`)}>
@@ -409,7 +417,7 @@ export default function ReceivingWorkstationPage() {
           </Button>
           <div>
             <h1 className="text-3xl font-medium tracking-tight">
-              {rma.status === "RECEIVED" ? "Continue receiving" : "Receive package"} — {rma.rmaNumber}
+              {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} — {rma.rmaNumber}
             </h1>
           </div>
         </div>
@@ -423,7 +431,7 @@ export default function ReceivingWorkstationPage() {
 
         {!canConfirmReceiving && (
           <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-            Your role can view this receipt but cannot record, close, or reopen receiving.
+            You can view this check-in, but you can&apos;t add items, finish it, or reopen it.
           </p>
         )}
 
@@ -436,7 +444,7 @@ export default function ReceivingWorkstationPage() {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="receivingLocationId" className="text-sm font-medium">Receiving dock</label>
+                <label htmlFor="receivingLocationId" className="text-sm font-medium">Warehouse area</label>
                 <select
                   id="receivingLocationId"
                   className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -445,15 +453,15 @@ export default function ReceivingWorkstationPage() {
                   disabled={locationsLoading || locationsUnavailable || receivingLocations.length === 0}
                   required
                 >
-                  <option value="">{locationsLoading ? "Loading docks..." : "Select a dock"}</option>
+                  <option value="">{locationsLoading ? "Loading areas..." : "Choose an area"}</option>
                   {receivingLocations.map((location) => (
                     <option key={location.id} value={location.id}>
                       {location.code} — {location.name}
                     </option>
                   ))}
                 </select>
-                {locationsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">We couldn't load receiving docks. Refresh the page to try again.</p>}
-                {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No receiving docks are set up for your account.</p>}
+                {locationsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load work areas. Refresh the page to try again.</p>}
+                {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No work areas are available.</p>}
               </div>
 
               <div>
@@ -496,16 +504,16 @@ export default function ReceivingWorkstationPage() {
           <CardHeader>
             <CardTitle className="text-base font-medium">Check the items</CardTitle>
           </CardHeader>
-          <Table>
+          <Table caption="Items checked in for this return">
             <TableHeader>
               <TableRow>
-                <TableHead>Line</TableHead>
-                <TableHead>SKU</TableHead>
-                <TableHead>eBay item ID</TableHead>
-                <TableHead>Title</TableHead>
-                <TableHead className="text-center">Still expected</TableHead>
-                <TableHead className="text-center">Received</TableHead>
-                <TableHead>Discrepancy</TableHead>
+                <TableHead className="text-right">#</TableHead>
+                <TableHead>Item code</TableHead>
+                <TableHead>eBay item number</TableHead>
+                <TableHead>Item name</TableHead>
+                <TableHead className="text-right">Still expected</TableHead>
+                <TableHead className="text-right">Checked in</TableHead>
+                <TableHead>Number difference</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -514,16 +522,15 @@ export default function ReceivingWorkstationPage() {
                 const expectedRemaining = Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0));
                 const diff = received - expectedRemaining;
                 const isSerialized = !!line.isSerialized;
-
                 return (
                   <React.Fragment key={line.id}>
                     <TableRow>
-                      <TableCell>{line.lineNumber}</TableCell>
+                      <TableCell className="text-right font-mono tabular-nums">{line.lineNumber}</TableCell>
                       <TableCell className="font-mono text-sm font-medium">{line.sku}</TableCell>
                       <TableCell className="font-mono text-sm">{line.itemId || "—"}</TableCell>
                       <TableCell className="text-sm">{line.title}</TableCell>
-                      <TableCell className="text-center font-medium tabular-nums">{expectedRemaining}</TableCell>
-                      <TableCell className="text-center">
+                      <TableCell className="text-right font-medium tabular-nums">{expectedRemaining}</TableCell>
+                      <TableCell className="text-right tabular-nums">
                         <Input
                           type="number"
                           min="0"
@@ -536,15 +543,15 @@ export default function ReceivingWorkstationPage() {
                       </TableCell>
                       <TableCell>
                         {diff === 0 ? (
-                          <span className="text-sm text-emerald-700 dark:text-emerald-300">Matches expected</span>
+                          <span className="text-sm text-emerald-700 dark:text-emerald-300">Counts match</span>
                         ) : diff < 0 ? (
-                          <span className="text-sm text-amber-700 dark:text-amber-300">Short by {Math.abs(diff)}</span>
+                          <span className="text-sm text-amber-700 dark:text-amber-300">Missing {Math.abs(diff)}</span>
                         ) : (
-                          <span className="text-sm text-rose-700 dark:text-rose-300">Over (+{diff})</span>
+                          <span className="text-sm text-rose-700 dark:text-rose-300">Extra (+{diff})</span>
                         )}
                         {diff !== 0 && (
                           <Input
-                            aria-label={`Reason for line ${line.lineNumber} quantity discrepancy`}
+                            aria-label={`Why the item count differs for item ${line.lineNumber}`}
                             value={discrepancyReasons[line.id] || ""}
                             onChange={(event) =>
                               setDiscrepancyReasons((current) => ({
@@ -558,12 +565,11 @@ export default function ReceivingWorkstationPage() {
                       </TableCell>
                     </TableRow>
 
-                    {/* Serialized Unit Inputs if Line is Serialized */}
                     {isSerialized && received > 0 && (
                       <TableRow className="bg-muted/30">
                         <TableCell colSpan={7} className="p-3">
                           <div className="mb-2 text-sm font-medium">
-                            Serialized unit details · {received} required
+                            Serial numbers · {received} needed
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                             {Array.from({ length: received }).map((_, idx) => {
@@ -572,13 +578,14 @@ export default function ReceivingWorkstationPage() {
                               return (
                                 <div key={idx} className="flex flex-col gap-2 rounded-md border border-border bg-background p-3 text-sm">
                                   <div className="flex items-center justify-between font-mono text-xs font-medium">
-                                    <span>Unit #{idx + 1}</span>
+                                    <span>Item #{idx + 1}</span>
                                     <span className="text-muted-foreground">Serial number</span>
                                   </div>
                                   <Input
-                                    aria-label={`Serial number for unit ${idx + 1}`}
+                                    aria-label={`Serial number for item ${line.lineNumber}, item ${idx + 1}`}
                                     value={entry.serialNumber || ""}
                                     onChange={(e) => updateSerialEntry(line.id, idx, "serialNumber", e.target.value)}
+                                    required
                                     className="h-9 font-mono text-sm"
                                   />
                                 </div>
@@ -595,14 +602,11 @@ export default function ReceivingWorkstationPage() {
           </Table>
         </Card>
 
-        {/* Quarantine Invariant Warning Banner */}
+        {/* Items stay aside until checked */}
         <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/[0.03] p-4 text-sm">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
           <div>
-            <div className="font-medium">Received items will stay in quarantine until inspection.</div>
-            <div className="mt-1 text-sm text-muted-foreground">
-              Confirm receipt to move these units into dock quarantine. They stay unavailable until inspection is complete.
-            </div>
+            <div className="font-medium">Items will be set aside until their item check is complete.</div>
           </div>
         </div>
 
@@ -614,30 +618,30 @@ export default function ReceivingWorkstationPage() {
           </Button>
           {canConfirmReceiving && <Button onClick={handleConfirmReceiving} disabled={submitting} className="gap-2 px-6">
             <Check className="h-4 w-4" />
-            {submitting ? "Moving to quarantine…" : "Confirm receipt"}
+            {submitting ? "Saving check-in…" : "Confirm check-in"}
           </Button>}
         </div>
 
         {canConfirmReceiving && rma.status === "RECEIVED" && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-medium">Finish receiving</CardTitle>
+              <CardTitle className="text-base font-medium">Finish check-in</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
                 {remainingQuantity > 0
-                  ? `${remainingQuantity} expected unit(s) remain. Closing will finalize this shortage and send the return to inspection.`
-                  : "All expected units have been received. Close intake when the package count is complete."}
+                  ? `${remainingQuantity} expected ${remainingQuantity === 1 ? "item is" : "items are"} missing. Finishing check-in will record this and send the return for an item check.`
+                  : "All expected items have arrived. Finish check-in when all packages have been counted."}
               </p>
               <Input
-                aria-label="Receiving closure reason"
+                aria-label="Why is this check-in ending?"
                 value={closureReason}
                 onChange={(event) => setClosureReason(event.target.value)}
                 maxLength={1000}
               />
               <div className="flex justify-end">
                 <Button onClick={handleCloseReceiving} disabled={submitting}>
-                  {submitting ? "Closing receiving…" : "Finish receiving and start inspection"}
+                  {submitting ? "Finishing check-in…" : "Finish check-in and start item check"}
                 </Button>
               </div>
             </CardContent>

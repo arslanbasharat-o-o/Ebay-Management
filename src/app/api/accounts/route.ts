@@ -5,8 +5,12 @@ import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib
 import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { ebayAccounts, rmaRecords, userEbayAccountAssignments } from "@/lib/db/schema";
-import { eq, inArray, sql, count, desc } from "drizzle-orm";
+import { eq, inArray, notInArray, sql, count, desc } from "drizzle-orm";
 import { z } from "zod";
+import {
+  RMA_STATUS_COMPLETED,
+  TERMINAL_RMA_STATUSES,
+} from "@/lib/rma/states";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
   const testUserId = req.headers.get("x-user-id");
@@ -64,7 +68,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW);
@@ -101,8 +105,8 @@ export async function GET(req: NextRequest) {
         const [rmaStats] = await db
           .select({
             totalRmas: count(),
-            activeRmas: sql<number>`count(case when ${rmaRecords.status} not in ('COMPLETED', 'CANCELLED') then 1 end)::int`,
-            completedRmas: sql<number>`count(case when ${rmaRecords.status} = 'COMPLETED' then 1 end)::int`,
+            activeRmas: sql<number>`count(case when ${notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])} then 1 end)::int`,
+            completedRmas: sql<number>`count(case when ${eq(rmaRecords.status, RMA_STATUS_COMPLETED)} then 1 end)::int`,
           })
           .from(rmaRecords)
           .where(eq(rmaRecords.ebayAccountId, acc.id));
@@ -141,7 +145,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);

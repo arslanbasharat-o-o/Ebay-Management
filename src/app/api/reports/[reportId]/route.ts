@@ -57,7 +57,7 @@ export async function GET(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const { reportId } = await params;

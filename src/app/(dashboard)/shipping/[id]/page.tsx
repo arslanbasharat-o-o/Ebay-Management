@@ -37,6 +37,7 @@ import { useUserRole } from "@/components/layout/RoleContext";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
 
 export default function ShippingWorkstationDetailPage() {
@@ -135,7 +136,7 @@ export default function ShippingWorkstationDetailPage() {
         headers: { "Content-Type": mimeType },
         body: file,
       });
-      if (!uploaded.ok) throw new Error("We couldn't upload the carrier label. Please try again.");
+      if (!uploaded.ok) throw new Error("We couldn't upload the shipping label. Please try again.");
 
       const registerRes = await fetch(`/api/shipping/${id}/label`, {
         method: "POST",
@@ -148,12 +149,12 @@ export default function ShippingWorkstationDetailPage() {
         }),
       });
       const registerData = await registerRes.json();
-      if (!registerRes.ok) throw new Error(registerData.error || "We couldn't attach the carrier label. Please try again.");
+      if (!registerRes.ok) throw new Error(registerData.error || "We couldn't attach the shipping label. Please try again.");
 
       setShippingLabelAttachmentId(registerData.data.attachmentId);
       await fetchShipment();
     } catch (uploadError: any) {
-      setLabelUploadError(uploadError.message || "We couldn't upload the carrier label. Please try again.");
+      setLabelUploadError(uploadError.message || "We couldn't upload the shipping label. Please try again.");
     } finally {
       setLabelUploading(false);
       e.target.value = "";
@@ -197,17 +198,17 @@ export default function ShippingWorkstationDetailPage() {
 
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.error || "We couldn't verify that barcode. Check it and try again.");
+          throw new Error(data.error || "We couldn't add this item. Check the code and try again.");
         }
 
         setPickMessage({
-          text: `✓ Verified: ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} picked)`,
+          text: `✓ Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
           type: "success",
         });
         setScannedBarcode("");
         fetchShipment();
       } catch (err: any) {
-        setPickMessage({ text: err.message || "We couldn't verify that barcode. Check it and try again.", type: "error" });
+        setPickMessage({ text: err.message || "We couldn't add this item. Check the code and try again.", type: "error" });
       } finally {
         setPickLoading(false);
         scanInputRef.current?.focus();
@@ -232,17 +233,17 @@ export default function ShippingWorkstationDetailPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't verify that item. Check the barcode and try again.");
+        throw new Error(data.error || "We couldn't add this item. Check the code and try again.");
       }
 
       setPickMessage({
-        text: `✓ Verified: ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} picked)`,
+        text: `✓ Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
         type: "success",
       });
       setScannedBarcode("");
       fetchShipment();
     } catch (err: any) {
-      setPickMessage({ text: err.message || "We couldn't verify that barcode. Check it and try again.", type: "error" });
+      setPickMessage({ text: err.message || "We couldn't add this item. Check the code and try again.", type: "error" });
     } finally {
       setPickLoading(false);
       scanInputRef.current?.focus();
@@ -296,12 +297,12 @@ export default function ShippingWorkstationDetailPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't confirm dispatch. Please try again.");
+        throw new Error(data.error || "We couldn't mark this shipment as shipped. Please try again.");
       }
 
       fetchShipment();
     } catch (err: any) {
-      alert(`Couldn't confirm dispatch: ${err.message}`);
+      alert(`Couldn't mark this shipment as shipped: ${err.message}`);
     } finally {
       setDispatchLoading(false);
     }
@@ -353,11 +354,11 @@ export default function ShippingWorkstationDetailPage() {
           <Card className="border-destructive/30">
             <CardContent className="p-6 text-center space-y-4">
               <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-              <div className="text-lg font-medium">{error || "We couldn't find this shipment."}</div>
+              <div className="text-lg font-medium">{error || "Couldn't find this shipment."}</div>
               <Button asChild variant="outline">
                 <Link href="/shipping">
                   <ArrowLeft className="h-4 w-4 mr-2" />
-                  Return to Shipping
+                  Back to shipping
                 </Link>
               </Button>
             </CardContent>
@@ -379,9 +380,9 @@ export default function ShippingWorkstationDetailPage() {
   const shipmentCanBeCancelled = canPerformShipmentAction(shipment.status, "CANCEL");
   const shipmentCanUploadLabel = canPerformShipmentAction(shipment.status, "UPLOAD_LABEL");
   const progressSteps = [
-    { label: "Stock reserved", state: "complete" as const },
+    { label: "Items set aside", state: "complete" as const },
     {
-      label: `Picking ${totalPick}/${totalReq}`,
+      label: `Gathered ${totalPick}/${totalReq}`,
       state: isFullyPicked ? "complete" as const : isPartiallyPicked ? "active" as const : "pending" as const,
     },
     {
@@ -389,7 +390,7 @@ export default function ShippingWorkstationDetailPage() {
       state: isPacked ? "complete" as const : isFullyPicked && shipment.status !== "CANCELLED" ? "active" as const : "pending" as const,
     },
     {
-      label: "Dispatch",
+      label: "Ship",
       state: isDispatched ? "complete" as const : shipment.status === "PACKED" ? "active" as const : "pending" as const,
     },
   ];
@@ -424,7 +425,7 @@ export default function ShippingWorkstationDetailPage() {
                       : "outline"
                   }
                 >
-                  {shipment.status.replaceAll("_", " ").toLowerCase().replace(/^./, (letter: string) => letter.toUpperCase())}
+                  {formatDisplayValue(shipment.status)}
                 </Badge>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -447,7 +448,7 @@ export default function ShippingWorkstationDetailPage() {
           )}
         </div>
 
-        <ol aria-label="Shipment progress" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-4 sm:gap-x-0">
+        <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-4 sm:gap-x-0">
           {progressSteps.map((step, index) => (
             <li
               key={step.label}
@@ -482,7 +483,7 @@ export default function ShippingWorkstationDetailPage() {
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2 text-base font-medium">
                 <Truck className="h-4 w-4 text-muted-foreground" />
-                Destination and order
+                Customer and order
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm space-y-1">
@@ -497,7 +498,7 @@ export default function ShippingWorkstationDetailPage() {
               </div>
               {shipment.externalOrderId && (
                 <div className="pt-1 text-xs text-muted-foreground">
-                  External order ID: <span className="font-mono font-medium">{shipment.externalOrderId}</span>
+                  eBay order number: <span className="font-mono font-medium">{shipment.externalOrderId}</span>
                 </div>
               )}
             </CardContent>
@@ -507,23 +508,23 @@ export default function ShippingWorkstationDetailPage() {
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2 text-base font-medium">
                 <Box className="h-4 w-4 text-muted-foreground" />
-                Carrier and dispatch
+                Delivery details
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm space-y-1.5">
               <div>
-                <span className="block text-xs text-muted-foreground">Carrier</span>
-                <span className="font-medium">{shipment.carrier || "Not assigned"}</span>
+                <span className="block text-xs text-muted-foreground">Delivery company</span>
+                <span className="font-medium">{shipment.carrier || "Not chosen"}</span>
               </div>
               <div>
                 <span className="block text-xs text-muted-foreground">Tracking number</span>
                 <span className="font-mono text-sm font-medium tabular-nums">
-                  {shipment.trackingNumber || "Pending dispatch"}
+                  {shipment.trackingNumber || "Not added yet"}
                 </span>
               </div>
               {shipment.dispatchedAt && (
                 <div className="text-xs tabular-nums text-muted-foreground">
-                  Dispatched at: {new Date(shipment.dispatchedAt).toLocaleString()}
+                  Sent on: {new Date(shipment.dispatchedAt).toLocaleString()}
                 </div>
               )}
             </CardContent>
@@ -537,10 +538,10 @@ export default function ShippingWorkstationDetailPage() {
               <CardTitle className="text-base flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Barcode className="h-5 w-5 text-primary" />
-                  Scan and pick items
+                  Scan items
                 </div>
                 <div className="font-mono text-xs font-medium tabular-nums text-muted-foreground">
-                  {totalPick} / {totalReq} units picked
+                  {totalPick} / {totalReq} items gathered
                 </div>
               </CardTitle>
             </CardHeader>
@@ -553,7 +554,7 @@ export default function ShippingWorkstationDetailPage() {
                     <Barcode className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       ref={scanInputRef}
-                      aria-label="Scan or enter a barcode"
+                      aria-label="Scan or enter an item code or serial number"
                       value={scannedBarcode}
                       onChange={(e) => setScannedBarcode(e.target.value)}
                       disabled={!shipmentCanBePicked || pickLoading || isFullyPicked}
@@ -561,7 +562,7 @@ export default function ShippingWorkstationDetailPage() {
                     />
                   </div>
                   <Button type="submit" disabled={!shipmentCanBePicked || pickLoading || isFullyPicked || !scannedBarcode.trim()}>
-                    {pickLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Verify scan"}
+                    {pickLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Add item"}
                   </Button>
                 </form>
               )}
@@ -585,15 +586,15 @@ export default function ShippingWorkstationDetailPage() {
               )}
 
               {/* Line Items Table */}
-              <Table>
+              <Table caption="Items in this shipment">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>SKU</TableHead>
-                    <TableHead>Tracking type</TableHead>
-                    <TableHead className="text-center">Requested</TableHead>
-                    <TableHead className="text-center">Picked</TableHead>
-                    <TableHead className="text-center">Packed</TableHead>
-                    <TableHead>Pick status</TableHead>
+                    <TableHead>Item code</TableHead>
+                    <TableHead>Item type</TableHead>
+                    <TableHead className="text-right">Needed</TableHead>
+                    <TableHead className="text-right">Gathered</TableHead>
+                    <TableHead className="text-right">Packed</TableHead>
+                    <TableHead>Progress</TableHead>
                     {shipmentCanBePicked && (
                       <TableHead className="text-right">Action</TableHead>
                     )}
@@ -610,30 +611,30 @@ export default function ShippingWorkstationDetailPage() {
                         <TableCell className="text-sm">
                           {item.isSerialized ? (
                             <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
-                              Serial tracked
+                              Serial number
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="text-muted-foreground">
-                              Standard
+                              Item code
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="text-center font-medium tabular-nums">{item.requestedQuantity}</TableCell>
-                        <TableCell className="text-center font-mono font-medium tabular-nums text-primary">
+                        <TableCell className="text-right font-medium tabular-nums">{item.requestedQuantity}</TableCell>
+                        <TableCell className="text-right font-mono font-medium tabular-nums text-primary">
                           {item.pickedQuantity}
                         </TableCell>
-                        <TableCell className="text-center font-mono tabular-nums">{item.packedQuantity}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{item.packedQuantity}</TableCell>
                         <TableCell>
                           {isItemFull ? (
                             <Badge variant="success" className="gap-1">
-                              <Check className="h-3 w-3" /> Fully picked
+                              <Check className="h-3 w-3" /> All items gathered
                             </Badge>
                           ) : isItemPart ? (
                             <Badge variant="warning" className="gap-1">
-                              <Clock className="h-3 w-3" /> Partially picked
+                              <Clock className="h-3 w-3" /> Some items gathered
                             </Badge>
                           ) : (
-                            <Badge variant="outline">Not picked yet</Badge>
+                            <Badge variant="outline">Not gathered yet</Badge>
                           )}
                         </TableCell>
                         {canPick && shipmentCanBePicked && (
@@ -653,7 +654,7 @@ export default function ShippingWorkstationDetailPage() {
                                   });
                                   const d = await res.json();
                                   if (!res.ok) throw new Error(d.error);
-                                  setPickMessage({ text: `Picked one ${item.sku}`, type: "success" });
+                                  setPickMessage({ text: `Gathered one item: ${item.sku}`, type: "success" });
                                   fetchShipment();
                                 } catch (err: any) {
                                   setPickMessage({ text: err.message, type: "error" });
@@ -662,7 +663,7 @@ export default function ShippingWorkstationDetailPage() {
                                 }
                               }}
                             >
-                              Pick SKU
+                              Gather item
                             </Button>
                           </TableCell>
                         )}
@@ -688,7 +689,7 @@ export default function ShippingWorkstationDetailPage() {
                   <Badge variant="success">Packed</Badge>
                 ) : (
                   <Badge variant={isFullyPicked ? "outline" : "warning"}>
-                    {isFullyPicked ? "Ready to pack" : "Picking required"}
+                    {isFullyPicked ? "Ready to pack" : "More items needed"}
                   </Badge>
                 )}
               </CardTitle>
@@ -700,10 +701,10 @@ export default function ShippingWorkstationDetailPage() {
                 <div className="p-4 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300 space-y-2">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <AlertTriangle className="h-4 w-4" />
-                    Finish picking before packing
+                    Gather all items before packing
                   </div>
                   <p className="text-sm">
-                    {totalPick} of {totalReq} items are verified. Scan the remaining items to continue.
+                    {totalPick} of {totalReq} items are gathered. Gather the rest to continue.
                   </p>
                 </div>
               )}
@@ -721,7 +722,7 @@ export default function ShippingWorkstationDetailPage() {
                 <form onSubmit={handlePackingSubmit} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className="mb-1 block text-sm font-medium">Box type *</label>
+                      <label className="mb-1 block text-sm font-medium">Package type *</label>
                       <select
                         value={boxType}
                         onChange={(e) => setBoxType(e.target.value)}
@@ -773,7 +774,7 @@ export default function ShippingWorkstationDetailPage() {
                   <div className="space-y-2">
                     <label htmlFor="carrier-label" className="flex items-center gap-1.5 text-sm font-medium">
                       <Upload className="h-4 w-4" />
-                      Carrier label (optional)
+                      Shipping label (optional)
                     </label>
                     <Input
                       id="carrier-label"
@@ -782,10 +783,10 @@ export default function ShippingWorkstationDetailPage() {
                       onChange={handleCarrierLabelUpload}
                       disabled={!shipmentCanUploadLabel || !isFullyPicked || packingLoading || labelUploading || !!shippingLabelAttachmentId}
                     />
-                    {labelUploading && <p className="text-sm text-muted-foreground">Uploading and attaching the label…</p>}
+                    {labelUploading && <p className="text-sm text-muted-foreground">Uploading shipping label…</p>}
                     {shippingLabelAttachmentId && (
                       <p className="text-sm text-emerald-700 dark:text-emerald-300">
-                        Carrier label is registered and will be attached when packing is confirmed.
+                        Shipping label will be added when you finish packing.
                       </p>
                     )}
                     {labelUploadError && <p role="alert" className="text-sm text-destructive">{labelUploadError}</p>}
@@ -800,19 +801,19 @@ export default function ShippingWorkstationDetailPage() {
                       {packingLoading ? (
                         <>
                           <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                          Confirming packing…
+                          Saving package details…
                         </>
                       ) : (
                         <>
                           <Check className="h-4 w-4 mr-1" />
-                          Confirm packing
+                          Finish packing
                         </>
                       )}
                     </Button>
                   </div>
                 </form>
               ) : (
-                <p className="text-sm text-muted-foreground">You can view the packing details, but you don't have permission to confirm packing.</p>
+                <p className="text-sm text-muted-foreground">You can view these details, but you can&apos;t finish packing.</p>
               )}
             </CardContent>
           </Card>
@@ -825,13 +826,13 @@ export default function ShippingWorkstationDetailPage() {
               <CardTitle className="text-base flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Send className="h-5 w-5 text-muted-foreground" />
-                  Dispatch details
+                  Shipping details
                 </div>
                 {shipment.status === "DISPATCHED" ? (
-                  <Badge variant="success">Dispatched</Badge>
+                  <Badge variant="success">Shipped</Badge>
                 ) : (
                   <Badge variant={shipmentCanBeDispatched ? "default" : "outline"}>
-                    {shipmentCanBeDispatched ? "Ready for dispatch" : "Packing required"}
+                    {shipmentCanBeDispatched ? "Ready to ship" : "Pack items first"}
                   </Badge>
                 )}
               </CardTitle>
@@ -842,15 +843,15 @@ export default function ShippingWorkstationDetailPage() {
                 <div className="space-y-2 rounded-md border border-emerald-500/20 bg-emerald-500/[0.03] p-4 text-emerald-900 dark:text-emerald-200">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <CheckCircle2 className="h-5 w-5" />
-                    Shipment dispatched
+                    Shipment sent
                   </div>
                   <div className="space-y-1 text-sm">
                     <div>
-                      <span className="font-semibold">Carrier:</span> {shipment.carrier} •{" "}
+                      <span className="font-semibold">Delivery company:</span> {shipment.carrier} •{" "}
                       <span className="font-medium font-mono">Tracking:</span> {shipment.trackingNumber}
                     </div>
                     <div>
-                      Reserved stock moved to shipped inventory.
+                      Items set aside for this shipment are now marked as shipped.
                     </div>
                   </div>
                 </div>
@@ -858,7 +859,7 @@ export default function ShippingWorkstationDetailPage() {
                 <form onSubmit={handleDispatchSubmit} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="mb-1 block text-sm font-medium">Carrier *</label>
+                      <label className="mb-1 block text-sm font-medium">Delivery company *</label>
                       <select
                         value={carrier}
                         onChange={(e) => setCarrier(e.target.value)}
@@ -887,7 +888,7 @@ export default function ShippingWorkstationDetailPage() {
                   </div>
 
                   <div>
-                    <label htmlFor="dispatch-notes" className="mb-1 block text-sm font-medium">Dispatch notes</label>
+                    <label htmlFor="dispatch-notes" className="mb-1 block text-sm font-medium">Shipping notes</label>
                     <Input
                       id="dispatch-notes"
                       value={dispatchNotes}
@@ -904,19 +905,19 @@ export default function ShippingWorkstationDetailPage() {
                       {dispatchLoading ? (
                         <>
                           <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                          Confirming dispatch…
+                          Saving tracking details…
                         </>
                       ) : (
                         <>
                           <Truck className="h-4 w-4 mr-1" />
-                          Confirm dispatch
+                          Mark as shipped
                         </>
                       )}
                     </Button>
                   </div>
                 </form>
               ) : (
-                <p className="text-sm text-muted-foreground">You can view the dispatch details, but you don't have permission to confirm dispatch.</p>
+                <p className="text-sm text-muted-foreground">You can view these details, but you can&apos;t mark the shipment as shipped.</p>
               )}
             </CardContent>
           </Card>
@@ -931,7 +932,7 @@ export default function ShippingWorkstationDetailPage() {
                   This shipment has been cancelled
               </div>
               <p className="text-sm text-muted-foreground">
-                Reserved units have returned to available stock.
+                Items set aside for this shipment are available again.
               </p>
               {shipment.cancellationReason && (
                 <div className="text-xs pt-1">
@@ -955,7 +956,7 @@ export default function ShippingWorkstationDetailPage() {
               <form onSubmit={handleCancelSubmit}>
                 <CardContent className="space-y-4">
                   <p className="text-sm text-muted-foreground">
-                    Cancelling this shipment returns its reserved units to available stock.
+                    Cancelling this shipment makes its set-aside items available again.
                   </p>
                   <div>
                     <label htmlFor="cancellation-reason" className="mb-1 block text-sm font-medium">Cancellation reason *</label>
@@ -981,7 +982,7 @@ export default function ShippingWorkstationDetailPage() {
                     variant="destructive"
                     disabled={cancelLoading || !cancelReason.trim()}
                   >
-                    {cancelLoading ? "Releasing stock…" : "Confirm cancellation"}
+                    {cancelLoading ? "Making items available…" : "Cancel shipment"}
                   </Button>
                 </div>
               </form>

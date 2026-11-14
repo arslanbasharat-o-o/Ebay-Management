@@ -14,11 +14,13 @@ import {
   physicalReceivingSessions,
   users,
 } from "@/lib/db/schema";
+import { formatReportValue } from "@/lib/ui/display-labels";
 import {
   eq,
   and,
   or,
   inArray,
+  notInArray,
   gte,
   lte,
   lt,
@@ -30,6 +32,11 @@ import {
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import {
+  RMA_STATUS_CANCELLED,
+  RMA_STATUS_COMPLETED,
+  TERMINAL_RMA_STATUSES,
+} from "@/lib/rma/states";
 import * as csv from "fast-csv";
 import * as XLSX from "xlsx";
 
@@ -179,17 +186,17 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     description: "See each return's status, eBay account, tracking details, and items.",
     category: "RMA",
     columns: [
-      { key: "rmaNumber", label: "RMA Number" },
-      { key: "accountName", label: "eBay Account" },
-      { key: "returnRequestId", label: "Return Request ID" },
-      { key: "orderId", label: "Order ID" },
-      { key: "buyerUsername", label: "Buyer Username" },
-      { key: "status", label: "Current Status" },
-      { key: "reasonCategory", label: "Return Reason" },
-      { key: "carrier", label: "Carrier" },
-      { key: "trackingNumber", label: "Tracking Number" },
-      { key: "totalLines", label: "Line Items" },
-      { key: "totalQuantity", label: "Total Units" },
+      { key: "rmaNumber", label: "Return number" },
+      { key: "accountName", label: "eBay account" },
+      { key: "returnRequestId", label: "eBay request number" },
+      { key: "orderId", label: "Order number" },
+      { key: "buyerUsername", label: "Buyer eBay name" },
+      { key: "status", label: "Status" },
+      { key: "reasonCategory", label: "Return reason" },
+      { key: "carrier", label: "Delivery company" },
+      { key: "trackingNumber", label: "Tracking number" },
+      { key: "totalLines", label: "Items" },
+      { key: "totalQuantity", label: "Total items" },
       { key: "createdAt", label: "Created" },
     ],
     async execute(filters, user) {
@@ -236,17 +243,17 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "account-summary": {
     id: "account-summary",
     title: "Returns by eBay account",
-    description: "Compare return volume, status, and expected units across your eBay accounts.",
+    description: "Compare return counts and expected items by eBay account.",
     category: "RMA",
     columns: [
-      { key: "accountName", label: "Account Name" },
-      { key: "accountCode", label: "Account Code" },
-      { key: "sellerUsername", label: "Seller Username" },
-      { key: "totalRmas", label: "Total RMAs" },
-      { key: "activeRmas", label: "Active Returns" },
-      { key: "completedRmas", label: "Completed RMAs" },
-      { key: "cancelledRmas", label: "Cancelled RMAs" },
-      { key: "totalUnitsReturned", label: "Units Expected" },
+      { key: "accountName", label: "eBay account" },
+      { key: "accountCode", label: "Account code" },
+      { key: "sellerUsername", label: "eBay username" },
+      { key: "totalRmas", label: "Total returns" },
+      { key: "activeRmas", label: "Active returns" },
+      { key: "completedRmas", label: "Completed returns" },
+      { key: "cancelledRmas", label: "Canceled returns" },
+      { key: "totalUnitsReturned", label: "Items expected" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -264,9 +271,9 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
           accountCode: ebayAccounts.accountCode,
           sellerUsername: ebayAccounts.sellerUsername,
           totalRmas: sql<number>`count(distinct ${rmaRecords.id})::int`,
-          activeRmas: sql<number>`count(distinct case when ${rmaRecords.status} not in ('COMPLETED', 'CANCELLED') then ${rmaRecords.id} end)::int`,
-          completedRmas: sql<number>`count(distinct case when ${rmaRecords.status} = 'COMPLETED' then ${rmaRecords.id} end)::int`,
-          cancelledRmas: sql<number>`count(distinct case when ${rmaRecords.status} = 'CANCELLED' then ${rmaRecords.id} end)::int`,
+          activeRmas: sql<number>`count(distinct case when ${notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])} then ${rmaRecords.id} end)::int`,
+          completedRmas: sql<number>`count(distinct case when ${eq(rmaRecords.status, RMA_STATUS_COMPLETED)} then ${rmaRecords.id} end)::int`,
+          cancelledRmas: sql<number>`count(distinct case when ${eq(rmaRecords.status, RMA_STATUS_CANCELLED)} then ${rmaRecords.id} end)::int`,
           totalUnitsReturned: sql<number>`coalesce(sum(${rmaLineItems.expectedQuantity}), 0)::int`,
         })
         .from(ebayAccounts)
@@ -286,15 +293,15 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "monthly-trend": {
     id: "monthly-trend",
     title: "Monthly returns",
-    description: "Track returns created, completed, and canceled each month, along with expected units.",
+    description: "See returns opened, completed, and canceled each month, along with expected items.",
     category: "RMA",
     columns: [
       { key: "month", label: "Month" },
-      { key: "totalCreated", label: "RMAs Created" },
-      { key: "completedCount", label: "RMAs Completed" },
-      { key: "cancelledCount", label: "RMAs Cancelled" },
-      { key: "activeCount", label: "Active Returns" },
-      { key: "totalUnits", label: "Units Expected" },
+      { key: "totalCreated", label: "Returns opened" },
+      { key: "completedCount", label: "Returns completed" },
+      { key: "cancelledCount", label: "Returns canceled" },
+      { key: "activeCount", label: "Active returns" },
+      { key: "totalUnits", label: "Items expected" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -310,9 +317,9 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
         .select({
           month: sql<string>`to_char(${rmaRecords.createdAt}, 'YYYY-MM')`,
           totalCreated: sql<number>`count(distinct ${rmaRecords.id})::int`,
-          completedCount: sql<number>`count(distinct case when ${rmaRecords.status} = 'COMPLETED' then ${rmaRecords.id} end)::int`,
-          cancelledCount: sql<number>`count(distinct case when ${rmaRecords.status} = 'CANCELLED' then ${rmaRecords.id} end)::int`,
-          activeCount: sql<number>`count(distinct case when ${rmaRecords.status} not in ('COMPLETED', 'CANCELLED') then ${rmaRecords.id} end)::int`,
+          completedCount: sql<number>`count(distinct case when ${eq(rmaRecords.status, RMA_STATUS_COMPLETED)} then ${rmaRecords.id} end)::int`,
+          cancelledCount: sql<number>`count(distinct case when ${eq(rmaRecords.status, RMA_STATUS_CANCELLED)} then ${rmaRecords.id} end)::int`,
+          activeCount: sql<number>`count(distinct case when ${notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])} then ${rmaRecords.id} end)::int`,
           totalUnits: sql<number>`coalesce(sum(${rmaLineItems.expectedQuantity}), 0)::int`,
         })
         .from(rmaRecords)
@@ -331,15 +338,15 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "sku-returns": {
     id: "sku-returns",
     title: "Returns by product",
-    description: "See which eBay item IDs and SKUs are returned most often.",
+    description: "See which eBay items and item codes are returned most often.",
     category: "RMA",
     columns: [
-      { key: "itemId", label: "eBay Item ID" },
-      { key: "sku", label: "SKU" },
-      { key: "title", label: "Product Title" },
+      { key: "itemId", label: "eBay item number" },
+      { key: "sku", label: "Item code" },
+      { key: "title", label: "Item name" },
       { key: "returnCount", label: "Returns" },
-      { key: "unitsExpected", label: "Units Expected" },
-      { key: "unitsReceived", label: "Units Received" },
+      { key: "unitsExpected", label: "Items expected" },
+      { key: "unitsReceived", label: "Items checked in" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -380,9 +387,9 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     description: "See how often each return reason is selected.",
     category: "RMA",
     columns: [
-      { key: "reasonCategory", label: "Return Reason Category" },
-      { key: "rmaCount", label: "Total Returns" },
-      { key: "totalQuantity", label: "Total Units Impacted" },
+      { key: "reasonCategory", label: "Return reason" },
+      { key: "rmaCount", label: "Total returns" },
+      { key: "totalQuantity", label: "Items affected" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -415,19 +422,19 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "item-performance": {
     id: "item-performance",
-    title: "Results by item",
-    description: "Compare received, restocked, scrapped, and relisted units by eBay item ID and SKU.",
+    title: "Item check results",
+    description: "Compare items checked in, returned to stock, discarded, and listed again by eBay item number and item code.",
     category: "DISPOSITION",
     columns: [
-      { key: "itemId", label: "eBay Item ID" },
-      { key: "sku", label: "SKU" },
-      { key: "title", label: "Product Title" },
-      { key: "lineItemsCount", label: "Line Items" },
-      { key: "unitsExpected", label: "Units Expected" },
-      { key: "unitsReceived", label: "Units Received" },
-      { key: "unitsRestocked", label: "Units Restocked" },
-      { key: "unitsScrapped", label: "Units Scrapped" },
-      { key: "unitsRelisted", label: "Units Relisted" },
+      { key: "itemId", label: "eBay item number" },
+      { key: "sku", label: "Item code" },
+      { key: "title", label: "Item name" },
+      { key: "lineItemsCount", label: "Items" },
+      { key: "unitsExpected", label: "Items expected" },
+      { key: "unitsReceived", label: "Items checked in" },
+      { key: "unitsRestocked", label: "Items returned to stock" },
+      { key: "unitsScrapped", label: "Items discarded" },
+      { key: "unitsRelisted", label: "Items listed again" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -466,14 +473,14 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "disposition-summary": {
     id: "disposition-summary",
-    title: "Disposition by channel",
-    description: "See how units are split across restock, relisting, vendor returns, repairs, scrap, and hold.",
+    title: "Next steps for items",
+    description: "See what happens to returned items: back to stock, listed again, sent to suppliers, repaired, discarded, or held.",
     category: "DISPOSITION",
     columns: [
-      { key: "dispositionChannel", label: "Disposition Channel" },
-      { key: "totalDecisions", label: "Decisions Count" },
-      { key: "totalQuantity", label: "Total Units" },
-      { key: "executedQuantity", label: "Executed Units" },
+      { key: "dispositionChannel", label: "Next step" },
+      { key: "totalDecisions", label: "Decisions" },
+      { key: "totalQuantity", label: "Total items" },
+      { key: "executedQuantity", label: "Items completed" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -508,16 +515,16 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "restock-log": {
     id: "restock-log",
-    title: "Restock activity",
-    description: "See which units were restocked and where they were placed.",
+    title: "Items returned to stock",
+    description: "See which items returned to stock and where they were placed.",
     category: "DISPOSITION",
     columns: [
-      { key: "rmaNumber", label: "RMA Number" },
-      { key: "sku", label: "SKU" },
-      { key: "quantity", label: "Units Restocked" },
-      { key: "conditionGrade", label: "Condition Grade" },
-      { key: "locationCode", label: "Destination Bin" },
-      { key: "isExecuted", label: "Executed" },
+      { key: "rmaNumber", label: "Return number" },
+      { key: "sku", label: "Item code" },
+      { key: "quantity", label: "Items returned to stock" },
+      { key: "conditionGrade", label: "Condition" },
+      { key: "locationCode", label: "Stock area" },
+      { key: "isExecuted", label: "Completed" },
       { key: "executedAt", label: "Completed" },
     ],
     async execute(filters, user) {
@@ -558,16 +565,16 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "scrap-log": {
     id: "scrap-log",
-    title: "Scrap approvals",
-    description: "Review approved scrap items, reasons, and approvers.",
+    title: "Disposal approvals",
+    description: "Review items approved for disposal, reasons, and approvers.",
     category: "DISPOSITION",
     columns: [
-      { key: "rmaNumber", label: "RMA Number" },
-      { key: "sku", label: "SKU" },
-      { key: "quantity", label: "Units Scrapped" },
-      { key: "scrapReason", label: "Scrap Reason" },
-      { key: "approverEmail", label: "Approved By" },
-      { key: "isExecuted", label: "Executed" },
+      { key: "rmaNumber", label: "Return number" },
+      { key: "sku", label: "Item code" },
+      { key: "quantity", label: "Items discarded" },
+      { key: "scrapReason", label: "Disposal reason" },
+      { key: "approverEmail", label: "Approved by" },
+      { key: "isExecuted", label: "Completed" },
       { key: "executedAt", label: "Completed" },
     ],
     async execute(filters, user) {
@@ -608,16 +615,16 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "vendor-returns": {
     id: "vendor-returns",
-    title: "Vendor returns",
-    description: "Track defective items returned to vendors and their vendor RMA numbers.",
+    title: "Returns to suppliers",
+    description: "Track items returned to suppliers and their return numbers.",
     category: "DISPOSITION",
     columns: [
-      { key: "vendorName", label: "Vendor Name" },
-      { key: "vendorRmaNumber", label: "Vendor RMA" },
-      { key: "vendorTrackingNumber", label: "Tracking Number" },
-      { key: "sku", label: "SKU" },
-      { key: "quantity", label: "Quantity" },
-      { key: "isExecuted", label: "Dispatched" },
+      { key: "vendorName", label: "Supplier name" },
+      { key: "vendorRmaNumber", label: "Supplier return number" },
+      { key: "vendorTrackingNumber", label: "Tracking number" },
+      { key: "sku", label: "Item code" },
+      { key: "quantity", label: "Number of items" },
+      { key: "isExecuted", label: "Shipped" },
       { key: "createdAt", label: "Created" },
     ],
     async execute(filters, user) {
@@ -658,15 +665,15 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "vendor-credits": {
     id: "vendor-credits",
-    title: "Returns by vendor",
-    description: "Compare return volume and outstanding units by vendor.",
+    title: "Returns by supplier",
+    description: "Compare return counts and items still owed by supplier.",
     category: "DISPOSITION",
     columns: [
-      { key: "vendorName", label: "Vendor Name" },
-      { key: "vendorCode", label: "Vendor Code" },
-      { key: "totalRmas", label: "Vendor RMAs" },
-      { key: "unitsReturned", label: "Units Returned" },
-      { key: "activeReturns", label: "Pending Returns" },
+      { key: "vendorName", label: "Supplier name" },
+      { key: "vendorCode", label: "Supplier code" },
+      { key: "totalRmas", label: "Supplier returns" },
+      { key: "unitsReturned", label: "Items returned" },
+      { key: "activeReturns", label: "Open returns" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -704,16 +711,16 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "relisting-log": {
     id: "relisting-log",
-    title: "eBay relisting activity",
-    description: "See which items were approved for relisting, the target account, and new listing IDs.",
+    title: "Items listed again on eBay",
+    description: "See which items were approved to list again, the eBay account, and new item numbers.",
     category: "DISPOSITION",
     columns: [
-      { key: "rmaNumber", label: "RMA" },
-      { key: "sku", label: "SKU" },
-      { key: "targetAccount", label: "Target eBay Account" },
-      { key: "relistNewItemId", label: "New eBay Item ID" },
-      { key: "quantity", label: "Units Relisted" },
-      { key: "isExecuted", label: "Reserved in Stock" },
+      { key: "rmaNumber", label: "Return number" },
+      { key: "sku", label: "Item code" },
+      { key: "targetAccount", label: "eBay account" },
+      { key: "relistNewItemId", label: "New eBay item number" },
+      { key: "quantity", label: "Items listed again" },
+      { key: "isExecuted", label: "Set aside in stock" },
       { key: "createdAt", label: "Date" },
     ],
     async execute(filters, user) {
@@ -754,19 +761,19 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "movement-ledger": {
     id: "movement-ledger",
-    title: "Inventory movements",
-    description: "Review stock movement history across locations and inventory states.",
+    title: "Stock changes",
+    description: "Review stock changes across warehouse areas and item statuses.",
     category: "INVENTORY",
     columns: [
-      { key: "movementNumber", label: "Movement" },
-      { key: "sku", label: "SKU" },
-      { key: "quantity", label: "Quantity" },
-      { key: "movementType", label: "Movement Type" },
-      { key: "sourceState", label: "Source State" },
-      { key: "destinationState", label: "Destination State" },
-      { key: "actorId", label: "User ID" },
-      { key: "sourceReferenceType", label: "Reference Type" },
-      { key: "sourceReferenceId", label: "Reference ID" },
+      { key: "movementNumber", label: "Stock change" },
+      { key: "sku", label: "Item code" },
+      { key: "quantity", label: "Number of items" },
+      { key: "movementType", label: "Change" },
+      { key: "sourceState", label: "From" },
+      { key: "destinationState", label: "To" },
+      { key: "actorId", label: "Team member" },
+      { key: "sourceReferenceType", label: "Related item type" },
+      { key: "sourceReferenceId", label: "Related item number" },
       { key: "reason", label: "Reason" },
       { key: "createdAt", label: "Date" },
     ],
@@ -804,17 +811,17 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "current-balances": {
     id: "current-balances",
     title: "Current stock",
-    description: "See stock on hand, allocated stock, and available units by SKU and location.",
+    description: "See items in stock, set aside, and available by item code and warehouse area.",
     category: "INVENTORY",
     columns: [
-      { key: "sku", label: "SKU" },
-      { key: "locationCode", label: "Location Code" },
-      { key: "locationType", label: "Location Type" },
-      { key: "state", label: "Inventory State" },
-      { key: "quantityOnHand", label: "On Hand" },
-      { key: "quantityAllocated", label: "Allocated" },
-      { key: "availableForPick", label: "Available to Pick" },
-      { key: "updatedAt", label: "Last Updated" },
+      { key: "sku", label: "Item code" },
+      { key: "locationCode", label: "Area code" },
+      { key: "locationType", label: "Area type" },
+      { key: "state", label: "Item status" },
+      { key: "quantityOnHand", label: "On hand" },
+      { key: "quantityAllocated", label: "Set aside" },
+      { key: "availableForPick", label: "Available" },
+      { key: "updatedAt", label: "Last updated" },
     ],
     async execute(filters) {
       const rows = await db
@@ -843,17 +850,17 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "aging-report": {
     id: "aging-report",
-    title: "Returns by time in status",
+    title: "Returns by waiting time",
     description: "See how long each return has been in its current status.",
     category: "RMA",
     columns: [
-      { key: "rmaNumber", label: "RMA Number" },
-      { key: "accountName", label: "eBay Account" },
+      { key: "rmaNumber", label: "Return number" },
+      { key: "accountName", label: "eBay account" },
       { key: "status", label: "Status" },
       { key: "buyerUsername", label: "Buyer" },
-      { key: "hoursInState", label: "Hours in Current Status" },
-      { key: "agingTier", label: "Age Group" },
-      { key: "createdAt", label: "Intake Date" },
+      { key: "hoursInState", label: "Hours in this step" },
+      { key: "agingTier", label: "Age group" },
+      { key: "createdAt", label: "Date received" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -896,14 +903,14 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "workload-report": {
     id: "workload-report",
     title: "Team activity",
-    description: "See returns created and shipments dispatched by each team member.",
+    description: "See returns created and shipments sent by each team member.",
     category: "GOVERNANCE",
     columns: [
-      { key: "name", label: "Operator Name" },
+      { key: "name", label: "Team member" },
       { key: "email", label: "Email" },
       { key: "role", label: "Role" },
-      { key: "rmasCreated", label: "RMAs Created" },
-      { key: "shipmentsDispatched", label: "Shipments Dispatched" },
+      { key: "rmasCreated", label: "Returns opened" },
+      { key: "shipmentsDispatched", label: "Shipments sent" },
     ],
     async execute() {
       const rows = await db
@@ -929,17 +936,17 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "dispatch-log": {
     id: "dispatch-log",
-    title: "Outbound shipments",
-    description: "Track dispatched shipments, carriers, tracking numbers, and dates.",
+    title: "Shipments sent",
+    description: "Track shipments sent, delivery companies, tracking numbers, and dates.",
     category: "SHIPPING",
     columns: [
-      { key: "shipmentNumber", label: "Shipment #" },
+      { key: "shipmentNumber", label: "Shipment number" },
       { key: "customerName", label: "Recipient" },
-      { key: "carrier", label: "Carrier" },
-      { key: "trackingNumber", label: "Tracking Number" },
+      { key: "carrier", label: "Delivery company" },
+      { key: "trackingNumber", label: "Tracking number" },
       { key: "packageCount", label: "Packages" },
-      { key: "dispatchedBy", label: "Dispatcher ID" },
-      { key: "dispatchedAt", label: "Dispatched" },
+      { key: "dispatchedBy", label: "Sent by" },
+      { key: "dispatchedAt", label: "Shipped" },
     ],
     async execute(filters) {
       const conditions = [
@@ -971,18 +978,18 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "discrepancies": {
     id: "discrepancies",
-    title: "Receiving discrepancies",
-    description: "Review short shipments, damaged items, and incorrect products reported at receiving.",
+    title: "Check-in issues",
+    description: "Review items missing, damaged, or incorrect when checked in.",
     category: "RMA",
     columns: [
-      { key: "rmaNumber", label: "RMA Number" },
-      { key: "accountName", label: "eBay Account" },
-      { key: "sku", label: "Expected SKU" },
-      { key: "quantityExpected", label: "Units Expected" },
-      { key: "quantityReceived", label: "Units Received" },
-      { key: "discrepancyType", label: "Discrepancy Type" },
-      { key: "conditionNotes", label: "Condition Notes" },
-      { key: "createdAt", label: "Reported On" },
+      { key: "rmaNumber", label: "Return number" },
+      { key: "accountName", label: "eBay account" },
+      { key: "sku", label: "Expected item code" },
+      { key: "quantityExpected", label: "Items expected" },
+      { key: "quantityReceived", label: "Items checked in" },
+      { key: "discrepancyType", label: "Issue" },
+      { key: "conditionNotes", label: "Condition notes" },
+      { key: "createdAt", label: "Reported on" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -1024,17 +1031,17 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "shipment-history": {
     id: "shipment-history",
     title: "Shipment history",
-    description: "Review customer orders, picking activity, and packages over time.",
+    description: "Review orders, gathered items, and packages over time.",
     category: "SHIPPING",
     columns: [
-      { key: "shipmentNumber", label: "Shipment #" },
-      { key: "customerName", label: "Customer Name" },
-      { key: "carrier", label: "Carrier" },
-      { key: "trackingNumber", label: "Tracking Number" },
+      { key: "shipmentNumber", label: "Shipment number" },
+      { key: "customerName", label: "Customer name" },
+      { key: "carrier", label: "Delivery company" },
+      { key: "trackingNumber", label: "Tracking number" },
       { key: "status", label: "Status" },
       { key: "packageCount", label: "Packages" },
-      { key: "createdAt", label: "Order Created" },
-      { key: "dispatchedAt", label: "Dispatched Date" },
+      { key: "createdAt", label: "Order date" },
+      { key: "dispatchedAt", label: "Date sent" },
     ],
     async execute(filters) {
       const conditions = [
@@ -1152,7 +1159,7 @@ export async function exportReportToCsv(
   const formattedRows = data.map((row) => {
     const formatted: Record<string, any> = {};
     for (const col of columns) {
-      const val = row[col.key];
+      const val = formatReportValue(col.key, row[col.key]);
       if (val instanceof Date) {
         formatted[col.label] = val.toISOString();
       } else if (val === null || val === undefined) {
@@ -1182,7 +1189,7 @@ export function exportReportToXlsx(
   const formattedRows = data.map((row) => {
     const formatted: Record<string, any> = {};
     for (const col of columns) {
-      const val = row[col.key];
+      const val = formatReportValue(col.key, row[col.key]);
       if (val instanceof Date) {
         formatted[col.label] = val.toISOString();
       } else if (val === null || val === undefined) {

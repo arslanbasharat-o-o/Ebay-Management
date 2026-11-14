@@ -34,6 +34,7 @@ import {
 import type { ReportColumn } from "@/lib/reports/builder";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { formatReportValue } from "@/lib/ui/display-labels";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { cn } from "@/lib/utils";
 
@@ -46,49 +47,42 @@ interface ReportItem {
 }
 
 const REPORT_CATEGORIES: { id: ReportItem["category"]; label: string }[] = [
-  { id: "RMA", label: "Returns and RMAs" },
-  { id: "DISPOSITION", label: "Inspection and disposition" },
-  { id: "INVENTORY", label: "Inventory and stock" },
-  { id: "SHIPPING", label: "Outbound shipping" },
-  { id: "GOVERNANCE", label: "Discrepancies and workload" },
+  { id: "RMA", label: "Returns" },
+  { id: "DISPOSITION", label: "Item checks and next steps" },
+  { id: "INVENTORY", label: "Stock" },
+  { id: "SHIPPING", label: "Shipping" },
+  { id: "GOVERNANCE", label: "Issues and team activity" },
 ];
 
 const DEFAULT_REPORT_ITEMS: ReportItem[] = [
-  // Returns and RMAs
-  { id: "rma-master", title: "Returns overview", description: "All RMA intake and return lifecycle events", category: "RMA", columns: [] },
-  { id: "account-summary", title: "Returns by account", description: "Aggregated return metrics broken down by eBay account", category: "RMA", columns: [] },
-  { id: "monthly-trend", title: "Monthly activity", description: "Return volume, resolution, and disposition trends by month", category: "RMA", columns: [] },
-  { id: "sku-returns", title: "Returns by SKU", description: "Top returned items and SKU-level defect frequency", category: "RMA", columns: [] },
-  { id: "return-reasons", title: "Return reasons", description: "Customer-reported and technician-verified defect breakdown", category: "RMA", columns: [] },
-  { id: "aging-report", title: "Return and quarantine age", description: "Inventory age and duration in quarantine hold bays", category: "RMA", columns: [] },
-  // Inspection and disposition
-  { id: "item-performance", title: "Results by item", description: "Inspection pass rates and test result distribution", category: "DISPOSITION", columns: [] },
-  { id: "disposition-summary", title: "Disposition by destination", description: "Units routed to Restock, Relist, Scrap, or Vendor Return", category: "DISPOSITION", columns: [] },
-  { id: "restock-log", title: "Restock activity", description: "Items approved and returned to active inventory", category: "DISPOSITION", columns: [] },
-  { id: "scrap-log", title: "Disposal approvals", description: "Items condemned and routed for scrap or recycling", category: "DISPOSITION", columns: [] },
-  { id: "vendor-returns", title: "Vendor returns log", description: "Defective units flagged for supplier return or RTV", category: "DISPOSITION", columns: [] },
-  { id: "vendor-credits", title: "Vendor credits", description: "Credit memo status for units returned to vendors", category: "DISPOSITION", columns: [] },
-  { id: "relisting-log", title: "eBay relisting activity", description: "Refurbished or restocked items relisted on eBay", category: "DISPOSITION", columns: [] },
-  // Inventory
-  { id: "movement-ledger", title: "Inventory movements", description: "Chronological warehouse inventory ledger", category: "INVENTORY", columns: [] },
-  { id: "current-balances", title: "Current stock", description: "On-hand SKU quantities by warehouse location", category: "INVENTORY", columns: [] },
+  // Returns
+  { id: "rma-master", title: "Returns overview", description: "Return status, eBay account, tracking, and items", category: "RMA", columns: [] },
+  { id: "account-summary", title: "Returns by eBay account", description: "Compare return totals across eBay accounts", category: "RMA", columns: [] },
+  { id: "monthly-trend", title: "Monthly returns", description: "Returns opened, completed, and canceled each month", category: "RMA", columns: [] },
+  { id: "sku-returns", title: "Returns by product", description: "Products returned most often", category: "RMA", columns: [] },
+  { id: "return-reasons", title: "Return reasons", description: "Reasons customers gave for returning items", category: "RMA", columns: [] },
+  { id: "aging-report", title: "Returns and items on hold", description: "How long returns and held items have been waiting", category: "RMA", columns: [] },
+  // Item checks and next steps
+  { id: "item-performance", title: "Item check results", description: "Items that passed or failed their checks", category: "DISPOSITION", columns: [] },
+  { id: "disposition-summary", title: "Next steps for items", description: "Items sent back to stock, listed again, repaired, returned, or set aside", category: "DISPOSITION", columns: [] },
+  { id: "restock-log", title: "Items returned to stock", description: "Items approved and returned to available stock", category: "DISPOSITION", columns: [] },
+  { id: "scrap-log", title: "Items approved for disposal", description: "Items approved to be discarded or recycled", category: "DISPOSITION", columns: [] },
+  { id: "vendor-returns", title: "Returns to suppliers", description: "Items sent back to suppliers", category: "DISPOSITION", columns: [] },
+  { id: "vendor-credits", title: "Supplier credits", description: "Credits due for items returned to suppliers", category: "DISPOSITION", columns: [] },
+  { id: "relisting-log", title: "Items listed again on eBay", description: "Items listed again for sale on eBay", category: "DISPOSITION", columns: [] },
+  // Stock
+  { id: "movement-ledger", title: "Stock changes", description: "Items moved between warehouse areas", category: "INVENTORY", columns: [] },
+  { id: "current-balances", title: "Current stock", description: "Items on hand and available in each warehouse area", category: "INVENTORY", columns: [] },
   // Shipping
-  { id: "dispatch-log", title: "Outbound shipments", description: "Carrier dispatches and manifest records", category: "SHIPPING", columns: [] },
-  { id: "shipment-history", title: "Shipment history", description: "Historical record of outbound orders and replacements", category: "SHIPPING", columns: [] },
-  // Governance
-  { id: "discrepancies", title: "Warehouse discrepancies", description: "Missing, damaged, or uncataloged physical intake discrepancies", category: "GOVERNANCE", columns: [] },
-  { id: "workload-report", title: "Team workload", description: "Operator throughput across intake, inspection, and packing", category: "GOVERNANCE", columns: [] },
+  { id: "dispatch-log", title: "Shipments sent", description: "Shipments, delivery companies, tracking numbers, and dates", category: "SHIPPING", columns: [] },
+  { id: "shipment-history", title: "Shipment history", description: "Orders and replacement shipments over time", category: "SHIPPING", columns: [] },
+  // Issues and team activity
+  { id: "discrepancies", title: "Items that need attention", description: "Items missing, damaged, or not listed in the system", category: "GOVERNANCE", columns: [] },
+  { id: "workload-report", title: "Team activity", description: "Returns and shipments handled by each team member", category: "GOVERNANCE", columns: [] },
 ];
 
 function formatReportLabel(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/^./, (letter) => letter.toUpperCase())
-    .replace(/\brmas?\b/gi, (match) => match.toLowerCase().endsWith("s") ? "RMAs" : "RMA")
-    .replace(/\bskus?\b/gi, (match) => match.toLowerCase().endsWith("s") ? "SKUs" : "SKU")
-    .replace(/\bids?\b/gi, (match) => match.toLowerCase().endsWith("s") ? "IDs" : "ID")
-    .replace(/\bebay\b/gi, "eBay")
-    .replace(/\byyyy-mm\b/gi, "YYYY-MM");
+  return value.replace(/^./, (letter) => letter.toUpperCase()).replace(/\bebay\b/gi, "eBay");
 }
 
 export default function ReportsPage() {
@@ -253,7 +247,7 @@ export default function ReportsPage() {
                 className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5 text-muted-foreground" />
-                <span>Export CSV</span>
+                <span>Download CSV</span>
               </Button>
             )}
             {canExportReports && (
@@ -267,7 +261,7 @@ export default function ReportsPage() {
                 className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Export Excel</span>
+                <span>Download Excel</span>
               </Button>
             )}
             <Button
@@ -287,7 +281,7 @@ export default function ReportsPage() {
 
         {/* Print Header */}
         <div className="hidden print:block mb-4 border-b pb-2">
-          <h2 className="text-xl font-medium">{formatReportLabel(selectedDef?.title || "Operational report")}</h2>
+            <h2 className="text-xl font-medium">{formatReportLabel(selectedDef?.title || "Report")}</h2>
           <p className="text-xs text-muted-foreground">
             eBay Management · Created {new Date().toLocaleString()}
           </p>
@@ -305,7 +299,7 @@ export default function ReportsPage() {
               </CardTitle>
               {/* Quick Presets */}
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                <span className="hidden sm:inline text-[11px] font-medium text-muted-foreground mr-1">Presets:</span>
+                <span className="hidden sm:inline text-[11px] font-medium text-muted-foreground mr-1">Date range:</span>
                 <button
                   type="button"
                   onClick={() => handleDatePreset("today")}
@@ -344,7 +338,7 @@ export default function ReportsPage() {
               {/* Report Selection */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-muted-foreground">
-                  Report type
+                  Report
                 </label>
                 <Select value={selectedReportId} onValueChange={(val) => setSelectedReportId(val)}>
                   <SelectTrigger className="h-9 w-full bg-background text-xs font-medium" data-testid="report-select-trigger">
@@ -421,7 +415,7 @@ export default function ReportsPage() {
             {/* Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
               <span className="text-xs text-muted-foreground">
-                {selectedDef ? formatReportLabel(selectedDef.title) : "Operational report"}
+                {selectedDef ? formatReportLabel(selectedDef.title) : "Report"}
               </span>
 
               <div className="flex items-center gap-2">
@@ -434,7 +428,7 @@ export default function ReportsPage() {
                   className="h-9 gap-2 rounded-lg bg-blue-600 px-4 text-xs font-medium text-white shadow-xs hover:bg-blue-700 active:scale-[0.98] disabled:opacity-50"
                 >
                   <RefreshCw className={cn("h-3.5 w-3.5", running && "animate-spin")} />
-                  <span>{running ? "Running report…" : "Run report"}</span>
+                  <span>{running ? "Loading results…" : "Show report"}</span>
                 </Button>
               </div>
             </div>
@@ -448,14 +442,14 @@ export default function ReportsPage() {
               {formatReportLabel(selectedDef?.title || "Report preview")}
             </CardTitle>
             <span className="rounded-md border border-border/60 bg-background px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-muted-foreground shadow-2xs">
-              {reportData.length} {reportData.length === 1 ? "record" : "records"}
+              {reportData.length} {reportData.length === 1 ? "row" : "rows"}
             </span>
           </CardHeader>
           <CardContent className="p-0">
             {running ? (
               <div className="flex flex-col items-center justify-center p-12 text-sm text-muted-foreground">
                 <RefreshCw className="h-5 w-5 animate-spin text-primary mb-2" />
-                <p>Generating report…</p>
+                <p>Loading results…</p>
               </div>
             ) : reportError ? (
               <div role="alert" className="p-12 text-center text-sm text-destructive">
@@ -464,15 +458,20 @@ export default function ReportsPage() {
             ) : reportData.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
                 <FileBarChart2 className="h-8 w-8 mx-auto mb-2 opacity-40 text-muted-foreground" />
-                <p>No records match the selected filters.</p>
+                <p>Nothing matches these filters.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
+              <Table caption="Report results">
                   <TableHeader className="bg-muted/30">
                     <TableRow>
                       {reportColumns.map((col) => (
-                        <TableHead key={col.key} className="whitespace-nowrap px-4 py-3 text-xs font-semibold text-muted-foreground">
+                        <TableHead
+                          key={col.key}
+                          className={cn(
+                            "whitespace-nowrap px-4 py-3 text-xs font-semibold text-muted-foreground",
+                            typeof reportData[0]?.[col.key] === "number" && "text-right"
+                          )}
+                        >
                           {formatReportLabel(col.label)}
                         </TableHead>
                       ))}
@@ -492,14 +491,14 @@ export default function ReportsPage() {
                               ? val
                                 ? "Yes"
                                 : "No"
-                              : String(val);
+                              : String(formatReportValue(col.key, val));
 
                           return (
                             <TableCell
                               key={col.key}
                               className={cn(
                                 "whitespace-nowrap px-4 py-3 text-sm",
-                                typeof val === "number" && "font-mono tabular-nums font-medium text-foreground"
+                                typeof val === "number" && "text-right font-mono tabular-nums font-medium text-foreground"
                               )}
                             >
                               {displayVal}
@@ -509,8 +508,7 @@ export default function ReportsPage() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
           </CardContent>
         </Card>

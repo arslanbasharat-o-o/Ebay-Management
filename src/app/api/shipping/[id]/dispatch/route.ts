@@ -24,7 +24,7 @@ import { z } from "zod";
 
 const dispatchSchema = z.object({
   carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"], {
-    errorMap: () => ({ message: "Choose USPS, UPS, FedEx, DHL, or Other as the carrier." }),
+    errorMap: () => ({ message: "Choose USPS, UPS, FedEx, DHL, or Other as the delivery company." }),
   }),
   trackingNumber: z.string().min(1, "Enter the tracking number."),
   shippedDate: z.string().optional().nullable(),
@@ -81,7 +81,7 @@ export async function POST(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_DISPATCH);
@@ -148,7 +148,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't dispatch this shipment. Please try again." },
+      { error: error.message || "We couldn't mark this shipment as shipped. Please try again." },
       { status: 500 }
     );
   }

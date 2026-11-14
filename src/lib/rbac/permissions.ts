@@ -189,7 +189,7 @@ export interface UserSessionContext {
 export function assertPermission(user: UserSessionContext, permission: Permission): void {
   if (!hasPermission(user.role, permission)) {
     throw new ForbiddenError(
-      "You don't have access to do that. Ask an administrator if you need access."
+      `Access Denied: Role '${user.role}' lacks required permission '${permission}'. Ask an administrator if you need access.`
     );
   }
 }

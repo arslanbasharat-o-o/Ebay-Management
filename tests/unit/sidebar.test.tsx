@@ -158,7 +158,7 @@ describe("Retractable Sidebar", () => {
     expect(aside.className).toContain("w-16");
   });
 
-  it("renders in AppShell as small w-16 by default and supports toggling", () => {
+  it("renders AppShell expanded by default and supports toggling", () => {
     render(
       <AppShell userRole={ROLES.SUPER_ADMIN}>
         <div data-testid="content">Dashboard Content</div>
@@ -171,11 +171,11 @@ describe("Retractable Sidebar", () => {
     const asides = screen.getAllByRole("complementary", { name: /primary navigation/i });
     const desktopAside = asides[0];
     expect(desktopAside).toBeDefined();
-    // Default is small / collapsed
-    expect(desktopAside!.className).toContain("w-16");
+    // The application shell starts expanded for visible navigation labels.
+    expect(desktopAside!.className).toContain("w-64");
 
     fireEvent.click(navToggle);
-    expect(desktopAside!.className).toContain("w-64");
+    expect(desktopAside!.className).toContain("w-16");
   });
 
   it("respects defaultCollapsed={true} on initial render", () => {

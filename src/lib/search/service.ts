@@ -17,6 +17,7 @@ import { eq, and, or, ilike, inArray, notInArray, sql, exists, notExists, type S
 import { assertPermission, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
+import { formatDisplayValue } from "@/lib/ui/display-labels";
 
 export type SearchEntityType = "RMA" | "SHIPMENT" | "INVENTORY_UNIT" | "VENDOR" | "DISPOSITION";
 
@@ -208,7 +209,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
         identifierType,
         matchedValue: matchedVal,
         title: `${r.rmaNumber} - ${r.buyerUsername}`,
-        subtitle: `Acct: ${r.accountName || "Unknown"} | Order: ${r.orderId || "N/A"} | Return: ${r.returnRequestId || "N/A"}`,
+        subtitle: `eBay account: ${r.accountName || "Unknown"} · Order: ${r.orderId || "Not provided"} · Return request: ${r.returnRequestId || "Not provided"}`,
         status: r.status,
         accountId: r.accountId,
         accountName: r.accountName,
@@ -285,7 +286,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
         identifierType: idType,
         matchedValue: matchedVal,
         title: `${l.sku} - ${l.title}`,
-        subtitle: `RMA: ${l.rmaNumber} | Item ID: ${l.itemId || "N/A"}`,
+        subtitle: `Return number: ${l.rmaNumber} · eBay item number: ${l.itemId || "Not provided"}`,
         status: l.rmaStatus,
         accountId: l.accountId,
         accountName: l.accountName,
@@ -391,7 +392,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
         identifierType: idType,
         matchedValue: matchedVal,
         title: `${s.shipmentNumber} - ${s.customerName}`,
-        subtitle: `Carrier: ${s.carrier || "N/A"} | Tracking: ${s.trackingNumber || "N/A"} | Order: ${s.externalOrderId || "N/A"}`,
+        subtitle: `Delivery company: ${s.carrier || "Not provided"} · Tracking: ${s.trackingNumber || "Not provided"} · Order: ${s.externalOrderId || "Not provided"}`,
         status: s.status,
         accountId: s.accountId,
         accountName: s.accountName,
@@ -454,8 +455,8 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
         entityType: "INVENTORY_UNIT",
         identifierType: idType,
         matchedValue: matchedVal,
-        title: `${su.sku} (Unit)`,
-        subtitle: `Serial: ${su.serialNumber || "N/A"} | State: ${su.currentState}`,
+        title: `${su.sku} (item)`,
+        subtitle: `Serial number: ${su.serialNumber || "Not provided"} · Status: ${su.currentState}`,
         status: su.currentState,
         url: su.rmaId
           ? `/rma/${su.rmaId}`
@@ -513,8 +514,8 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
             entityType: "DISPOSITION",
             identifierType: "VENDOR_RMA",
             matchedValue: d.vendorRmaNumber,
-            title: `Vendor Return: ${d.vendorRmaNumber}`,
-            subtitle: `Vendor: ${d.vendorName || "Unknown"} | Qty: ${d.quantity} | Channel: ${d.dispositionChannel}`,
+            title: `Supplier return: ${d.vendorRmaNumber}`,
+            subtitle: `Supplier: ${d.vendorName || "Unknown"} · Items: ${d.quantity} · Next step: ${formatDisplayValue(d.dispositionChannel)}`,
             status: "VENDOR_RETURN",
             url: `/disposition/${d.dispositionApprovalId}`,
             createdAt: d.createdAt,
@@ -545,7 +546,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
           identifierType: "VENDOR_NAME",
           matchedValue: v.vendorName,
           title: `${v.vendorName} (${v.vendorCode})`,
-          subtitle: `Contact: ${v.contactPerson || "N/A"} | Email: ${v.contactEmail || "N/A"}`,
+          subtitle: `Contact: ${v.contactPerson || "Not provided"} · Email: ${v.contactEmail || "Not provided"}`,
           status: "ACTIVE",
           url: `/vendors`,
           createdAt: v.createdAt,

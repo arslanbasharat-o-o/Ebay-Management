@@ -43,12 +43,12 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const body = await req.json().catch(() => undefined);
@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
           with: { receivingLocation: true, rmaRecord: true },
         });
         if (!receivingSession) {
-          return NextResponse.json({ error: "We couldn't find this receiving session. Refresh the page and try again." }, { status: 404 });
+          return NextResponse.json({ error: "We couldn't find this check-in. Refresh the page and try again." }, { status: 404 });
         }
         assertLocationAccess(
           session,
@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
           with: { rmaLineItem: { with: { rmaRecord: true } } },
         });
         if (!inspectionSession) {
-          return NextResponse.json({ error: "We couldn't find this inspection. Refresh the page and try again." }, { status: 404 });
+          return NextResponse.json({ error: "We couldn't find this item check. Refresh the page and try again." }, { status: 404 });
         }
         assertRmaReadAccess(session, inspectionSession.rmaLineItem.rmaRecord.ebayAccountId);
       } else {

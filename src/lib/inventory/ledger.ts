@@ -23,43 +23,23 @@ import {
   inventoryMovementSerializedItems,
 } from "@/lib/db/schema";
 import { recordAuditLog } from "@/lib/audit/logger";
+import {
+  canUseInventoryMovementReference,
+  canUseInventoryMovementTransition,
+  INVENTORY_STATES,
+  MOVEMENT_TYPES,
+  MOVEMENT_REFERENCE_TYPES,
+  SERIALIZED_UNIT_TRANSITIONS,
+  type InventoryState,
+  type MovementType,
+  type SourceReferenceType,
+} from "./states";
+
+export type { InventoryState, MovementType, SourceReferenceType } from "./states";
 
 // ==============================================================================
 // 1. TYPES & ENUMS
 // ==============================================================================
-
-export type InventoryState =
-  | "AVAILABLE"
-  | "QUARANTINE"
-  | "RESERVED_FOR_LISTING"
-  | "RESERVED_FOR_SHIPMENT"
-  | "REPAIR_HOLD"
-  | "VENDOR_RETURN_PENDING"
-  | "SCRAP_PENDING"
-  | "SCRAPPED"
-  | "SHIPPED";
-
-export type MovementType =
-  | "RECEIVING_INTO_QUARANTINE"
-  | "QUARANTINE_TO_INSPECTION"
-  | "RESTOCK_AVAILABLE"
-  | "RELIST_RESERVED"
-  | "RTV_TRANSFER"
-  | "REPAIR_TRANSFER"
-  | "SCRAP_TRANSFER"
-  | "HOLD_TRANSFER"
-  | "SHIPMENT_RESERVATION"
-  | "SHIPMENT_PICK"
-  | "SHIPMENT_DISPATCH"
-  | "SHIPMENT_CANCEL_RELEASE"
-  | "CYCLE_COUNT_ADJUSTMENT";
-
-export type SourceReferenceType =
-  | "RMA_RECEIVING"
-  | "DISPOSITION"
-  | "SHIPMENT"
-  | "CYCLE_COUNT_ADJUSTMENT"
-  | "VENDOR_RETURN";
 
 export interface ExecuteMovementParams {
   sku: string;
@@ -160,7 +140,7 @@ export class InsufficientStockError extends LedgerError {
     requestedQuantity: number;
   }) {
     super(
-      `Insufficient stock for SKU '${details.sku}' at location '${details.locationId}' in state '${details.state}'. Available: ${details.availableQuantity}, Requested: ${details.requestedQuantity}`,
+      `There isn't enough stock for ${details.sku}. ${details.availableQuantity} available, ${details.requestedQuantity} needed.`,
       422,
       "INSUFFICIENT_STOCK"
     );
@@ -228,7 +208,7 @@ export class SerializedStateMismatchError extends LedgerError {
 export class InvalidSerializedTransitionError extends LedgerError {
   constructor(fromState: string, toState: string) {
     super(
-      `This item can't move from ${fromState.toLowerCase().replaceAll("_", " ")} to ${toState.toLowerCase().replaceAll("_", " ")} right now.`,
+      `This item can't move to its next step right now.`,
       409,
       "INVALID_SERIALIZED_TRANSITION"
     );
@@ -236,15 +216,44 @@ export class InvalidSerializedTransitionError extends LedgerError {
   }
 }
 
+export class InvalidInventoryMovementTransitionError extends LedgerError {
+  constructor(
+    movementType: string,
+    fromState: string | null,
+    toState: string | null
+  ) {
+    super(
+      `This stock update can't be made right now. Refresh and try again.`,
+      409,
+      "INVALID_INVENTORY_MOVEMENT_TRANSITION"
+    );
+    this.name = "InvalidInventoryMovementTransitionError";
+  }
+}
+
+export class InvalidInventoryStateError extends LedgerError {
+  constructor(state: string, side: "source" | "destination") {
+    super(`Check the item status and try again.`, 400, "INVALID_INVENTORY_STATE");
+    this.name = "InvalidInventoryStateError";
+  }
+}
+
+export class InvalidInventoryMovementContractError extends LedgerError {
+  constructor(message: string, code: string) {
+    super(message, 409, code);
+    this.name = "InvalidInventoryMovementContractError";
+  }
+}
+
 export class DuplicateSerializedUnitError extends LedgerError {
-  constructor(message = "Duplicate serialized unit IDs provided in movement request.") {
+  constructor(message = "Choose each item only once.") {
     super(message, 400, "DUPLICATE_SERIALIZED_UNITS");
     this.name = "DuplicateSerializedUnitError";
   }
 }
 
 export class InvalidIdempotencyKeyError extends LedgerError {
-  constructor(message = "Idempotency key must be a non-empty string.") {
+  constructor(message = "We couldn't save this change. Refresh the page and try again.") {
     super(message, 400, "INVALID_IDEMPOTENCY_KEY");
     this.name = "InvalidIdempotencyKeyError";
   }
@@ -253,7 +262,7 @@ export class InvalidIdempotencyKeyError extends LedgerError {
 export class IdempotencyKeyReuseError extends LedgerError {
   constructor() {
     super(
-      "Idempotency key is already associated with a different inventory movement.",
+      "This change conflicts with an earlier update. Refresh the page and try again.",
       409,
       "23505"
     );
@@ -262,7 +271,7 @@ export class IdempotencyKeyReuseError extends LedgerError {
 }
 
 export class InvalidSkuError extends LedgerError {
-  constructor(message = "Enter a SKU.") {
+  constructor(message = "Enter an item code.") {
     super(message, 400, "INVALID_SKU");
     this.name = "InvalidSkuError";
   }
@@ -289,46 +298,6 @@ export function getCanonicalBalanceKey(
 // 4. SERIALIZED STATE MACHINE VALIDATOR
 // ==============================================================================
 
-const VALID_SERIALIZED_TRANSITIONS: Record<InventoryState, InventoryState[]> = {
-  QUARANTINE: [
-    "AVAILABLE",
-    "RESERVED_FOR_LISTING",
-    "REPAIR_HOLD",
-    "VENDOR_RETURN_PENDING",
-    "SCRAP_PENDING",
-    "QUARANTINE", // Re-routing between quarantine bins
-  ],
-  AVAILABLE: [
-    "RESERVED_FOR_SHIPMENT",
-    "REPAIR_HOLD",
-    "SCRAP_PENDING",
-    "QUARANTINE",
-  ],
-  RESERVED_FOR_LISTING: [
-    "AVAILABLE", // Delisted
-    "RESERVED_FOR_SHIPMENT", // Sold
-  ],
-  RESERVED_FOR_SHIPMENT: [
-    "SHIPPED", // Dispatch confirmed
-    "AVAILABLE", // Shipment cancelled
-  ],
-  REPAIR_HOLD: [
-    "QUARANTINE", // Repaired, awaiting reinspection
-    "SCRAP_PENDING", // Unrepairable defect
-    "AVAILABLE", // Bench fix certified
-  ],
-  VENDOR_RETURN_PENDING: [
-    "SHIPPED", // Dispatched to vendor
-    "QUARANTINE", // Return cancelled
-  ],
-  SCRAP_PENDING: [
-    "SCRAPPED", // Authorized scrap approver approved write-off
-    "QUARANTINE", // Scrap rejected, sent for re-triage
-  ],
-  SCRAPPED: [], // Terminal state
-  SHIPPED: [], // Terminal state
-};
-
 export function assertValidSerializedTransition(
   fromState: InventoryState | string | null | undefined,
   toState: InventoryState | string | null | undefined
@@ -348,9 +317,169 @@ export function assertValidSerializedTransition(
     throw new InvalidSerializedTransitionError(normFrom, "NULL_DESTINATION");
   }
 
-  const allowed = VALID_SERIALIZED_TRANSITIONS[normFrom] || [];
+  const allowed = SERIALIZED_UNIT_TRANSITIONS[normFrom] || [];
   if (!allowed.includes(normTo)) {
     throw new InvalidSerializedTransitionError(normFrom, normTo);
+  }
+}
+
+export function assertValidInventoryMovementTransition(
+  movementType: MovementType,
+  fromState: InventoryState | string | null | undefined,
+  toState: InventoryState | string | null | undefined
+): void {
+  const normalizedFrom = fromState ? fromState.trim().toUpperCase() : null;
+  const normalizedTo = toState ? toState.trim().toUpperCase() : null;
+
+  if (!MOVEMENT_TYPES.includes(movementType)) {
+    throw new InvalidInventoryMovementContractError(
+      "We couldn't update stock. Refresh the page and try again.",
+      "INVALID_MOVEMENT_TYPE"
+    );
+  }
+  if (
+    (normalizedFrom && !INVENTORY_STATES.includes(normalizedFrom as InventoryState)) ||
+    (normalizedTo && !INVENTORY_STATES.includes(normalizedTo as InventoryState))
+  ) {
+    throw new InvalidInventoryStateError(
+      normalizedFrom && !INVENTORY_STATES.includes(normalizedFrom as InventoryState)
+        ? normalizedFrom
+        : normalizedTo ?? "UNKNOWN",
+      normalizedFrom && !INVENTORY_STATES.includes(normalizedFrom as InventoryState)
+        ? "source"
+        : "destination"
+    );
+  }
+
+  if (
+    !canUseInventoryMovementTransition(
+      movementType,
+      normalizedFrom as InventoryState | null,
+      normalizedTo as InventoryState | null
+    )
+  ) {
+    throw new InvalidInventoryMovementTransitionError(
+      movementType,
+      normalizedFrom,
+      normalizedTo
+    );
+  }
+}
+
+export function assertValidInventoryMovementReference(
+  movementType: MovementType,
+  referenceType: SourceReferenceType
+): void {
+  if (!MOVEMENT_REFERENCE_TYPES.includes(referenceType)) {
+    throw new InvalidInventoryMovementContractError(
+      "Choose a valid inventory movement reference type.",
+      "INVALID_MOVEMENT_REFERENCE_TYPE"
+    );
+  }
+  if (!canUseInventoryMovementReference(movementType, referenceType)) {
+    throw new InvalidInventoryMovementContractError(
+      `Movement type ${movementType} can't reference ${referenceType} records.`,
+      "INVALID_MOVEMENT_REFERENCE"
+    );
+  }
+}
+
+function movementRequestMatchesRecord(
+  existing: typeof inventoryMovements.$inferSelect,
+  expected: {
+    sku: string;
+    quantity: number;
+    sourceLocationId: string | null;
+    sourceState: InventoryState | null;
+    destinationLocationId: string | null;
+    destinationState: InventoryState | null;
+    movementType: MovementType;
+    sourceReferenceType: SourceReferenceType;
+    sourceReferenceId: string;
+    actorId: string;
+    approvalReference: string | null;
+    reason: string;
+    idempotencyKey: string;
+    notes: string | null;
+  }
+): boolean {
+  return (
+    existing.sku === expected.sku &&
+    existing.quantity === expected.quantity &&
+    (existing.sourceLocationId?.toLowerCase() ?? null) === expected.sourceLocationId &&
+    existing.sourceState === expected.sourceState &&
+    (existing.destinationLocationId?.toLowerCase() ?? null) === expected.destinationLocationId &&
+    existing.destinationState === expected.destinationState &&
+    existing.movementType === expected.movementType &&
+    existing.sourceReferenceType === expected.sourceReferenceType &&
+    normalizeOptionalText(existing.sourceReferenceId) === expected.sourceReferenceId &&
+    normalizeOptionalText(existing.actorId) === expected.actorId &&
+    normalizeOptionalText(existing.approvalReference) === expected.approvalReference &&
+    normalizeOptionalText(existing.reason) === expected.reason &&
+    existing.idempotencyKey === expected.idempotencyKey &&
+    normalizeOptionalText(existing.notes) === expected.notes
+  );
+}
+
+function normalizeOptionalText(value?: string | null): string | null {
+  const normalized = value?.trim();
+  return normalized ? normalized : null;
+}
+
+function sameStringSet(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const normalizedLeft = [...left].sort();
+  const normalizedRight = [...right].sort();
+  return normalizedLeft.every((value, index) => value === normalizedRight[index]);
+}
+
+/**
+ * Applies a serialized-unit state change that accompanies an aggregate ledger
+ * movement already recorded for the unit's containing shipment line.
+ */
+export async function transitionSerializedUnitState(params: {
+  tx: DrizzleTransaction;
+  serializedUnitId: string;
+  expectedState: InventoryState;
+  targetState: InventoryState;
+  allowAlreadyAtTarget?: boolean;
+}): Promise<void> {
+  const [unit] = await params.tx
+    .select()
+    .from(serializedUnits)
+    .where(eq(serializedUnits.id, params.serializedUnitId))
+    .for("update");
+
+  if (!unit) {
+    throw new SerializedUnitNotFoundError(
+      "We couldn't find this item. Refresh the page and try again."
+    );
+  }
+  if (params.allowAlreadyAtTarget && unit.currentState === params.targetState) {
+    return;
+  }
+  if (unit.currentState !== params.expectedState) {
+    throw new SerializedStateMismatchError(
+      `Serialized unit '${unit.id}' is in '${unit.currentState}', not '${params.expectedState}'.`
+    );
+  }
+  assertValidSerializedTransition(unit.currentState, params.targetState);
+
+  const [updated] = await params.tx
+    .update(serializedUnits)
+    .set({ currentState: params.targetState, updatedAt: new Date() })
+    .where(
+      and(
+        eq(serializedUnits.id, unit.id),
+        eq(serializedUnits.currentState, params.expectedState)
+      )
+    )
+    .returning({ id: serializedUnits.id });
+
+  if (!updated) {
+    throw new SerializedStateMismatchError(
+      `Serialized unit '${unit.id}' changed state while this operation was being applied.`
+    );
   }
 }
 
@@ -389,9 +518,23 @@ export async function executeInventoryMovement(
     // --------------------------------------------------------------------------
     // 1. SKU validation
     if (!params.sku || typeof params.sku !== "string" || !params.sku.trim()) {
-      throw new InvalidSkuError("Enter a SKU.");
+      throw new InvalidSkuError("Enter an item code.");
     }
     const normSku = params.sku.trim().toUpperCase();
+
+    const normSourceReferenceId =
+      typeof params.sourceReferenceId === "string" ? params.sourceReferenceId.trim() : "";
+    const normActorId = typeof params.actorId === "string" ? params.actorId.trim() : "";
+    const normReason = typeof params.reason === "string" ? params.reason.trim() : "";
+    const normApprovalReference = normalizeOptionalText(params.approvalReference);
+    const normNotes = normalizeOptionalText(params.notes);
+    if (!normSourceReferenceId || !normActorId || !normReason) {
+      throw new LedgerError(
+        "We couldn't update stock. Refresh the page and try again.",
+        400,
+        "INVALID_MOVEMENT_METADATA"
+      );
+    }
 
     // 2. Idempotency key validation
     if (
@@ -400,7 +543,7 @@ export async function executeInventoryMovement(
       !params.idempotencyKey.trim()
     ) {
       throw new InvalidIdempotencyKeyError(
-        "Idempotency key must be a non-empty string."
+        "We couldn't save this change. Refresh the page and try again."
       );
     }
     const normIdempotencyKey = params.idempotencyKey.trim();
@@ -408,7 +551,7 @@ export async function executeInventoryMovement(
     // 3. Quantity validation
     if (!Number.isInteger(params.quantity) || params.quantity <= 0) {
       throw new InvalidMovementQuantityError(
-        "Enter a whole-number movement quantity greater than 0."
+        "Enter a whole number greater than 0."
       );
     }
 
@@ -417,7 +560,7 @@ export async function executeInventoryMovement(
     if (params.serializedUnitIds) {
       if (!Array.isArray(params.serializedUnitIds)) {
         throw new LedgerError(
-          "Choose valid items for this inventory movement.",
+          "Choose valid items and try again.",
           400,
           "INVALID_SERIALIZED_UNIT_IDS"
         );
@@ -428,7 +571,7 @@ export async function executeInventoryMovement(
 
       if (normSerializedIds.some((id) => !id)) {
         throw new LedgerError(
-          "Serialized unit ID cannot be empty or whitespace.",
+          "Choose a valid item.",
           400,
           "INVALID_SERIALIZED_UNIT_ID"
         );
@@ -436,13 +579,13 @@ export async function executeInventoryMovement(
 
       if (new Set(normSerializedIds).size !== normSerializedIds.length) {
         throw new DuplicateSerializedUnitError(
-          "Duplicate serialized unit IDs provided in movement request."
+          "Choose each item only once."
         );
       }
 
       if (normSerializedIds.length > 0 && normSerializedIds.length !== params.quantity) {
         throw new SerializedCountMismatchError(
-          `Movement quantity (${params.quantity}) must match the number of serializedUnitIds provided (${normSerializedIds.length}).`
+          `The number of serial numbers must match the number of items.`
         );
       }
     }
@@ -456,13 +599,13 @@ export async function executeInventoryMovement(
     // Guard: Partial location/state specification is invalid
     if (Boolean(rawSourceLoc) !== Boolean(rawSourceState)) {
       throw new MissingLocationOrStateError(
-        "Source requires both sourceLocationId and sourceState when specified."
+        "Choose both the current work area and item status."
       );
     }
 
     if (rawDestLoc && !rawDestState) {
       throw new MissingLocationOrStateError(
-        "Destination requires destinationState when destinationLocationId is specified."
+        "Choose an item status for the next step."
       );
     }
 
@@ -471,7 +614,7 @@ export async function executeInventoryMovement(
 
     if (!hasSource && !hasDestination) {
       throw new MissingLocationOrStateError(
-        "Movement requires at least one valid source (location + state) or destination (location + state)."
+        "We couldn't update this item's stock. Refresh and try again."
       );
     }
 
@@ -480,6 +623,16 @@ export async function executeInventoryMovement(
     const normDestLoc = hasDestination ? rawDestLoc!.toLowerCase() : null;
     const normDestState = rawDestState ? (rawDestState.toUpperCase() as InventoryState) : null;
 
+    assertValidInventoryMovementTransition(
+      params.movementType,
+      normSourceState,
+      normDestState
+    );
+    assertValidInventoryMovementReference(
+      params.movementType,
+      params.sourceReferenceType
+    );
+
     if (
       hasSource &&
       !hasDestination &&
@@ -487,7 +640,7 @@ export async function executeInventoryMovement(
       normDestState !== "SCRAPPED"
     ) {
       throw new MissingLocationOrStateError(
-        "A source-only movement must end in SHIPPED or SCRAPPED; other destination states require a destination location."
+        "We couldn't update this item's stock. Refresh and try again."
       );
     }
 
@@ -525,8 +678,38 @@ export async function executeInventoryMovement(
       .limit(1);
 
     if (existing.length > 0) {
-      // Idempotent return: already executed, do not re-apply stock changes
-      return existing[0] as InventoryMovementRecord;
+      const existingMovement = existing[0] as typeof inventoryMovements.$inferSelect;
+      const sameRequest = movementRequestMatchesRecord(existingMovement, {
+        sku: normSku,
+        quantity: params.quantity,
+        sourceLocationId: normSourceLoc,
+        sourceState: normSourceState,
+        destinationLocationId: normDestLoc,
+        destinationState: normDestState,
+        movementType: params.movementType,
+        sourceReferenceType: params.sourceReferenceType,
+        sourceReferenceId: normSourceReferenceId,
+        actorId: normActorId,
+        approvalReference: normApprovalReference,
+        reason: normReason,
+        idempotencyKey: normIdempotencyKey,
+        notes: normNotes,
+      });
+      const existingSerializedUnits = await tx
+        .select({ serializedUnitId: inventoryMovementSerializedItems.serializedUnitId })
+        .from(inventoryMovementSerializedItems)
+        .where(eq(inventoryMovementSerializedItems.inventoryMovementId, existingMovement.id));
+      const sameSerializedUnits = sameStringSet(
+        existingSerializedUnits.map((row) => row.serializedUnitId.toLowerCase()),
+        normSerializedIds ?? []
+      );
+
+      if (!sameRequest || !sameSerializedUnits) {
+        throw new IdempotencyKeyReuseError();
+      }
+
+      // Exact request replay: do not re-apply stock changes.
+      return existingMovement as InventoryMovementRecord;
     }
 
     // --------------------------------------------------------------------------
@@ -683,11 +866,14 @@ export async function executeInventoryMovement(
           }
         }
 
-        // Validate transition
-        assertValidSerializedTransition(
-          unit.currentState as InventoryState,
-          normDestState
-        );
+        // The movement contract validates state-preserving movement types; the
+        // unit transition validator handles actual per-unit state changes.
+        if (unit.currentState !== normDestState) {
+          assertValidSerializedTransition(
+            unit.currentState as InventoryState,
+            normDestState
+          );
+        }
 
         // Update serialized unit's state and location
         if (hasDestination) {
@@ -728,18 +914,18 @@ export async function executeInventoryMovement(
         destinationState: normDestState,
         movementType: params.movementType,
         sourceReferenceType: params.sourceReferenceType,
-        sourceReferenceId: params.sourceReferenceId.trim(),
-        actorId: params.actorId.trim(),
-        approvalReference: params.approvalReference?.trim() ?? null,
-        reason: params.reason.trim(),
+        sourceReferenceId: normSourceReferenceId,
+        actorId: normActorId,
+        approvalReference: normApprovalReference,
+        reason: normReason,
         idempotencyKey: normIdempotencyKey,
-        notes: params.notes?.trim() ?? null,
+        notes: normNotes,
         createdAt: new Date(),
       })
       .returning();
 
     if (!createdMovement) {
-      throw new LedgerError("We couldn't record this inventory movement. Please try again.", 500);
+      throw new LedgerError("We couldn't update stock. Please try again.", 500);
     }
 
     // Link serialized units in junction table
@@ -757,7 +943,7 @@ export async function executeInventoryMovement(
     // --------------------------------------------------------------------------
     await recordAuditLog(
       {
-        actorId: params.actorId.trim(),
+        actorId: normActorId,
         action: `INVENTORY_MOVEMENT_${params.movementType}`,
         entityType: "INVENTORY_MOVEMENT",
         entityId: createdMovement.id,
@@ -775,9 +961,9 @@ export async function executeInventoryMovement(
         },
         metadata: {
           sourceReferenceType: params.sourceReferenceType,
-          sourceReferenceId: params.sourceReferenceId.trim(),
-          reason: params.reason.trim(),
-          approvalReference: params.approvalReference?.trim() ?? null,
+          sourceReferenceId: normSourceReferenceId,
+          reason: normReason,
+          approvalReference: normApprovalReference,
         },
       },
       tx

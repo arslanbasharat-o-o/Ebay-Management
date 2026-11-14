@@ -25,12 +25,12 @@ export async function GET(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
@@ -50,7 +50,7 @@ export async function GET(
     });
 
     if (!receivingSession) {
-      return NextResponse.json({ error: "We couldn't find this receiving session. Refresh the page and try again." }, { status: 404 });
+      return NextResponse.json({ error: "We couldn't find this check-in. Refresh the page and try again." }, { status: 404 });
     }
 
     assertLocationAccess(
@@ -91,7 +91,7 @@ export async function GET(
   } catch (error: any) {
     console.error("[GET /api/receiving/[id]] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load this receiving session. Please try again." },
+      { error: error.message || "We couldn't load this check-in. Please try again." },
       { status: error.statusCode || 500 }
     );
   }

@@ -129,7 +129,7 @@ export default function AccountsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search eBay accounts"
-              placeholder="Search by account name, code, or seller username"
+              placeholder="Search by account name, code, or eBay username"
               className="pl-9 h-9"
             />
           </div>
@@ -145,7 +145,7 @@ export default function AccountsPage() {
           <CardContent className="p-0">
             {loading ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading accounts...
+                Loading…
               </div>
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
@@ -158,18 +158,17 @@ export default function AccountsPage() {
                 <p>{search ? "No eBay accounts match your search." : "No eBay accounts added."}</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
+              <Table caption="eBay accounts">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Account name</TableHead>
                       <TableHead>Code</TableHead>
-                      <TableHead>Seller username</TableHead>
+                      <TableHead>eBay username</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Active RMAs</TableHead>
+                      <TableHead className="text-right">Active returns</TableHead>
                       <TableHead className="text-right">Completed</TableHead>
-                      <TableHead className="text-right">Total RMAs</TableHead>
-                      <TableHead className="text-right">Assigned operators</TableHead>
+                      <TableHead className="text-right">Total returns</TableHead>
+                      <TableHead className="text-right">Assigned staff</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -219,8 +218,7 @@ export default function AccountsPage() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
           </CardContent>
         </Card>
@@ -229,7 +227,7 @@ export default function AccountsPage() {
         <Dialog open={openModal} onOpenChange={setOpenModal}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Add an eBay seller account</DialogTitle>
+              <DialogTitle>Add an eBay account</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
               {createError && <p role="alert" className="rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{createError}</p>}
@@ -252,7 +250,7 @@ export default function AccountsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="seller-username" className="mb-1 block text-sm font-medium">eBay seller username</label>
+                <label htmlFor="seller-username" className="mb-1 block text-sm font-medium">eBay username</label>
                 <Input
                   id="seller-username"
                   required

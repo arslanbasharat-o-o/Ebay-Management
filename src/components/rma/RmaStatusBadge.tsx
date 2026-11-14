@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
+import { formatDisplayValue } from "@/lib/ui/display-labels";
 
 export type RmaStatus =
   | "DRAFT"
@@ -30,27 +31,27 @@ const STATUS_CONFIG: Record<
     className: "bg-primary/10 text-primary border-primary/20",
   },
   AWAITING_SHIPMENT: {
-    label: "Awaiting shipment",
+    label: "Waiting for shipment",
     className: "bg-muted text-muted-foreground border-border",
   },
   IN_TRANSIT: {
-    label: "In transit",
+    label: "On the way",
     className: "bg-primary/10 text-primary border-primary/20",
   },
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: {
-    label: "Receipt due",
+    label: "Ready to check in",
     className: "bg-warning/10 text-warning border-warning/20",
   },
   RECEIVED: {
-    label: "In quarantine",
+    label: "Received",
     className: "bg-primary/10 text-primary border-primary/20",
   },
   INSPECTION_IN_PROGRESS: {
-    label: "Inspection",
+    label: "Being checked",
     className: "bg-primary/10 text-primary border-primary/20",
   },
   AWAITING_DISPOSITION_APPROVAL: {
-    label: "Disposition review",
+    label: "Waiting for approval",
     className: "bg-warning/10 text-warning border-warning/20",
   },
   APPROVED_FOR_PROCESSING: {
@@ -62,18 +63,18 @@ const STATUS_CONFIG: Record<
     className: "bg-primary/10 text-primary border-primary/20",
   },
   COMPLETED: {
-    label: "Completed",
+    label: "Complete",
     className: "bg-success/10 text-success border-success/20",
   },
   CANCELLED: {
-    label: "Cancelled",
+    label: "Canceled",
     className: "bg-destructive/10 text-destructive border-destructive/20",
   },
 };
 
 export function RmaStatusBadge({ status }: { status: RmaStatus | string }) {
   const config = STATUS_CONFIG[status as RmaStatus] || {
-    label: status,
+    label: formatDisplayValue(status),
     className: "bg-muted text-muted-foreground border-border",
   };
 

@@ -19,19 +19,19 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
 
     return NextResponse.json(
       {
-        error: "Submit a disposition proposal, then open it to approve it.",
+        error: "Send these choices for approval, then open them to approve.",
         code: "DISPOSITION_APPROVAL_ID_REQUIRED",
       },
       { status: 410 }

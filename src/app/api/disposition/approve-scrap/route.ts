@@ -15,12 +15,12 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     // Explicit check for scrap approval authority
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       authorized: true,
-      message: "You can approve scrap items as part of a disposition proposal.",
+      message: "You can approve the disposal of items as part of their next steps.",
     });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {

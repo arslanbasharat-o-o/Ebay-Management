@@ -29,6 +29,13 @@
       "when": 1794670526144,
       "tag": "0003_general_item_inspection",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794676698830,
+      "tag": "0004_mandatory_serial_tracking",
+      "breakpoints": true
     }
   ]
 }

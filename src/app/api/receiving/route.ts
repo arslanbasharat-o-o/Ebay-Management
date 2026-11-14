@@ -36,6 +36,7 @@ import { z } from "zod";
 import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
+  RECEIVING_CLOSED_RMA_STATUSES,
   RECEIVING_QUEUE_STATUSES,
 } from "@/lib/receiving/states";
 
@@ -78,11 +79,11 @@ const receivingConfirmationSchema = z.object({
         serializedUnits: z
           .array(
             z.object({
-              serialNumber: z.string().optional(),
+              serialNumber: z.string().trim().min(1).max(255),
               notes: z.string().optional(),
             })
           )
-          .optional(),
+          .default([]),
       })
     )
     .min(1, "Confirm at least one product line."),
@@ -96,12 +97,12 @@ export async function GET(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
@@ -132,7 +133,7 @@ export async function GET(req: NextRequest) {
         receivingStatusFilter = or(
           inArray(rmaRecords.status, PHYSICAL_RECEIPT_SOURCE_STATUSES as any),
           and(
-            inArray(rmaRecords.status, ["RECEIVED", "INSPECTION_IN_PROGRESS"] as any),
+            inArray(rmaRecords.status, RECEIVING_CLOSED_RMA_STATUSES as any),
             assignedReceivingSession
           )
         )!;
@@ -168,7 +169,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("[GET /api/receiving] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load the receiving queue. Please try again." },
+      { error: error.message || "We couldn't load the check-in list. Please try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -182,12 +183,12 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_CONFIRM);
@@ -220,7 +221,7 @@ export async function POST(req: NextRequest) {
       );
       if (validUploads.some((valid) => !valid)) {
         return NextResponse.json(
-          { error: "Upload all required receiving photos from your account." },
+          { error: "Add all required package photos before you finish check-in." },
           { status: 400 }
         );
       }
@@ -310,7 +311,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't confirm receiving. Check the details and try again." },
+      { error: error.message || "We couldn't finish check-in. Check the details and try again." },
       { status: error.statusCode || 500 }
     );
   }

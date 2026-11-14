@@ -116,7 +116,7 @@ export default function InspectionDetailPage() {
     if (
       skuVerified === null ||
       itemIdVerified === null ||
-      (activeLine.isSerialized && serialVerified === null) ||
+      serialVerified === null ||
       !recommendation
     ) {
       setErrorMessage("Complete each check and choose what should happen to the item before submitting.");
@@ -135,7 +135,7 @@ export default function InspectionDetailPage() {
           rmaLineItemId: activeLine.id,
           skuVerified,
           itemIdVerified,
-          serialVerified: serialVerified ?? !activeLine.isSerialized,
+          serialVerified,
           appearanceGrade,
           functionalStatus,
           functionalTestPassed,
@@ -168,7 +168,7 @@ export default function InspectionDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-sm text-muted-foreground">Loading inspection…</div>
+        <div className="p-8 text-center text-sm text-muted-foreground">Loading item check…</div>
       </AppShell>
     );
   }
@@ -178,11 +178,11 @@ export default function InspectionDetailPage() {
       <AppShell>
         <div className="mx-auto flex max-w-xl flex-col items-center gap-4 p-8 text-center">
           <p role="alert" className="text-sm text-destructive">
-            {loadError || "We couldn't load this inspection."}
+            {loadError || "Couldn't load this item check."}
           </p>
           <Button variant="outline" onClick={() => router.push("/inspection")}>
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to inspection queue
+            Back to item checks
           </Button>
         </div>
       </AppShell>
@@ -197,9 +197,9 @@ export default function InspectionDetailPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-3xl font-medium tracking-tight">Inspect return {rma.rmaNumber}</h1>
+            <h1 className="text-3xl font-medium tracking-tight">Check return {rma.rmaNumber}</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {rma.ebayAccount?.accountName || "eBay seller"} · {rma.carrier || "Carrier pending"} · {rma.trackingNumber || "No tracking number"}
+              {rma.ebayAccount?.accountName || "eBay account"} · {rma.carrier || "Delivery company not added"} · {rma.trackingNumber || "No tracking number"}
             </p>
           </div>
         </div>
@@ -213,7 +213,7 @@ export default function InspectionDetailPage() {
 
         {!canExecuteInspection && (
           <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-            You can view this inspection, but you don't have permission to enter or submit results.
+            You can view this item check, but you can&apos;t enter or save results.
           </p>
         )}
 
@@ -231,7 +231,7 @@ export default function InspectionDetailPage() {
                   resetLineAnswers();
                 }}
               >
-                Line {idx + 1} · {line.itemId || line.sku} · {line.title}
+                Item {idx + 1} · {line.itemId || line.sku} · {line.title}
               </Button>
             ))}
           </div>
@@ -242,20 +242,18 @@ export default function InspectionDetailPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base font-medium">
               <ShieldCheck className="h-4 w-4 text-primary" />
-              Check item details · {activeLine?.itemId || activeLine?.sku}
+              Confirm item details · {activeLine?.itemId || activeLine?.sku}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {[
-                { label: "SKU", value: skuVerified, setValue: setSkuVerified },
-                { label: "eBay item ID", value: itemIdVerified, setValue: setItemIdVerified },
-                ...(activeLine?.isSerialized
-                  ? [{ label: "Serial number", value: serialVerified, setValue: setSerialVerified }]
-                  : []),
+                { label: "Item code", value: skuVerified, setValue: setSkuVerified },
+                { label: "eBay item number", value: itemIdVerified, setValue: setItemIdVerified },
+                { label: "Serial number", value: serialVerified, setValue: setSerialVerified },
               ].map((verification) => (
                 <div key={verification.label} role="group" aria-label={`${verification.label} verification`} className="rounded-lg border border-border p-4">
-                  <p className="mb-3 text-sm font-medium">{verification.label} match</p>
+                  <p className="mb-3 text-sm font-medium">Does the {verification.label} match?</p>
                   <div className="flex gap-2">
                     <Button
                       type="button"
@@ -273,7 +271,7 @@ export default function InspectionDetailPage() {
                       aria-pressed={verification.value === false}
                       onClick={() => verification.setValue(false)}
                     >
-                      Mismatch
+                      Doesn&apos;t match
                     </Button>
                   </div>
                 </div>
@@ -287,27 +285,27 @@ export default function InspectionDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base font-medium">
-              Condition and function
+              Condition and whether it works
             </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-sm font-medium">Appearance</label>
+              <label className="mb-1 block text-sm font-medium">Condition</label>
               <select
                 value={appearanceGrade}
                 onChange={(e) => setAppearanceGrade(e.target.value)}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <option value="GRADE_A">Grade A · Like new</option>
-                <option value="GRADE_B">Grade B · Light wear</option>
-                <option value="GRADE_C">Grade C · Visible wear or damage</option>
-                <option value="DEFECTIVE">Defective or damaged</option>
-                <option value="UNTESTED">Not tested</option>
+                <option value="GRADE_A">Like new</option>
+                <option value="GRADE_B">Light wear</option>
+                <option value="GRADE_C">Visible wear or damage</option>
+                <option value="DEFECTIVE">Damaged</option>
+                <option value="UNTESTED">Not checked</option>
               </select>
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium">Functional status</label>
+              <label className="mb-1 block text-sm font-medium">Does it work?</label>
               <select
                 value={functionalStatus}
                 onChange={(e) => {
@@ -316,10 +314,10 @@ export default function InspectionDetailPage() {
                 }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <option value="PASS">Pass · Fully functional</option>
-                <option value="PARTIAL_FAIL">Partial failure · Minor issue</option>
-                <option value="FAIL">Fail · Not working</option>
-                <option value="UNTESTED">Untested</option>
+                <option value="PASS">Works</option>
+                <option value="PARTIAL_FAIL">Works, with a problem</option>
+                <option value="FAIL">Does not work</option>
+                <option value="UNTESTED">Not checked</option>
               </select>
             </div>
           </CardContent>
@@ -330,7 +328,7 @@ export default function InspectionDetailPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base font-medium">
               <Camera className="h-4 w-4" />
-              Inspection photos
+              Item photos
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -346,7 +344,7 @@ export default function InspectionDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base font-medium">
-              Recommended disposition
+              Suggested next step
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -360,13 +358,13 @@ export default function InspectionDetailPage() {
                   className="h-auto min-h-8 whitespace-normal text-center text-sm leading-tight"
                   onClick={() => setRecommendation(ch)}
                 >
-                  {ch === "RETURN_TO_VENDOR" ? "Return to vendor" : ch.charAt(0) + ch.slice(1).toLowerCase()}
+                  {ch === "RESTOCK" ? "Return to stock" : ch === "RELIST" ? "List on eBay" : ch === "RETURN_TO_VENDOR" ? "Send back to supplier" : ch === "REPAIR" ? "Repair" : ch === "SCRAP" ? "Dispose" : "Set aside"}
                 </Button>
               ))}
             </div>
 
             <div>
-              <label htmlFor="inspector-notes" className="mb-1 block text-sm font-medium">Inspection notes</label>
+              <label htmlFor="inspector-notes" className="mb-1 block text-sm font-medium">Notes about these items</label>
               <textarea
                 id="inspector-notes"
                 value={inspectorNotes}
@@ -381,7 +379,7 @@ export default function InspectionDetailPage() {
               disabled={submitting}
               className="w-full"
             >
-              {submitting ? "Submitting inspection…" : "Submit inspection"}
+              {submitting ? "Saving item check…" : "Save item check"}
             </Button>
           </CardContent>
         </Card>

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   getCanonicalBalanceKey,
   assertValidSerializedTransition,
+  assertValidInventoryMovementTransition,
+  assertValidInventoryMovementReference,
   executeInventoryMovement,
   getInventoryBalance,
   getAggregatedSkuBalance,
@@ -21,9 +23,12 @@ import {
   SerializedLocationMismatchError,
   SerializedStateMismatchError,
   InvalidSerializedTransitionError,
+  InvalidInventoryMovementTransitionError,
+  IdempotencyKeyReuseError,
   LedgerError,
 } from "@/lib/inventory/ledger";
 import * as auditLogger from "@/lib/audit/logger";
+import { INVENTORY_MOVEMENT_TRANSITIONS } from "@/lib/inventory/states";
 
 vi.mock("@/lib/audit/logger", () => ({
   recordAuditLog: vi.fn().mockResolvedValue(undefined),
@@ -59,6 +64,16 @@ describe("F15-F17: Authoritative Inventory Ledger Unit Tests", () => {
   });
 
   describe("Serialized Unit State Transition Matrix", () => {
+    it("keeps every movement transition valid for serialized units", () => {
+      for (const transitions of Object.values(INVENTORY_MOVEMENT_TRANSITIONS)) {
+        for (const { from, to } of transitions) {
+          if (from !== null) {
+            expect(() => assertValidSerializedTransition(from, to)).not.toThrow();
+          }
+        }
+      }
+    });
+
     it("permits valid transitions from QUARANTINE to downstream states", () => {
       expect(() => assertValidSerializedTransition("QUARANTINE", "AVAILABLE")).not.toThrow();
       expect(() => assertValidSerializedTransition("QUARANTINE", "RESERVED_FOR_LISTING")).not.toThrow();
@@ -96,6 +111,49 @@ describe("F15-F17: Authoritative Inventory Ledger Unit Tests", () => {
       expect(() => assertValidSerializedTransition("QUARANTINE", "SHIPPED")).toThrow(
         InvalidSerializedTransitionError
       );
+    });
+  });
+
+  describe("Inventory Movement State Transition Matrix", () => {
+    it("allows only transitions assigned to the movement type", () => {
+      expect(() =>
+        assertValidInventoryMovementTransition(
+          "RECEIVING_INTO_QUARANTINE",
+          null,
+          "QUARANTINE"
+        )
+      ).not.toThrow();
+      expect(() =>
+        assertValidInventoryMovementTransition(
+          "SHIPMENT_RESERVATION",
+          "AVAILABLE",
+          "RESERVED_FOR_SHIPMENT"
+        )
+      ).not.toThrow();
+      expect(() =>
+        assertValidInventoryMovementTransition(
+          "RESTOCK_AVAILABLE",
+          "AVAILABLE",
+          "AVAILABLE"
+        )
+      ).toThrow(InvalidInventoryMovementTransitionError);
+      expect(() =>
+        assertValidInventoryMovementTransition(
+          "SHIPMENT_RESERVATION",
+          "QUARANTINE",
+          "RESERVED_FOR_SHIPMENT"
+        )
+      ).toThrow(InvalidInventoryMovementTransitionError);
+      expect(() =>
+        assertValidInventoryMovementTransition(
+          "SCRAP_TRANSFER",
+          "SCRAP_PENDING",
+          "SCRAPPED"
+        )
+      ).not.toThrow();
+      expect(() =>
+        assertValidInventoryMovementReference("SHIPMENT_DISPATCH", "DISPOSITION")
+      ).toThrow(/can't reference/);
     });
   });
 
@@ -237,39 +295,139 @@ describe("F15-F17: Authoritative Inventory Ledger Unit Tests", () => {
         movementNumber: "MOV-20261113-EXIST",
         sku: "TEST-SKU",
         quantity: 5,
+        sourceLocationId: "loc-1",
+        sourceState: "AVAILABLE",
+        destinationLocationId: "loc-2",
+        destinationState: "AVAILABLE",
+        movementType: "CYCLE_COUNT_ADJUSTMENT",
+        sourceReferenceType: "CYCLE_COUNT_ADJUSTMENT",
+        sourceReferenceId: "CC-1",
+        actorId: "user-1",
+        approvalReference: null,
+        reason: "Duplicate test",
         idempotencyKey: "IDEM-DUPLICATE-KEY",
+        notes: null,
+        createdAt: new Date(),
       };
 
       const mockTx = {
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([existingRecord]),
+        select: vi.fn()
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([existingRecord]),
+              }),
+            }),
+          })
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([]),
             }),
           }),
-        }),
       } as any;
 
       const result = await executeInventoryMovement(
         {
-          sku: "TEST-SKU",
+          sku: " TEST-SKU ",
           quantity: 5,
-          sourceLocationId: "loc-1",
-          sourceState: "AVAILABLE",
-          destinationLocationId: "loc-2",
-          destinationState: "AVAILABLE",
-          movementType: "RESTOCK_AVAILABLE",
-          sourceReferenceType: "DISPOSITION",
-          sourceReferenceId: "DISP-1",
-          actorId: "user-1",
-          reason: "Duplicate test",
-          idempotencyKey: "IDEM-DUPLICATE-KEY",
+          sourceLocationId: " LOC-1 ",
+          sourceState: " available ",
+          destinationLocationId: " LOC-2 ",
+          destinationState: " available ",
+          movementType: "CYCLE_COUNT_ADJUSTMENT",
+          sourceReferenceType: "CYCLE_COUNT_ADJUSTMENT",
+          sourceReferenceId: " CC-1 ",
+          actorId: " user-1 ",
+          reason: " Duplicate test ",
+          idempotencyKey: " IDEM-DUPLICATE-KEY ",
+          notes: "   ",
         },
         mockTx
       );
 
       expect(result).toEqual(existingRecord);
       expect(auditLogger.recordAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("rejects an idempotency key reused for a different movement", async () => {
+      const existingRecord = {
+        id: "mov-123",
+        movementNumber: "MOV-20261113-EXIST",
+        sku: "TEST-SKU",
+        quantity: 5,
+        sourceLocationId: "loc-1",
+        sourceState: "AVAILABLE",
+        destinationLocationId: "loc-2",
+        destinationState: "AVAILABLE",
+        movementType: "CYCLE_COUNT_ADJUSTMENT",
+        sourceReferenceType: "CYCLE_COUNT_ADJUSTMENT",
+        sourceReferenceId: "CC-1",
+        actorId: "user-1",
+        approvalReference: null,
+        reason: "Original movement",
+        idempotencyKey: "IDEM-REUSED-KEY",
+        notes: null,
+        createdAt: new Date(),
+      };
+      const mockTx = {
+        select: vi.fn()
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([existingRecord]),
+              }),
+            }),
+          })
+          .mockReturnValueOnce({
+            from: vi.fn().mockReturnValue({
+              where: vi.fn().mockResolvedValue([]),
+            }),
+          }),
+      } as any;
+
+      await expect(
+        executeInventoryMovement(
+          {
+            sku: "TEST-SKU",
+            quantity: 5,
+            sourceLocationId: "loc-1",
+            sourceState: "AVAILABLE",
+            destinationLocationId: "loc-2",
+            destinationState: "AVAILABLE",
+            movementType: "CYCLE_COUNT_ADJUSTMENT",
+            sourceReferenceType: "CYCLE_COUNT_ADJUSTMENT",
+            sourceReferenceId: "CC-1",
+            actorId: "user-1",
+            reason: "Different movement",
+            idempotencyKey: "IDEM-REUSED-KEY",
+          },
+          mockTx
+        )
+      ).rejects.toThrow(IdempotencyKeyReuseError);
+    });
+
+    it("rejects a bulk stock transition before touching balances", async () => {
+      const mockTx = {} as any;
+
+      await expect(
+        executeInventoryMovement(
+          {
+            sku: "TEST-SKU",
+            quantity: 1,
+            sourceLocationId: "loc-1",
+            sourceState: "QUARANTINE",
+            destinationLocationId: "loc-2",
+            destinationState: "RESERVED_FOR_SHIPMENT",
+            movementType: "SHIPMENT_RESERVATION",
+            sourceReferenceType: "SHIPMENT",
+            sourceReferenceId: "SHIP-1",
+            actorId: "user-1",
+            reason: "Invalid source state",
+            idempotencyKey: "KEY-INVALID-BULK-TRANSITION",
+          },
+          mockTx
+        )
+      ).rejects.toThrow(InvalidInventoryMovementTransitionError);
     });
 
     it("executes valid inbound movement and records audit log", async () => {

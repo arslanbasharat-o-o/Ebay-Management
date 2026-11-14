@@ -7,11 +7,11 @@
  * - F21: Account-scoped duplicate return request protection
  * - F22: Duplicate tracking number warning with audited supervisor override
  * - F09: Server-side RBAC account-level scoping enforcement
- * - Multi-line product details and optional serial-number unit tracking
+ * - Multi-line product details with serial-number tracking enabled by default
  * - Initial status history logging and append-only audit trail
  */
 
-import { eq, and, sql, desc, inArray, ilike } from "drizzle-orm";
+import { eq, and, sql, desc, inArray, notInArray, ilike } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -31,24 +31,14 @@ import {
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { TERMINAL_RMA_STATUSES } from "./states";
+import type { RmaStatus } from "./states";
+
+export type { RmaStatus } from "./states";
 
 // ==============================================================================
 // 1. DOMAIN ENUMS & TYPES
 // ==============================================================================
-
-export type RmaStatus =
-  | "DRAFT"
-  | "ACCEPTED"
-  | "AWAITING_SHIPMENT"
-  | "IN_TRANSIT"
-  | "DELIVERED_AWAITING_PHYSICAL_RECEIPT"
-  | "RECEIVED"
-  | "INSPECTION_IN_PROGRESS"
-  | "AWAITING_DISPOSITION_APPROVAL"
-  | "APPROVED_FOR_PROCESSING"
-  | "PROCESSING"
-  | "COMPLETED"
-  | "CANCELLED";
 
 export type RmaPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 
@@ -164,10 +154,10 @@ export class DuplicateTrackingWarningError extends RmaError {
 
   constructor(trackingNumber: string, matchingRmas: DuplicateTrackingMatch[]) {
     const rmaList = matchingRmas
-      .map((m) => `${m.rmaNumber} (${m.status.toLowerCase().replaceAll("_", " ")})`)
+      .map((m) => m.rmaNumber)
       .join(", ");
     super(
-      `Tracking number ${trackingNumber} is already linked to active returns: ${rmaList}. An operations manager or super admin must approve this exception. Add a note explaining why it should be allowed.`,
+      `Tracking number ${trackingNumber} is already linked to these returns: ${rmaList}. A manager must approve this exception. Add a note explaining why it should be allowed.`,
       409,
       "DUPLICATE_TRACKING_WARNING"
     );
@@ -252,7 +242,7 @@ export async function checkDuplicateTrackingNumber(
     .where(
       and(
         ilike(rmaRecords.trackingNumber, normalizedTracking),
-        sql`${rmaRecords.status} != 'CANCELLED'`
+        notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])
       )
     );
 
@@ -285,13 +275,13 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
     throw new RmaValidationError("Choose an eBay account.");
   }
   if (!input.returnRequestId || input.returnRequestId.trim().length === 0) {
-    throw new RmaValidationError("Enter the return request ID.");
+    throw new RmaValidationError("Enter the eBay return request number.");
   }
   if (!input.orderId || input.orderId.trim().length === 0) {
-    throw new RmaValidationError("Enter the order ID.");
+    throw new RmaValidationError("Enter the eBay order number.");
   }
   if (!input.buyerUsername || input.buyerUsername.trim().length === 0) {
-    throw new RmaValidationError("Enter the buyer's username.");
+    throw new RmaValidationError("Enter the buyer's eBay name.");
   }
   if (!input.reasonCategory || input.reasonCategory.trim().length === 0) {
     throw new RmaValidationError("Choose a return reason.");
@@ -306,13 +296,13 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
     const lineIdx = i + 1;
 
     if (!line.sku || line.sku.trim().length === 0) {
-      throw new RmaValidationError(`Line ${lineIdx}: Enter a SKU.`);
+      throw new RmaValidationError(`Item ${lineIdx}: Enter an item code.`);
     }
     if (!line.title || line.title.trim().length === 0) {
-      throw new RmaValidationError(`Line ${lineIdx}: Enter a product name.`);
+      throw new RmaValidationError(`Item ${lineIdx}: Enter an item name.`);
     }
     if (!line.itemId || line.itemId.trim().length === 0) {
-      throw new RmaValidationError(`Line ${lineIdx}: Enter the eBay item ID.`);
+      throw new RmaValidationError(`Item ${lineIdx}: Enter the eBay item number.`);
     }
     if (
       typeof line.expectedQuantity !== "number" ||
@@ -453,7 +443,7 @@ export async function createRma(
       sku: line.sku.trim().toUpperCase(),
       itemId: line.itemId.trim(),
       title: line.title.trim(),
-      isSerialized: line.isSerialized ?? false,
+      isSerialized: line.isSerialized ?? true,
       expectedQuantity: line.expectedQuantity,
       receivedQuantity: 0,
       restockedQuantity: 0,

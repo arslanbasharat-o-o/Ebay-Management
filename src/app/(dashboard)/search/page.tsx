@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { SearchHit, SearchEntityType, SearchIdentifierType } from "@/lib/search/service";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatDisplayValue, formatIdentifierLabel } from "@/lib/ui/display-labels";
 
 function getEntityIcon(type: SearchEntityType) {
   switch (type) {
@@ -48,30 +49,15 @@ function getEntityIcon(type: SearchEntityType) {
 }
 
 function getIdentifierBadge(type: SearchIdentifierType) {
-  const map: Record<SearchIdentifierType, string> = {
-    RMA_NUMBER: "RMA #",
-    RETURN_ID: "eBay return ID",
-    ORDER_ID: "eBay order ID",
-    ITEM_ID: "eBay item ID",
-    SKU: "SKU",
-    INBOUND_TRACKING: "Inbound tracking",
-    OUTBOUND_TRACKING: "Outbound tracking",
-    SERIAL: "Serial number",
-    SHIPMENT_NUMBER: "Shipment #",
-    VENDOR_RMA: "Vendor RMA",
-    VENDOR_NAME: "Vendor",
-  };
-
   return (
     <span className="inline-flex items-center rounded border bg-muted/50 px-2 py-1 text-xs font-medium text-secondary-foreground">
-      {map[type] || type.replace(/_/g, " ").toLowerCase()}
+      {formatIdentifierLabel(type)}
     </span>
   );
 }
 
 function formatStatus(status: string) {
-  const label = status.replace(/_/g, " ").toLowerCase();
-  return label.charAt(0).toUpperCase() + label.slice(1);
+  return formatDisplayValue(status);
 }
 
 function SearchContent() {
@@ -189,7 +175,7 @@ function SearchContent() {
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="RMA, eBay item ID, order ID, SKU, tracking number, or serial number"
+              placeholder="Return, eBay item, order, item code, tracking, or serial number"
               className="pl-9 h-11 text-base"
               autoFocus
             />
@@ -203,11 +189,11 @@ function SearchContent() {
         <div className="flex items-center gap-2 border-b pb-2 text-sm overflow-x-auto">
           <Filter className="h-4 w-4 text-muted-foreground mr-1" />
           {[
-            { id: "ALL", label: "All records" },
+            { id: "ALL", label: "All results" },
             { id: "RMA", label: "Returns" },
             { id: "SHIPMENT", label: "Shipments" },
-            { id: "INVENTORY", label: "Inventory" },
-            { id: "VENDOR", label: "Vendors" },
+            { id: "INVENTORY", label: "Stock" },
+            { id: "VENDOR", label: "Suppliers" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -229,10 +215,10 @@ function SearchContent() {
           <CardHeader className="flex flex-col items-start gap-2 pb-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle className="min-w-0 text-base font-medium">
               {loading ? (
-                "Searching records…"
+                "Searching…"
               ) : query.trim() ? (
                 <span className="break-words">
-                  Found <span className="font-mono font-medium tabular-nums text-primary">{totalHits}</span> matching records for{" "}
+                  Found <span className="font-mono font-medium tabular-nums text-primary">{totalHits}</span> results for{" "}
                   <span className="break-all rounded bg-muted px-2 py-1 font-mono text-xs">&ldquo;{query}&rdquo;</span>
                 </span>
               ) : (
@@ -248,7 +234,7 @@ function SearchContent() {
           <CardContent className="p-0">
             {loading ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
-                Searching records…
+                Searching…
               </div>
             ) : searchError ? (
               <div role="alert" className="p-12 text-center text-sm text-destructive">
@@ -257,7 +243,7 @@ function SearchContent() {
             ) : !query.trim() ? (
               <div className="p-12 text-center">
                 <Search className="mx-auto mb-2 h-8 w-8 text-muted-foreground opacity-50" />
-                <p className="text-sm font-medium">Enter an eBay item ID, return, order, SKU, serial number, or tracking number.</p>
+                <p className="text-sm font-medium">Search by eBay item number, return or order number, item code, serial number, or tracking number.</p>
               </div>
             ) : hits.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
@@ -265,12 +251,11 @@ function SearchContent() {
                 <p>Nothing matched your search.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
+              <Table caption="Search results">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[140px]">Matched on</TableHead>
-                      <TableHead className="w-[180px]">Match</TableHead>
+                      <TableHead className="w-[140px]">Type</TableHead>
+                      <TableHead className="w-[180px]">Number</TableHead>
                       <TableHead>Details</TableHead>
                       <TableHead className="w-[140px]">Account and status</TableHead>
                       <TableHead className="w-[80px] text-right">Action</TableHead>
@@ -316,15 +301,14 @@ function SearchContent() {
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
               <div className="flex items-center justify-between p-4 border-t">
                 <span className="text-xs text-muted-foreground">
-                  Showing {(page - 1) * 20 + 1}–{Math.min(page * 20, totalHits)} of {totalHits} hits
+                  Showing {(page - 1) * 20 + 1}–{Math.min(page * 20, totalHits)} of {totalHits} results
                 </span>
                 <div className="flex gap-2">
                   <Button

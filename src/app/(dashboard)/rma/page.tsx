@@ -22,6 +22,11 @@ import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 
+function formatItemCount(count: number | undefined, noun = "item") {
+  const quantity = count || 1;
+  return `${quantity} ${noun}${quantity === 1 ? "" : "s"}`;
+}
+
 export default function RmaListPage() {
   const role = useUserRole();
   const canCreateRma = role ? hasPermission(role, PERMISSIONS.RMA_CREATE) : false;
@@ -89,7 +94,7 @@ export default function RmaListPage() {
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 aria-label="Search returns"
-                placeholder="Search by RMA, return ID, order, or tracking number"
+                placeholder="Return number, eBay request, order, or tracking number"
                 className="pl-9"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -104,11 +109,11 @@ export default function RmaListPage() {
                 <option value="ALL">All statuses</option>
                 <option value="ACCEPTED">Accepted</option>
                 <option value="IN_TRANSIT">In transit</option>
-                <option value="DELIVERED_AWAITING_PHYSICAL_RECEIPT">Delivered · ready to receive</option>
-                <option value="RECEIVED">Received · waiting for inspection</option>
-                <option value="INSPECTION_IN_PROGRESS">Inspection in progress</option>
-                <option value="COMPLETED">Completed</option>
-                <option value="CANCELLED">Cancelled</option>
+                <option value="DELIVERED_AWAITING_PHYSICAL_RECEIPT">Ready to check in</option>
+                <option value="RECEIVED">Received</option>
+                <option value="INSPECTION_IN_PROGRESS">Being checked</option>
+                <option value="COMPLETED">Complete</option>
+                <option value="CANCELLED">Canceled</option>
               </select>
               <Button variant="outline" size="sm" onClick={fetchRmas} aria-label="Refresh returns">
                 <RotateCcw className="h-4 w-4" />
@@ -119,16 +124,16 @@ export default function RmaListPage() {
 
         {/* RMA Data Table */}
         <Card>
-          <Table>
+          <Table caption="Return records" className="min-w-[58rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
             <TableHeader>
               <TableRow>
-                <TableHead>RMA number</TableHead>
+                <TableHead>Return number</TableHead>
                 <TableHead>eBay account</TableHead>
-                <TableHead>Return ID / order</TableHead>
-                <TableHead>Buyer</TableHead>
+                <TableHead>Request / order number</TableHead>
+                <TableHead>Buyer eBay name</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Items</TableHead>
-                <TableHead>Carrier / tracking</TableHead>
+                <TableHead className="text-right">Items</TableHead>
+                <TableHead>Delivery company / tracking</TableHead>
                 <TableHead>Date created</TableHead>
               </TableRow>
             </TableHeader>
@@ -176,7 +181,7 @@ export default function RmaListPage() {
                     <TableCell>
                       <RmaStatusBadge status={rma.status} />
                     </TableCell>
-                    <TableCell>{rma.lineItems?.length || 1} items</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
                     <TableCell>
                       <div className="font-mono text-xs">{rma.carrier || "—"}</div>
                       <div className="text-xs text-muted-foreground truncate max-w-[120px]">

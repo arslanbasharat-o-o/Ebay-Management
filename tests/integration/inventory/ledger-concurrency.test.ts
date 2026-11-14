@@ -157,17 +157,17 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
     }
 
     const identicalKey = `IDEM-DUPLICATE-RACE-${Date.now()}`;
-    const racePromises = Array.from({ length: 10 }).map((_, idx) =>
+    const racePromises = Array.from({ length: 10 }).map(() =>
       executeInventoryMovement({
         sku: concurrencySku,
         quantity: 2,
         sourceLocationId: locDockId,
         sourceState: "AVAILABLE",
         destinationLocationId: locBinBId,
-        destinationState: "AVAILABLE",
-        movementType: "RESTOCK_AVAILABLE",
-        sourceReferenceType: "DISPOSITION",
-        sourceReferenceId: `DISP-TEST-${idx}`,
+        destinationState: "RESERVED_FOR_SHIPMENT",
+        movementType: "SHIPMENT_RESERVATION",
+        sourceReferenceType: "SHIPMENT",
+        sourceReferenceId: "SHIP-REPLAY-TEST",
         actorId: actorUserId,
         reason: "Duplicate submission race test",
         idempotencyKey: identicalKey,
@@ -178,14 +178,9 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
     const fulfilled = raceSettled.filter((r) => r.status === "fulfilled");
     const rejected = raceSettled.filter((r) => r.status === "rejected");
 
-    // At least one request succeeds and acquires the idempotency lock
-    expect(fulfilled.length).toBeGreaterThanOrEqual(1);
-
-    // All rejected requests must fail ONLY due to unique idempotency constraint (23505), never 40P01
-    for (const r of rejected) {
-      const err = (r as PromiseRejectedResult).reason;
-      expect(err?.code).toBe("23505");
-    }
+    // Identical retries all return the first committed movement.
+    expect(fulfilled.length).toBe(10);
+    expect(rejected.length).toBe(0);
 
     // All fulfilled promises must return the EXACT same movement ID
     const movementIds = new Set(fulfilled.map((f: any) => f.value.id));
@@ -199,7 +194,7 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
 
     // Verify balance was deducted EXACTLY ONCE (100 - 2 = 98 at Dock, 0 + 2 = 2 at Bin B)
     const balDock = await getInventoryBalance(concurrencySku, locDockId, "AVAILABLE");
-    const balBinB = await getInventoryBalance(concurrencySku, locBinBId, "AVAILABLE");
+    const balBinB = await getInventoryBalance(concurrencySku, locBinBId, "RESERVED_FOR_SHIPMENT");
     expect(balDock).toBe(98);
     expect(balBinB).toBe(2);
 
@@ -210,18 +205,18 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
       sourceLocationId: locDockId,
       sourceState: "AVAILABLE",
       destinationLocationId: locBinBId,
-      destinationState: "AVAILABLE",
-      movementType: "RESTOCK_AVAILABLE",
-      sourceReferenceType: "DISPOSITION",
-      sourceReferenceId: "DISP-TEST-REPLAY",
+      destinationState: "RESERVED_FOR_SHIPMENT",
+      movementType: "SHIPMENT_RESERVATION",
+      sourceReferenceType: "SHIPMENT",
+      sourceReferenceId: "SHIP-REPLAY-TEST",
       actorId: actorUserId,
-      reason: "Sequential replay test",
+      reason: "Duplicate submission race test",
       idempotencyKey: identicalKey,
     });
 
     expect(sequentialReplay.id).toBe(Array.from(movementIds)[0]);
     const balDockAfterReplay = await getInventoryBalance(concurrencySku, locDockId, "AVAILABLE");
-    const balBinBAfterReplay = await getInventoryBalance(concurrencySku, locBinBId, "AVAILABLE");
+    const balBinBAfterReplay = await getInventoryBalance(concurrencySku, locBinBId, "RESERVED_FOR_SHIPMENT");
     expect(balDockAfterReplay).toBe(98);
     expect(balBinBAfterReplay).toBe(2);
   });
@@ -239,7 +234,7 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
       sourceLocationId: locDockId,
       sourceState: "AVAILABLE",
       destinationLocationId: locBinAId,
-      destinationState: "AVAILABLE",
+      destinationState: "RESERVED_FOR_SHIPMENT",
       movementType: "SHIPMENT_RESERVATION",
       sourceReferenceType: "SHIPMENT",
       sourceReferenceId: "SHIP-001",
@@ -254,7 +249,7 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
       sourceLocationId: locDockId,
       sourceState: "AVAILABLE",
       destinationLocationId: locBinAId,
-      destinationState: "AVAILABLE",
+      destinationState: "RESERVED_FOR_SHIPMENT",
       movementType: "SHIPMENT_RESERVATION",
       sourceReferenceType: "SHIPMENT",
       sourceReferenceId: "SHIP-002",

@@ -48,7 +48,7 @@ export default function TwoFactorVerifyPage() {
   return (
     <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
       <div className="mb-6 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Verify sign-in</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Confirm it&apos;s you</h1>
       </div>
 
       {error && (
@@ -64,7 +64,7 @@ export default function TwoFactorVerifyPage() {
             className="mb-2 block text-sm font-medium text-center"
             htmlFor="code"
           >
-            {useBackupCode ? "Backup code" : "Authenticator app code"}
+            {useBackupCode ? "Backup code" : "Sign-in app code"}
           </label>
           <input
             id="code"
@@ -92,10 +92,10 @@ export default function TwoFactorVerifyPage() {
           {loading ? (
             <>
               <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              <span>Checking your code…</span>
+              <span>Checking code…</span>
             </>
           ) : (
-            <span>Verify code</span>
+            <span>Continue</span>
           )}
         </button>
 
@@ -111,7 +111,7 @@ export default function TwoFactorVerifyPage() {
           >
             <KeyRound aria-hidden="true" className="h-4 w-4" />
             {useBackupCode
-              ? "Use your authenticator app"
+              ? "Use your sign-in app"
               : "Use a backup code"}
           </button>
 

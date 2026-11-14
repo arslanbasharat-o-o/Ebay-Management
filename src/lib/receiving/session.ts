@@ -43,8 +43,10 @@ import { recordAuditLog } from "@/lib/audit/logger";
 import { assertValidTransition, canTransitionRmaStatus } from "@/lib/rma/lifecycle";
 import { type RmaStatus } from "@/lib/rma/intake";
 import {
+  DELIVERED_AWAITING_RECEIPT_STATUS,
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
+  RECEIVING_DOCK_QUEUE_STATUSES,
   RECEIVING_CLOSED_REASON_PREFIX,
 } from "./states";
 
@@ -70,7 +72,7 @@ export type DiscrepancyType =
 export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 
 export interface SerializedUnitIntakeInput {
-  serialNumber?: string;
+  serialNumber: string;
   notes?: string;
 }
 
@@ -237,7 +239,7 @@ export async function reopenLegacyPhysicalReceiving(params: {
   const reason = params.reason.trim();
   if (!reason) {
     throw new PhysicalReceivingError(
-      "Enter a reason to reopen this legacy receipt.",
+      "Enter a reason to reopen this earlier check-in.",
       400,
       "LEGACY_RECEIVING_REASON_REQUIRED"
     );
@@ -257,8 +259,8 @@ export async function reopenLegacyPhysicalReceiving(params: {
     if (recoveryStatus.state !== "REOPENABLE") {
       throw new PhysicalReceivingError(
         recoveryStatus.state === "ADMIN_REVIEW_REQUIRED"
-          ? "This older receipt needs an administrator's review before it can be reopened."
-          : "This receipt can't be reopened from its current status.",
+          ? "This earlier check-in needs an administrator's review before it can be reopened."
+          : "This check-in can't be reopened right now.",
         recoveryStatus.state === "ADMIN_REVIEW_REQUIRED" ? 409 : 422,
         recoveryStatus.state === "ADMIN_REVIEW_REQUIRED"
           ? "LEGACY_RECEIVING_ADMIN_REVIEW_REQUIRED"
@@ -342,7 +344,7 @@ export async function closePhysicalReceiving(params: {
       .where(eq(physicalReceivingSessions.rmaId, rma.id));
     if (receivingLocations.length === 0) {
       throw new PhysicalReceivingError(
-        "Record the package and item details before closing receiving.",
+        "Add the package and item details before finishing check-in.",
         409,
         "RECEIVING_SESSION_REQUIRED"
       );
@@ -357,7 +359,7 @@ export async function closePhysicalReceiving(params: {
     );
     if (totalReceivedQuantity <= 0) {
       throw new PhysicalReceivingError(
-        "Receive at least one item before closing receiving for inspection.",
+        "Check in at least one item before finishing check-in.",
         422,
         "NO_RECEIVED_UNITS_TO_CLOSE"
       );
@@ -369,7 +371,7 @@ export async function closePhysicalReceiving(params: {
     );
     if (remainingQuantity > 0 && !reason) {
       throw new PhysicalReceivingError(
-        "Add a reason for closing receiving before all expected items have arrived.",
+        "Add a reason for finishing check-in before all expected items arrive.",
         400,
         "RECEIVING_CLOSURE_REASON_REQUIRED"
       );
@@ -454,8 +456,8 @@ export class InvalidRmaStateForReceivingError extends PhysicalReceivingError {
   constructor(status: string) {
     super(
       status === "RECEIVING_CLOSED"
-        ? "Receiving is closed for this return. Reopen it before adding more items."
-        : "You can't receive items while this return is in its current status.",
+        ? "Check-in is finished for this return. Reopen it before adding more items."
+        : "You can't check in items for this return right now.",
       422,
       "INVALID_RMA_STATE_FOR_RECEIVING"
     );
@@ -473,7 +475,7 @@ export class InvalidReceivingLocationError extends PhysicalReceivingError {
 export class LineItemNotFoundError extends PhysicalReceivingError {
   constructor(lineItemId: string, rmaId: string) {
     super(
-      "We couldn't find this product on the return. Refresh the page and try again.",
+      "We couldn't find this item on the return. Refresh the page and try again.",
       404,
       "LINE_ITEM_NOT_FOUND"
     );
@@ -498,7 +500,7 @@ export class SerializedIntakeMismatchError extends PhysicalReceivingError {
 export class DuplicateSerialIntakeError extends PhysicalReceivingError {
   constructor(identifier: string) {
     super(
-      `This ${identifier} has already been received. Check the number and try again.`,
+      `This ${identifier} has already been checked in. Check the number and try again.`,
       409,
       "DUPLICATE_SERIAL_INTAKE"
     );
@@ -643,7 +645,7 @@ export async function confirmPhysicalReceiving(
   // ----------------------------------------------------------------------------
   if (!Number.isInteger(params.packageCount) || params.packageCount <= 0) {
     throw new PhysicalReceivingError(
-      "Enter a package count of 1 or more.",
+      "Enter at least one package.",
       400,
       "INVALID_PACKAGE_COUNT"
     );
@@ -659,7 +661,7 @@ export async function confirmPhysicalReceiving(
   ];
   if (!validConditions.includes(params.packageCondition)) {
     throw new PhysicalReceivingError(
-      "Choose a valid package condition.",
+      "Choose the package condition.",
       400,
       "INVALID_PACKAGE_CONDITION"
     );
@@ -667,7 +669,7 @@ export async function confirmPhysicalReceiving(
 
   if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
     throw new PhysicalReceivingError(
-      "Add at least one product to the receiving record.",
+      "Add at least one item before finishing check-in.",
       400,
       "NO_ITEMS_PROVIDED"
     );
@@ -675,7 +677,7 @@ export async function confirmPhysicalReceiving(
 
   if (new Set(params.items.map((item) => item.rmaLineItemId)).size !== params.items.length) {
     throw new PhysicalReceivingError(
-      "Enter each product line only once per receiving session.",
+      "Add each item only once per check-in.",
       400,
       "DUPLICATE_RECEIVING_LINE_ITEM"
     );
@@ -692,20 +694,20 @@ export async function confirmPhysicalReceiving(
 
     if (!location) {
       throw new InvalidReceivingLocationError(
-        "We couldn't find that receiving location. Choose another location and try again."
+        "We couldn't find that work area. Choose another area and try again."
       );
     }
 
     if (!location.isActive) {
       throw new InvalidReceivingLocationError(
-        "That receiving location is inactive. Choose another location."
+        "That work area isn't available. Choose another area."
       );
     }
 
     // Enforce receiving zone constraint
     if (location.locationType !== "RECEIVING" && location.zone !== "RECEIVING") {
       throw new InvalidReceivingLocationError(
-        "Choose a location in a receiving area."
+        "Choose an area used for check-in."
       );
     }
 
@@ -782,7 +784,7 @@ export async function confirmPhysicalReceiving(
       .returning();
 
     if (!session) {
-      throw new PhysicalReceivingError("We couldn't save the receiving session. Please try again.", 500);
+      throw new PhysicalReceivingError("We couldn't save this check-in. Please try again.", 500);
     }
 
     // --------------------------------------------------------------------------
@@ -811,7 +813,7 @@ export async function confirmPhysicalReceiving(
       if (lineItem.isSerialized || (itemInput.serializedUnits && itemInput.serializedUnits.length > 0)) {
         if (!itemInput.serializedUnits || itemInput.serializedUnits.length !== qtyReceived) {
           throw new SerializedIntakeMismatchError(
-            `Enter one serial number for each of the ${qtyReceived} units on line ${lineItem.lineNumber}.`
+            `Enter one serial number for each of the ${qtyReceived} items on line ${lineItem.lineNumber}.`
           );
         }
 
@@ -820,7 +822,7 @@ export async function confirmPhysicalReceiving(
 
           if (!serial) {
             throw new PhysicalReceivingError(
-              `Enter a serial number for each unit on line ${lineItem.lineNumber}.`,
+              `Enter a serial number for each item on line ${lineItem.lineNumber}.`,
               400,
               "MISSING_SERIAL_NUMBER"
             );
@@ -844,7 +846,7 @@ export async function confirmPhysicalReceiving(
             .returning();
 
           if (!createdUnit) {
-            throw new PhysicalReceivingError("We couldn't register this item. Please try again.", 500);
+            throw new PhysicalReceivingError("We couldn't save this item. Please try again.", 500);
           }
 
           lineSerializedUnitIds.push(createdUnit.id);
@@ -1059,11 +1061,7 @@ export async function getReceivingWorkQueue(
 ): Promise<ReceivingQueueItem[]> {
   const { limit = 50, offset = 0 } = filters;
 
-  const validStatuses = [
-    "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-    "IN_TRANSIT",
-    "AWAITING_SHIPMENT",
-  ];
+  const validStatuses = RECEIVING_DOCK_QUEUE_STATUSES;
 
   const rows = await db
     .select({
@@ -1093,7 +1091,7 @@ export async function getReceivingWorkQueue(
     )
     .groupBy(rmaRecords.id)
     .orderBy(
-      sql`CASE WHEN ${rmaRecords.status} = 'DELIVERED_AWAITING_PHYSICAL_RECEIPT' THEN 0 ELSE 1 END`,
+      sql`CASE WHEN ${rmaRecords.status} = ${DELIVERED_AWAITING_RECEIPT_STATUS} THEN 0 ELSE 1 END`,
       rmaRecords.createdAt
     )
     .limit(limit)

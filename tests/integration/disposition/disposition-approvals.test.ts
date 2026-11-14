@@ -185,10 +185,10 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
       // 9. Seed Inspection Sessions performed by inspectorUser (Aisha Patel)
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
         VALUES
-          (gen_random_uuid(), '${line1NonSerializedId}', '${inspectorUser.userId}', 'GRADE_B', 'PASS', 'RESTOCK'),
-          (gen_random_uuid(), '${line2SerializedId}', '${inspectorUser.userId}', 'GRADE_A', 'PARTIAL_FAIL', 'SCRAP')
+          (gen_random_uuid(), '${line1NonSerializedId}', '${inspectorUser.userId}', 'GRADE_B', 'PASS', 'RESTOCK', now()),
+          (gen_random_uuid(), '${line2SerializedId}', '${inspectorUser.userId}', 'GRADE_A', 'PARTIAL_FAIL', 'SCRAP', now())
         ON CONFLICT (id) DO NOTHING;
       `);
     } catch (err) {

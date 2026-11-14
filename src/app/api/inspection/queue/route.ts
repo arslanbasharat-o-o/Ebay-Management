@@ -24,12 +24,12 @@ export async function GET(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.INSPECTION_VIEW);
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
 
     if (!parsedQuery.success) {
       return NextResponse.json(
-        { error: "Check the inspection filters and try again.", details: parsedQuery.error.flatten() },
+        { error: "Check the item check filters and try again.", details: parsedQuery.error.flatten() },
         { status: 400 }
       );
     }
