@@ -229,8 +229,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         VALUES (gen_random_uuid(), '${rmaSplit6Id}', '${receivingDave.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineSplit6Id}', '${inspectorAlice.userId}', 'GRADE_B', 'PARTIAL_FAIL', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${lineSplit6Id}', '${inspectorAlice.userId}', 'GRADE_B', 'PARTIAL_FAIL', 'RESTOCK', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -252,8 +252,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         VALUES (gen_random_uuid(), '${rmaConcurId}', '${receivingDave.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineConcurId}', '${inspectorAlice.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${lineConcurId}', '${inspectorAlice.userId}', 'GRADE_A', 'PASS', 'RESTOCK', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)

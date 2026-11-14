@@ -333,16 +333,12 @@ function assertRmaAccountAccess(
   ebayAccountId: string,
   actionDescription = "choose next steps"
 ): void {
-  if (hasPermission(actor, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
-    assertAccountAccess(actor, ebayAccountId, actionDescription);
-    return;
-  }
-  if (actor.assignedAccountIds && actor.assignedAccountIds.length > 0) {
-    if (!actor.assignedAccountIds.includes(ebayAccountId)) {
-      throw new ForbiddenError(
-        `You don't have access to this eBay account, so you can't ${actionDescription}.`
-      );
-    }
+  if (hasPermission(actor, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) return;
+
+  if (!actor.assignedAccountIds?.includes(ebayAccountId)) {
+    throw new ForbiddenError(
+      `You don't have access to this eBay account, so you can't ${actionDescription}.`
+    );
   }
 }
 
