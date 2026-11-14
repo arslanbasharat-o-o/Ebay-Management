@@ -5,13 +5,14 @@ import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { PageBackLink } from "@/components/ui/page-back-link";
+import { PageErrorState } from "@/components/ui/page-error-state";
 import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
   ShieldAlert,
-  ArrowLeft,
   CheckCircle2,
   Layers,
   AlertCircle,
@@ -119,7 +120,7 @@ export default function SplitDispositionReviewPage() {
 
     void fetch("/api/vendors")
       .then((response) => {
-        if (!response.ok) throw new Error("We couldn't load suppliers. Please try again.");
+        if (!response.ok) throw new Error("Couldn't load suppliers. Try again.");
         return response.json();
       })
       .then((data: { vendors?: VendorOption[] }) => {
@@ -290,7 +291,7 @@ export default function SplitDispositionReviewPage() {
           } else {
             setLoadState({
               status: "unavailable",
-              message: "We couldn't load this return. Refresh the page or go back to the next steps list.",
+              message: "Couldn't load this return. Reload the page or return to Next steps.",
             });
           }
         }
@@ -299,7 +300,7 @@ export default function SplitDispositionReviewPage() {
         console.error("Load error:", e);
         setLoadState({
           status: "unavailable",
-          message: "We couldn't load this return. Refresh the page or go back to the next steps list.",
+          message: "Couldn't load this return. Reload the page or return to Next steps.",
         });
       }
     }
@@ -374,19 +375,19 @@ export default function SplitDispositionReviewPage() {
       return;
     }
     if (hasChannel("RETURN_TO_VENDOR") && (!vendorId || !vendorRmaNumber.trim())) {
-      setErrorMessage("Choose a supplier and enter its return number before sending this for approval.");
+      setErrorMessage("Enter a supplier and return number before requesting approval.");
       return;
     }
     if (hasChannel("REPAIR") && (!repairWorkOrderId.trim() || !repairTechnicianId.trim())) {
-      setErrorMessage("Enter the repair job number and repairer account ID before sending these choices for approval.");
+      setErrorMessage("Enter the repair job number and repairer ID before requesting approval.");
       return;
     }
     if (hasChannel("SCRAP") && !scrapReason.trim()) {
-      setErrorMessage("Tell us why these items should be disposed of before submitting.");
+      setErrorMessage("Enter a reason for disposal.");
       return;
     }
     if (hasChannel("HOLD") && !holdReason.trim()) {
-      setErrorMessage("Tell us why these items should be put on hold before submitting.");
+      setErrorMessage("Enter a reason for the hold.");
       return;
     }
     try {
@@ -436,7 +437,7 @@ export default function SplitDispositionReviewPage() {
       }
 
       if (items.length === 0) {
-        throw new Error("Choose what happens to at least one item before sending these choices for approval.");
+        throw new Error("Choose at least one next step before requesting approval.");
       }
 
       const propRes = await fetch("/api/disposition", {
@@ -457,7 +458,7 @@ export default function SplitDispositionReviewPage() {
         items,
       });
       setIsViewerRequester(true);
-      setSuccessMessage("Choices sent for approval. Stock updates after a manager approves them.");
+      setSuccessMessage("Next steps sent for approval. Stock updates after approval.");
     } catch (e: any) {
       console.error("Proposal submission error:", e);
       setErrorMessage(e.message || "Couldn't send these choices for approval. Try again.");
@@ -538,20 +539,17 @@ export default function SplitDispositionReviewPage() {
   if (!rma) {
     return (
       <AppShell>
-        <div className="mx-auto max-w-lg rounded-xl border bg-card p-6 text-center">
-          <h1 className="type-state-title">Return unavailable</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {loadError || "Couldn't load this return. Refresh the page and try again."}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button variant="outline" onClick={() => setLoadRetry((attempt) => attempt + 1)}>
-              Try again
-            </Button>
-            <Button variant="ghost" onClick={() => router.push("/disposition")}>
-              Back to next steps
-            </Button>
-          </div>
-        </div>
+        <PageErrorState
+          className="my-6"
+          title="Return unavailable"
+          description={loadError || "Couldn't load this return. Try again or return to Next steps."}
+          actions={
+            <>
+              <Button onClick={() => setLoadRetry((attempt) => attempt + 1)}>Try again</Button>
+              <PageBackLink href="/disposition" label="Back to next steps" className="mt-0 w-full justify-center sm:w-auto" />
+            </>
+          }
+        />
       </AppShell>
     );
   }
@@ -559,10 +557,8 @@ export default function SplitDispositionReviewPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
-        <div className="flex min-w-0 items-start gap-3 sm:items-center">
-          <Button className="mt-0.5 shrink-0 sm:mt-0" variant="ghost" size="icon" aria-label="Back to next steps" onClick={() => router.push("/disposition")}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+        <div className="flex min-w-0 flex-col items-start gap-3">
+          <PageBackLink href="/disposition" label="Back to next steps" />
           <div className="min-w-0">
             <h1 className="type-page-title flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span>Choose what happens next</span>
@@ -647,7 +643,7 @@ export default function SplitDispositionReviewPage() {
               </span>
             </CardTitle>
             <p className="text-sm text-muted-foreground">
-              Choose what happens to each received item. You can&apos;t assign more items than were received.
+              The total assigned can&apos;t exceed the number checked in.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -716,7 +712,7 @@ export default function SplitDispositionReviewPage() {
                         </div>
                       )) : (
                         <p role="alert" className="rounded-md bg-warning/10 p-3 text-sm text-warning">
-                          No received items have a serial number yet. Add serial numbers during check-in before choosing what happens next.
+                          Add serial numbers during check-in before choosing next steps.
                         </p>
                       )}
                     </div>
@@ -790,7 +786,7 @@ export default function SplitDispositionReviewPage() {
                     </select>
                     {targetLocations.length === 0 && (
                       <span role="alert" className="block text-xs text-destructive">
-                        No active work area is configured for this choice.
+                        No work area is set up for this next step.
                       </span>
                     )}
                   </label>
@@ -837,7 +833,7 @@ export default function SplitDispositionReviewPage() {
                         <Skeleton className="h-3 w-28" />
                       </span>
                     )}
-                    {vendorsUnavailable && <span role="alert" className="block text-xs text-destructive">Couldn&apos;t load suppliers. Refresh the page to try again.</span>}
+                    {vendorsUnavailable && <span role="alert" className="block text-xs text-destructive">Couldn&apos;t load suppliers. Reload the page to try again.</span>}
                     {!vendorsLoading && !vendorsUnavailable && vendors.length === 0 && <span className="block text-xs text-muted-foreground">No active suppliers are available.</span>}
                   </label>
                   <label className="space-y-2 text-sm font-medium">

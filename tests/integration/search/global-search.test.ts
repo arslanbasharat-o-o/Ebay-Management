@@ -124,13 +124,13 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
       id: adminUserId,
       name: "Admin User",
       email: `admin-${ts}@txparts.internal`,
-      role: ROLES.SUPER_ADMIN,
+      role: ROLES.ADMIN,
       status: "ACTIVE",
     });
 
     adminContext = {
       userId: adminUserId,
-      role: ROLES.SUPER_ADMIN,
+      role: ROLES.ADMIN,
       email: `admin-${ts}@txparts.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [locationId],
@@ -138,7 +138,7 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
 
     operatorAccount1Context = {
       userId: `user-op1-${ts}`,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: `op1-${ts}@txparts.internal`,
       assignedAccountIds: [account1Id],
       assignedLocationIds: [],
@@ -146,7 +146,7 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
 
     operatorAccount2Context = {
       userId: `user-op2-${ts}`,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: `op2-${ts}@txparts.internal`,
       assignedAccountIds: [account2Id],
       assignedLocationIds: [],
@@ -154,7 +154,7 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
 
     operatorNoAccountsContext = {
       userId: `user-op-none-${ts}`,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: `opnone-${ts}@txparts.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -519,7 +519,7 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
       {
         headers: {
           "x-user-id": "operator-test",
-          "x-user-role": ROLES.EBAY_ACCOUNT_OPERATOR,
+          "x-user-role": ROLES.EBAY_STAFF,
           "x-assigned-accounts": account2Id,
         },
       }

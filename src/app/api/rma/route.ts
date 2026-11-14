@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
   assertAccountAccess,
+  assertEbayAccountAccess,
   assertRmaReadAccess,
   buildAccountScopeFilter,
   buildRmaReadScopeFilter,
@@ -88,12 +89,12 @@ export async function GET(req: NextRequest) {
       cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
@@ -178,7 +179,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("[GET /api/rma] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load the returns. Please try again." },
+      { error: error.message || "Couldn't load the returns. Try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -196,12 +197,12 @@ export async function POST(req: NextRequest) {
       cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_CREATE);
@@ -216,7 +217,7 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parseResult.data;
-    assertAccountAccess(session, data.ebayAccountId, "create RMAs");
+    assertEbayAccountAccess(session, data.ebayAccountId, "create RMAs");
     if (data.labelAttachment) {
       const isOwnedUpload = await verifyUploadedObject({
         bucketType: "labels",
@@ -339,7 +340,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't create this return. Check the details and try again." },
+      { error: error.message || "Couldn't create this return. Check the details and try again." },
       { status: error.statusCode || 500 }
     );
   }

@@ -4,9 +4,9 @@ import { cookies } from "next/headers";
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { warehouseLocations } from "@/lib/db/schema";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
-import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
+import { assertPermission, hasAnyPermission, hasPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,26 +20,28 @@ export async function GET(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.LOCATION_VIEW);
 
     const filters: SQL[] = [eq(warehouseLocations.isActive, true)];
-    if (session.role === ROLES.RECEIVING_OPERATOR) {
-      filters.push(eq(warehouseLocations.locationType, "RECEIVING"));
-    } else if (session.role === ROLES.INSPECTOR) {
-      filters.push(eq(warehouseLocations.locationType, "INSPECTION"));
-    } else if (session.role === ROLES.SHIPPING_OPERATOR) {
-      filters.push(inArray(warehouseLocations.locationType, ["AVAILABLE_STOCK", "SHIPPING_DISPATCH"]));
+    if (!hasPermission(session, PERMISSIONS.LOCATION_MANAGE) && isLocationScopedOperationalUser(session)) {
+      const permittedTypes: string[] = [];
+      if (hasAnyPermission(session, [PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.RECEIVING_CONFIRM])) permittedTypes.push("RECEIVING");
+      if (hasAnyPermission(session, [PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE])) permittedTypes.push("INSPECTION");
+      if (hasAnyPermission(session, [PERMISSIONS.SHIPPING_VIEW, PERMISSIONS.SHIPPING_PICK, PERMISSIONS.INVENTORY_VIEW])) {
+        permittedTypes.push("AVAILABLE_STOCK", "SHIPPING_DISPATCH");
+      }
+      filters.push(permittedTypes.length ? inArray(warehouseLocations.locationType, permittedTypes) : sql`1 = 0`);
     }
 
-    if (isLocationScopedOperationalRole(session.role)) {
+    if (isLocationScopedOperationalUser(session)) {
       filters.push(
         session.assignedLocationIds.length > 0
           ? inArray(warehouseLocations.id, session.assignedLocationIds)
@@ -67,7 +69,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     console.error("Locations GET error:", error);
-    return NextResponse.json({ error: "We couldn't load work areas. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "Couldn't load work areas. Try again." }, { status: 500 });
   }
 }
 
@@ -83,19 +85,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.LOCATION_MANAGE);
 
     const body = await req.json().catch(() => null);
     if (!body) {
-      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
+      return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
@@ -157,6 +159,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     console.error("Locations POST error:", error);
-    return NextResponse.json({ error: "We couldn't save this work area. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "Couldn't save this work area. Try again." }, { status: 500 });
   }
 }

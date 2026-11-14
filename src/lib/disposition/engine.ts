@@ -41,14 +41,15 @@ import {
 } from "@/lib/rbac/sod";
 import {
   assertAccountAccess,
+  assertEbayAccountAccess,
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
-  assertRole,
+  hasPermission,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 import { transitionRmaStatus } from "@/lib/rma/lifecycle";
 import { canTransitionRmaStatus } from "@/lib/rma/states";
 import { hasReceivingClosure } from "@/lib/receiving/session";
@@ -283,7 +284,7 @@ export class MissingChannelMetadataError extends DispositionError {
 
 export class DispositionNotFoundError extends DispositionError {
   constructor(approvalId: string) {
-    super("We couldn't find these choices. Refresh the page and try again.", 404, "DISPOSITION_NOT_FOUND");
+    super("Couldn't find these choices. Reload the page and try again.", 404, "DISPOSITION_NOT_FOUND");
     this.name = "DispositionNotFoundError";
   }
 }
@@ -291,7 +292,7 @@ export class DispositionNotFoundError extends DispositionError {
 export class DispositionAlreadyProcessedError extends DispositionError {
   constructor(approvalId: string, currentStatus: string) {
     super(
-      `These choices have already been ${currentStatus.toLowerCase()}. Refresh the page to see the latest status.`,
+      "These choices have already changed. Reload to see the latest status.",
       409,
       "DISPOSITION_ALREADY_PROCESSED"
     );
@@ -332,13 +333,7 @@ function assertRmaAccountAccess(
   ebayAccountId: string,
   actionDescription = "choose next steps"
 ): void {
-  if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.OPERATIONS_MANAGER) {
-    return;
-  }
-  // Operators must be explicitly assigned, including when the assignment list
-  // is empty. Treating an empty list as unrestricted lets an unassigned
-  // operator propose against any seller account.
-  if (actor.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+  if (hasPermission(actor, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
     assertAccountAccess(actor, ebayAccountId, actionDescription);
     return;
   }
@@ -372,8 +367,8 @@ async function validateOperationalDestination(
       );
     }
 
-    if (actor?.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
-      assertAccountAccess(actor, account.id, "list these items again on this eBay account");
+    if (actor) {
+      assertEbayAccountAccess(actor, account.id, "list these items again on this eBay account");
     }
   }
 
@@ -492,7 +487,7 @@ async function validateTargetLocation(
     throw new DispositionError(
       location
         ? `This work area can't be used for these items. Choose another area.`
-        : "We couldn't find that work area. Choose another area.",
+        : "Couldn't find that work area. Choose another area.",
       422,
       "INVALID_DISPOSITION_LOCATION"
     );
@@ -579,7 +574,7 @@ export async function createDispositionProposal(
   const runner = async (tx: DrizzleTransaction) => {
     const { rmaId, requester, items, notes } = params;
 
-    assertRole(requester, DISPOSITION_PROPOSER_ROLES);
+    assertPermission(requester, PERMISSIONS.DISPOSITION_PROPOSE);
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       throw new DispositionError("Choose what happens to at least one item.", 400, "EMPTY_DISPOSITION_ITEMS");
@@ -593,7 +588,7 @@ export async function createDispositionProposal(
       .for("update");
 
     if (!rma) {
-      throw new DispositionError(`We couldn't find this return. Refresh the page and try again.`, 404, "RMA_NOT_FOUND");
+      throw new DispositionError(`Couldn't find this return. Reload the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
     assertRmaAccountAccess(requester, rma.ebayAccountId, "send next steps for approval");
@@ -618,7 +613,7 @@ export async function createDispositionProposal(
     for (const itemId of lineItemIds) {
       if (!lineMap.has(itemId)) {
         throw new DispositionError(
-          `We couldn't find one of the selected items on return ${rma.rmaNumber}. Refresh the page and try again.`,
+          `Couldn't find one of the selected items on return ${rma.rmaNumber}. Reload the page and try again.`,
           404,
           "LINE_ITEM_NOT_FOUND"
         );
@@ -699,7 +694,7 @@ export async function createDispositionProposal(
 
         if (units.length !== item.serializedUnitIds.length) {
           throw new SerializedDispositionMismatchError(
-            `We couldn't find one or more ${line.sku} items. Refresh the page and try again.`
+            `Couldn't find one or more ${line.sku} items. Reload the page and try again.`
           );
         }
 
@@ -726,7 +721,7 @@ export async function createDispositionProposal(
       .returning();
 
     if (!approval) {
-      throw new DispositionError("We couldn't save these choices. Please try again.", 500, "APPROVAL_CREATION_FAILED");
+      throw new DispositionError("Couldn't save these choices. Try again.", 500, "APPROVAL_CREATION_FAILED");
     }
 
     // 6. Persist disposition items
@@ -834,7 +829,7 @@ export async function createDispositionProposal(
  * 1. Role Authorization: Approver must possess DISPOSITION_APPROVE permission (Operations Manager or Super Admin).
  * 2. Separation of Duties (F30): Inspector who submitted any inspection checklist for this RMA CANNOT self-approve (HTTP 409 SoD error).
  * 3. Separation of Duties (Requester): Requester who proposed the disposition CANNOT self-approve (HTTP 409 SoD error).
- * 4. Dedicated Scrap Approver (F31): Any SCRAP allocation requires authorized role (OPERATIONS_MANAGER or SUPER_ADMIN).
+ * 4. Dedicated Scrap Approver (F31): Any SCRAP allocation requires authorized role (MANAGER or ADMIN).
  * 5. Conservation of Quantity (F29): Cumulative sum across all channels <= Q_received.
  * 6. Authoritative Inventory Ledger (F15): Atomic execution of executeInventoryMovement within the transaction.
  * 7. Double-Selling Prevention (F32): RELIST channel stock moved to RESERVED_FOR_LISTING.
@@ -866,7 +861,7 @@ export async function approveDisposition(
       .for("update");
 
     if (!rma) {
-      throw new DispositionError(`We couldn't find this return. Refresh the page and try again.`, 404, "RMA_NOT_FOUND");
+      throw new DispositionError(`Couldn't find this return. Reload the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
     assertRmaAccountAccess(approver, rma.ebayAccountId, "approve next steps");
@@ -1069,7 +1064,7 @@ export async function approveDisposition(
     for (const [lineId, proposedQty] of proposedPerLine.entries()) {
       const line = lineMap.get(lineId);
       if (!line) {
-        throw new DispositionError(`We couldn't find this product on the return. Refresh the page and try again.`, 404, "LINE_ITEM_NOT_FOUND");
+        throw new DispositionError(`Couldn't find this product on the return. Reload the page and try again.`, 404, "LINE_ITEM_NOT_FOUND");
       }
 
       if (line.receivedQuantity <= 0) {
@@ -1137,7 +1132,7 @@ export async function approveDisposition(
 
         if (!sourceLocId) {
           throw new DispositionError(
-            `We couldn't find the work area for ${line.sku}. Make sure the item has been checked in.`,
+            `Couldn't find the work area for ${line.sku}. Make sure the item has been checked in.`,
             422,
             "MISSING_SOURCE_LOCATION"
           );

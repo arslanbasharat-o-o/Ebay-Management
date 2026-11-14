@@ -7,7 +7,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { assertAccountAccess, assertEbayAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
@@ -41,12 +41,12 @@ export async function GET(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
@@ -72,7 +72,7 @@ export async function GET(
     });
 
     if (!rma) {
-      return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
+      return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
     }
 
     assertRmaReadAccess(session, rma.ebayAccountId);
@@ -110,7 +110,7 @@ export async function GET(
   } catch (error: any) {
     console.error("[GET /api/rma/[id]] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load this return. Refresh the page and try again." },
+      { error: error.message || "Couldn't load this return. Reload the page and try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -130,12 +130,12 @@ export async function PATCH(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_UPDATE);
@@ -145,10 +145,10 @@ export async function PATCH(
     });
 
     if (!rma) {
-      return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
+      return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
     }
 
-    assertAccountAccess(session, rma.ebayAccountId);
+    assertEbayAccountAccess(session, rma.ebayAccountId, "update this return");
 
     const body = await req.json().catch(() => undefined);
     const parseResult = updateRmaSchema.safeParse(body);
@@ -189,7 +189,7 @@ export async function PATCH(
   } catch (error: any) {
     console.error("[PATCH /api/rma/[id]] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't update this return. Please try again." },
+      { error: error.message || "Couldn't update this return. Try again." },
       { status: error.statusCode || 500 }
     );
   }

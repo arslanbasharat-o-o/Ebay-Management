@@ -90,7 +90,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_VIEW);
@@ -121,7 +121,7 @@ export async function GET(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "We couldn't load the shipments. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Couldn't load the shipments. Try again." }, { status: 500 });
   }
 }
 
@@ -129,14 +129,14 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_CREATE_ORDER);
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
+      return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     const parsed = createShipmentSchema.safeParse(body);
@@ -187,7 +187,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't create this shipment. Check the details and try again." },
+      { error: error.message || "Couldn't create this shipment. Check the details and try again." },
       { status: 500 }
     );
   }

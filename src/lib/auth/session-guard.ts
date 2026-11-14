@@ -3,7 +3,8 @@ import { sessions, users, twoFactorTable } from "@/lib/db/schema";
 import { redis } from "@/lib/redis";
 import { and, eq, sql } from "drizzle-orm";
 import { ROLES } from "@/lib/rbac/roles";
-import type { Role } from "@/lib/rbac/roles";
+import type { Permission, Role } from "@/lib/rbac/roles";
+import { isPermission, resolvePermissions } from "@/lib/rbac/permissions";
 import {
   canTransitionUserAccountStatus,
   InvalidUserAccountStatusTransitionError,
@@ -71,6 +72,7 @@ export interface ValidatedSession {
   email: string;
   assignedAccountIds: string[];
   assignedLocationIds: string[];
+  permissions: Permission[];
   twoFactorVerified?: boolean;
 }
 
@@ -85,6 +87,7 @@ interface RedisSessionData {
   version: string;
   assignedAccountIds: string;
   assignedLocationIds: string;
+  permissions?: string;
   twoFactorEnabled?: string;
   dbTouchedAt?: string;
 }
@@ -130,6 +133,7 @@ export async function validateAndTouchSession(
               with: {
                 ebayAccountAssignments: true,
                 locationAssignments: true,
+                permissionOverrides: true,
               },
             },
           },
@@ -201,6 +205,12 @@ export async function validateAndTouchSession(
       const assignedLocationIds = currentUser
         ? currentUser.locationAssignments.map((row: any) => row.warehouseLocationId)
         : JSON.parse(cached.assignedLocationIds || "[]");
+      const cachedPermissions = cached.permissions ? JSON.parse(cached.permissions) : null;
+      const permissions = currentUser
+        ? resolvePermissions(currentUser.role as Role, currentUser.permissionOverrides ?? [])
+        : Array.isArray(cachedPermissions)
+          ? cachedPermissions.filter(isPermission)
+          : resolvePermissions(cached.role as Role);
 
       // 6. Slide Idle Window in Redis
       if (currentUser) {
@@ -209,6 +219,7 @@ export async function validateAndTouchSession(
           email: currentUser.email,
           assignedAccountIds: JSON.stringify(assignedAccountIds),
           assignedLocationIds: JSON.stringify(assignedLocationIds),
+          permissions: JSON.stringify(permissions),
         });
       } else {
         await redis.hset(redisKey, "lastActiveAt", now.toString());
@@ -237,6 +248,7 @@ export async function validateAndTouchSession(
         email: currentUser?.email ?? cached.email,
         assignedAccountIds,
         assignedLocationIds,
+        permissions,
         twoFactorVerified: cached.twoFactorEnabled !== "false",
       };
     }
@@ -256,6 +268,7 @@ export async function validateAndTouchSession(
         with: {
           ebayAccountAssignments: true,
           locationAssignments: true,
+          permissionOverrides: true,
         },
       },
     },
@@ -282,8 +295,19 @@ export async function validateAndTouchSession(
     return null;
   }
 
-  // Check revocation version and timestamp parity against Redis and PostgreSQL
-  const activeUserRevokeVer = await redis.get(`user_revoke_ver:${sessionRecord.user.id}`);
+  // Redis is only a fast revocation signal. A Redis outage must not bypass the
+  // durable PostgreSQL session check above or turn a valid session into a 500.
+  let activeUserRevokeVer: string | null = null;
+  try {
+    activeUserRevokeVer = await redis.get(`user_revoke_ver:${sessionRecord.user.id}`);
+  } catch (error) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn(
+        "[SessionGuard] Redis revocation lookup failed; relying on PostgreSQL session state:",
+        error
+      );
+    }
+  }
   const expectedVersion = sessionRecord.user.sessionVersion || 1;
 
   if (activeUserRevokeVer !== null) {
@@ -315,6 +339,10 @@ export async function validateAndTouchSession(
     sessionRecord.user.locationAssignments?.map(
       (row: any) => row.warehouseLocationId
     ) ?? [];
+  const permissions = resolvePermissions(
+    sessionRecord.user.role as Role,
+    sessionRecord.user.permissionOverrides ?? []
+  );
 
   // Persist recent activity even when Redis is unavailable. The cadence keeps
   // the PostgreSQL write rate bounded while limiting stale idle state to 60s.
@@ -343,6 +371,7 @@ export async function validateAndTouchSession(
       version: expectedVersion.toString(),
       assignedAccountIds: JSON.stringify(assignedAccountIds),
       assignedLocationIds: JSON.stringify(assignedLocationIds),
+      permissions: JSON.stringify(permissions),
       dbTouchedAt: dbTouchedAt.toString(),
     };
 
@@ -364,6 +393,7 @@ export async function validateAndTouchSession(
     email: sessionRecord.user.email,
     assignedAccountIds,
     assignedLocationIds,
+    permissions,
     twoFactorVerified: !!sessionRecord.user.twoFactorEnabled,
   };
 }
@@ -487,7 +517,7 @@ export async function setUserAccountStatus(
           : await selectChain;
 
       if (!targetUser) {
-        throw new Error("We couldn't find that user.");
+        throw new Error("Couldn't find that user.");
       }
 
       if (targetUser.status === newStatus) return;
@@ -498,12 +528,12 @@ export async function setUserAccountStatus(
       if (
         newStatus === "INACTIVE" &&
         targetUser.status === "ACTIVE" &&
-        targetUser.role === ROLES.SUPER_ADMIN
+        targetUser.role === ROLES.ADMIN
       ) {
         const [activeAdmins] = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(users)
-          .where(and(eq(users.role, ROLES.SUPER_ADMIN), eq(users.status, "ACTIVE")));
+          .where(and(eq(users.role, ROLES.ADMIN), eq(users.status, "ACTIVE")));
 
         if ((activeAdmins?.count ?? 0) <= 1) {
           throw new LastActiveSuperAdminError();
@@ -524,7 +554,7 @@ export async function setUserAccountStatus(
 }
 
 export class LastActiveSuperAdminError extends Error {
-  readonly code = "LAST_ACTIVE_SUPER_ADMIN";
+  readonly code = "LAST_ACTIVE_ADMIN";
   readonly statusCode = 409;
 
   constructor() {

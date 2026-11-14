@@ -19,17 +19,17 @@ export async function POST(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const body = await req.json().catch(() => null);
     if (!body) {
-      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
+      return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
@@ -91,12 +91,12 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: "Your password has been changed successfully.",
+      message: "Password changed.",
     });
   } catch (error: unknown) {
     console.error("Password update error:", error);
     return NextResponse.json(
-      { error: "We couldn't change your password. Please try again." },
+      { error: "Couldn't change your password. Try again." },
       { status: 500 }
     );
   }

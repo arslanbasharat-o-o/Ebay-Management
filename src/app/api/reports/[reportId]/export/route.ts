@@ -48,6 +48,7 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
     email: validated.email,
     assignedAccountIds: validated.assignedAccountIds,
     assignedLocationIds: validated.assignedLocationIds,
+    permissions: validated.permissions,
   };
 }
 
@@ -58,7 +59,7 @@ export async function GET(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     // Server-Side RBAC Guard: Blocking unauthorized data exfiltration
@@ -105,7 +106,7 @@ export async function GET(
     const filename = `${definition.id}-${dateStr}.${format}`;
 
     if (format === "xlsx") {
-      const xlsxBuffer = exportReportToXlsx(definition.title, definition.columns, data);
+      const xlsxBuffer = await exportReportToXlsx(definition.title, definition.columns, data);
       return new NextResponse(new Uint8Array(xlsxBuffer), {
         status: 200,
         headers: {
@@ -138,7 +139,7 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: 404 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't export this report. Please try again." },
+      { error: error.message || "Couldn't export this report. Try again." },
       { status: 500 }
     );
   }

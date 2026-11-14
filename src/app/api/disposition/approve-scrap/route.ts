@@ -15,12 +15,12 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     // Explicit check for scrap approval authority
@@ -35,6 +35,6 @@ export async function POST(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "We couldn't approve these items for disposal. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Couldn't approve these items for disposal. Try again." }, { status: 500 });
   }
 }

@@ -47,6 +47,7 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
     email: validated.email,
     assignedAccountIds: validated.assignedAccountIds,
     assignedLocationIds: validated.assignedLocationIds,
+    permissions: validated.permissions,
   };
 }
 
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const reports = listReports(session);
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("Reports list error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load the reports. Please try again." },
+      { error: error.message || "Couldn't load the reports. Try again." },
       { status: 500 }
     );
   }

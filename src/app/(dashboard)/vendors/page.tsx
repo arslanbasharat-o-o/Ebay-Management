@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Building2, Plus, Mail, Phone, Search } from "lucide-react";
-import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface Vendor {
@@ -39,7 +38,7 @@ interface Vendor {
 
 export default function VendorsPage() {
   const role = useUserRole();
-  const canManageVendors = role ? hasPermission(role, PERMISSIONS.VENDOR_MANAGE) : false;
+  const canManageVendors = useUserPermission(PERMISSIONS.VENDOR_MANAGE);
   const [vendors, setVendors] = React.useState<Vendor[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";

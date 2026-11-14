@@ -62,7 +62,7 @@ export interface PresignedUploadParams {
   fileName: string;
   mimeType: AllowedMimeType | string;
   fileSizeBytes: number;
-  entityType: "RMA_RECORD" | "RECEIVING_SESSION" | "INSPECTION_SESSION" | "SHIPMENT_ORDER";
+  entityType: "RMA_RECORD" | "RECEIVING_SESSION" | "INSPECTION_SESSION" | "SHIPMENT_ORDER" | "INVENTORY_ITEM";
   entityId?: string;
   uploaderId: string;
 }
@@ -158,7 +158,6 @@ export async function ensureBucketsExist(): Promise<void> {
       if (err.name === "NotFound" || err.$metadata?.httpStatusCode === 404) {
         try {
           await client.send(new CreateBucketCommand({ Bucket: bucket }));
-          console.log(`[Storage] Created S3 bucket: ${bucket}`);
         } catch (createErr) {
           console.warn(`[Storage] Could not create bucket ${bucket}:`, createErr);
         }

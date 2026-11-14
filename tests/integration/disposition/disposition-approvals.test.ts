@@ -47,7 +47,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
   // Test Personas
   const inspectorUser: UserSessionContext = {
     userId: "u0000001-0000-0000-0000-000000000005",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector.tech@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["b0000001-0000-0000-0000-000000000003"],
@@ -55,7 +55,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
   const opsManagerUser: UserSessionContext = {
     userId: "u0000001-0000-0000-0000-000000000002",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops.manager@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -63,7 +63,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
   const inventoryCtrlUser: UserSessionContext = {
     userId: "u0000001-0000-0000-0000-000000000006",
-    role: ROLES.INVENTORY_CONTROLLER,
+    role: ROLES.MANAGER,
     email: "inventory.controller@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -71,7 +71,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
   const ebayOperatorUser: UserSessionContext = {
     userId: "u0000001-0000-0000-0000-000000000007",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "ebay.op@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -114,10 +114,10 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await pool.query(`
         INSERT INTO users (id, name, email, role, status)
         VALUES
-          ('${inspectorUser.userId}', 'Inspector Tech', '${inspectorUser.email}', 'INSPECTOR', 'ACTIVE'),
-          ('${opsManagerUser.userId}', 'Ops Manager', '${opsManagerUser.email}', 'OPERATIONS_MANAGER', 'ACTIVE'),
-          ('${inventoryCtrlUser.userId}', 'Inventory Controller', '${inventoryCtrlUser.email}', 'INVENTORY_CONTROLLER', 'ACTIVE'),
-          ('${ebayOperatorUser.userId}', 'Ebay Op', '${ebayOperatorUser.email}', 'EBAY_ACCOUNT_OPERATOR', 'ACTIVE')
+          ('${inspectorUser.userId}', 'Inspector Tech', '${inspectorUser.email}', 'WAREHOUSE_STAFF', 'ACTIVE'),
+          ('${opsManagerUser.userId}', 'Ops Manager', '${opsManagerUser.email}', 'MANAGER', 'ACTIVE'),
+          ('${inventoryCtrlUser.userId}', 'Inventory Controller', '${inventoryCtrlUser.email}', 'MANAGER', 'ACTIVE'),
+          ('${ebayOperatorUser.userId}', 'Ebay Op', '${ebayOperatorUser.email}', 'EBAY_STAFF', 'ACTIVE')
         ON CONFLICT (id) DO NOTHING;
       `);
 

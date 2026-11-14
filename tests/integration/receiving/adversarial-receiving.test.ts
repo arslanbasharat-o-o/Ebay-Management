@@ -47,7 +47,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
   // Operator session context
   const operatorContext = {
     userId: operatorUserId,
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "dock.op2@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [dockLocId],
@@ -55,7 +55,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
 
   const unauthorizedContext = {
     userId: unauthorizedUserId,
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "ebay.op2@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -87,8 +87,8 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
       await pool.query(`
         INSERT INTO users (id, name, email, role, status)
         VALUES 
-          ('${operatorUserId}', 'Adv Receiving Operator', 'dock.op2@txparts.internal', '${ROLES.RECEIVING_OPERATOR}', 'ACTIVE'),
-          ('${unauthorizedUserId}', 'Adv eBay Operator', 'ebay.op2@txparts.internal', '${ROLES.EBAY_ACCOUNT_OPERATOR}', 'ACTIVE')
+          ('${operatorUserId}', 'Adv Receiving Operator', 'dock.op2@txparts.internal', '${ROLES.WAREHOUSE_STAFF}', 'ACTIVE'),
+          ('${unauthorizedUserId}', 'Adv eBay Operator', 'ebay.op2@txparts.internal', '${ROLES.EBAY_STAFF}', 'ACTIVE')
         ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, status = 'ACTIVE';
       `);
     } catch (err) {
@@ -310,7 +310,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
       ).rejects.toThrow(SoDViolationError);
     });
 
-    it("1.4: RBAC Guard: Unauthorized roles (e.g. EBAY_ACCOUNT_OPERATOR) cannot confirm physical receipt", async () => {
+    it("1.4: RBAC Guard: Unauthorized roles (e.g. EBAY_STAFF) cannot confirm physical receipt", async () => {
       if (!isDbConnected) return;
 
       const rmaId = "c0000002-1111-0000-0000-000000000005";

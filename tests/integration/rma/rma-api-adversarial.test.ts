@@ -72,7 +72,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
       id: testUserId,
       name: "API Tester",
       email: `api-tester-${RUN_ID}@adv.internal`,
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       status: "ACTIVE",
     });
   });
@@ -99,7 +99,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
   it("POST /api/rma: returns HTTP 409 Conflict when duplicate (ebayAccountId, returnRequestId) is submitted", async () => {
     mockSession = {
       userId: testUserId,
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       email: `api-tester-${RUN_ID}@adv.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -148,7 +148,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
   it("POST /api/rma: returns HTTP 409 Conflict when duplicate tracking is submitted without override", async () => {
     mockSession = {
       userId: testUserId,
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       email: `api-tester-${RUN_ID}@adv.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -214,7 +214,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
     // Session is operator assigned only to accountAId
     mockSession = {
       userId: "u-operator-scoped",
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: "operator@txparts.internal",
       assignedAccountIds: [accountAId],
       assignedLocationIds: [],
@@ -249,7 +249,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
   it("POST /api/rma/[id]/status: returns HTTP 400 when attempting direct manual jump to RECEIVED", async () => {
     mockSession = {
       userId: testUserId,
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       email: `api-tester-${RUN_ID}@adv.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -292,7 +292,7 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
   it("POST /api/rma/[id]/status: returns HTTP 422 when attempting illegal transition (DRAFT -> COMPLETED)", async () => {
     mockSession = {
       userId: testUserId,
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       email: `api-tester-${RUN_ID}@adv.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [],

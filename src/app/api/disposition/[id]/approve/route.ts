@@ -41,12 +41,12 @@ export async function POST(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
@@ -105,7 +105,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't approve this disposition. Please try again." },
+      { error: error.message || "Couldn't approve this disposition. Try again." },
       { status: 500 }
     );
   }

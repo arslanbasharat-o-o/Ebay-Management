@@ -73,7 +73,7 @@ describe("Adversarial Stress Test: Mandatory TOTP 2FA Enforcement & MFA Reset By
     dbUsers.set(userId, {
       id: userId,
       email: "engineer@txparts.internal",
-      role: "SHIPPING_OPERATOR",
+      role: "WAREHOUSE_STAFF",
       status: "ACTIVE",
       sessionVersion: 1,
       twoFactorEnabled: true,

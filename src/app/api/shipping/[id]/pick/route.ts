@@ -93,7 +93,7 @@ export async function POST(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_PICK);
@@ -105,7 +105,7 @@ export async function POST(
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
+      return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     // Check if batch or single pick
@@ -181,7 +181,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't record this pick. Check the details and try again." },
+      { error: error.message || "Couldn't record this pick. Check the details and try again." },
       { status: 500 }
     );
   }

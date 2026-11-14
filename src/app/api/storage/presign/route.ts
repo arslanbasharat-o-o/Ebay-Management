@@ -12,11 +12,11 @@ import {
   ALLOWED_PHOTO_MIME_TYPES,
   type StorageBucketType,
 } from "@/lib/storage/s3";
-import { assertPermission } from "@/lib/rbac/permissions";
+import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { assertAccountAccess, assertEbayAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { db } from "@/lib/db";
-import { inspectionSessions, outboundShipments, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
+import { inspectionSessions, inventoryProducts, outboundShipments, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -32,7 +32,7 @@ const presignRequestSchema = z.object({
     "PACKING_PHOTO",
     "OTHER",
   ]),
-  entityType: z.enum(["RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "SHIPMENT_ORDER"]),
+  entityType: z.enum(["RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "SHIPMENT_ORDER", "INVENTORY_ITEM"]),
   entityId: z.string().uuid().optional(),
 });
 
@@ -43,12 +43,12 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const body = await req.json().catch(() => undefined);
@@ -69,13 +69,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (entityType === "INVENTORY_ITEM" && (!entityId || category !== "OTHER")) {
+      return NextResponse.json(
+        { error: "Choose an inventory item before uploading its photo." },
+        { status: 400 }
+      );
+    }
+
     const categoryEntityTypes = {
       RETURN_LABEL: ["RMA_RECORD"],
       CARRIER_LABEL: ["SHIPMENT_ORDER"],
       RECEIVING_PHOTO: ["RECEIVING_SESSION"],
       DEFECT_PHOTO: ["INSPECTION_SESSION"],
       PACKING_PHOTO: ["SHIPMENT_ORDER"],
-      OTHER: ["RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "SHIPMENT_ORDER"],
+      OTHER: ["RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "SHIPMENT_ORDER", "INVENTORY_ITEM"],
     } as const;
     if (!(categoryEntityTypes[category] as readonly string[]).includes(entityType)) {
       return NextResponse.json(
@@ -85,7 +92,9 @@ export async function POST(req: NextRequest) {
     }
 
     const requiredPermission =
-      entityType === "RMA_RECORD"
+      entityType === "INVENTORY_ITEM"
+        ? PERMISSIONS.INVENTORY_ADJUST
+        : entityType === "RMA_RECORD"
         ? entityId
           ? PERMISSIONS.RMA_UPDATE
           : PERMISSIONS.RMA_CREATE
@@ -102,15 +111,15 @@ export async function POST(req: NextRequest) {
           where: eq(rmaRecords.id, entityId),
           columns: { id: true, ebayAccountId: true },
         });
-        if (!rma) return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
-        assertAccountAccess(session, rma.ebayAccountId, "upload an attachment for this RMA");
+        if (!rma) return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
+        assertEbayAccountAccess(session, rma.ebayAccountId, "upload an attachment for this RMA");
       } else if (entityType === "RECEIVING_SESSION") {
         const receivingSession = await db.query.physicalReceivingSessions.findFirst({
           where: eq(physicalReceivingSessions.id, entityId),
           with: { receivingLocation: true, rmaRecord: true },
         });
         if (!receivingSession) {
-          return NextResponse.json({ error: "We couldn't find this check-in. Refresh the page and try again." }, { status: 404 });
+          return NextResponse.json({ error: "Couldn't find this check-in. Reload the page and try again." }, { status: 404 });
         }
         assertLocationAccess(
           session,
@@ -124,18 +133,26 @@ export async function POST(req: NextRequest) {
           with: { rmaLineItem: { with: { rmaRecord: true } } },
         });
         if (!inspectionSession) {
-          return NextResponse.json({ error: "We couldn't find this item check. Refresh the page and try again." }, { status: 404 });
+          return NextResponse.json({ error: "Couldn't find this item check. Reload the page and try again." }, { status: 404 });
         }
         assertRmaReadAccess(session, inspectionSession.rmaLineItem.rmaRecord.ebayAccountId);
+      } else if (entityType === "INVENTORY_ITEM") {
+        const product = await db.query.inventoryProducts.findFirst({
+          where: eq(inventoryProducts.id, entityId),
+          columns: { id: true },
+        });
+        if (!product) {
+          return NextResponse.json({ error: "Couldn't find this inventory item. Reload the page and try again." }, { status: 404 });
+        }
       } else {
         const shipment = await db.query.outboundShipments.findFirst({
           where: eq(outboundShipments.id, entityId),
           columns: { id: true, ebayAccountId: true },
         });
-        if (!shipment) return NextResponse.json({ error: "We couldn't find this shipment. Refresh the page and try again." }, { status: 404 });
-        if (shipment.ebayAccountId) {
+        if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
+        if (shipment.ebayAccountId && hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
           assertAccountAccess(session, shipment.ebayAccountId, "upload an attachment for this shipment");
-        } else if (session.role === "EBAY_ACCOUNT_OPERATOR") {
+        } else if (shipment.ebayAccountId && session.assignedAccountIds?.length && !session.assignedAccountIds.includes(shipment.ebayAccountId)) {
           return NextResponse.json(
             { error: "You don't have access to this shipment's eBay account." },
             { status: 403 }
@@ -185,7 +202,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("[API /api/storage/presign] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't prepare the upload. Please try again." },
+      { error: error.message || "Couldn't prepare the upload. Try again." },
       { status: error.statusCode || 500 }
     );
   }

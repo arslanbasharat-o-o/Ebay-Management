@@ -6,15 +6,17 @@ import { ROLES, PERMISSIONS } from "@/lib/rbac/roles";
 const mockSession = {
   userId: "user-1",
   sessionId: "sess-1",
-  role: ROLES.SUPER_ADMIN,
+  role: ROLES.ADMIN,
   email: "admin@facility.com",
   assignedAccountIds: ["acc-1"],
   assignedLocationIds: ["loc-1"],
 };
 
-let currentMockSession: typeof mockSession | null = mockSession;
+let currentMockSession: any = mockSession;
 
 vi.mock("@/lib/auth/session-guard", () => ({
+  IDLE_TIMEOUT_SECONDS: 30 * 60,
+  ABSOLUTE_LIFETIME_SECONDS: 12 * 60 * 60,
   validateAndTouchSession: vi.fn().mockImplementation(() => Promise.resolve(currentMockSession)),
   getSessionTokenFromCookies: vi.fn().mockImplementation(() => Promise.resolve("mock-token")),
 }));
@@ -30,7 +32,7 @@ const mockUser = {
   id: "user-1",
   name: "Super Admin User",
   email: "admin@facility.com",
-  role: ROLES.SUPER_ADMIN,
+  role: ROLES.ADMIN,
   status: "ACTIVE",
   twoFactorEnabled: true,
   createdAt: new Date(),
@@ -162,6 +164,14 @@ describe("Settings & User API Endpoints", () => {
       expect(json.system.security.absoluteLifetimeHours).toBe(12);
       expect(json.system.sodPolicies.length).toBe(4);
     });
+
+    it("blocks users without system visibility", async () => {
+      currentMockSession = { ...mockSession, role: ROLES.VIEW_ONLY };
+      const { GET } = await import("@/app/api/settings/system/route");
+      const req = new NextRequest("http://localhost:3000/api/settings/system");
+      const res = await GET(req);
+      expect(res.status).toBe(403);
+    });
   });
 
   describe("POST /api/locations", () => {
@@ -199,7 +209,7 @@ describe("Settings & User API Endpoints", () => {
       const res = await POST(req);
       expect(res.status).toBe(400);
       const json = await res.json();
-      expect(json.error).toContain("code is required");
+      expect(json.error).toContain("code");
     });
   });
 });

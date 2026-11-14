@@ -4,6 +4,7 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import {
   Building2,
+  Boxes,
   ClipboardCheck,
   FileBarChart2,
   LayoutDashboard,
@@ -24,6 +25,7 @@ import {
   SidebarLink,
 } from "@/components/ui/sidebar";
 import { useSidebar } from "./SidebarContext";
+import { useUserAuthorization } from "./RoleContext";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 interface NavItem {
@@ -44,6 +46,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       { title: "Item checks", href: "/inspection", icon: ClipboardCheck, permission: PERMISSIONS.INSPECTION_VIEW },
       { title: "Next steps", href: "/disposition", icon: Split, permission: PERMISSIONS.DISPOSITION_VIEW },
       { title: "Shipping", href: "/shipping", icon: Send, permission: PERMISSIONS.SHIPPING_VIEW },
+      { title: "Inventory", href: "/inventory", icon: Boxes, permission: PERMISSIONS.INVENTORY_VIEW },
     ],
   },
   {
@@ -70,10 +73,12 @@ const navGroups: { label: string; items: NavItem[] }[] = [
 interface SidebarProps {
   onNavigate?: () => void;
   role?: Role;
+  permissions?: readonly Permission[];
   forceExpanded?: boolean;
 }
 
-export function Sidebar({ onNavigate, role, forceExpanded = false }: SidebarProps) {
+export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }: SidebarProps) {
+  const authorization = useUserAuthorization();
   const pathname = usePathname();
   const {
     isCollapsed: contextCollapsed,
@@ -96,8 +101,9 @@ export function Sidebar({ onNavigate, role, forceExpanded = false }: SidebarProp
   const canSeeItem = (item: NavItem) => {
     if (item.href === "/") return true;
     if (!role) return false;
-    if (item.permission && !hasPermission(role, item.permission)) return false;
-    if (item.anyPermission && !hasAnyPermission(role, item.anyPermission)) return false;
+    const subject = authorization ?? (role ? { role, permissions } : undefined);
+    if (item.permission && (!subject || !hasPermission(subject, item.permission))) return false;
+    if (item.anyPermission && (!subject || !hasAnyPermission(subject, item.anyPermission))) return false;
     return true;
   };
   const visibleGroups = navGroups

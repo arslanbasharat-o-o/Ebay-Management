@@ -42,7 +42,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     // Seed test user
     await client.query(`
       INSERT INTO users (id, name, email, role, status)
-      VALUES ('${actorId}', 'Challenger Stress Actor', 'challenger@txparts.test', 'SUPER_ADMIN', 'ACTIVE')
+      VALUES ('${actorId}', 'Challenger Stress Actor', 'challenger@txparts.test', 'ADMIN', 'ACTIVE')
       ON CONFLICT (id) DO NOTHING;
     `);
 

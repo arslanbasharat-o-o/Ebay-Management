@@ -17,7 +17,7 @@ import {
 import { useRouter } from "next/navigation";
 import type { ManagementDashboardMetrics, WorkQueuesData } from "@/lib/dashboard/service";
 import { hasPermission } from "@/lib/rbac/permissions";
-import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, type Permission, type Role } from "@/lib/rbac/roles";
 
 const DashboardOverview = dynamic(
   () => import("@/components/dashboard/DashboardOverview").then((module) => module.DashboardOverview),
@@ -28,39 +28,35 @@ interface DashboardViewProps {
   userRole: string;
   userEmail: string;
   assignedAccountsCount: number;
+  userPermissions: Permission[];
 }
 
 export function DashboardView({
   userRole,
   userEmail,
   assignedAccountsCount,
+  userPermissions,
 }: DashboardViewProps) {
   const router = useRouter();
   const [metrics, setMetrics] = React.useState<ManagementDashboardMetrics | null>(null);
   const [queues, setQueues] = React.useState<WorkQueuesData | null>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
-  const [refreshing, setRefreshing] = React.useState(false);
-  const [refreshError, setRefreshError] = React.useState(false);
-  const hasLoadedData = React.useRef(false);
   const requestInFlight = React.useRef(false);
   const loading = loadState.status === "loading";
   const dataUnavailable = loadState.status === "unavailable" || loadState.status === "restricted";
   const role = userRole as Role;
-  const canViewDispositionMetrics = hasPermission(role, PERMISSIONS.DISPOSITION_VIEW);
-  const canViewShippingMetrics = hasPermission(role, PERMISSIONS.SHIPPING_VIEW);
-  const canViewInspectionQueue = hasPermission(role, PERMISSIONS.INSPECTION_VIEW);
-  const canCreateRma = hasPermission(role, PERMISSIONS.RMA_CREATE);
-  const canStartInspection = hasPermission(role, PERMISSIONS.INSPECTION_EXECUTE);
-  const canProposeDisposition = DISPOSITION_PROPOSER_ROLES.includes(role);
+  const access = { role, permissions: userPermissions };
+  const canViewDispositionMetrics = hasPermission(access, PERMISSIONS.DISPOSITION_VIEW);
+  const canViewShippingMetrics = hasPermission(access, PERMISSIONS.SHIPPING_VIEW);
+  const canViewInspectionQueue = hasPermission(access, PERMISSIONS.INSPECTION_VIEW);
+  const canCreateRma = hasPermission(access, PERMISSIONS.RMA_CREATE);
+  const canStartInspection = hasPermission(access, PERMISSIONS.INSPECTION_EXECUTE);
+  const canProposeDisposition = hasPermission(access, PERMISSIONS.DISPOSITION_PROPOSE);
 
   const fetchDashboardData = React.useCallback(async () => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
-    if (hasLoadedData.current) {
-      setRefreshing(true);
-    } else {
-      setLoadState({ status: "loading" });
-    }
+    setLoadState({ status: "loading" });
 
     try {
       const res = await fetch("/api/dashboard");
@@ -69,21 +65,14 @@ export function DashboardView({
       const json = await res.json();
       setMetrics(json.metrics || null);
       setQueues(json.queues || null);
-      hasLoadedData.current = true;
-      setRefreshError(false);
       setLoadState({ status: "ready" });
     } catch (error) {
       console.error("Dashboard fetch error:", error);
-      if (hasLoadedData.current) {
-        setRefreshError(true);
-      } else {
-        setMetrics(null);
-        setQueues(null);
-        setLoadState({ status: "unavailable" });
-      }
+      setMetrics(null);
+      setQueues(null);
+      setLoadState({ status: "unavailable" });
     } finally {
       requestInFlight.current = false;
-      setRefreshing(false);
     }
   }, []);
 
@@ -104,6 +93,7 @@ export function DashboardView({
     <AppShell
       userRole={userRole}
       userEmail={userEmail}
+      userPermissions={userPermissions}
       assignedAccountsCount={assignedAccountsCount}
       onLogout={handleLogout}
     >
@@ -126,29 +116,13 @@ export function DashboardView({
                 <Link href="/disposition"><Layers aria-hidden="true" className="h-4 w-4" /><span>Choose next steps</span></Link>
               </Button>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchDashboardData}
-              loading={loading || refreshing}
-              className="h-9 gap-2 rounded-lg px-3 text-xs sm:text-sm"
-            >
-              Refresh
-            </Button>
           </div>
         </div>
 
         {dataUnavailable && (
           <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span>Couldn&apos;t load the overview. Refresh to try again.</span>
-          </div>
-        )}
-
-        {refreshError && (
-          <div role="alert" className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-foreground">
-            <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-warning" />
-            <span>Couldn&apos;t refresh the overview. Showing the last loaded data.</span>
+            <span>Couldn&apos;t load the overview. Try again.</span>
           </div>
         )}
 

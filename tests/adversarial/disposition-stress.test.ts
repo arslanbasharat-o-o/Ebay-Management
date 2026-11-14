@@ -69,7 +69,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
   // Personas
   const inspectorUser1: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000001",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector.adv1@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [dockLocId],
@@ -77,7 +77,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const inspectorUser2: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000002",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector.adv2@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [dockLocId],
@@ -85,7 +85,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const opsManagerUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000003",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops.mgr.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
@@ -93,7 +93,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const superAdminUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000004",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     email: "super.admin.adv@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -101,7 +101,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const receivingOpUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000005",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "rcv.op.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [dockLocId],
@@ -109,7 +109,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const shippingOpUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000006",
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "ship.op.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
@@ -117,7 +117,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const inventoryCtrlUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000007",
-    role: ROLES.INVENTORY_CONTROLLER,
+    role: ROLES.MANAGER,
     email: "inv.ctrl.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
@@ -125,7 +125,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const ebayOpUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000008",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "ebay.op.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
@@ -133,7 +133,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const viewerUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000009",
-    role: ROLES.VIEWER_AUDITOR,
+    role: ROLES.VIEW_ONLY,
     email: "viewer.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
@@ -892,7 +892,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
   // VECTOR 3: SCRAP APPROVER ROLE BYPASS (F31)
   // ============================================================================
   describe("Vector 3: Scrap Approver Role Bypass & Unauthorized Write-Offs", () => {
-    it("rejects scrap disposition approval by unauthorized roles (INSPECTOR, RECEIVING, SHIPPING, VIEWER, EBAY_OP, INVENTORY)", async () => {
+    it("rejects scrap disposition approval by unauthorized roles (WAREHOUSE_STAFF, RECEIVING, SHIPPING, VIEWER, EBAY_OP, INVENTORY)", async () => {
       if (!isDbConnected) return;
 
       const proposal = await createDispositionProposal({

@@ -36,7 +36,7 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
       // 1. Seed prerequisite user
       await pool.query(`
         INSERT INTO users (id, name, email, role, status)
-        VALUES ('${actorUserId}', 'Concurrency Test Actor', 'actor-concurrency@txparts.test', 'SUPER_ADMIN', 'ACTIVE')
+        VALUES ('${actorUserId}', 'Concurrency Test Actor', 'actor-concurrency@txparts.test', 'ADMIN', 'ACTIVE')
         ON CONFLICT (id) DO NOTHING;
       `);
 

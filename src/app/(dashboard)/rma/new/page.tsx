@@ -74,7 +74,7 @@ export default function NewRmaPage() {
 
     void fetch("/api/accounts")
       .then((response) => {
-        if (!response.ok) throw new Error("We couldn't load the eBay accounts. Please try again.");
+        if (!response.ok) throw new Error("Couldn't load the eBay accounts. Try again.");
         return response.json();
       })
       .then((data: { accounts?: EbayAccountOption[] }) => {
@@ -138,7 +138,7 @@ export default function NewRmaPage() {
 
       if (!presignRes.ok) {
         const err = await presignRes.json();
-        throw new Error(err.error || "We couldn't prepare the label upload. Please try again.");
+        throw new Error(err.error || "Couldn't prepare the label upload. Try again.");
       }
 
       const presignData = await presignRes.json();
@@ -154,7 +154,7 @@ export default function NewRmaPage() {
       });
 
       if (!uploadRes.ok) {
-        throw new Error("We couldn't upload the label. Please try again.");
+        throw new Error("Couldn't upload the label. Try again.");
       }
 
       setLabelAttachment({
@@ -210,7 +210,7 @@ export default function NewRmaPage() {
           setDuplicateWarning(json.error);
           return;
         }
-        throw new Error(json.error || "We couldn't create the return. Please try again.");
+        throw new Error(json.error || "Couldn't create the return. Try again.");
       }
 
       router.push(`/rma/${json.data.id}`);
@@ -288,7 +288,7 @@ export default function NewRmaPage() {
                   </option>
                 ))}
               </select>
-              {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">We couldn&apos;t load accounts. Refresh the page to try again.</p>}
+              {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load accounts. Reload the page to try again.</p>}
               {!accountsLoading && !accountsUnavailable && accounts.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>}
             </div>
 

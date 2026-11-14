@@ -6,7 +6,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess, getShipmentById, ShipmentNotFoundError, ShippingError } from "@/lib/shipping/engine";
@@ -54,7 +54,7 @@ export async function GET(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_VIEW);
@@ -67,7 +67,7 @@ export async function GET(
     const shipment = await getShipmentById(id);
     await assertShipmentLocationAccess(id, session);
 
-    if (session.role === "EBAY_ACCOUNT_OPERATOR") {
+    if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
       if (!shipment.ebayAccountId) {
         throw new ForbiddenError("This shipment is not linked to an assigned eBay account.");
       }
@@ -122,7 +122,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't load this shipment. Please try again." },
+      { error: error.message || "Couldn't load this shipment. Try again." },
       { status: 500 }
     );
   }

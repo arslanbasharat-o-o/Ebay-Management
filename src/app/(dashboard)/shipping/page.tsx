@@ -6,10 +6,11 @@ import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
-import { useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -31,7 +32,6 @@ import {
   XCircle,
   Box,
 } from "lucide-react";
-import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccountOption {
@@ -43,13 +43,14 @@ interface EbayAccountOption {
 
 export default function ShippingListPage() {
   const role = useUserRole();
-  const canCreateShipment = role ? hasPermission(role, PERMISSIONS.SHIPPING_CREATE_ORDER) : false;
+  const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const [shipments, setShipments] = React.useState<any[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== "ALL";
   const [showCreateModal, setShowCreateModal] = React.useState(false);
 
   // Form states for Create Shipment Modal
@@ -82,7 +83,7 @@ export default function ShippingListPage() {
 
       const res = await fetch(`/api/shipping?${params.toString()}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "We couldn't load shipments. Please try again.");
+      if (!res.ok) throw new Error(json.error || "Couldn't load shipments. Try again.");
       if (currentRequestId !== requestId.current) return;
       setShipments(json.data || []);
       setLoadState({ status: "ready" });
@@ -91,7 +92,7 @@ export default function ShippingListPage() {
       console.error("Failed to load shipments:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load shipments. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load shipments. Try again.",
       });
     }
   }, [statusFilter, search]);
@@ -112,7 +113,7 @@ export default function ShippingListPage() {
           if (mounted) setAccountListState({ status: "restricted" });
           return null;
         }
-        if (!response.ok) throw new Error("We couldn't load eBay accounts. Please try again.");
+        if (!response.ok) throw new Error("Couldn't load eBay accounts. Try again.");
         return response.json();
       })
       .then((data: { accounts?: EbayAccountOption[] } | null) => {
@@ -161,7 +162,7 @@ export default function ShippingListPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't create the shipment. Please try again.");
+        throw new Error(data.error || "Couldn't create the shipment. Try again.");
       }
 
       setShowCreateModal(false);
@@ -176,7 +177,7 @@ export default function ShippingListPage() {
       setItemQty(1);
       fetchShipments();
     } catch (err: any) {
-      setCreateError(err.message || "We couldn't create the shipment. Please try again.");
+      setCreateError(err.message || "Couldn't create the shipment. Try again.");
     } finally {
       setCreating(false);
     }
@@ -211,17 +212,12 @@ export default function ShippingListPage() {
               Shipping
             </h1>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={fetchShipments} loading={loading} aria-label="Refresh shipments">
-              Refresh
+          {canCreateShipment && (
+            <Button size="sm" onClick={() => setShowCreateModal(true)}>
+              <Plus className="h-4 w-4 mr-1" />
+              New shipment
             </Button>
-            {canCreateShipment && (
-              <Button size="sm" onClick={() => setShowCreateModal(true)}>
-                <Plus className="h-4 w-4 mr-1" />
-                New shipment
-              </Button>
-            )}
-          </div>
+          )}
         </div>
 
         {/* Filters & Search */}
@@ -261,12 +257,6 @@ export default function ShippingListPage() {
           </CardContent>
         </Card>
 
-        {loadError && (
-          <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-            {loadError}
-          </div>
-        )}
-
         {/* Shipments Table */}
         <Card>
           <CardHeader className="py-4">
@@ -274,6 +264,41 @@ export default function ShippingListPage() {
               <span>Shipments ({shipments.length})</span>
             </CardTitle>
           </CardHeader>
+          {loadError ? (
+            <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+              <p role="alert" className="text-sm text-destructive">{loadError}</p>
+              <Button type="button" variant="outline" size="sm" onClick={fetchShipments}>
+                Try again
+              </Button>
+            </CardContent>
+          ) : !loading && shipments.length === 0 ? (
+            <CardContent className="flex flex-col items-center gap-3 py-10 text-center sm:py-12">
+              <Box aria-hidden="true" className="h-8 w-8 text-muted-foreground/50" />
+              <div className="space-y-1">
+                <h2 className="font-medium text-foreground">
+                  {hasActiveFilters ? "No shipments match these filters." : "No shipments yet."}
+                </h2>
+              </div>
+              {hasActiveFilters ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("ALL");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : canCreateShipment ? (
+                <Button type="button" size="sm" onClick={() => setShowCreateModal(true)}>
+                  <Plus aria-hidden="true" className="mr-1 h-4 w-4" />
+                  Create shipment
+                </Button>
+              ) : null}
+            </CardContent>
+          ) : (
           <Table caption="Shipments">
             <TableHeader>
               <TableRow>
@@ -289,13 +314,6 @@ export default function ShippingListPage() {
             <TableBody>
               {loading ? (
                 <TableSkeletonRows columns={7} label="Loading shipments" />
-              ) : shipments.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
-                    <Box className="h-8 w-8 mx-auto mb-2 text-muted-foreground/50" />
-                    No shipments match this filter.
-                  </TableCell>
-                </TableRow>
               ) : (
                 shipments.map((shp) => {
                   const totalReq = shp.items?.reduce((acc: number, i: any) => acc + i.requestedQuantity, 0) || 0;
@@ -362,20 +380,25 @@ export default function ShippingListPage() {
               )}
             </TableBody>
           </Table>
+          )}
         </Card>
 
         {/* Modal: Create Shipment Order */}
-        {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay/50 p-4 sm:items-center">
-              <Card className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+        <Dialog
+          open={showCreateModal}
+          onOpenChange={(open) => {
+            if (!creating) setShowCreateModal(open);
+          }}
+        >
+          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-0 sm:max-w-lg">
+            <DialogHeader className="px-6 pt-6">
+                <DialogTitle className="flex items-center gap-2">
                   <Package className="h-5 w-5 text-primary" />
                   New shipment
-                </CardTitle>
-              </CardHeader>
+                </DialogTitle>
+            </DialogHeader>
               <form onSubmit={handleCreateShipment}>
-                <CardContent className="space-y-4">
+                <div className="space-y-4 px-6 py-5">
                   {createError && (
                     <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -408,7 +431,7 @@ export default function ShippingListPage() {
                   )}
                   {accountsUnavailable && (
                     <p role="alert" className="text-sm text-destructive">
-                      Couldn&apos;t load eBay accounts. Refresh the page before linking one to this shipment.
+                      Couldn&apos;t load eBay accounts. Reload the page before linking an account to this shipment.
                     </p>
                   )}
 
@@ -515,9 +538,9 @@ export default function ShippingListPage() {
                       Items are set aside when you create the shipment. Gather every item before packing.
                     </p>
                   </div>
-                </CardContent>
+                </div>
 
-                <div className="p-4 border-t flex justify-end gap-2 bg-muted/10">
+                <DialogFooter className="gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
                   <Button
                     type="button"
                     variant="outline"
@@ -529,11 +552,10 @@ export default function ShippingListPage() {
                   <Button type="submit" loading={creating} loadingText="Setting items aside…">
                     Create shipment
                   </Button>
-                </div>
+                </DialogFooter>
               </form>
-            </Card>
-          </div>
-        )}
+          </DialogContent>
+        </Dialog>
       </div>
     </AppShell>
   );

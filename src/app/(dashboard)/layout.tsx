@@ -25,7 +25,7 @@ export default async function DashboardLayout({
   }
 
   return (
-    <RoleProvider role={session.role}>
+    <RoleProvider role={session.role} permissions={session.permissions}>
       <SidebarProvider defaultCollapsed>
         {children}
       </SidebarProvider>

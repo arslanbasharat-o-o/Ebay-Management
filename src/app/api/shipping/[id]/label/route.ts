@@ -6,8 +6,8 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { attachments, outboundShipments } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -35,21 +35,21 @@ export async function POST(
 
     const cookieStore = await cookies();
     const sessionToken = await getSessionTokenFromCookies(cookieStore);
-    if (!sessionToken) return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+    if (!sessionToken) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
 
     const session = await validateAndTouchSession(sessionToken);
-    if (!session) return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+    if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     assertPermission(session, PERMISSIONS.SHIPPING_PACK);
 
     const shipment = await db.query.outboundShipments.findFirst({
       where: eq(outboundShipments.id, id),
       columns: { id: true, ebayAccountId: true, status: true },
     });
-    if (!shipment) return NextResponse.json({ error: "We couldn't find this shipment. Refresh the page and try again." }, { status: 404 });
+    if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
     if (!canPerformShipmentAction(shipment.status, "UPLOAD_LABEL")) {
       return NextResponse.json({ error: "This shipment is no longer being packed, so you can't add a label." }, { status: 409 });
     }
-    if (session.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+    if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
       if (!shipment.ebayAccountId || !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
         throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
       }
@@ -104,7 +104,7 @@ export async function POST(
       .returning())[0];
 
     if (!attachment) {
-      return NextResponse.json({ error: "We couldn't save the shipping label. Please try again." }, { status: 500 });
+      return NextResponse.json({ error: "Couldn't save the shipping label. Try again." }, { status: 500 });
     }
 
     await db
@@ -122,7 +122,7 @@ export async function POST(
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't save the shipping label. Please try again." },
+      { error: error.message || "Couldn't save the shipping label. Try again." },
       { status: error.statusCode || 500 }
     );
   }

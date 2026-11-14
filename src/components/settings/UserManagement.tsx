@@ -1,0 +1,658 @@
+"use client";
+
+import * as React from "react";
+import {
+  KeyRound,
+  Pencil,
+  Plus,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableStateRow,
+} from "@/components/ui/table";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
+import {
+  ALL_ROLES,
+  PERMISSION_GROUPS,
+  PERMISSION_LABELS,
+  ROLE_DESCRIPTIONS,
+  ROLE_LABELS,
+  ROLES,
+  type Permission,
+  type Role,
+} from "@/lib/rbac/roles";
+
+type AccountStatus = "ACTIVE" | "INACTIVE";
+
+interface ManagedUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  status: AccountStatus;
+  twoFactorEnabled: boolean;
+  createdAt: string;
+  permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+}
+
+interface CreateUserForm {
+  name: string;
+  email: string;
+  role: Role;
+  password: string;
+  confirmPassword: string;
+  permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+}
+
+interface EditUserForm {
+  name: string;
+  role: Role;
+  status: AccountStatus;
+  permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+}
+
+const EMPTY_CREATE_FORM: CreateUserForm = {
+  name: "",
+  email: "",
+  role: ROLES.VIEW_ONLY,
+  password: "",
+  confirmPassword: "",
+  permissionOverrides: {},
+};
+
+function PermissionEditor({
+  role,
+  value,
+  onChange,
+  idPrefix,
+  canManageAccess,
+}: {
+  role: Role;
+  value: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+  onChange: (next: Partial<Record<Permission, "GRANT" | "REVOKE">>) => void;
+  idPrefix: string;
+  canManageAccess: boolean;
+}) {
+  if (role === ROLES.ADMIN) {
+    return <p className="text-sm text-muted-foreground">Admins have full access.</p>;
+  }
+  if (!canManageAccess) {
+    return <p className="text-sm text-muted-foreground">Only admins can customize permissions.</p>;
+  }
+
+  const overrideCount = Object.keys(value).length;
+  return (
+    <details className="rounded-lg border p-3">
+      <summary className="cursor-pointer text-sm font-medium">
+        Customize permissions{overrideCount ? ` (${overrideCount})` : ""}
+      </summary>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Use the role default or set permissions individually.
+      </p>
+      <div className="mt-3 space-y-4">
+        {PERMISSION_GROUPS.map((group) => (
+          <fieldset key={group.label} className="space-y-2">
+            <legend className="text-sm font-semibold">{group.label}</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {group.permissions.map((permission) => {
+                const id = `${idPrefix}-${permission.toLowerCase()}`;
+                return (
+                  <div key={permission} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-2">
+                    <label htmlFor={id} className="text-xs font-medium">{PERMISSION_LABELS[permission]}</label>
+                    <Select
+                      value={value[permission] ?? "DEFAULT"}
+                      onValueChange={(effect) => {
+                        const next = { ...value };
+                        if (effect === "DEFAULT") delete next[permission];
+                        else next[permission] = effect as "GRANT" | "REVOKE";
+                        onChange(next);
+                      }}
+                    >
+                      <SelectTrigger id={id} aria-label={`${PERMISSION_LABELS[permission]} access`} className="h-8 w-32 shrink-0">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="DEFAULT">Role default</SelectItem>
+                        <SelectItem value="GRANT">Allow</SelectItem>
+                        <SelectItem value="REVOKE">Block</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+export function UserManagement({ currentUserId, canManageAccess = true }: { currentUserId?: string; canManageAccess?: boolean }) {
+  const [users, setUsers] = React.useState<ManagedUser[]>([]);
+  const [loadingUsers, setLoadingUsers] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [search, setSearch] = React.useState("");
+  const [actionMessage, setActionMessage] = React.useState<string | null>(null);
+
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [createForm, setCreateForm] = React.useState<CreateUserForm>(EMPTY_CREATE_FORM);
+  const [creating, setCreating] = React.useState(false);
+  const [createError, setCreateError] = React.useState<string | null>(null);
+
+  const [editUser, setEditUser] = React.useState<ManagedUser | null>(null);
+  const [editForm, setEditForm] = React.useState<EditUserForm>({
+    name: "",
+    role: ROLES.VIEW_ONLY,
+    status: "ACTIVE",
+    permissionOverrides: {},
+  });
+  const [savingEdit, setSavingEdit] = React.useState(false);
+  const [editError, setEditError] = React.useState<string | null>(null);
+
+  const [resetUser, setResetUser] = React.useState<ManagedUser | null>(null);
+  const [resetting, setResetting] = React.useState(false);
+  const [resetError, setResetError] = React.useState<string | null>(null);
+
+  const fetchUsers = React.useCallback(async () => {
+    setLoadingUsers(true);
+    setLoadError(null);
+    try {
+      const response = await fetch("/api/admin/users", { cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(data?.users)) {
+        throw new Error(data?.error || "Couldn't load user accounts.");
+      }
+      setUsers(data.users as ManagedUser[]);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Couldn't load user accounts.");
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void fetchUsers();
+  }, [fetchUsers]);
+
+  const filteredUsers = React.useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return users;
+    return users.filter((user) =>
+      `${user.name} ${user.email} ${ROLE_LABELS[user.role] ?? user.role} ${user.status}`
+        .toLowerCase()
+        .includes(query)
+    );
+  }, [search, users]);
+
+  const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setCreateError(null);
+    setActionMessage(null);
+
+    if (createForm.password !== createForm.confirmPassword) {
+      setCreateError("The passwords don't match.");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: createForm.name,
+          email: createForm.email,
+          role: createForm.role,
+          password: createForm.password,
+          permissionOverrides: createForm.permissionOverrides,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Couldn't create this account.");
+
+      setCreateOpen(false);
+      setCreateForm(EMPTY_CREATE_FORM);
+      setActionMessage("Account created.");
+      await fetchUsers();
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : "Couldn't create this account.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const openEdit = (user: ManagedUser) => {
+    setEditUser(user);
+    setEditForm({ name: user.name, role: user.role, status: user.status, permissionOverrides: { ...user.permissionOverrides } });
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editUser) return;
+    setSavingEdit(true);
+    setEditError(null);
+    setActionMessage(null);
+
+    try {
+      const response = await fetch(`/api/admin/users/${encodeURIComponent(editUser.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editForm.name,
+          status: editForm.status,
+          ...(canManageAccess
+            ? { role: editForm.role, permissionOverrides: editForm.role === ROLES.ADMIN ? {} : editForm.permissionOverrides }
+            : {}),
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Couldn't update this account.");
+
+      setEditUser(null);
+      setActionMessage("Account updated.");
+      await fetchUsers();
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Couldn't update this account.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleResetTwoStep = async () => {
+    if (!resetUser) return;
+    setResetting(true);
+    setResetError(null);
+    setActionMessage(null);
+
+    try {
+      const response = await fetch("/api/admin/users/reset-mfa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: resetUser.email }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Couldn't reset two-step sign-in.");
+
+      setResetUser(null);
+      setActionMessage("Two-step sign-in reset.");
+      await fetchUsers();
+    } catch (error) {
+      setResetError(error instanceof Error ? error.message : "Couldn't reset two-step sign-in.");
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-primary" />
+            User accounts
+          </CardTitle>
+          <Badge variant="outline">{users.length}</Badge>
+        </div>
+        <Button size="sm" onClick={() => { setCreateError(null); setCreateOpen(true); }}>
+          <Plus className="mr-1.5 h-4 w-4" />
+          Add user
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {actionMessage && (
+          <div role="status" className="rounded-lg border border-success/20 bg-success/10 p-3 text-sm text-success">
+            {actionMessage}
+          </div>
+        )}
+
+        {loadError && (
+          <div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+            <span>{loadError}</span>
+            <Button variant="outline" size="sm" onClick={() => void fetchUsers()}>
+              Try again
+            </Button>
+          </div>
+        )}
+
+        <div className="relative max-w-md">
+          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label="Search user accounts"
+            placeholder="Search by name, email, role, or status"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="h-9 pl-9"
+          />
+        </div>
+
+        <div className="rounded-lg border">
+          <Table caption="User accounts">
+            <TableHeader>
+              <TableRow>
+                <TableHead>User</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Two-step sign-in</TableHead>
+                <TableHead>Added</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loadingUsers ? (
+                <TableSkeletonRows columns={6} label="Loading user accounts" />
+              ) : filteredUsers.length === 0 ? (
+                <TableStateRow colSpan={6} className="py-10 text-muted-foreground">
+                  {users.length === 0 ? "No user accounts." : "No users match your search."}
+                </TableStateRow>
+              ) : (
+                filteredUsers.map((user) => {
+                  const isCurrentUser = user.id === currentUserId;
+                  return (
+                    <TableRow key={user.id}>
+                      <TableCell>
+                        <div className="min-w-48 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-foreground">{user.name}</span>
+                            {isCurrentUser && <Badge variant="info">You</Badge>}
+                          </div>
+                          <span className="block text-xs text-muted-foreground">{user.email}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {ROLE_LABELS[user.role] ?? user.role}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={user.status === "ACTIVE" ? "success" : "outline"}>
+                          {user.status === "ACTIVE" ? "Active" : "Inactive"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm">
+                          {user.twoFactorEnabled ? (
+                            <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+                          ) : (
+                            <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
+                          )}
+                          {user.twoFactorEnabled ? "On" : "Off"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">
+                        {new Date(user.createdAt).toLocaleDateString()}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openEdit(user)}
+                            aria-label={`Edit ${user.name}`}
+                          >
+                            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => { setResetUser(user); setResetError(null); }}
+                            disabled={isCurrentUser || !user.twoFactorEnabled}
+                            aria-label={`Reset two-step sign-in for ${user.name}`}
+                            title={isCurrentUser ? "Use your profile settings to manage your own sign-in." : undefined}
+                          >
+                            <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                            Reset sign-in
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
+
+      <Dialog open={createOpen} onOpenChange={(open) => { if (!creating) setCreateOpen(open); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add user</DialogTitle>
+            <DialogDescription>{ROLE_DESCRIPTIONS[createForm.role]}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            {createError && (
+              <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                {createError}
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <label htmlFor="new-user-name" className="text-sm font-medium">Name</label>
+                <Input
+                  id="new-user-name"
+                  autoComplete="name"
+                  maxLength={120}
+                  value={createForm.name}
+                  onChange={(event) => setCreateForm((form) => ({ ...form, name: event.target.value }))}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="new-user-email" className="text-sm font-medium">Email address</label>
+                <Input
+                  id="new-user-email"
+                  type="email"
+                  autoComplete="email"
+                  maxLength={255}
+                  value={createForm.email}
+                  onChange={(event) => setCreateForm((form) => ({ ...form, email: event.target.value }))}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="new-user-role" className="text-sm font-medium">Role</label>
+                <Select
+                  value={createForm.role}
+                  onValueChange={(role) => setCreateForm((form) => ({ ...form, role: role as Role }))}
+                >
+                  <SelectTrigger id="new-user-role" aria-label="New user role">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ALL_ROLES.filter((role) => canManageAccess || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)).map((role) => (
+                      <SelectItem key={role} value={role}>{ROLE_LABELS[role]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <label className="text-sm font-medium">Role details</label>
+                <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                  {ROLE_DESCRIPTIONS[createForm.role]}
+                </p>
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="new-user-password" className="text-sm font-medium">Initial password</label>
+                <Input
+                  id="new-user-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  value={createForm.password}
+                  onChange={(event) => setCreateForm((form) => ({ ...form, password: event.target.value }))}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <label htmlFor="new-user-password-confirm" className="text-sm font-medium">Confirm initial password</label>
+                <Input
+                  id="new-user-password-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={128}
+                  value={createForm.confirmPassword}
+                  onChange={(event) => setCreateForm((form) => ({ ...form, confirmPassword: event.target.value }))}
+                  required
+                />
+              </div>
+            </div>
+            <PermissionEditor
+              role={createForm.role}
+              value={createForm.permissionOverrides}
+              idPrefix="new-user-permission"
+              canManageAccess={canManageAccess}
+              onChange={(permissionOverrides) => setCreateForm((form) => ({ ...form, permissionOverrides }))}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={creating}>
+                {creating ? "Creating…" : "Create account"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!editUser} onOpenChange={(open) => { if (!savingEdit && !open) setEditUser(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Edit user</DialogTitle>
+            <DialogDescription>
+              {editUser?.email} · {ROLE_DESCRIPTIONS[editForm.role]}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            {editError && (
+              <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                {editError}
+              </div>
+            )}
+            <div className="grid gap-1.5">
+              <label htmlFor="edit-user-name" className="text-sm font-medium">Name</label>
+              <Input
+                id="edit-user-name"
+                autoComplete="name"
+                maxLength={120}
+                value={editForm.name}
+                onChange={(event) => setEditForm((form) => ({ ...form, name: event.target.value }))}
+                required
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <label htmlFor="edit-user-role" className="text-sm font-medium">Role</label>
+                {canManageAccess ? (
+                  <Select
+                    value={editForm.role}
+                    disabled={editUser?.id === currentUserId}
+                    onValueChange={(role) => setEditForm((form) => ({ ...form, role: role as Role }))}
+                  >
+                    <SelectTrigger id="edit-user-role" aria-label="User role"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {ALL_ROLES.map((role) => <SelectItem key={role} value={role}>{ROLE_LABELS[role]}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="rounded-md bg-muted/50 px-3 py-2 text-sm">{ROLE_LABELS[editForm.role]}</p>
+                )}
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="edit-user-status" className="text-sm font-medium">Sign-in access</label>
+                <Select
+                  value={editForm.status}
+                  disabled={editUser?.id === currentUserId}
+                  onValueChange={(status) => setEditForm((form) => ({ ...form, status: status as AccountStatus }))}
+                >
+                  <SelectTrigger id="edit-user-status" aria-label="Sign-in access">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ACTIVE">Active</SelectItem>
+                    <SelectItem value="INACTIVE">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <PermissionEditor
+              role={editForm.role}
+              value={editForm.permissionOverrides}
+              idPrefix="edit-user-permission"
+              canManageAccess={canManageAccess}
+              onChange={(permissionOverrides) => setEditForm((form) => ({ ...form, permissionOverrides }))}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditUser(null)} disabled={savingEdit}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={savingEdit}>
+                {savingEdit ? "Saving…" : "Save changes"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!resetUser} onOpenChange={(open) => { if (!resetting && !open) setResetUser(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reset two-step sign-in</DialogTitle>
+            <DialogDescription>
+              {resetUser?.name} must sign in again and set up two-step sign-in.
+            </DialogDescription>
+          </DialogHeader>
+          {resetError && (
+            <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+              {resetError}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setResetUser(null)} disabled={resetting}>
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void handleResetTwoStep()} loading={resetting}>
+              {resetting ? "Resetting…" : "Reset sign-in"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}

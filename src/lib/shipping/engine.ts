@@ -33,11 +33,12 @@ import { getNextShipmentNumber } from "@/lib/db/sequences";
 import { sanitizeBarcodeInput } from "@/lib/scanner/barcode";
 import {
   assertPermission,
+  hasPermission,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
-import { assertAccountAccess, assertLocationAccess } from "@/lib/rbac/scoping";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { assertAccountAccess, assertEbayAccountAccess, assertLocationAccess, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { recordAuditLog } from "@/lib/audit/logger";
 import {
   canPerformShipmentAction,
@@ -68,7 +69,7 @@ export class ShippingError extends Error {
 
 export class ShipmentNotFoundError extends ShippingError {
   constructor(shipmentId: string) {
-    super("We couldn't find this shipment. Refresh the page and try again.", 404, "SHIPMENT_NOT_FOUND");
+    super("Couldn't find this shipment. Reload the page and try again.", 404, "SHIPMENT_NOT_FOUND");
     this.name = "ShipmentNotFoundError";
   }
 }
@@ -312,7 +313,7 @@ function assertShipmentActionAllowed(
 function assertShipmentTransition(currentStatus: ShipmentStatus, targetStatus: ShipmentStatus): void {
   if (!canTransitionShipment(currentStatus, targetStatus)) {
     throw new InvalidShipmentStateError(
-      "This shipment can't move forward right now. Refresh and try again."
+      "This shipment can't move forward right now. Reload and try again."
     );
   }
 }
@@ -333,10 +334,9 @@ export async function createShipmentOrder(
   // 1. RBAC Guard
   if (params.userContext) {
     assertPermission(params.userContext, PERMISSIONS.SHIPPING_CREATE_ORDER);
-    if (
-      params.userContext.role === ROLES.EBAY_ACCOUNT_OPERATOR &&
-      !params.ebayAccountId?.trim()
-    ) {
+    const requiresAssignedAccount = hasPermission(params.userContext, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
+      !hasPermission(params.userContext, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
+    if (requiresAssignedAccount && !params.ebayAccountId?.trim()) {
       throw new ShippingError(
         "Choose an eBay account before creating this shipment.",
         400,
@@ -344,7 +344,7 @@ export async function createShipmentOrder(
       );
     }
     if (params.ebayAccountId) {
-      assertAccountAccess(params.userContext, params.ebayAccountId);
+      assertEbayAccountAccess(params.userContext, params.ebayAccountId);
     }
   }
 
@@ -505,7 +505,7 @@ export async function createShipmentOrder(
       .returning();
 
     if (!shipment) {
-      throw new ShippingError("We couldn't create this shipment. Please try again.", 500);
+      throw new ShippingError("Couldn't create this shipment. Try again.", 500);
     }
 
     // D. Create Line Items and Execute Inventory Reservations
@@ -529,7 +529,7 @@ export async function createShipmentOrder(
         .returning();
 
       if (!lineItem) {
-      throw new ShippingError("We couldn't add an item to this shipment. Please try again.", 500);
+      throw new ShippingError("Couldn't add an item to this shipment. Try again.", 500);
       }
 
       createdItems.push(lineItem);
@@ -611,7 +611,7 @@ export async function verifyPickItem(
   }
   const cleanBarcode = sanitizeBarcodeInput(rawBarcode);
   if (!cleanBarcode) {
-    throw new InvalidPickBarcodeError("We couldn't read that code. Scan it again.");
+    throw new InvalidPickBarcodeError("Couldn't read that code. Scan it again.");
   }
 
   const quantityToPick = params.quantity ?? 1;
@@ -813,7 +813,7 @@ export async function verifyPickItem(
     }
     const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
     if (!reservedLocationId) {
-      throw new ShippingError("We couldn't find the work area for this item. Refresh and try again.", 400);
+      throw new ShippingError("Couldn't find the work area for this item. Reload and try again.", 400);
     }
     const requestedLocationId = params.locationId?.trim();
     if (
@@ -841,7 +841,7 @@ export async function verifyPickItem(
         .where(eq(warehouseLocations.id, pickLocationId))
         .limit(1);
       if (!location) {
-        throw new ShippingError("We couldn't find the work area for this shipment. Refresh and try again.", 404, "PICK_LOCATION_NOT_FOUND");
+        throw new ShippingError("Couldn't find the work area for this shipment. Reload and try again.", 404, "PICK_LOCATION_NOT_FOUND");
       }
       assertLocationAccess(params.userContext, pickLocationId, location.locationType);
     }
@@ -974,7 +974,7 @@ export async function confirmPickLines(
     for (const pickInput of params.picks) {
       const item = shipment.items.find((i) => i.id === pickInput.itemId);
       if (!item) {
-        throw new ShippingError("We couldn't find that item in this shipment. Refresh the page and try again.", 404);
+        throw new ShippingError("Couldn't find that item in this shipment. Reload the page and try again.", 404);
       }
 
       if (pickInput.quantity <= 0) {
@@ -1000,7 +1000,7 @@ export async function confirmPickLines(
       );
       const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
       if (!reservedLocationId) {
-        throw new ShippingError(`We couldn't find the work area for ${item.sku}. Refresh and try again.`, 400);
+        throw new ShippingError(`Couldn't find the work area for ${item.sku}. Reload and try again.`, 400);
       }
       const pickLocationId = pickInput.locationId || reservedLocationId;
       const [location] = await tx
@@ -1009,7 +1009,7 @@ export async function confirmPickLines(
         .where(eq(warehouseLocations.id, pickLocationId))
         .limit(1);
       if (!location) {
-        throw new ShippingError("We couldn't find the work area for this shipment. Refresh and try again.", 404, "PICK_LOCATION_NOT_FOUND");
+        throw new ShippingError("Couldn't find the work area for this shipment. Reload and try again.", 404, "PICK_LOCATION_NOT_FOUND");
       }
       if (params.userContext) assertLocationAccess(params.userContext, pickLocationId, location.locationType);
 
@@ -1045,7 +1045,7 @@ export async function confirmPickLines(
             .for("update");
 
           if (!sUnit) {
-            throw new ShippingError("We couldn't find one of the selected items. Refresh the page and try again.", 404);
+            throw new ShippingError("Couldn't find one of the selected items. Reload the page and try again.", 404);
           }
 
           if (sUnit.sku.toUpperCase() !== item.sku.toUpperCase()) {
@@ -1257,7 +1257,7 @@ export async function confirmPacking(
       for (const pItem of params.packedItems) {
         const item = shipment.items.find((i) => i.id === pItem.itemId);
         if (!item) {
-          throw new ShippingError("We couldn't find that item in this shipment. Refresh the page and try again.", 404);
+          throw new ShippingError("Couldn't find that item in this shipment. Reload the page and try again.", 404);
         }
         if (!Number.isInteger(pItem.packedQuantity) || pItem.packedQuantity <= 0) {
           throw new ShippingError(`Enter at least one item for ${item.sku}.`, 400);
@@ -1478,13 +1478,13 @@ export async function confirmDispatch(
 
         const reservedQuantity = resMovs.reduce((sum, movement) => sum + movement.quantity, 0);
         if (reservedQuantity < quantityToDeduct || resMovs.length === 0) {
-          throw new ShippingError(`We couldn't set aside enough stock for ${item.sku}. Check the gathered items and try again.`, 409, "INSUFFICIENT_SHIPMENT_RESERVATION");
+          throw new ShippingError(`Couldn't set aside enough stock for ${item.sku}. Check the gathered items and try again.`, 409, "INSUFFICIENT_SHIPMENT_RESERVATION");
         }
         let remaining = quantityToDeduct;
         for (const resMov of resMovs) {
           if (remaining <= 0) break;
           const locId = resMov.destinationLocationId || resMov.sourceLocationId;
-          if (!locId) throw new ShippingError(`We couldn't find the work area for ${item.sku}.`, 409, "INVALID_SHIPMENT_RESERVATION");
+          if (!locId) throw new ShippingError(`Couldn't find the work area for ${item.sku}.`, 409, "INVALID_SHIPMENT_RESERVATION");
           const toDeduct = Math.min(remaining, resMov.quantity);
           remaining -= toDeduct;
 
@@ -1785,7 +1785,7 @@ export async function assertShipmentLocationAccess(
   user: UserSessionContext,
   transaction?: DrizzleTransaction
 ): Promise<void> {
-  if (user.role !== ROLES.SHIPPING_OPERATOR) return;
+  if (!isLocationScopedOperationalUser(user)) return;
   const assigned = user.assignedLocationIds || [];
   if (assigned.length === 0) {
     return;
@@ -1835,7 +1835,10 @@ export async function listShipments(
   }
 
   if (filters.userContext) {
-    if (filters.userContext.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+    if (
+      hasPermission(filters.userContext, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
+      !hasPermission(filters.userContext, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)
+    ) {
       const assignedAccountIds = filters.userContext.assignedAccountIds || [];
       conditions.push(
         assignedAccountIds.length > 0
@@ -1843,7 +1846,7 @@ export async function listShipments(
           : sql`1 = 0`
       );
     }
-    if (filters.userContext.role === ROLES.SHIPPING_OPERATOR) {
+    if (isLocationScopedOperationalUser(filters.userContext)) {
       const assigned = filters.userContext.assignedLocationIds || [];
       if (assigned.length === 0) {
         conditions.push(sql`1 = 0`);

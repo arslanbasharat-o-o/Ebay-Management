@@ -39,7 +39,7 @@ const client = await pool.connect();
 try {
   await client.query("BEGIN");
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-    "bootstrap-super-admin",
+    "bootstrap-admin",
   ]);
 
   const existingUser = await client.query("SELECT id FROM users LIMIT 1");
@@ -57,7 +57,7 @@ try {
 
   await client.query(
     `INSERT INTO users (id, name, email, role, status)
-     VALUES ($1, $2, $3, 'SUPER_ADMIN', 'ACTIVE')`,
+     VALUES ($1, $2, $3, 'ADMIN', 'ACTIVE')`,
     [userId, name, email]
   );
   await client.query(

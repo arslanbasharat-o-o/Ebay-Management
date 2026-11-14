@@ -31,14 +31,14 @@ import {
 } from "drizzle-orm";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
   RMA_STATUS_CANCELLED,
   RMA_STATUS_COMPLETED,
   TERMINAL_RMA_STATUSES,
 } from "@/lib/rma/states";
 import * as csv from "fast-csv";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 
 export interface ReportColumn {
   key: string;
@@ -72,7 +72,7 @@ export class ReportValidationError extends Error {
 
 export class ReportNotFoundError extends Error {
   constructor(reportId: string) {
-    super("We couldn't find this report. Choose another report and try again.");
+    super("Couldn't find this report. Choose another report and try again.");
     this.name = "ReportNotFoundError";
   }
 }
@@ -140,7 +140,8 @@ function validateReportFilters(filters: ReportFilters): ReportFilters {
  * Helper to get effective eBay Account IDs allowed for this user
  */
 function getEffectiveAccountFilter(user: UserSessionContext, requestedAccountId?: string | null, requestedAccountIds?: string[] | null): string[] | null {
-  const isOperator = user.role === ROLES.EBAY_ACCOUNT_OPERATOR;
+  const isOperator = hasPermission(user, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
+    !hasPermission(user, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const assigned = user.assignedAccountIds || [];
 
   if (isOperator) {
@@ -1088,8 +1089,8 @@ const ACCOUNT_SCOPED_REPORT_IDS = new Set([
 
 export function canRunReport(reportId: string, user: UserSessionContext): boolean {
   if (!REPORT_DEFINITIONS[reportId]) return false;
-  if (hasPermission(user.role, PERMISSIONS.REPORT_VIEW_ALL)) return true;
-  return hasPermission(user.role, PERMISSIONS.REPORT_VIEW_SCOPED) && ACCOUNT_SCOPED_REPORT_IDS.has(reportId);
+  if (hasPermission(user, PERMISSIONS.REPORT_VIEW_ALL)) return true;
+  return hasPermission(user, PERMISSIONS.REPORT_VIEW_SCOPED) && ACCOUNT_SCOPED_REPORT_IDS.has(reportId);
 }
 
 /**
@@ -1122,8 +1123,8 @@ export async function runReport(
   }
 
   // RBAC Permission Check for Report Viewing
-  const hasViewAll = hasPermission(user.role, PERMISSIONS.REPORT_VIEW_ALL);
-  const hasViewScoped = hasPermission(user.role, PERMISSIONS.REPORT_VIEW_SCOPED);
+  const hasViewAll = hasPermission(user, PERMISSIONS.REPORT_VIEW_ALL);
+  const hasViewScoped = hasPermission(user, PERMISSIONS.REPORT_VIEW_SCOPED);
 
   if (!hasViewAll && !hasViewScoped) {
     throw new ForbiddenError(
@@ -1179,32 +1180,25 @@ export async function exportReportToCsv(
 }
 
 /**
- * Format report rows to XLSX Buffer using xlsx
+ * Format report rows to an XLSX buffer using ExcelJS.
  */
-export function exportReportToXlsx(
+export async function exportReportToXlsx(
   sheetName: string,
   columns: ReportColumn[],
   data: Record<string, any>[]
-): Buffer {
-  const formattedRows = data.map((row) => {
-    const formatted: Record<string, any> = {};
-    for (const col of columns) {
-      const val = formatReportValue(col.key, row[col.key]);
-      if (val instanceof Date) {
-        formatted[col.label] = val.toISOString();
-      } else if (val === null || val === undefined) {
-        formatted[col.label] = "";
-      } else {
-        formatted[col.label] = val;
-      }
-    }
-    return formatted;
-  });
-
-  const worksheet = XLSX.utils.json_to_sheet(formattedRows);
-  const workbook = XLSX.utils.book_new();
+): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
   const safeSheetName = sheetName.replace(/[\\/?*[\]]/g, "_").slice(0, 31);
-  XLSX.utils.book_append_sheet(workbook, worksheet, safeSheetName || "Report");
+  const worksheet = workbook.addWorksheet(safeSheetName || "Report");
+  worksheet.addRow(columns.map((column) => column.label));
 
-  return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  for (const row of data) {
+    worksheet.addRow(columns.map((column) => {
+      const value = formatReportValue(column.key, row[column.key]);
+      if (value instanceof Date) return value.toISOString();
+      return value ?? "";
+    }));
+  }
+
+  return Buffer.from(await workbook.xlsx.writeBuffer());
 }

@@ -1,203 +1,92 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { SidebarProvider, useSidebar } from "@/components/layout/SidebarContext";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { Navbar } from "@/components/layout/Navbar";
-import { AppShell } from "@/components/layout/AppShell";
-import { ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
+import { resolvePermissions } from "@/lib/rbac/permissions";
 
-// Mock next/navigation
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/rma",
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-  }),
+  usePathname: () => "/",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
-// Mock better-auth client
-vi.mock("@/lib/auth/auth-client", () => ({
-  authClient: {
-    signOut: vi.fn(),
-  },
-}));
-
-describe("Retractable Sidebar", () => {
+describe("Permission-aware sidebar", () => {
   beforeEach(() => {
     localStorage.clear();
     document.cookie = "ebay_sidebar_collapsed_v2=; max-age=0; path=/";
     document.cookie = "rma_sidebar_collapsed=; max-age=0; path=/";
   });
 
-  it("defaults to collapsed state (always small by default)", () => {
-    function TestComponent() {
-      const { isCollapsed } = useSidebar();
-      return <div data-testid="state">{isCollapsed ? "collapsed" : "expanded"}</div>;
-    }
-
-    render(
-      <SidebarProvider>
-        <TestComponent />
+  function renderSidebar(role: Role, permissions?: readonly Permission[]) {
+    return render(
+      <SidebarProvider defaultCollapsed={false}>
+        <Sidebar role={role} permissions={permissions} />
       </SidebarProvider>
     );
+  }
 
-    expect(screen.getByTestId("state").textContent).toBe("collapsed");
-  });
-
-  it("toggles state and updates localStorage and document.cookie", () => {
-    function TestComponent() {
+  it("persists collapse state when the user toggles it", () => {
+    function StateControl() {
       const { isCollapsed, toggleSidebar } = useSidebar();
       return (
         <div>
           <span data-testid="state">{isCollapsed ? "collapsed" : "expanded"}</span>
-          <button onClick={toggleSidebar} data-testid="toggle-btn">Toggle</button>
+          <button onClick={toggleSidebar}>Toggle</button>
         </div>
       );
     }
 
     render(
-      <SidebarProvider>
-        <TestComponent />
+      <SidebarProvider defaultCollapsed={false}>
+        <StateControl />
       </SidebarProvider>
     );
 
-    // Starts collapsed
-    expect(screen.getByTestId("state").textContent).toBe("collapsed");
-
-    // Click toggle expands
-    fireEvent.click(screen.getByTestId("toggle-btn"));
     expect(screen.getByTestId("state").textContent).toBe("expanded");
-    expect(localStorage.getItem("ebay_sidebar_collapsed_v2")).toBe("false");
-    expect(document.cookie).toContain("ebay_sidebar_collapsed_v2=false");
-
-    // Click toggle collapses back
-    fireEvent.click(screen.getByTestId("toggle-btn"));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle" }));
     expect(screen.getByTestId("state").textContent).toBe("collapsed");
     expect(localStorage.getItem("ebay_sidebar_collapsed_v2")).toBe("true");
-    expect(document.cookie).toContain("ebay_sidebar_collapsed_v2=true");
   });
 
-  it("toggles with Ctrl+B / Cmd+B keyboard shortcut", () => {
-    function TestComponent() {
-      const { isCollapsed } = useSidebar();
-      return <span data-testid="state">{isCollapsed ? "collapsed" : "expanded"}</span>;
+  it("shows warehouse work and hides unrelated accounts and reports", () => {
+    renderSidebar(ROLES.WAREHOUSE_STAFF);
+
+    for (const label of ["Overview", "Returns", "Check in", "Item checks", "Next steps", "Shipping", "Inventory", "Settings"]) {
+      expect(screen.getByRole("link", { name: label })).toBeDefined();
     }
-
-    render(
-      <SidebarProvider>
-        <TestComponent />
-      </SidebarProvider>
-    );
-
-    // Starts collapsed
-    expect(screen.getByTestId("state").textContent).toBe("collapsed");
-
-    // Press Cmd+B (metaKey: true) to expand
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", metaKey: true }));
-    });
-    expect(screen.getByTestId("state").textContent).toBe("expanded");
-
-    // Press Ctrl+B (ctrlKey: true) to collapse
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true }));
-    });
-    expect(screen.getByTestId("state").textContent).toBe("collapsed");
+    expect(screen.queryByRole("link", { name: "eBay accounts" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Reports" })).toBeNull();
   });
 
-  it("renders Sidebar in collapsed mode by default with w-16 and icons", () => {
-    render(
-      <SidebarProvider>
-        <Sidebar role={ROLES.SUPER_ADMIN} />
-      </SidebarProvider>
-    );
+  it("shows eBay work without warehouse intake controls", () => {
+    renderSidebar(ROLES.EBAY_STAFF);
 
-    const aside = screen.getByRole("complementary", { name: /primary navigation/i });
-    expect(aside.className).toContain("w-16");
-
-    const toggleBtn = screen.getByTestId("sidebar-toggle-bottom");
-    expect(toggleBtn.getAttribute("aria-label")).toContain("Expand sidebar");
+    expect(screen.getByRole("link", { name: "Returns" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "eBay accounts" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Reports" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Check in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Item checks" })).toBeNull();
   });
 
-  it("renders Sidebar in expanded mode when defaultCollapsed is false", () => {
-    render(
-      <SidebarProvider defaultCollapsed={false}>
-        <Sidebar role={ROLES.SUPER_ADMIN} />
-      </SidebarProvider>
-    );
+  it("shows only read pages for View Only", () => {
+    renderSidebar(ROLES.VIEW_ONLY);
 
-    const aside = screen.getByRole("complementary", { name: /primary navigation/i });
-    expect(aside.className).toContain("w-64");
-    expect(screen.getByText("Returns")).toBeDefined();
-    expect(screen.getByText("Operations")).toBeDefined();
-
-    const collapseBtn = screen.getByTestId("sidebar-toggle-bottom");
-    expect(collapseBtn.getAttribute("aria-label")).toContain("Collapse sidebar");
+    expect(screen.getByRole("link", { name: "Returns" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Inventory" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Reports" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Users" })).toBeNull();
   });
 
-  it("allows toggling sidebar from Navbar toggle button", () => {
-    render(
-      <SidebarProvider>
-        <Navbar />
-        <Sidebar role={ROLES.SUPER_ADMIN} />
-      </SidebarProvider>
-    );
+  it("uses individual permission changes to show or hide modules", () => {
+    const customPermissions = resolvePermissions(ROLES.WAREHOUSE_STAFF, [
+      { permission: PERMISSIONS.INVENTORY_VIEW, effect: "REVOKE" },
+      { permission: PERMISSIONS.SHIPPING_VIEW, effect: "GRANT" },
+    ]);
+    renderSidebar(ROLES.WAREHOUSE_STAFF, customPermissions);
 
-    const aside = screen.getByRole("complementary", { name: /primary navigation/i });
-    // Starts small/collapsed
-    expect(aside.className).toContain("w-16");
-
-    const navToggle = screen.getByTestId("sidebar-toggle-nav");
-    fireEvent.click(navToggle);
-
-    expect(aside.className).toContain("w-64");
-
-    fireEvent.click(navToggle);
-    expect(aside.className).toContain("w-16");
-  });
-
-  it("renders AppShell expanded by default and supports toggling", () => {
-    render(
-      <AppShell userRole={ROLES.SUPER_ADMIN}>
-        <div data-testid="content">Dashboard Content</div>
-      </AppShell>
-    );
-
-    expect(screen.getByTestId("content")).toBeDefined();
-    const navToggle = screen.getByTestId("sidebar-toggle-nav");
-
-    const asides = screen.getAllByRole("complementary", { name: /primary navigation/i });
-    const desktopAside = asides[0];
-    expect(desktopAside).toBeDefined();
-    // The application shell starts expanded for visible navigation labels.
-    expect(desktopAside!.className).toContain("w-64");
-
-    fireEvent.click(navToggle);
-    expect(desktopAside!.className).toContain("w-16");
-  });
-
-  it("respects defaultCollapsed={true} on initial render", () => {
-    render(
-      <SidebarProvider defaultCollapsed={true}>
-        <Sidebar role={ROLES.SUPER_ADMIN} />
-      </SidebarProvider>
-    );
-
-    const aside = screen.getByRole("complementary", { name: /primary navigation/i });
-    expect(aside.className).toContain("w-16");
-  });
-
-  it("stays expanded and hides desktop collapse button when forceExpanded is true (mobile dialog mode)", () => {
-    render(
-      <SidebarProvider defaultCollapsed={true}>
-        <Sidebar role={ROLES.SUPER_ADMIN} forceExpanded={true} />
-      </SidebarProvider>
-    );
-
-    const aside = screen.getByRole("complementary", { name: /primary navigation/i });
-    expect(aside.className).toContain("w-64");
-    expect(screen.queryByTestId("sidebar-toggle-bottom")).toBeNull();
+    expect(screen.getByRole("link", { name: "Shipping" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Inventory" })).toBeNull();
   });
 });

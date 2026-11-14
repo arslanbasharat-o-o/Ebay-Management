@@ -35,7 +35,7 @@ export default function TwoFactorEnrollPage() {
       }
 
       if (!res.data || res.data.method !== "totp") {
-        setError("We couldn't start setup. Please try again.");
+        setError("Couldn't start setup. Try again.");
         return;
       }
 
@@ -53,7 +53,7 @@ export default function TwoFactorEnrollPage() {
       });
       setQrCodeDataUrl(qrUrl);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "We couldn't start setup. Please try again.");
+      setError(err instanceof Error ? err.message : "Couldn't start setup. Try again.");
     } finally {
       setLoading(false);
     }
@@ -112,7 +112,7 @@ export default function TwoFactorEnrollPage() {
 
       setEnrollmentStep("BACKUP_CODES");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "We couldn't verify that code. Check it and try again.";
+      const msg = err instanceof Error ? err.message : "Couldn't verify that code. Check it and try again.";
       setError(msg);
     } finally {
       setLoading(false);
@@ -162,7 +162,7 @@ export default function TwoFactorEnrollPage() {
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-3 top-3 text-muted-foreground hover:text-foreground focus:outline-none transition-colors"
+                className="absolute right-3 top-3 rounded-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -176,7 +176,7 @@ export default function TwoFactorEnrollPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
             >
               {loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
               <span>{loading ? "Checking password…" : "Continue"}</span>
@@ -184,7 +184,7 @@ export default function TwoFactorEnrollPage() {
             <button
               type="button"
               onClick={() => router.push("/")}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               Skip for now
             </button>
@@ -224,7 +224,7 @@ export default function TwoFactorEnrollPage() {
               <button
                 type="button"
                 onClick={handleCopySecret}
-                className="flex items-center gap-1 text-xs text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex items-center gap-1 rounded-sm text-xs text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {copiedSecret ? (
                   <Check aria-hidden="true" className="h-4 w-4 text-success" />
@@ -263,7 +263,7 @@ export default function TwoFactorEnrollPage() {
               <button
                 type="submit"
                 disabled={loading || verificationCode.length !== 6}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
               >
                 {loading ? (
                   <>
@@ -277,7 +277,7 @@ export default function TwoFactorEnrollPage() {
               <button
                 type="button"
                 onClick={() => router.push("/")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 Skip for now
               </button>
@@ -307,7 +307,7 @@ export default function TwoFactorEnrollPage() {
             <button
               type="button"
               onClick={handleCopyBackupCodes}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {copiedBackupCodes ? (
                 <Check aria-hidden="true" className="h-4 w-4 text-success" />
@@ -319,7 +319,7 @@ export default function TwoFactorEnrollPage() {
             <button
               type="button"
               onClick={handleDownloadBackupCodes}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
+              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <Download aria-hidden="true" className="h-4 w-4" />
               <span>Download backup codes</span>
@@ -342,7 +342,7 @@ export default function TwoFactorEnrollPage() {
             type="button"
             onClick={handleFinishEnrollment}
             disabled={!codesSavedConfirmed}
-            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
+            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
           >
             Continue to dashboard
           </button>

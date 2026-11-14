@@ -41,7 +41,7 @@ vi.mock("@/lib/inventory/ledger", async () => {
 describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Tests", () => {
   const receivingOperator: UserSessionContext = {
     userId: "user-rcv-1",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "rcv@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-dock-1"],
@@ -49,7 +49,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
 
   const inspector: UserSessionContext = {
     userId: "user-insp-1",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-insp-1"],
@@ -57,7 +57,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
 
   const shippingOp: UserSessionContext = {
     userId: "user-ship-1",
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "ship@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-ship-1"],

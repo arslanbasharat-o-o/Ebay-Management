@@ -3,6 +3,8 @@
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { PageBackLink } from "@/components/ui/page-back-link";
+import { PageErrorState } from "@/components/ui/page-error-state";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { isReceivingClosureEvent } from "@/lib/receiving/states";
 import { PackageConditionPicker } from "@/components/receiving/PackageConditionPicker";
@@ -19,9 +21,8 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { type PackageCondition } from "@/lib/receiving/session";
-import { AlertCircle, Check, ShieldAlert, ArrowLeft } from "lucide-react";
-import { useUserRole } from "@/components/layout/RoleContext";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { AlertCircle, Check, ShieldAlert } from "lucide-react";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { PageSkeleton } from "@/components/ui/skeleton";
 
@@ -42,7 +43,7 @@ export default function ReceivingWorkstationPage() {
   const id = params?.id as string;
   const router = useRouter();
   const role = useUserRole();
-  const canConfirmReceiving = role ? hasPermission(role, PERMISSIONS.RECEIVING_CONFIRM) : false;
+  const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
 
   const [rma, setRma] = React.useState<any>(null);
   const [legacyRecovery, setLegacyRecovery] = React.useState<any>(null);
@@ -335,20 +336,17 @@ export default function ReceivingWorkstationPage() {
   if (!rma) {
     return (
       <AppShell>
-        <div className="mx-auto max-w-lg rounded-lg border p-6 text-center">
-          <h1 className="type-state-title">Return not found</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {loadError || "Couldn't load this return. Refresh the page and try again."}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Button variant="outline" onClick={() => setLoadRetry((attempt) => attempt + 1)}>
-              Try again
-            </Button>
-            <Button variant="ghost" onClick={() => router.push("/receiving")}>
-              Back to check-in list
-            </Button>
-          </div>
-        </div>
+        <PageErrorState
+          className="my-6"
+          title="Return unavailable"
+          description={loadError || "Couldn't load this return. Try again or return to check-in."}
+          actions={
+            <>
+              <Button onClick={() => setLoadRetry((attempt) => attempt + 1)}>Try again</Button>
+              <PageBackLink href="/receiving" label="Back to check-in list" className="mt-0 w-full justify-center sm:w-auto" />
+            </>
+          }
+        />
       </AppShell>
     );
   }
@@ -381,7 +379,7 @@ export default function ReceivingWorkstationPage() {
           {reopenable && canConfirmReceiving ? (
             <>
               <p className="text-sm text-muted-foreground">
-                No item check or next step has been recorded. A staff member with access can reopen this check-in, confirm the item counts, and save it again.
+                No item check or next step is recorded. An authorized staff member can reopen this check-in, confirm the item counts, and save it.
               </p>
               <Input
                 aria-label="Why reopen this check-in?"
@@ -418,10 +416,8 @@ export default function ReceivingWorkstationPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
-        <div className="flex min-w-0 items-start gap-3 sm:items-center">
-          <Button className="mt-0.5 shrink-0 sm:mt-0" variant="outline" size="icon" aria-label="Back to returns" onClick={() => router.back()}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+        <div className="flex min-w-0 flex-col items-start gap-3">
+          <PageBackLink href="/receiving" label="Back to check-in list" />
           <div className="min-w-0">
             <h1 className="type-page-title">
               {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} — <span className="break-all font-mono">{rma.rmaNumber}</span>
@@ -467,7 +463,7 @@ export default function ReceivingWorkstationPage() {
                     </option>
                   ))}
                 </select>
-                {locationsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load work areas. Refresh the page to try again.</p>}
+                {locationsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load work areas. Reload the page to try again.</p>}
                 {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No work areas are available.</p>}
               </div>
 
@@ -511,7 +507,16 @@ export default function ReceivingWorkstationPage() {
           <CardHeader>
             <CardTitle>Check the items</CardTitle>
           </CardHeader>
-          <Table caption="Items checked in for this return">
+          <Table caption="Items checked in for this return" className="table-fixed min-w-[64rem]">
+            <colgroup>
+              <col className="w-[5%]" />
+              <col className="w-[14%]" />
+              <col className="w-[16%]" />
+              <col className="w-[27%]" />
+              <col className="w-[12%]" />
+              <col className="w-[12%]" />
+              <col className="w-[14%]" />
+            </colgroup>
             <TableHeader>
               <TableRow>
                 <TableHead className="text-right">#</TableHead>
@@ -519,7 +524,7 @@ export default function ReceivingWorkstationPage() {
                 <TableHead>eBay item number</TableHead>
                 <TableHead>Item name</TableHead>
                 <TableHead className="text-right">Still expected</TableHead>
-                <TableHead className="text-right">Checked in</TableHead>
+                <TableHead className="text-center">Checked in</TableHead>
                 <TableHead>Difference</TableHead>
               </TableRow>
             </TableHeader>
@@ -537,7 +542,7 @@ export default function ReceivingWorkstationPage() {
                       <TableCell className="font-mono text-sm">{line.itemId || "—"}</TableCell>
                       <TableCell className="text-sm">{line.title}</TableCell>
                       <TableCell className="text-right font-medium tabular-nums">{expectedRemaining}</TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-center tabular-nums">
                         <Input
                           type="number"
                           min="0"
@@ -566,7 +571,7 @@ export default function ReceivingWorkstationPage() {
                                 [line.id]: event.target.value,
                               }))
                             }
-                            className="mt-2 h-9 text-sm"
+                            className="mt-2 h-9 max-w-64 text-sm"
                           />
                         )}
                       </TableCell>
@@ -638,7 +643,7 @@ export default function ReceivingWorkstationPage() {
               <p className="text-sm text-muted-foreground">
                 {remainingQuantity > 0
                   ? `${remainingQuantity} expected ${remainingQuantity === 1 ? "item is" : "items are"} missing. Finishing check-in will record this and send the return for an item check.`
-                  : "All expected items have arrived. Finish check-in when all packages have been counted."}
+                  : "Count all packages before finishing check-in."}
               </p>
               <Input
                 aria-label="Why is this check-in ending?"

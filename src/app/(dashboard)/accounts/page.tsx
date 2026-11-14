@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Store, Search } from "lucide-react";
-import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccount {
@@ -38,7 +37,7 @@ interface EbayAccount {
 
 export default function AccountsPage() {
   const role = useUserRole();
-  const canManageAccounts = role ? hasPermission(role, PERMISSIONS.EBAY_ACCOUNT_MANAGE) : false;
+  const canManageAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_MANAGE);
   const [accounts, setAccounts] = React.useState<EbayAccount[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
@@ -61,14 +60,14 @@ export default function AccountsPage() {
       setLoadState({ status: "loading" });
       const res = await fetch("/api/accounts");
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't load eBay accounts. Please try again.");
+      if (!res.ok) throw new Error(data?.error || "Couldn't load eBay accounts. Try again.");
       setAccounts(Array.isArray(data?.accounts) ? data.accounts : []);
       setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load accounts:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load eBay accounts. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load eBay accounts. Try again.",
       });
     }
   }, []);
@@ -88,13 +87,13 @@ export default function AccountsPage() {
         body: JSON.stringify(form),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't add the eBay account. Please try again.");
+      if (!res.ok) throw new Error(data?.error || "Couldn't add the eBay account. Try again.");
       setOpenModal(false);
       setForm({ accountName: "", accountCode: "", sellerUsername: "", notes: "" });
       fetchAccounts();
     } catch (e) {
       console.error("Failed to create account:", e);
-      setCreateError(e instanceof Error ? e.message : "We couldn't add the eBay account. Please try again.");
+      setCreateError(e instanceof Error ? e.message : "Couldn't add the eBay account. Try again.");
     } finally {
       setSubmitting(false);
     }

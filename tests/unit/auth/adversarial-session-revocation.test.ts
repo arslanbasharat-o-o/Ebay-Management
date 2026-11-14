@@ -131,7 +131,7 @@ describe("Adversarial Stress Test: Instant Session Revocation & Monotonic Versio
     dbUsers.set(userId, {
       id: userId,
       email: "victim@txparts.internal",
-      role: "OPERATIONS_MANAGER",
+      role: "MANAGER",
       status: "ACTIVE",
       sessionVersion: 1,
       twoFactorEnabled: true,
@@ -143,7 +143,7 @@ describe("Adversarial Stress Test: Instant Session Revocation & Monotonic Versio
     redisStore.set(`session:${token}`, {
       userId,
       sessionId: "sess-1",
-      role: "OPERATIONS_MANAGER",
+      role: "MANAGER",
       email: "victim@txparts.internal",
       status: "ACTIVE",
       createdAt: (now - 60).toString(),
@@ -195,7 +195,7 @@ describe("Adversarial Stress Test: Instant Session Revocation & Monotonic Versio
     dbUsers.set(userId, {
       id: userId,
       email: "victim@txparts.internal",
-      role: "OPERATIONS_MANAGER",
+      role: "MANAGER",
       status: "ACTIVE",
       sessionVersion: 2,
       twoFactorEnabled: true,

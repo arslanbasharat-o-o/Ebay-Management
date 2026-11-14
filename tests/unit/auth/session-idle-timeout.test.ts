@@ -51,7 +51,7 @@ describe("F06: 30-Minute Idle Session Sliding Window Guard", () => {
     vi.mocked(redis.hgetall).mockResolvedValueOnce({
       userId: "user-test-1",
       sessionId: "session-1",
-      role: "OPERATIONS_MANAGER",
+      role: "MANAGER",
       email: "ops@txparts.internal",
       status: "ACTIVE",
       createdAt: (now - 3600).toString(),
@@ -79,7 +79,7 @@ describe("F06: 30-Minute Idle Session Sliding Window Guard", () => {
     vi.mocked(redis.hgetall).mockResolvedValueOnce({
       userId: "user-test-1",
       sessionId: "session-1",
-      role: "OPERATIONS_MANAGER",
+      role: "MANAGER",
       email: "ops@txparts.internal",
       status: "ACTIVE",
       createdAt: (now - 3600).toString(),

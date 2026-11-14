@@ -499,6 +499,13 @@ select {
   background: hsl(var(--card));
 }
 
+.table-state-content {
+  position: sticky;
+  left: 0;
+  width: calc(100cqw - 2rem);
+  max-width: 100%;
+}
+
 @media (max-width: 767px) {
   .operations-shell main {
     padding-bottom: max(1rem, env(safe-area-inset-bottom));

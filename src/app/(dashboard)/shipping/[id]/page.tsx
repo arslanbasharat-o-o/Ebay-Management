@@ -4,9 +4,12 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
+import { PageBackLink } from "@/components/ui/page-back-link";
+import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -17,7 +20,6 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
-  ArrowLeft,
   Barcode,
   Package,
   Truck,
@@ -32,8 +34,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
-import { useUserRole } from "@/components/layout/RoleContext";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -45,10 +46,10 @@ export default function ShippingWorkstationDetailPage() {
   const id = params?.id as string;
   const router = useRouter();
   const role = useUserRole();
-  const canPick = role ? hasPermission(role, PERMISSIONS.SHIPPING_PICK) : false;
-  const canPack = role ? hasPermission(role, PERMISSIONS.SHIPPING_PACK) : false;
-  const canDispatch = role ? hasPermission(role, PERMISSIONS.SHIPPING_DISPATCH) : false;
-  const canCancel = role ? hasPermission(role, PERMISSIONS.SHIPPING_CANCEL) : false;
+  const canPick = useUserPermission(PERMISSIONS.SHIPPING_PICK);
+  const canPack = useUserPermission(PERMISSIONS.SHIPPING_PACK);
+  const canDispatch = useUserPermission(PERMISSIONS.SHIPPING_DISPATCH);
+  const canCancel = useUserPermission(PERMISSIONS.SHIPPING_CANCEL);
 
   const [shipment, setShipment] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -90,7 +91,7 @@ export default function ShippingWorkstationDetailPage() {
       const res = await fetch(`/api/shipping/${id}`);
       if (!res.ok) {
         const json = await res.json();
-        throw new Error(json.error || "We couldn't load this shipment. Refresh the page and try again.");
+        throw new Error(json.error || "Couldn't load this shipment. Reload the page and try again.");
       }
       const json = await res.json();
       if (currentRequestId !== requestId.current) return;
@@ -103,7 +104,7 @@ export default function ShippingWorkstationDetailPage() {
       if (currentRequestId !== requestId.current) return;
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load this shipment. Refresh the page and try again.",
+        message: e instanceof Error ? e.message : "Couldn't load this shipment. Reload the page and try again.",
       });
     }
   }, [id]);
@@ -129,14 +130,14 @@ export default function ShippingWorkstationDetailPage() {
         }),
       });
       const presignData = await presignRes.json();
-      if (!presignRes.ok) throw new Error(presignData.error || "We couldn't prepare the label upload. Please try again.");
+      if (!presignRes.ok) throw new Error(presignData.error || "Couldn't prepare the label upload. Try again.");
 
       const uploaded = await fetch(presignData.data.uploadUrl, {
         method: "PUT",
         headers: { "Content-Type": mimeType },
         body: file,
       });
-      if (!uploaded.ok) throw new Error("We couldn't upload the shipping label. Please try again.");
+      if (!uploaded.ok) throw new Error("Couldn't upload the shipping label. Try again.");
 
       const registerRes = await fetch(`/api/shipping/${id}/label`, {
         method: "POST",
@@ -149,12 +150,12 @@ export default function ShippingWorkstationDetailPage() {
         }),
       });
       const registerData = await registerRes.json();
-      if (!registerRes.ok) throw new Error(registerData.error || "We couldn't attach the shipping label. Please try again.");
+      if (!registerRes.ok) throw new Error(registerData.error || "Couldn't attach the shipping label. Try again.");
 
       setShippingLabelAttachmentId(registerData.data.attachmentId);
       await fetchShipment();
     } catch (uploadError: any) {
-      setLabelUploadError(uploadError.message || "We couldn't upload the shipping label. Please try again.");
+      setLabelUploadError(uploadError.message || "Couldn't upload the shipping label. Try again.");
     } finally {
       setLabelUploading(false);
       e.target.value = "";
@@ -198,7 +199,7 @@ export default function ShippingWorkstationDetailPage() {
 
         const data = await res.json();
         if (!res.ok) {
-          throw new Error(data.error || "We couldn't add this item. Check the code and try again.");
+          throw new Error(data.error || "Couldn't add this item. Check the code and try again.");
         }
 
         setPickMessage({
@@ -208,7 +209,7 @@ export default function ShippingWorkstationDetailPage() {
         setScannedBarcode("");
         fetchShipment();
       } catch (err: any) {
-        setPickMessage({ text: err.message || "We couldn't add this item. Check the code and try again.", type: "error" });
+        setPickMessage({ text: err.message || "Couldn't add this item. Check the code and try again.", type: "error" });
       } finally {
         setPickLoading(false);
         scanInputRef.current?.focus();
@@ -233,7 +234,7 @@ export default function ShippingWorkstationDetailPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't add this item. Check the code and try again.");
+        throw new Error(data.error || "Couldn't add this item. Check the code and try again.");
       }
 
       setPickMessage({
@@ -243,7 +244,7 @@ export default function ShippingWorkstationDetailPage() {
       setScannedBarcode("");
       fetchShipment();
     } catch (err: any) {
-      setPickMessage({ text: err.message || "We couldn't add this item. Check the code and try again.", type: "error" });
+      setPickMessage({ text: err.message || "Couldn't add this item. Check the code and try again.", type: "error" });
     } finally {
       setPickLoading(false);
       scanInputRef.current?.focus();
@@ -269,7 +270,7 @@ export default function ShippingWorkstationDetailPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't confirm packing. Please try again.");
+        throw new Error(data.error || "Couldn't confirm packing. Try again.");
       }
 
       fetchShipment();
@@ -297,7 +298,7 @@ export default function ShippingWorkstationDetailPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't mark this shipment as shipped. Please try again.");
+        throw new Error(data.error || "Couldn't mark this shipment as shipped. Try again.");
       }
 
       fetchShipment();
@@ -323,7 +324,7 @@ export default function ShippingWorkstationDetailPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "We couldn't cancel the shipment. Please try again.");
+        throw new Error(data.error || "Couldn't cancel the shipment. Try again.");
       }
 
       setShowCancelModal(false);
@@ -347,23 +348,17 @@ export default function ShippingWorkstationDetailPage() {
   if (error || !shipment) {
     return (
       <AppShell>
-        <div className="max-w-xl mx-auto mt-12">
-          <Card className="border-destructive/30">
-            <CardContent className="p-6 text-center space-y-4">
-              <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
-              <div className="text-lg font-medium">{error || "Couldn't find this shipment."}</div>
-              <Button variant="outline" onClick={fetchShipment}>
-                Try again
-              </Button>
-              <Button asChild variant="outline">
-                <Link href="/shipping">
-                  <ArrowLeft className="h-4 w-4 mr-2" />
-                  Back to shipping
-                </Link>
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
+        <PageErrorState
+          className="my-6"
+          title="Shipment unavailable"
+          description={error || "Couldn't load this shipment. Try again or return to shipping."}
+          actions={
+            <>
+              <Button onClick={fetchShipment}>Try again</Button>
+              <PageBackLink href="/shipping" label="Back to shipping" className="mt-0 w-full justify-center sm:w-auto" />
+            </>
+          }
+        />
       </AppShell>
     );
   }
@@ -399,14 +394,9 @@ export default function ShippingWorkstationDetailPage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
         {/* Navigation & Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/shipping">
-                <ArrowLeft className="h-4 w-4 mr-1" />
-                Back to shipments
-              </Link>
-            </Button>
+        <div className="flex flex-col gap-3">
+          <PageBackLink href="/shipping" label="Back to shipments" />
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <h1 className="type-page-title break-all font-mono">{shipment.shipmentNumber}</h1>
@@ -433,19 +423,18 @@ export default function ShippingWorkstationDetailPage() {
                 Created {new Date(shipment.createdAt).toLocaleString()}
               </p>
             </div>
+            {canCancel && shipmentCanBeCancelled && shipment.status !== "CANCELLED" && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive hover:bg-destructive/5"
+                onClick={() => setShowCancelModal(true)}
+              >
+                <Ban className="h-4 w-4 mr-1" />
+                Cancel shipment
+              </Button>
+            )}
           </div>
-
-          {canCancel && shipmentCanBeCancelled && shipment.status !== "CANCELLED" && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-destructive hover:bg-destructive/5"
-              onClick={() => setShowCancelModal(true)}
-            >
-              <Ban className="h-4 w-4 mr-1" />
-              Cancel shipment
-            </Button>
-          )}
         </div>
 
         <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-4 sm:gap-x-0">
@@ -844,7 +833,7 @@ export default function ShippingWorkstationDetailPage() {
                       <span className="font-medium font-mono">Tracking:</span> {shipment.trackingNumber}
                     </div>
                     <div>
-                      Items set aside for this shipment are now marked as shipped.
+                      Items in this shipment are marked as shipped.
                     </div>
                   </div>
                 </div>
@@ -930,20 +919,25 @@ export default function ShippingWorkstationDetailPage() {
         )}
 
         {/* Modal: Cancel Shipment */}
-        {canCancel && showCancelModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/50 p-4">
-            <Card className="w-full max-w-md border-destructive/30 shadow-[0_8px_24px_rgba(0,0,0,0.08)] dark:shadow-none">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-destructive">
+        {canCancel && (
+          <Dialog
+            open={showCancelModal}
+            onOpenChange={(open) => {
+              if (!cancelLoading) setShowCancelModal(open);
+            }}
+          >
+            <DialogContent className="sm:max-w-md border-destructive/30">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-destructive">
                   <Ban className="h-5 w-5" />
                   Cancel shipment
-                </CardTitle>
-              </CardHeader>
+                </DialogTitle>
+                <DialogDescription>
+                  Cancelling this shipment makes its set-aside items available again.
+                </DialogDescription>
+              </DialogHeader>
               <form onSubmit={handleCancelSubmit}>
-                <CardContent className="space-y-4">
-                  <p className="text-sm text-muted-foreground">
-                    Cancelling this shipment makes its set-aside items available again.
-                  </p>
+                <div className="space-y-4">
                   <div>
                     <label htmlFor="cancellation-reason" className="mb-1 block text-sm font-medium">Cancellation reason *</label>
                     <Input
@@ -953,8 +947,8 @@ export default function ShippingWorkstationDetailPage() {
                       required
                     />
                   </div>
-                </CardContent>
-                <div className="p-4 border-t flex justify-end gap-2 bg-muted/10">
+                </div>
+                <DialogFooter className="mt-4 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
                   <Button
                     type="button"
                     variant="outline"
@@ -972,10 +966,10 @@ export default function ShippingWorkstationDetailPage() {
                   >
                     Cancel shipment
                   </Button>
-                </div>
+                </DialogFooter>
               </form>
-            </Card>
-          </div>
+            </DialogContent>
+          </Dialog>
         )}
       </div>
     </AppShell>

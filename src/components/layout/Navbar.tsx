@@ -20,6 +20,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlobalSearchModal } from "@/components/search/GlobalSearchModal";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS, type Permission, type Role } from "@/lib/rbac/roles";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +34,7 @@ import {
 interface NavbarProps {
   userRole?: string;
   userEmail?: string;
+  userPermissions?: readonly Permission[];
   assignedAccountsCount?: number;
   onLogout?: () => void | Promise<void>;
 }
@@ -39,10 +42,44 @@ interface NavbarProps {
 export function Navbar({
   userRole,
   userEmail,
+  userPermissions,
   assignedAccountsCount,
   onLogout,
 }: NavbarProps) {
+  const authorization = userRole ? { role: userRole as Role, permissions: userPermissions } : undefined;
+  const canViewReturns = !!authorization && hasPermission(authorization, PERMISSIONS.RMA_VIEW);
+  const canViewReceiving = !!authorization && hasPermission(authorization, PERMISSIONS.RECEIVING_VIEW);
+  const canViewAccounts = !!authorization && hasPermission(authorization, PERMISSIONS.EBAY_ACCOUNT_VIEW);
+  const canViewAssignedAccounts = !!authorization &&
+    hasPermission(authorization, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
+    !hasPermission(authorization, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [unreadNotificationCount, setUnreadNotificationCount] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    const refreshUnreadCount = async () => {
+      try {
+        const response = await fetch("/api/notifications?unread=true&limit=1");
+        if (!response.ok) return;
+        const data = await response.json();
+        if (active && Number.isFinite(data?.unreadCount)) {
+          setUnreadNotificationCount(Math.max(0, data.unreadCount));
+        }
+      } catch {
+        // Keep the unread state unknown when notifications are unavailable.
+      }
+    };
+
+    void refreshUnreadCount();
+    window.addEventListener("focus", refreshUnreadCount);
+    window.addEventListener("notifications:updated", refreshUnreadCount);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshUnreadCount);
+      window.removeEventListener("notifications:updated", refreshUnreadCount);
+    };
+  }, []);
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -126,11 +163,22 @@ export function Navbar({
 
           <Link
             href="/notifications"
-            aria-label="Notifications"
+            aria-label={
+              unreadNotificationCount && unreadNotificationCount > 0
+                ? `Notifications, ${unreadNotificationCount} unread`
+                : "Notifications"
+            }
             className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Bell aria-hidden="true" className="h-4 w-4" />
-            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-primary ring-2 ring-background" />
+            {unreadNotificationCount !== null && unreadNotificationCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground ring-2 ring-background"
+              >
+                {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+              </span>
+            )}
           </Link>
 
           <GlobalSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
@@ -165,7 +213,7 @@ export function Navbar({
                     {userEmail && (
                       <p className="truncate text-xs text-muted-foreground">{userEmail}</p>
                     )}
-                    {userRole === "EBAY_ACCOUNT_OPERATOR" && assignedAccountsCount !== undefined && (
+                    {canViewAssignedAccounts && assignedAccountsCount !== undefined && (
                       <div className="pt-1">
                         <Badge variant="secondary" className="text-xs">
                           {assignedAccountsCount}{" "}
@@ -182,24 +230,30 @@ export function Navbar({
                     <span>Overview</span>
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/rma" className="cursor-pointer">
-                    <RotateCcw className="h-4 w-4 text-muted-foreground" />
-                    <span>Returns</span>
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/receiving" className="cursor-pointer">
-                    <Truck className="h-4 w-4 text-muted-foreground" />
-                    <span>Check in</span>
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link href="/accounts" className="cursor-pointer">
-                    <Users2 className="h-4 w-4 text-muted-foreground" />
-                    <span>eBay Accounts</span>
-                  </Link>
-                </DropdownMenuItem>
+                {canViewReturns && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/rma" className="cursor-pointer">
+                      <RotateCcw className="h-4 w-4 text-muted-foreground" />
+                      <span>Returns</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {canViewReceiving && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/receiving" className="cursor-pointer">
+                      <Truck className="h-4 w-4 text-muted-foreground" />
+                      <span>Check in</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                {canViewAccounts && (
+                  <DropdownMenuItem asChild>
+                    <Link href="/accounts" className="cursor-pointer">
+                      <Users2 className="h-4 w-4 text-muted-foreground" />
+                      <span>eBay Accounts</span>
+                    </Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem asChild>
                   <Link href="/2fa/enroll" className="cursor-pointer">
                     <Shield className="h-4 w-4 text-muted-foreground" />

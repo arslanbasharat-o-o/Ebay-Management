@@ -32,10 +32,11 @@ import {
 import { type RmaStatus } from "@/lib/rma/intake";
 import {
   assertPermission,
+  hasPermission,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
@@ -221,7 +222,7 @@ export class UnreceivedLineItemInspectionError extends InspectionEngineError {
 
 export class InspectionSessionNotFoundError extends InspectionEngineError {
   constructor(identifier: string) {
-    super("We couldn't find this item check. Refresh the page and try again.", 404, "INSPECTION_NOT_FOUND");
+    super("Couldn't find this item check. Reload the page and try again.", 404, "INSPECTION_NOT_FOUND");
     this.name = "InspectionSessionNotFoundError";
   }
 }
@@ -231,15 +232,12 @@ function assertRmaAccountAccess(
   ebayAccountId: string,
   actionDescription = "open item checks"
 ): void {
-  if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.OPERATIONS_MANAGER) {
+  if (hasPermission(actor, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(actor, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
+    assertAccountAccess(actor, ebayAccountId, actionDescription);
     return;
   }
-  if (actor.assignedAccountIds && actor.assignedAccountIds.length > 0) {
-    if (!actor.assignedAccountIds.includes(ebayAccountId)) {
-      throw new ForbiddenError(
-        `You don't have access to this eBay account, so you can't ${actionDescription}.`
-      );
-    }
+  if (actor.assignedAccountIds?.length && !actor.assignedAccountIds.includes(ebayAccountId)) {
+    throw new ForbiddenError(`You don't have access to this eBay account, so you can't ${actionDescription}.`);
   }
 }
 
@@ -248,7 +246,11 @@ function assertInspectorHasAssignedLocation(actor: UserSessionContext): void {
   // unassigned inspector from receiving organization-wide access; assigned
   // inspectors still cannot be narrowed to a specific bay until that relation
   // is modeled, so do not infer it from the receiving dock location.
-  if (actor.role === ROLES.INSPECTOR && (actor.assignedLocationIds?.length ?? 0) === 0) {
+  if (
+    hasPermission(actor, PERMISSIONS.INSPECTION_EXECUTE) &&
+    !hasPermission(actor, PERMISSIONS.LOCATION_MANAGE) &&
+    (actor.assignedLocationIds?.length ?? 0) === 0
+  ) {
     throw new ForbiddenError(
       "Ask an admin to assign you to a work area before you start checking items."
     );
@@ -448,7 +450,7 @@ export async function getRmaInspectionDetails(
     .where(eq(rmaRecords.id, rmaId));
 
   if (!rma) {
-    throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+    throw new InspectionEngineError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
   }
 
   assertRmaAccountAccess(actor, rma.ebayAccountId, "view item check details");
@@ -460,7 +462,7 @@ export async function getRmaInspectionDetails(
     .where(eq(ebayAccounts.id, rma.ebayAccountId));
 
   if (!account) {
-    throw new InspectionEngineError("We couldn't find the eBay account for this return.", 404, "ACCOUNT_NOT_FOUND");
+    throw new InspectionEngineError("Couldn't find the eBay account for this return.", 404, "ACCOUNT_NOT_FOUND");
   }
 
   const lineItems = await db
@@ -559,7 +561,7 @@ export async function startInspectionSession(
       .for("update");
 
     if (!rma) {
-      throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+      throw new InspectionEngineError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     assertRmaAccountAccess(actor, rma.ebayAccountId, "start item checks");
@@ -617,7 +619,7 @@ export async function submitInspectionChecklist(
       .for("update");
 
     if (!rma) {
-      throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+      throw new InspectionEngineError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     assertRmaAccountAccess(actor, rma.ebayAccountId, "save item check results");
@@ -640,7 +642,7 @@ export async function submitInspectionChecklist(
 
     if (!lineItem) {
       throw new InspectionEngineError(
-        "We couldn't find this item on the return. Refresh the page and try again.",
+        "Couldn't find this item on the return. Reload the page and try again.",
         404,
         "LINE_ITEM_NOT_FOUND"
       );
@@ -674,7 +676,7 @@ export async function submitInspectionChecklist(
       .returning();
 
     if (!session) {
-      throw new InspectionEngineError("We couldn't save this item check. Please try again.", 500, "SESSION_CREATION_FAILED");
+      throw new InspectionEngineError("Couldn't save this item check. Try again.", 500, "SESSION_CREATION_FAILED");
     }
 
     // 7. Attach Defect Photos
@@ -868,7 +870,7 @@ export async function getInspectionSessionById(
     .where(eq(rmaLineItems.id, session.rmaLineItemId));
 
   if (!lineItem) {
-    throw new InspectionEngineError("We couldn't find this item on the return. Refresh the page and try again.", 404, "LINE_ITEM_NOT_FOUND");
+    throw new InspectionEngineError("Couldn't find this item on the return. Reload the page and try again.", 404, "LINE_ITEM_NOT_FOUND");
   }
 
   const [rma] = await db
@@ -877,7 +879,7 @@ export async function getInspectionSessionById(
     .where(eq(rmaRecords.id, lineItem.rmaId));
 
   if (!rma) {
-    throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+    throw new InspectionEngineError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
   }
 
   assertRmaAccountAccess(actor, rma.ebayAccountId, "view item check details");

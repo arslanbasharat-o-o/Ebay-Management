@@ -30,7 +30,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
           id: testUserId,
           name: "M3 Integration Tester",
           email: `m3-tester-${Date.now()}@txparts.internal`,
-          role: ROLES.OPERATIONS_MANAGER,
+          role: ROLES.MANAGER,
           status: "ACTIVE",
         })
         .returning();
@@ -53,7 +53,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
 
       testUserContext = {
         userId: user.id,
-        role: ROLES.OPERATIONS_MANAGER,
+        role: ROLES.MANAGER,
         email: user.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [],

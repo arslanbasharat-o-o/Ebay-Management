@@ -1,110 +1,165 @@
-/**
- * The 8 Canonical Operational Roles in the eBay Management system
- */
+/** The only roles assignable to application users. */
 export const ROLES = {
-  SUPER_ADMIN: "SUPER_ADMIN",
-  OPERATIONS_MANAGER: "OPERATIONS_MANAGER",
-  EBAY_ACCOUNT_OPERATOR: "EBAY_ACCOUNT_OPERATOR",
-  RECEIVING_OPERATOR: "RECEIVING_OPERATOR",
-  INSPECTOR: "INSPECTOR",
-  INVENTORY_CONTROLLER: "INVENTORY_CONTROLLER",
-  SHIPPING_OPERATOR: "SHIPPING_OPERATOR",
-  VIEWER_AUDITOR: "VIEWER_AUDITOR",
+  ADMIN: "ADMIN",
+  MANAGER: "MANAGER",
+  WAREHOUSE_STAFF: "WAREHOUSE_STAFF",
+  EBAY_STAFF: "EBAY_STAFF",
+  VIEW_ONLY: "VIEW_ONLY",
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
-
-export const DISPOSITION_PROPOSER_ROLES: Role[] = [
-  ROLES.SUPER_ADMIN,
-  ROLES.OPERATIONS_MANAGER,
-  ROLES.EBAY_ACCOUNT_OPERATOR,
-  ROLES.INSPECTOR,
-];
-
 export const ALL_ROLES: Role[] = Object.values(ROLES);
 
 export const ROLE_LABELS: Record<Role, string> = {
-  SUPER_ADMIN: "Administrator",
-  OPERATIONS_MANAGER: "Manager",
-  EBAY_ACCOUNT_OPERATOR: "eBay staff",
-  RECEIVING_OPERATOR: "Check-in staff",
-  INSPECTOR: "Item checker",
-  INVENTORY_CONTROLLER: "Stock manager",
-  SHIPPING_OPERATOR: "Shipping staff",
-  VIEWER_AUDITOR: "View only",
+  ADMIN: "Admin",
+  MANAGER: "Manager",
+  WAREHOUSE_STAFF: "Warehouse Staff",
+  EBAY_STAFF: "eBay Staff",
+  VIEW_ONLY: "View Only",
 };
-
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  SUPER_ADMIN: "Manage users and settings, and access all parts of the system.",
-  OPERATIONS_MANAGER: "Manage returns, stock, shipping, suppliers, and work areas; approve next steps and view reports.",
-  EBAY_ACCOUNT_OPERATOR: "Manage returns and shipments for assigned eBay accounts.",
-  RECEIVING_OPERATOR: "Check in returns and record item counts and package condition.",
-  INSPECTOR: "Check item condition and suggest what should happen next.",
-  INVENTORY_CONTROLLER: "Manage stock, work areas, and stock counts.",
-  SHIPPING_OPERATOR: "Gather, pack, and ship items.",
-  VIEWER_AUDITOR: "View returns, stock, activity, and reports.",
+  ADMIN: "Full access to every module, user, permission, and setting.",
+  MANAGER: "Manage daily operations, inventory, staff workflows, and reports.",
+  WAREHOUSE_STAFF: "Check in, inspect, pick, pack, and ship items.",
+  EBAY_STAFF: "Manage eBay returns, orders, and related sales information.",
+  VIEW_ONLY: "View permitted information without changing records.",
 };
 
-/**
- * 34 Atomic Permission Tokens across all operational domains
- */
+/** Fine-grained capabilities checked by both UI and server routes. */
 export const PERMISSIONS = {
-  // --- RMA Management ---
   RMA_CREATE: "RMA_CREATE",
   RMA_VIEW: "RMA_VIEW",
   RMA_UPDATE: "RMA_UPDATE",
   RMA_DELETE: "RMA_DELETE",
   RMA_TRANSITION: "RMA_TRANSITION",
+  RMA_CANCEL: "RMA_CANCEL",
   RMA_VIEW_ALL_ACCOUNTS: "RMA_VIEW_ALL_ACCOUNTS",
   RMA_OVERRIDE_DUPLICATE: "RMA_OVERRIDE_DUPLICATE",
-
-  // --- Physical Receiving ---
+  RMA_CANCEL_AFTER_RECEIPT: "RMA_CANCEL_AFTER_RECEIPT",
+  RMA_PROCESS: "RMA_PROCESS",
   RECEIVING_VIEW: "RECEIVING_VIEW",
   RECEIVING_CONFIRM: "RECEIVING_CONFIRM",
   RECEIVING_LOG_DISCREPANCY: "RECEIVING_LOG_DISCREPANCY",
-
-  // --- Inspection & Grading ---
   INSPECTION_VIEW: "INSPECTION_VIEW",
   INSPECTION_EXECUTE: "INSPECTION_EXECUTE",
   INSPECTION_RECOMMEND: "INSPECTION_RECOMMEND",
-
-  // --- Disposition Approvals & Scrap ---
   DISPOSITION_VIEW: "DISPOSITION_VIEW",
+  DISPOSITION_PROPOSE: "DISPOSITION_PROPOSE",
   DISPOSITION_APPROVE: "DISPOSITION_APPROVE",
-  CAN_APPROVE_SCRAP: "CAN_APPROVE_SCRAP", // Dedicated authorized approver rule
-
-  // --- Inventory Ledger & Balances ---
+  CAN_APPROVE_SCRAP: "CAN_APPROVE_SCRAP",
   INVENTORY_VIEW: "INVENTORY_VIEW",
+  INVENTORY_VIEW_STOCK: "INVENTORY_VIEW_STOCK",
   INVENTORY_MOVE: "INVENTORY_MOVE",
   INVENTORY_ADJUST: "INVENTORY_ADJUST",
   INVENTORY_PUTAWAY: "INVENTORY_PUTAWAY",
   INVENTORY_VIEW_LEDGER: "INVENTORY_VIEW_LEDGER",
-
-  // --- Outbound Warehouse Shipping ---
   SHIPPING_VIEW: "SHIPPING_VIEW",
   SHIPPING_CREATE_ORDER: "SHIPPING_CREATE_ORDER",
   SHIPPING_PICK: "SHIPPING_PICK",
   SHIPPING_PACK: "SHIPPING_PACK",
   SHIPPING_DISPATCH: "SHIPPING_DISPATCH",
   SHIPPING_CANCEL: "SHIPPING_CANCEL",
-
-  // --- Master Data & Directories ---
   EBAY_ACCOUNT_MANAGE: "EBAY_ACCOUNT_MANAGE",
   EBAY_ACCOUNT_VIEW: "EBAY_ACCOUNT_VIEW",
   VENDOR_MANAGE: "VENDOR_MANAGE",
   VENDOR_VIEW: "VENDOR_VIEW",
   LOCATION_MANAGE: "LOCATION_MANAGE",
   LOCATION_VIEW: "LOCATION_VIEW",
-
-  // --- Administration & Security ---
   USER_MANAGE: "USER_MANAGE",
   USER_VIEW: "USER_VIEW",
   AUDIT_LOG_VIEW: "AUDIT_LOG_VIEW",
-
-  // --- Reporting ---
+  NOTIFICATION_MANAGE: "NOTIFICATION_MANAGE",
   REPORT_VIEW_ALL: "REPORT_VIEW_ALL",
   REPORT_VIEW_SCOPED: "REPORT_VIEW_SCOPED",
   REPORT_EXPORT: "REPORT_EXPORT",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] = [
+  {
+    label: "Returns",
+    permissions: [
+      PERMISSIONS.RMA_CREATE, PERMISSIONS.RMA_VIEW, PERMISSIONS.RMA_UPDATE,
+      PERMISSIONS.RMA_DELETE, PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RMA_CANCEL,
+      PERMISSIONS.RMA_CANCEL_AFTER_RECEIPT, PERMISSIONS.RMA_PROCESS,
+      PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS, PERMISSIONS.RMA_OVERRIDE_DUPLICATE,
+    ],
+  },
+  {
+    label: "Check in",
+    permissions: [PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.RECEIVING_LOG_DISCREPANCY],
+  },
+  {
+    label: "Item checks",
+    permissions: [PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE, PERMISSIONS.INSPECTION_RECOMMEND],
+  },
+  {
+    label: "Next steps",
+    permissions: [PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE, PERMISSIONS.DISPOSITION_APPROVE, PERMISSIONS.CAN_APPROVE_SCRAP],
+  },
+  {
+    label: "Inventory",
+    permissions: [PERMISSIONS.INVENTORY_VIEW, PERMISSIONS.INVENTORY_VIEW_STOCK, PERMISSIONS.INVENTORY_MOVE, PERMISSIONS.INVENTORY_ADJUST, PERMISSIONS.INVENTORY_PUTAWAY, PERMISSIONS.INVENTORY_VIEW_LEDGER],
+  },
+  {
+    label: "Shipping",
+    permissions: [PERMISSIONS.SHIPPING_VIEW, PERMISSIONS.SHIPPING_CREATE_ORDER, PERMISSIONS.SHIPPING_PICK, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_DISPATCH, PERMISSIONS.SHIPPING_CANCEL],
+  },
+  {
+    label: "Directories",
+    permissions: [PERMISSIONS.EBAY_ACCOUNT_MANAGE, PERMISSIONS.EBAY_ACCOUNT_VIEW, PERMISSIONS.VENDOR_MANAGE, PERMISSIONS.VENDOR_VIEW, PERMISSIONS.LOCATION_MANAGE, PERMISSIONS.LOCATION_VIEW],
+  },
+  {
+    label: "People and reports",
+    permissions: [PERMISSIONS.USER_MANAGE, PERMISSIONS.USER_VIEW, PERMISSIONS.AUDIT_LOG_VIEW, PERMISSIONS.NOTIFICATION_MANAGE, PERMISSIONS.REPORT_VIEW_ALL, PERMISSIONS.REPORT_VIEW_SCOPED, PERMISSIONS.REPORT_EXPORT],
+  },
+];
+
+export const PERMISSION_LABELS: Record<Permission, string> = {
+  RMA_CREATE: "Create returns",
+  RMA_VIEW: "View returns",
+  RMA_UPDATE: "Edit return details",
+  RMA_DELETE: "Delete returns",
+  RMA_TRANSITION: "Update return status",
+  RMA_CANCEL: "Cancel returns",
+  RMA_VIEW_ALL_ACCOUNTS: "View returns from all accounts",
+  RMA_OVERRIDE_DUPLICATE: "Allow duplicate returns",
+  RMA_CANCEL_AFTER_RECEIPT: "Cancel after check-in",
+  RMA_PROCESS: "Process and complete returns",
+  RECEIVING_VIEW: "View check-in work",
+  RECEIVING_CONFIRM: "Check in items",
+  RECEIVING_LOG_DISCREPANCY: "Record check-in issues",
+  INSPECTION_VIEW: "View item checks",
+  INSPECTION_EXECUTE: "Check item condition",
+  INSPECTION_RECOMMEND: "Recommend next steps",
+  DISPOSITION_VIEW: "View next steps",
+  DISPOSITION_PROPOSE: "Suggest next steps",
+  DISPOSITION_APPROVE: "Approve next steps",
+  CAN_APPROVE_SCRAP: "Approve items for scrap",
+  INVENTORY_VIEW: "View inventory",
+  INVENTORY_VIEW_STOCK: "View available stock areas",
+  INVENTORY_MOVE: "Move inventory",
+  INVENTORY_ADJUST: "Adjust inventory counts",
+  INVENTORY_PUTAWAY: "Put items into stock",
+  INVENTORY_VIEW_LEDGER: "View inventory history",
+  SHIPPING_VIEW: "View shipping work",
+  SHIPPING_CREATE_ORDER: "Create shipping orders",
+  SHIPPING_PICK: "Pick items for shipping",
+  SHIPPING_PACK: "Pack shipments",
+  SHIPPING_DISPATCH: "Mark shipments as sent",
+  SHIPPING_CANCEL: "Cancel shipments",
+  EBAY_ACCOUNT_MANAGE: "Manage eBay accounts",
+  EBAY_ACCOUNT_VIEW: "View eBay accounts",
+  VENDOR_MANAGE: "Manage vendors",
+  VENDOR_VIEW: "View vendors",
+  LOCATION_MANAGE: "Manage work areas",
+  LOCATION_VIEW: "View work areas",
+  USER_MANAGE: "Manage user accounts",
+  USER_VIEW: "View user accounts",
+  AUDIT_LOG_VIEW: "View activity history",
+  NOTIFICATION_MANAGE: "Manage notifications",
+  REPORT_VIEW_ALL: "View all reports",
+  REPORT_VIEW_SCOPED: "View assigned-account reports",
+  REPORT_EXPORT: "Export reports",
+};

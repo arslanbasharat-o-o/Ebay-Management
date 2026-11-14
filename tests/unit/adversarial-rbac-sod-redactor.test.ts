@@ -6,10 +6,10 @@ import {
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
-  assertRole,
   hasPermission,
   hasAllPermissions,
   hasAnyPermission,
+  resolvePermissions,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
@@ -29,6 +29,11 @@ const mockRmaTable = pgTable("mock_rmas", {
   ebayAccountId: uuid("ebay_account_id").notNull(),
 });
 
+const revoke = (role: Role, permissions: Permission[]) => resolvePermissions(
+  role,
+  permissions.map((permission) => ({ permission, effect: "REVOKE" as const }))
+);
+
 describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redaction", () => {
   // Common personas for adversarial testing
   const acctAlpha = "11111111-1111-1111-1111-111111111111";
@@ -43,7 +48,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
 
   const ebayOperatorAlphaBeta: UserSessionContext = {
     userId: "user-op-alpha-beta",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "operator.ab@txparts.internal",
     assignedAccountIds: [acctAlpha, acctBeta],
     assignedLocationIds: [],
@@ -51,7 +56,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
 
   const ebayOperatorOrphan: UserSessionContext = {
     userId: "user-op-orphan",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "orphan@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -59,7 +64,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
 
   const superAdmin: UserSessionContext = {
     userId: "user-super-admin",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     email: "super.admin@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -67,7 +72,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
 
   const opsManager: UserSessionContext = {
     userId: "user-ops-mgr",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops.mgr@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -75,39 +80,61 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
 
   const receivingOp: UserSessionContext = {
     userId: "user-rcv-dock",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "dock.rcv@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [locDock1],
+    permissions: revoke(ROLES.WAREHOUSE_STAFF, [
+      PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE, PERMISSIONS.INSPECTION_RECOMMEND,
+      PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE,
+      PERMISSIONS.SHIPPING_VIEW, PERMISSIONS.SHIPPING_PICK, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_DISPATCH,
+      PERMISSIONS.VENDOR_VIEW,
+      PERMISSIONS.INVENTORY_VIEW_STOCK,
+    ]),
   };
 
   const inspectorUser: UserSessionContext = {
     userId: "user-insp-tech",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "tech.insp@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [locInspectionBay],
+    permissions: revoke(ROLES.WAREHOUSE_STAFF, [
+      PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
+      PERMISSIONS.SHIPPING_VIEW, PERMISSIONS.SHIPPING_PICK, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_DISPATCH,
+      PERMISSIONS.INVENTORY_VIEW_STOCK,
+    ]),
   };
 
   const inventoryCtrl: UserSessionContext = {
     userId: "user-inv-ctrl",
-    role: ROLES.INVENTORY_CONTROLLER,
+    role: ROLES.MANAGER,
     email: "inv.ctrl@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [locAvailableStock],
+    permissions: revoke(ROLES.MANAGER, [
+      PERMISSIONS.EBAY_ACCOUNT_VIEW, PERMISSIONS.CAN_APPROVE_SCRAP,
+      PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.SHIPPING_DISPATCH,
+      PERMISSIONS.DISPOSITION_APPROVE,
+    ]),
   };
 
   const shippingOp: UserSessionContext = {
     userId: "user-ship-dock",
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "ship.dock@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [locShippingDock],
+    permissions: revoke(ROLES.WAREHOUSE_STAFF, [
+      PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
+      PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE, PERMISSIONS.INSPECTION_RECOMMEND,
+      PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE, PERMISSIONS.VENDOR_VIEW,
+    ]),
   };
 
   const viewerUser: UserSessionContext = {
     userId: "user-auditor",
-    role: ROLES.VIEWER_AUDITOR,
+    role: ROLES.VIEW_ONLY,
     email: "auditor@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -117,13 +144,13 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
   // SUITE 1: ACCOUNT-LEVEL & LOCATION-LEVEL SCOPING ADVERSARIAL CHALLENGES
   // ============================================================================
   describe("Suite 1: Adversarial Account & Location Scoping", () => {
-    it("CHALLENGE 1.1: EBAY_ACCOUNT_OPERATOR cannot access unassigned account Gamma", () => {
+    it("CHALLENGE 1.1: EBAY_STAFF cannot access unassigned account Gamma", () => {
       expect(() =>
         assertAccountAccess(ebayOperatorAlphaBeta, acctGammaUnassigned, "view returns")
       ).toThrow(ForbiddenError);
     });
 
-    it("CHALLENGE 1.2: EBAY_ACCOUNT_OPERATOR with empty assigned accounts is denied all account access", () => {
+    it("CHALLENGE 1.2: EBAY_STAFF with empty assigned accounts is denied all account access", () => {
       expect(() => assertAccountAccess(ebayOperatorOrphan, acctAlpha)).toThrow(ForbiddenError);
       expect(() => assertAccountAccess(ebayOperatorOrphan, acctBeta)).toThrow(ForbiddenError);
       expect(() => assertAccountAccess(ebayOperatorOrphan, acctGammaUnassigned)).toThrow(
@@ -131,7 +158,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       );
     });
 
-    it("CHALLENGE 1.3: EBAY_ACCOUNT_OPERATOR with undefined assigned accounts is denied access gracefully", () => {
+    it("CHALLENGE 1.3: EBAY_STAFF with undefined assigned accounts is denied access gracefully", () => {
       const brokenOperator = {
         ...ebayOperatorAlphaBeta,
         assignedAccountIds: undefined as unknown as string[],
@@ -148,7 +175,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       }
     });
 
-    it("CHALLENGE 1.5: Global roles (SUPER_ADMIN, OPERATIONS_MANAGER, VIEWER_AUDITOR) have universal account access", () => {
+    it("CHALLENGE 1.5: Global roles (ADMIN, MANAGER, VIEW_ONLY) have universal account access", () => {
       const globalPersonas = [superAdmin, opsManager, viewerUser];
       for (const persona of globalPersonas) {
         expect(() => assertAccountAccess(persona, acctAlpha)).not.toThrow();
@@ -225,7 +252,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
   // SUITE 2: PRIVILEGE ESCALATION & EXHAUSTIVE ROLE PERMISSIONS MATRIX
   // ============================================================================
   describe("Suite 2: Adversarial Privilege Escalation & Role Matrix", () => {
-    it("CHALLENGE 2.1: VIEWER_AUDITOR has ZERO write/mutation permissions across all 34 tokens", () => {
+    it("CHALLENGE 2.1: VIEW_ONLY has ZERO write/mutation permissions across all 34 tokens", () => {
       const writePermissions: Permission[] = [
         PERMISSIONS.RMA_CREATE,
         PERMISSIONS.RMA_UPDATE,
@@ -253,28 +280,31 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       ];
 
       for (const perm of writePermissions) {
-        expect(hasPermission(ROLES.VIEWER_AUDITOR, perm)).toBe(false);
+        expect(hasPermission(ROLES.VIEW_ONLY, perm)).toBe(false);
         expect(() => assertPermission(viewerUser, perm)).toThrow(ForbiddenError);
       }
     });
 
-    it("CHALLENGE 2.2: INSPECTOR is strictly blocked from approving dispositions, scrap, receiving, or shipping", () => {
+    it("CHALLENGE 2.2: WAREHOUSE_STAFF is strictly blocked from approving dispositions, scrap, receiving, or shipping", () => {
       const blockedForInspector: Permission[] = [
         PERMISSIONS.DISPOSITION_APPROVE,
         PERMISSIONS.CAN_APPROVE_SCRAP,
-        PERMISSIONS.RECEIVING_CONFIRM,
-        PERMISSIONS.SHIPPING_DISPATCH,
         PERMISSIONS.USER_MANAGE,
         PERMISSIONS.INVENTORY_ADJUST,
       ];
 
       for (const perm of blockedForInspector) {
-        expect(hasPermission(ROLES.INSPECTOR, perm)).toBe(false);
+        expect(hasPermission(ROLES.WAREHOUSE_STAFF, perm)).toBe(false);
         expect(() => assertPermission(inspectorUser, perm)).toThrow(ForbiddenError);
       }
+
+      expect(hasPermission(ROLES.WAREHOUSE_STAFF, PERMISSIONS.RECEIVING_CONFIRM)).toBe(true);
+      expect(hasPermission(ROLES.WAREHOUSE_STAFF, PERMISSIONS.SHIPPING_DISPATCH)).toBe(true);
+      expect(() => assertPermission(inspectorUser, PERMISSIONS.RECEIVING_CONFIRM)).toThrow(ForbiddenError);
+      expect(() => assertPermission(inspectorUser, PERMISSIONS.SHIPPING_DISPATCH)).toThrow(ForbiddenError);
     });
 
-    it("CHALLENGE 2.3: EBAY_ACCOUNT_OPERATOR cannot approve scrap, confirm physical receiving, or dispatch", () => {
+    it("CHALLENGE 2.3: EBAY_STAFF cannot approve scrap, confirm physical receiving, or dispatch", () => {
       const blockedForOperator: Permission[] = [
         PERMISSIONS.CAN_APPROVE_SCRAP,
         PERMISSIONS.RECEIVING_CONFIRM,
@@ -285,33 +315,33 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       ];
 
       for (const perm of blockedForOperator) {
-        expect(hasPermission(ROLES.EBAY_ACCOUNT_OPERATOR, perm)).toBe(false);
+        expect(hasPermission(ROLES.EBAY_STAFF, perm)).toBe(false);
         expect(() => assertPermission(ebayOperatorAlphaBeta, perm)).toThrow(ForbiddenError);
       }
     });
 
-    it("CHALLENGE 2.4: OPERATIONS_MANAGER is restricted from USER_MANAGE and EBAY_ACCOUNT_MANAGE", () => {
-      expect(hasPermission(ROLES.OPERATIONS_MANAGER, PERMISSIONS.USER_MANAGE)).toBe(false);
-      expect(hasPermission(ROLES.OPERATIONS_MANAGER, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(false);
+    it("CHALLENGE 2.4: MANAGER is restricted from USER_MANAGE and EBAY_ACCOUNT_MANAGE", () => {
+      expect(hasPermission(ROLES.MANAGER, PERMISSIONS.USER_MANAGE)).toBe(false);
+      expect(hasPermission(ROLES.MANAGER, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(false);
 
       expect(() => assertPermission(opsManager, PERMISSIONS.USER_MANAGE)).toThrow(ForbiddenError);
       expect(() => assertPermission(opsManager, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toThrow(ForbiddenError);
     });
 
-    it("CHALLENGE 2.5: SUPER_ADMIN is the ONLY role with USER_MANAGE and EBAY_ACCOUNT_MANAGE", () => {
-      const nonSuperAdminRoles = Object.values(ROLES).filter((r) => r !== ROLES.SUPER_ADMIN);
+    it("CHALLENGE 2.5: ADMIN is the ONLY role with USER_MANAGE and EBAY_ACCOUNT_MANAGE", () => {
+      const nonSuperAdminRoles = Object.values(ROLES).filter((r) => r !== ROLES.ADMIN);
 
       for (const role of nonSuperAdminRoles) {
         expect(hasPermission(role, PERMISSIONS.USER_MANAGE)).toBe(false);
         expect(hasPermission(role, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(false);
       }
 
-      expect(hasPermission(ROLES.SUPER_ADMIN, PERMISSIONS.USER_MANAGE)).toBe(true);
-      expect(hasPermission(ROLES.SUPER_ADMIN, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(true);
+      expect(hasPermission(ROLES.ADMIN, PERMISSIONS.USER_MANAGE)).toBe(true);
+      expect(hasPermission(ROLES.ADMIN, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(true);
     });
 
     it("CHALLENGE 2.6: Forged or unknown roles are rejected for all permissions", () => {
-      const maliciousRoles = ["ADMIN", "ROOT", "SUPERADMIN", "SUPER_ADMIN ", "null", "", "undefined"] as unknown as Role[];
+      const maliciousRoles = ["ROOT", "SUPERADMIN", "ADMINISTRATOR", "ADMIN ", "null", "", "undefined"] as unknown as Role[];
 
       for (const badRole of maliciousRoles) {
         expect(hasPermission(badRole, PERMISSIONS.RMA_VIEW)).toBe(false);
@@ -326,7 +356,6 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
         };
 
         expect(() => assertPermission(maliciousContext, PERMISSIONS.RMA_VIEW)).toThrow(ForbiddenError);
-        expect(() => assertRole(maliciousContext, [ROLES.SUPER_ADMIN])).toThrow(ForbiddenError);
       }
     });
   });
@@ -397,7 +426,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
         }
       });
 
-      it("CHALLENGE 3.5: Permits SUPER_ADMIN and OPERATIONS_MANAGER to approve scrap", () => {
+      it("CHALLENGE 3.5: Permits ADMIN and MANAGER to approve scrap", () => {
         expect(() =>
           assertScrapApprovalAuthorized({
             approver: superAdmin,
@@ -769,19 +798,19 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       const hostileInput: AuditLogInput = {
         actorId: "actor-001",
         actorEmail: "actor@txparts.internal",
-        actorRole: "SUPER_ADMIN",
+        actorRole: "ADMIN",
         action: "USER_UPDATE",
         entityType: "USER",
         entityId: "target-user-002",
         oldValues: {
           email: "target@txparts.internal",
-          role: "VIEWER_AUDITOR",
+          role: "VIEW_ONLY",
           passwordHash: "$argon2id$v=19$m=65536,t=3,p=4$oldHash",
           totpSecret: "OLDSECRET123",
         },
         newValues: {
           email: "target@txparts.internal",
-          role: "OPERATIONS_MANAGER",
+          role: "MANAGER",
           passwordHash: "$argon2id$v=19$m=65536,t=3,p=4$newHash",
           totpSecret: "NEWSECRET456",
           apiKey: "sk_live_new_secret_key_12345",
@@ -817,8 +846,8 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
 
       // Verify diff computation reflects unredacted changes and newly added secrets without raw leaks
       expect(passedPayload.diff).toBeDefined();
-      expect(passedPayload.diff.role.old).toBe("VIEWER_AUDITOR");
-      expect(passedPayload.diff.role.new).toBe("OPERATIONS_MANAGER");
+      expect(passedPayload.diff.role.old).toBe("VIEW_ONLY");
+      expect(passedPayload.diff.role.new).toBe("MANAGER");
       expect(passedPayload.diff.apiKey.old).toBeNull();
       expect(passedPayload.diff.apiKey.new).toBe("[REDACTED]");
       // When both old and new are sensitive, both are sanitized to [REDACTED], so raw diffs never leak

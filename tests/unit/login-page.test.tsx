@@ -32,7 +32,7 @@ describe("Login Page UI", () => {
     expect(heading.textContent).toBe("Sign in");
     expect(heading.textContent).not.toContain("eBay Management");
 
-    // Strictly no AI boilerplate subtitles per Markdown/AGENTS.md
+    // Strictly no AI boilerplate subtitles per AGENTS.md
     expect(screen.queryByText(/Multi-account returns and warehouse operations/i)).toBeNull();
   });
 

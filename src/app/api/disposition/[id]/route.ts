@@ -7,7 +7,7 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
-import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { DISPOSITION_CHANNEL_CONFIG } from "@/lib/disposition/engine";
 import { db } from "@/lib/db";
@@ -59,17 +59,17 @@ export async function GET(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
-    const canPropose = DISPOSITION_PROPOSER_ROLES.includes(session.role);
-    const canApprove = hasPermission(session.role, PERMISSIONS.DISPOSITION_APPROVE);
+    const canPropose = hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
+    const canApprove = hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
 
     // 1. Try to find disposition approval by approval id
     let approval = await db.query.dispositionApprovals.findFirst({
@@ -143,7 +143,7 @@ export async function GET(
 
       if (!rma) {
         return NextResponse.json(
-          { error: "We couldn't find this return or its next steps. Refresh the page and try again." },
+          { error: "Couldn't find this return or its next steps. Reload the page and try again." },
           { status: 404 }
         );
       }
@@ -203,7 +203,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't load these next steps. Please try again." },
+      { error: error.message || "Couldn't load these next steps. Try again." },
       { status: 500 }
     );
   }

@@ -5,7 +5,8 @@ import {
   buildAccountScopeFilter,
 } from "@/lib/rbac/scoping";
 import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { resolvePermissions } from "@/lib/rbac/permissions";
 import { pgTable, uuid } from "drizzle-orm/pg-core";
 
 const mockTable = pgTable("mock_rma", {
@@ -19,7 +20,7 @@ describe("F09: Account-Level & Location-Level Scoping Engine", () => {
 
   const ebayOperator: UserSessionContext = {
     userId: "u-operator",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "operator@txparts.internal",
     assignedAccountIds: [assignedAcct1, assignedAcct2],
     assignedLocationIds: [],
@@ -27,7 +28,7 @@ describe("F09: Account-Level & Location-Level Scoping Engine", () => {
 
   const superAdmin: UserSessionContext = {
     userId: "u-admin",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     email: "admin@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -35,7 +36,7 @@ describe("F09: Account-Level & Location-Level Scoping Engine", () => {
 
   const opsManager: UserSessionContext = {
     userId: "u-ops",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -43,28 +44,38 @@ describe("F09: Account-Level & Location-Level Scoping Engine", () => {
 
   const receivingOp: UserSessionContext = {
     userId: "u-rcv",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "rcv@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-rcv-dock-1"],
   };
 
-  it("permits EBAY_ACCOUNT_OPERATOR access to assigned eBay seller accounts", () => {
+  it("permits EBAY_STAFF access to assigned eBay seller accounts", () => {
     expect(() => assertAccountAccess(ebayOperator, assignedAcct1)).not.toThrow();
     expect(() => assertAccountAccess(ebayOperator, assignedAcct2)).not.toThrow();
   });
 
-  it("strictly throws ForbiddenError (403) when EBAY_ACCOUNT_OPERATOR accesses unassigned account", () => {
+  it("strictly throws ForbiddenError (403) when EBAY_STAFF accesses unassigned account", () => {
     expect(() => assertAccountAccess(ebayOperator, unassignedAcct)).toThrow(ForbiddenError);
   });
 
-  it("permits global roles (SUPER_ADMIN, OPERATIONS_MANAGER) access to ANY account", () => {
+  it("permits global roles (ADMIN, MANAGER) access to ANY account", () => {
     expect(() => assertAccountAccess(superAdmin, unassignedAcct)).not.toThrow();
     expect(() => assertAccountAccess(opsManager, unassignedAcct)).not.toThrow();
   });
 
   it("blocks warehouse operations roles from accessing direct eBay account actions", () => {
     expect(() => assertAccountAccess(receivingOp, assignedAcct1)).toThrow(ForbiddenError);
+  });
+
+  it("does not treat a global RMA permission as eBay-account access", () => {
+    const warehouseWithGlobalRmaView: UserSessionContext = {
+      ...receivingOp,
+      permissions: resolvePermissions(ROLES.WAREHOUSE_STAFF, [
+        { permission: PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS, effect: "GRANT" },
+      ]),
+    };
+    expect(() => assertAccountAccess(warehouseWithGlobalRmaView, assignedAcct1)).toThrow(ForbiddenError);
   });
 
   it("buildAccountScopeFilter returns undefined for global roles (no filter)", () => {
@@ -89,7 +100,7 @@ describe("F09: Account-Level & Location-Level Scoping Engine", () => {
 
     const inspector: UserSessionContext = {
       userId: "u-insp",
-      role: ROLES.INSPECTOR,
+      role: ROLES.WAREHOUSE_STAFF,
       email: "insp@txparts.internal",
       assignedAccountIds: [],
       assignedLocationIds: ["loc-insp-bay-1"],

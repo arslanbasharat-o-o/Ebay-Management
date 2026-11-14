@@ -16,14 +16,14 @@ import {
   assertScrapApprovalAuthorized,
   SoDViolationError,
 } from "@/lib/rbac/sod";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES } from "@/lib/rbac/roles";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 
 describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit Tests", () => {
   // Test Personas
   const inspectorUser: UserSessionContext = {
     userId: "u-inspector-001",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-insp-a"],
@@ -31,7 +31,7 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
 
   const opsManagerUser: UserSessionContext = {
     userId: "u-ops-mgr-002",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops.manager@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -39,7 +39,7 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
 
   const superAdminUser: UserSessionContext = {
     userId: "u-super-admin-003",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     email: "admin@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -47,15 +47,18 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
 
   const inventoryControllerUser: UserSessionContext = {
     userId: "u-inv-ctrl-004",
-    role: ROLES.INVENTORY_CONTROLLER,
+    role: ROLES.MANAGER,
     email: "inventory@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
+    permissions: resolvePermissions(ROLES.MANAGER, [
+      { permission: PERMISSIONS.CAN_APPROVE_SCRAP, effect: "REVOKE" },
+    ]),
   };
 
   const ebayOperatorUser: UserSessionContext = {
     userId: "u-ebay-op-005",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "ebay.op@txparts.internal",
     assignedAccountIds: ["acct-ebay-01"],
     assignedLocationIds: [],

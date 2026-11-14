@@ -43,7 +43,7 @@ For test execution, configure a dedicated database and Redis index in `.env.test
 # Apply database schema migrations
 pnpm db:migrate
 
-# Bootstrap the initial Super Administrator user
+# Bootstrap the initial Admin user
 pnpm db:bootstrap-admin
 ```
 
@@ -72,14 +72,14 @@ The application will be accessible at [http://localhost:3000](http://localhost:3
 | `pnpm db:migrate` | Applies pending SQL migrations to the database |
 | `pnpm db:push` | Pushes schema directly to the database (dev only) |
 | `pnpm db:studio` | Opens Drizzle Studio web GUI for inspecting tables |
-| `pnpm db:bootstrap-admin` | Creates the initial Super Admin account when the users table is empty |
+| `pnpm db:bootstrap-admin` | Creates the initial Admin account when the users table is empty |
 | `pnpm db:verify-sequences` | Stress tests concurrent gapless RMA sequence generation |
 
 ---
 
 ## 4. Testing & Verification Workflows
 
-The test suite consists of 600+ tests spanning unit, integration, and adversarial stress tests:
+The test suite spans unit, integration, adversarial stress, and browser-based role and workflow checks:
 
 ```bash
 # 1. Typecheck the entire codebase
@@ -96,6 +96,8 @@ pnpm vitest run tests/adversarial/
 # 4. Verify RMA sequence generator under transaction rollback
 pnpm db:verify-sequences
 ```
+
+Tests that write to PostgreSQL or Redis use `.env.test`. Its database name must include `test`, and it must use a different database and Redis index from `.env`. Integration and adversarial tests create and remove records; never point test variables at an application or production database.
 
 ### Test Suite Structure
 - `tests/unit/`: Pure algorithmic and isolated component tests (state machines, redactor, scoping, ledger).

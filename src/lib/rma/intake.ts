@@ -22,6 +22,8 @@ import {
 import { getNextRmaNumber, parseRmaNumber } from "@/lib/db/sequences";
 import {
   assertAccountAccess,
+  assertEbayAccountAccess,
+  assertRmaReadAccess,
   buildAccountScopeFilter,
 } from "@/lib/rbac/scoping";
 import {
@@ -178,7 +180,7 @@ export class RmaNotFoundError extends RmaError {
   public identifier: string;
 
   constructor(identifier: string) {
-    super("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+    super("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     this.name = "RmaNotFoundError";
     this.identifier = identifier;
   }
@@ -331,7 +333,7 @@ export async function createRma(
 ): Promise<CreateRmaResult> {
   // 1. RBAC & Account Scoping Assertions
   assertPermission(actor, PERMISSIONS.RMA_CREATE);
-  assertAccountAccess(actor, input.ebayAccountId, "create this return");
+  assertEbayAccountAccess(actor, input.ebayAccountId, "create this return");
 
   // 2. Structural & Field Validations
   validateRmaIntakePayload(input);
@@ -373,14 +375,7 @@ export async function createRma(
       );
     }
 
-    if (
-      actor.role !== ROLES.SUPER_ADMIN &&
-      actor.role !== ROLES.OPERATIONS_MANAGER
-    ) {
-      throw new ForbiddenError(
-        "Only a manager or administrator can approve a duplicate tracking number."
-      );
-    }
+    assertPermission(actor, PERMISSIONS.RMA_OVERRIDE_DUPLICATE);
 
     duplicateWarningTriggered = true;
   }
@@ -425,7 +420,7 @@ export async function createRma(
         .returning();
 
       if (!record) {
-        throw new RmaError("We couldn't save this return. Please try again.", 500);
+        throw new RmaError("Couldn't save this return. Try again.", 500);
       }
       insertedRma = record;
     } catch (err: any) {
@@ -480,7 +475,7 @@ export async function createRma(
       .returning();
 
     if (!insertedHistory) {
-      throw new RmaError("We couldn't save the return history. Please try again.", 500);
+      throw new RmaError("Couldn't save the return history. Try again.", 500);
     }
 
     // e. Append-Only Audit Logging
@@ -567,7 +562,7 @@ export async function getRmaById(
   if (!rma) return null;
 
   if (actor) {
-    assertAccountAccess(actor, rma.rma.ebayAccountId, "view this return");
+    assertRmaReadAccess(actor, rma.rma.ebayAccountId, "view this return");
   }
 
   const lineItems = await client

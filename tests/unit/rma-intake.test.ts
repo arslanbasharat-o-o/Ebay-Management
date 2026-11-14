@@ -52,7 +52,7 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
 
   const ebayOperator: UserSessionContext = {
     userId: "u-operator-1",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "operator@txparts.internal",
     assignedAccountIds: [assignedAcct],
     assignedLocationIds: [],
@@ -60,7 +60,7 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
 
   const opsManager: UserSessionContext = {
     userId: "u-ops-1",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],

@@ -100,27 +100,27 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     // Create test users for different roles
     const userSeeds = [
-      { id: `u-admin-${RUN_ID}`, name: "Adv Super Admin", email: `admin-${RUN_ID}@adv.internal`, role: ROLES.SUPER_ADMIN },
-      { id: `u-ops-${RUN_ID}`, name: "Adv Ops Manager", email: `ops-${RUN_ID}@adv.internal`, role: ROLES.OPERATIONS_MANAGER },
-      { id: `u-opA-${RUN_ID}`, name: "Adv Operator A", email: `opA-${RUN_ID}@adv.internal`, role: ROLES.EBAY_ACCOUNT_OPERATOR },
-      { id: `u-opB-${RUN_ID}`, name: "Adv Operator B", email: `opB-${RUN_ID}@adv.internal`, role: ROLES.EBAY_ACCOUNT_OPERATOR },
-      { id: `u-opNone-${RUN_ID}`, name: "Adv Operator None", email: `opNone-${RUN_ID}@adv.internal`, role: ROLES.EBAY_ACCOUNT_OPERATOR },
-      { id: `u-insp-${RUN_ID}`, name: "Adv Inspector", email: `insp-${RUN_ID}@adv.internal`, role: ROLES.INSPECTOR },
+      { id: `u-admin-${RUN_ID}`, name: "Adv Super Admin", email: `admin-${RUN_ID}@adv.internal`, role: ROLES.ADMIN },
+      { id: `u-ops-${RUN_ID}`, name: "Adv Ops Manager", email: `ops-${RUN_ID}@adv.internal`, role: ROLES.MANAGER },
+      { id: `u-opA-${RUN_ID}`, name: "Adv Operator A", email: `opA-${RUN_ID}@adv.internal`, role: ROLES.EBAY_STAFF },
+      { id: `u-opB-${RUN_ID}`, name: "Adv Operator B", email: `opB-${RUN_ID}@adv.internal`, role: ROLES.EBAY_STAFF },
+      { id: `u-opNone-${RUN_ID}`, name: "Adv Operator None", email: `opNone-${RUN_ID}@adv.internal`, role: ROLES.EBAY_STAFF },
+      { id: `u-insp-${RUN_ID}`, name: "Adv Inspector", email: `insp-${RUN_ID}@adv.internal`, role: ROLES.WAREHOUSE_STAFF },
     ];
 
     const insertedUsers = await db.insert(users).values(userSeeds).returning();
 
-    superAdminUser = insertedUsers.find((u) => u.role === ROLES.SUPER_ADMIN)!;
-    opsManagerUser = insertedUsers.find((u) => u.role === ROLES.OPERATIONS_MANAGER)!;
+    superAdminUser = insertedUsers.find((u) => u.role === ROLES.ADMIN)!;
+    opsManagerUser = insertedUsers.find((u) => u.role === ROLES.MANAGER)!;
     operatorAUser = insertedUsers.find((u) => u.id === `u-opA-${RUN_ID}`)!;
     operatorBUser = insertedUsers.find((u) => u.id === `u-opB-${RUN_ID}`)!;
     operatorNoneUser = insertedUsers.find((u) => u.id === `u-opNone-${RUN_ID}`)!;
-    inspectorUser = insertedUsers.find((u) => u.role === ROLES.INSPECTOR)!;
+    inspectorUser = insertedUsers.find((u) => u.role === ROLES.WAREHOUSE_STAFF)!;
 
     // Contexts
     superAdminContext = {
       userId: superAdminUser.id,
-      role: ROLES.SUPER_ADMIN,
+      role: ROLES.ADMIN,
       email: superAdminUser.email,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -128,7 +128,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     opsManagerContext = {
       userId: opsManagerUser.id,
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       email: opsManagerUser.email,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -136,7 +136,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     operatorAContext = {
       userId: operatorAUser.id,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: operatorAUser.email,
       assignedAccountIds: [accountAId],
       assignedLocationIds: [],
@@ -144,7 +144,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     operatorBContext = {
       userId: operatorBUser.id,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: operatorBUser.email,
       assignedAccountIds: [accountBId],
       assignedLocationIds: [],
@@ -152,7 +152,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     operatorNoneContext = {
       userId: operatorNoneUser.id,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: operatorNoneUser.email,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -160,7 +160,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     inspectorContext = {
       userId: inspectorUser.id,
-      role: ROLES.INSPECTOR,
+      role: ROLES.WAREHOUSE_STAFF,
       email: inspectorUser.email,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -403,7 +403,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
       ).rejects.toThrow(RmaValidationError);
     });
 
-    it("rejects duplicate tracking override attempted by unauthorized role (EBAY_ACCOUNT_OPERATOR)", async () => {
+    it("rejects duplicate tracking override attempted by unauthorized role (EBAY_STAFF)", async () => {
       await expect(
         createRma(
           {
@@ -472,7 +472,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
         );
 
       expect(auditEntries).toHaveLength(1);
-      expect(auditEntries[0]!.actorRole).toBe(ROLES.OPERATIONS_MANAGER);
+      expect(auditEntries[0]!.actorRole).toBe(ROLES.MANAGER);
     });
 
     it("permits reuse of tracking number from a CANCELLED RMA without needing override", async () => {

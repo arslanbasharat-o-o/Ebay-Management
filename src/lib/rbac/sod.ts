@@ -1,5 +1,5 @@
-import { ForbiddenError, type UserSessionContext } from "./permissions";
-import { ROLES } from "./roles";
+import { assertPermission, ForbiddenError, type UserSessionContext } from "./permissions";
+import { PERMISSIONS } from "./roles";
 
 export const SOD_POLICY_CATALOG = [
   {
@@ -93,14 +93,7 @@ export function assertScrapApprovalAuthorized(params: {
   }
 
   // Positive or undefined quantity requires Super Admin or Operations Manager
-  if (
-    params.approver.role !== ROLES.SUPER_ADMIN &&
-    params.approver.role !== ROLES.OPERATIONS_MANAGER
-  ) {
-    throw new ForbiddenError(
-      "Only a manager or administrator can approve disposal."
-    );
-  }
+  assertPermission(params.approver, PERMISSIONS.CAN_APPROVE_SCRAP);
 }
 
 /**
@@ -119,15 +112,7 @@ export function assertPhysicalReceiptAuthorized(params: {
     );
   }
 
-  if (
-    params.actor.role !== ROLES.SUPER_ADMIN &&
-    params.actor.role !== ROLES.OPERATIONS_MANAGER &&
-    params.actor.role !== ROLES.RECEIVING_OPERATOR
-  ) {
-    throw new ForbiddenError(
-      "Only check-in staff or a manager can finish check-in."
-    );
-  }
+  assertPermission(params.actor, PERMISSIONS.RECEIVING_CONFIRM);
 }
 
 /**
@@ -165,15 +150,7 @@ export function assertDispatchEligibility(params: DispatchCheckParams): { alread
     );
   }
 
-  if (
-    params.actor.role !== ROLES.SUPER_ADMIN &&
-    params.actor.role !== ROLES.OPERATIONS_MANAGER &&
-    params.actor.role !== ROLES.SHIPPING_OPERATOR
-  ) {
-    throw new ForbiddenError(
-      "Only shipping staff or a manager can mark shipments as shipped."
-    );
-  }
+  assertPermission(params.actor, PERMISSIONS.SHIPPING_DISPATCH);
 
   return { alreadyDispatched: false };
 }

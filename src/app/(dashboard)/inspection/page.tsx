@@ -15,11 +15,11 @@ import {
   TableHead,
   TableBody,
   TableCell,
+  TableStateRow,
 } from "@/components/ui/table";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
-import { Barcode, ArrowRight, CheckCircle, RefreshCw } from "lucide-react";
-import { useUserRole } from "@/components/layout/RoleContext";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { Barcode, ArrowRight, CheckCircle } from "lucide-react";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
@@ -41,7 +41,7 @@ interface InspectionLocation {
 export default function InspectionQueuePage() {
   const router = useRouter();
   const role = useUserRole();
-  const canExecuteInspection = role ? hasPermission(role, PERMISSIONS.INSPECTION_EXECUTE) : false;
+  const canExecuteInspection = useUserPermission(PERMISSIONS.INSPECTION_EXECUTE);
   const [queue, setQueue] = React.useState<any[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
@@ -186,9 +186,6 @@ export default function InspectionQueuePage() {
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full md:w-64"
               />
-              <Button variant="ghost" size="icon" onClick={fetchQueue} loading={loading} aria-label={loading ? "Refreshing item checks" : "Refresh item checks"}>
-                {!loading && <RefreshCw className="h-4 w-4" />}
-              </Button>
             </div>
           </CardContent>
         </Card>
@@ -215,21 +212,17 @@ export default function InspectionQueuePage() {
               {loading ? (
                 <TableSkeletonRows columns={6} label="Loading returns for item checks" />
               ) : loadError ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center">
-                    <div className="flex flex-col items-center gap-3">
-                      <span role="alert" className="text-sm text-destructive">{loadError}</span>
-                      <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <TableStateRow colSpan={6}>
+                  <div className="flex flex-col items-center gap-3">
+                    <span role="alert" className="text-sm text-destructive">{loadError}</span>
+                    <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
+                  </div>
+                </TableStateRow>
               ) : filtered.length === 0 ? (
-                <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    <CheckCircle className="mx-auto mb-2 h-5 w-5 text-success" />
-                    No returns need an item check.
-                  </TableCell>
-                </TableRow>
+                <TableStateRow colSpan={6} className="text-sm text-muted-foreground">
+                  <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-success" />
+                  No returns need an item check.
+                </TableStateRow>
               ) : (
                 filtered.map((rma) => {
                   const targetId = rma.rmaId || rma.id;

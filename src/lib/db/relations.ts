@@ -1,6 +1,7 @@
 import { relations } from "drizzle-orm";
 import {
   users,
+  userPermissionOverrides,
   sessions,
   accounts,
   twoFactorTable,
@@ -31,6 +32,7 @@ import {
 
 export const usersRelations = relations(users, ({ many, one }) => ({
   sessions: many(sessions),
+  permissionOverrides: many(userPermissionOverrides),
   accounts: many(accounts),
   twoFactor: one(twoFactorTable, {
     fields: [users.id],
@@ -49,6 +51,13 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   shipmentPicks: many(shipmentPicks),
   attachmentsUploaded: many(attachments),
   notifications: many(notifications),
+}));
+
+export const userPermissionOverridesRelations = relations(userPermissionOverrides, ({ one }) => ({
+  user: one(users, {
+    fields: [userPermissionOverrides.userId],
+    references: [users.id],
+  }),
 }));
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({

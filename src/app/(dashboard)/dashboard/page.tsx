@@ -24,6 +24,7 @@ export default async function DashboardRoutePage() {
       userRole={session.role}
       userEmail={session.email}
       assignedAccountsCount={session.assignedAccountIds?.length || 0}
+      userPermissions={session.permissions}
     />
   );
 }

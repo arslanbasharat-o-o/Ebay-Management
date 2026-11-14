@@ -6,21 +6,24 @@ import {
   assertDispatchEligibility,
   SoDViolationError,
 } from "@/lib/rbac/sod";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES } from "@/lib/rbac/roles";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 
 describe("F10: Separation of Duties (SoD) Engine", () => {
   const inspector: UserSessionContext = {
     userId: "user-tech-1",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-insp"],
+    permissions: resolvePermissions(ROLES.WAREHOUSE_STAFF, [
+      { permission: PERMISSIONS.RECEIVING_CONFIRM, effect: "REVOKE" },
+    ]),
   };
 
   const opsManager: UserSessionContext = {
     userId: "user-manager-2",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "manager@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -28,7 +31,7 @@ describe("F10: Separation of Duties (SoD) Engine", () => {
 
   const receivingOp: UserSessionContext = {
     userId: "user-rcv-3",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "rcv@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-rcv"],
@@ -36,7 +39,7 @@ describe("F10: Separation of Duties (SoD) Engine", () => {
 
   const shippingOp: UserSessionContext = {
     userId: "user-ship-4",
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "ship@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-ship"],
@@ -65,7 +68,7 @@ describe("F10: Separation of Duties (SoD) Engine", () => {
   });
 
   describe("Rule 2: Dedicated Authorized Approver for Scrap", () => {
-    it("allows OPERATIONS_MANAGER and SUPER_ADMIN to approve scrap disposition", () => {
+    it("allows MANAGER and ADMIN to approve scrap disposition", () => {
       expect(() =>
         assertScrapApprovalAuthorized({
           approver: opsManager,
@@ -231,7 +234,7 @@ describe("F10: Separation of Duties (SoD) Engine", () => {
     it("rejects negative scrap quantity even when attempted by Super Admin", () => {
       const superAdminUser: UserSessionContext = {
         userId: "admin-1",
-        role: ROLES.SUPER_ADMIN,
+        role: ROLES.ADMIN,
         email: "admin@txparts.internal",
         assignedAccountIds: [],
         assignedLocationIds: [],

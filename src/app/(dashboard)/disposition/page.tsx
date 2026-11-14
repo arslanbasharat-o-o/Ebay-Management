@@ -12,8 +12,9 @@ import {
   TableHead,
   TableBody,
   TableCell,
+  TableStateRow,
 } from "@/components/ui/table";
-import { ArrowRight, AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
+import { ArrowRight, AlertTriangle, CheckCircle } from "lucide-react";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -29,14 +30,14 @@ export default function DispositionQueuePage() {
       setLoadState({ status: "loading" });
       const res = await fetch("/api/disposition/queue");
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "We couldn't load the next steps list. Please try again.");
+      if (!res.ok) throw new Error(json?.error || "Couldn't load the next steps list. Try again.");
       setQueue(Array.isArray(json?.data) ? json.data : []);
       setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load disposition queue:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load the next steps list. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load the next steps list. Try again.",
       });
     }
   };
@@ -53,13 +54,10 @@ export default function DispositionQueuePage() {
         </div>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
+          <CardHeader>
             <CardTitle>
               Waiting for approval <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{loadError ? "—" : queue.length}</span>
             </CardTitle>
-            <Button variant="ghost" size="icon" aria-label={loading ? "Refreshing list" : "Refresh list"} onClick={fetchQueue} loading={loading}>
-              {!loading && <RefreshCw className="h-4 w-4" />}
-            </Button>
           </CardHeader>
           <Table caption="Returns waiting for a next step">
             <TableHeader>
@@ -76,21 +74,17 @@ export default function DispositionQueuePage() {
               {loading ? (
                 <TableSkeletonRows columns={6} label="Loading returns for next steps" />
               ) : loadError ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center">
-                    <div className="flex flex-col items-center gap-3">
-                      <span role="alert" className="text-sm text-destructive">{loadError}</span>
-                      <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <TableStateRow colSpan={6}>
+                  <div className="flex flex-col items-center gap-3">
+                    <span role="alert" className="text-sm text-destructive">{loadError}</span>
+                    <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
+                  </div>
+                </TableStateRow>
               ) : queue.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    <CheckCircle className="mx-auto mb-2 h-6 w-6 text-success" />
-                    No returns are waiting for a next step.
-                  </TableCell>
-                </TableRow>
+                <TableStateRow colSpan={6} className="text-muted-foreground">
+                  <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-6 w-6 text-success" />
+                  No returns are waiting for a next step.
+                </TableStateRow>
               ) : (
                 queue.map((rma) => {
                   const firstLine = rma.lineItems?.[0];

@@ -81,7 +81,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
   // Personas
   const shippingOpUser: UserSessionContext = {
     userId: `u-ship-op-${RUN_ID}`,
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: `shipping.op.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountAId],
     assignedLocationIds: [locBinAId, locShipStageId],
@@ -89,7 +89,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
 
   const opsManagerUser: UserSessionContext = {
     userId: `u-ops-mgr-${RUN_ID}`,
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: `ops.mgr.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -97,7 +97,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
 
   const ebayOperatorUser: UserSessionContext = {
     userId: `u-ebay-op-${RUN_ID}`,
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: `ebay.op.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountAId],
     assignedLocationIds: [],
@@ -105,7 +105,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
 
   const unassignedOperatorUser: UserSessionContext = {
     userId: `u-unassigned-${RUN_ID}`,
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: `unassigned.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountBId], // Only assigned to Account B
     assignedLocationIds: [],

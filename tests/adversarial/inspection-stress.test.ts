@@ -109,13 +109,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-insp-${testSuffix}`,
           name: "Adv Inspector Alice",
           email: `adv.inspector.${testSuffix}@txparts.internal`,
-          role: ROLES.INSPECTOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       inspectorUser = {
         userId: uInsp!.id,
-        role: ROLES.INSPECTOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uInsp!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [inspectionLocationId],
@@ -127,13 +127,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-mgr-${testSuffix}`,
           name: "Adv Manager Bob",
           email: `adv.manager.${testSuffix}@txparts.internal`,
-          role: ROLES.OPERATIONS_MANAGER,
+          role: ROLES.MANAGER,
           status: "ACTIVE",
         })
         .returning();
       managerUser = {
         userId: uMgr!.id,
-        role: ROLES.OPERATIONS_MANAGER,
+        role: ROLES.MANAGER,
         email: uMgr!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [dockLocationId, inspectionLocationId],
@@ -145,13 +145,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-rcv-${testSuffix}`,
           name: "Adv Receiver Charlie",
           email: `adv.receiver.${testSuffix}@txparts.internal`,
-          role: ROLES.RECEIVING_OPERATOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       receivingUser = {
         userId: uRcv!.id,
-        role: ROLES.RECEIVING_OPERATOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uRcv!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [dockLocationId],
@@ -163,13 +163,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-ship-${testSuffix}`,
           name: "Adv Shipper Dave",
           email: `adv.shipper.${testSuffix}@txparts.internal`,
-          role: ROLES.SHIPPING_OPERATOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       shippingUser = {
         userId: uShip!.id,
-        role: ROLES.SHIPPING_OPERATOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uShip!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [],
@@ -181,13 +181,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-audit-${testSuffix}`,
           name: "Adv Auditor Frank",
           email: `adv.auditor.${testSuffix}@txparts.internal`,
-          role: ROLES.VIEWER_AUDITOR,
+          role: ROLES.VIEW_ONLY,
           status: "ACTIVE",
         })
         .returning();
       auditorUser = {
         userId: uAudit!.id,
-        role: ROLES.VIEWER_AUDITOR,
+        role: ROLES.VIEW_ONLY,
         email: uAudit!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [],
@@ -199,13 +199,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-ebay-${testSuffix}`,
           name: "Adv eBay Operator Grace",
           email: `adv.ebay.${testSuffix}@txparts.internal`,
-          role: ROLES.EBAY_ACCOUNT_OPERATOR,
+          role: ROLES.EBAY_STAFF,
           status: "ACTIVE",
         })
         .returning();
       ebayOperatorUser = {
         userId: uEbay!.id,
-        role: ROLES.EBAY_ACCOUNT_OPERATOR,
+        role: ROLES.EBAY_STAFF,
         email: uEbay!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [],
@@ -217,13 +217,13 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           id: `u-adv-unassigned-${testSuffix}`,
           name: "Adv Unassigned Inspector Eve",
           email: `adv.unassigned.${testSuffix}@txparts.internal`,
-          role: ROLES.INSPECTOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       unassignedInspector = {
         userId: uUnassigned!.id,
-        role: ROLES.INSPECTOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uUnassigned!.email,
         assignedAccountIds: ["00000000-0000-0000-0000-000000000000"],
         assignedLocationIds: [],

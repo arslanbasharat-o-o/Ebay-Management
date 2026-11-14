@@ -73,7 +73,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
   // Personas
   const inspectorAlice: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000001",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector.alice@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [dockLocId],
@@ -81,7 +81,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const opsManagerBob: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000002",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops.bob@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -89,7 +89,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const superAdminCarol: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000003",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     email: "admin.carol@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -97,7 +97,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const receivingDave: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000004",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "rcv.dave@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [dockLocId],
@@ -105,7 +105,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const shippingEve: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000005",
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "ship.eve@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -113,7 +113,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const invCtrlFrank: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000006",
-    role: ROLES.INVENTORY_CONTROLLER,
+    role: ROLES.MANAGER,
     email: "inv.frank@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -121,7 +121,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const ebayOpGrace: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000007",
-    role: ROLES.EBAY_ACCOUNT_OPERATOR,
+    role: ROLES.EBAY_STAFF,
     email: "ebay.grace@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -129,7 +129,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const viewerHeidi: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000008",
-    role: ROLES.VIEWER_AUDITOR,
+    role: ROLES.VIEW_ONLY,
     email: "viewer.heidi@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -551,7 +551,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
   });
 
   // ============================================================================
-  // 3. SEPARATION OF DUTIES (SoD): INSPECTOR CANNOT SELF-APPROVE (HTTP 409)
+  // 3. SEPARATION OF DUTIES (SoD): WAREHOUSE_STAFF CANNOT SELF-APPROVE (HTTP 409)
   // ============================================================================
   describe("3. Separation of Duties: Inspector Cannot Self-Approve", () => {
     it("rejects inspector self-approval attempt: inspectorAlice who graded lineSplit6Id cannot approve proposal", async () => {
@@ -603,7 +603,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       // Even if role was elevated or attempted, SoD blocks it
       const elevatedAlice: UserSessionContext = {
         ...inspectorAlice,
-        role: ROLES.OPERATIONS_MANAGER, // Pretend inspector has approval permission
+        role: ROLES.MANAGER, // Pretend inspector has approval permission
       };
       activeSession = elevatedAlice;
 

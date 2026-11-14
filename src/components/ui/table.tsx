@@ -12,6 +12,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
       role="region"
       aria-label={`${caption} table`}
       tabIndex={0}
+      style={{ containerType: "inline-size" }}
       className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <table
@@ -97,6 +98,24 @@ const TableCell = React.forwardRef<
 ));
 TableCell.displayName = "TableCell";
 
+function TableStateRow({
+  colSpan,
+  className,
+  children,
+}: {
+  colSpan: number;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <TableRow>
+      <TableCell colSpan={colSpan} className={cn("py-8 text-center", className)}>
+        <div className="table-state-content">{children}</div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
 export {
   Table,
   TableHeader,
@@ -104,4 +123,5 @@ export {
   TableRow,
   TableHead,
   TableCell,
+  TableStateRow,
 };

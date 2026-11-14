@@ -26,12 +26,12 @@ export async function GET(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.INSPECTION_VIEW);
@@ -105,7 +105,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't load this item check. Please try again." },
+      { error: error.message || "Couldn't load this item check. Try again." },
       { status: 500 }
     );
   }

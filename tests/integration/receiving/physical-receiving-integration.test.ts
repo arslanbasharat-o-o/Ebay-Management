@@ -61,8 +61,8 @@ describe("F24-F25: Physical Receiving & Quarantine Dock PostgreSQL Integration T
       // Ensure actor user exists
       await pool.query(`
         INSERT INTO users (id, name, email, role, status)
-        VALUES ('${actorUserId}', 'David Kim', 'receiving.dock@txparts.internal', '${ROLES.RECEIVING_OPERATOR}', 'ACTIVE')
-        ON CONFLICT (id) DO UPDATE SET role = '${ROLES.RECEIVING_OPERATOR}', status = 'ACTIVE';
+        VALUES ('${actorUserId}', 'David Kim', 'receiving.dock@txparts.internal', '${ROLES.WAREHOUSE_STAFF}', 'ACTIVE')
+        ON CONFLICT (id) DO UPDATE SET role = '${ROLES.WAREHOUSE_STAFF}', status = 'ACTIVE';
       `);
 
       // Seed test RMA in DELIVERED_AWAITING_PHYSICAL_RECEIPT status
@@ -145,7 +145,7 @@ describe("F24-F25: Physical Receiving & Quarantine Dock PostgreSQL Integration T
       rmaId: testRmaId,
       actor: {
         userId: actorUserId,
-        role: ROLES.RECEIVING_OPERATOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: "rcv@txparts.internal",
         assignedAccountIds: [],
         assignedLocationIds: [dockLocId],

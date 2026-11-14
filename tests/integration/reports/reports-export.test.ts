@@ -10,9 +10,9 @@
  *    (R15) Aging Report, (R16) Workload Report, (R17) Dispatch Log,
  *    (R18) Discrepancies, (R19) Shipment History.
  * 2. Date range and scope filtering across reports.
- * 3. Account-level RBAC scoping (EBAY_ACCOUNT_OPERATOR restricted to assigned accounts).
+ * 3. Account-level RBAC scoping (EBAY_STAFF restricted to assigned accounts).
  * 4. Streaming CSV generation via fast-csv and XLSX buffer generation via xlsx.
- * 5. Server-side RBAC checks on report export (VIEWER_AUDITOR blocked with 403 Forbidden).
+ * 5. Server-side RBAC checks on report export (VIEW_ONLY blocked with 403 Forbidden).
  * 6. Audit logging of report data exfiltration into audit_logs.
  * 7. HTTP API Route Handlers GET /api/reports, /api/reports/[reportId], /api/reports/[reportId]/export.
  */
@@ -41,7 +41,7 @@ import { NextRequest } from "next/server";
 import { GET as listReportsRoute } from "@/app/api/reports/route";
 import { GET as getReportDataRoute } from "@/app/api/reports/[reportId]/route";
 import { GET as exportReportRoute } from "@/app/api/reports/[reportId]/export/route";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { eq, desc } from "drizzle-orm";
 
 describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F44)", () => {
@@ -106,13 +106,13 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
       id: adminUserId,
       name: "Reports Admin",
       email: `admin-rep-${ts}@txparts.internal`,
-      role: ROLES.SUPER_ADMIN,
+      role: ROLES.ADMIN,
       status: "ACTIVE",
     });
 
     adminContext = {
       userId: adminUserId,
-      role: ROLES.SUPER_ADMIN,
+      role: ROLES.ADMIN,
       email: `admin-rep-${ts}@txparts.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [locationId],
@@ -120,7 +120,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
 
     operatorAccount1Context = {
       userId: `op-rep-${ts}`,
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: `op-rep-${ts}@txparts.internal`,
       assignedAccountIds: [account1Id],
       assignedLocationIds: [],
@@ -128,7 +128,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
 
     auditorContext = {
       userId: `auditor-rep-${ts}`,
-      role: ROLES.VIEWER_AUDITOR,
+      role: ROLES.VIEW_ONLY,
       email: `auditor-rep-${ts}@txparts.internal`,
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -297,25 +297,24 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     expect(headerLine).toContain("Return Request ID");
   });
 
-  it("formats report data to valid binary XLSX buffer using xlsx", async () => {
+  it("formats report data to a valid binary XLSX buffer using ExcelJS", async () => {
     const { definition, data } = await runReport("rma-master", {}, adminContext);
-    const xlsxBuffer = exportReportToXlsx(definition.title, definition.columns, data);
+    const xlsxBuffer = await exportReportToXlsx(definition.title, definition.columns, data);
 
     expect(Buffer.isBuffer(xlsxBuffer)).toBe(true);
     expect(xlsxBuffer.length).toBeGreaterThan(100);
 
-    // Verify xlsx can parse the generated workbook back
-    const workbook = XLSX.read(xlsxBuffer, { type: "buffer" });
-    expect(workbook.SheetNames.length).toBeGreaterThan(0);
-    const firstSheet = workbook.Sheets[workbook.SheetNames[0]!];
-    expect(firstSheet).toBeDefined();
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(xlsxBuffer);
+    expect(workbook.worksheets.length).toBeGreaterThan(0);
+    expect(workbook.worksheets[0]?.name).toBe(definition.title.replace(/[\\/?*[\]]/g, "_").slice(0, 31));
   });
 
   // ==========================================================================
   // SECTION 5: RBAC EXPORT SECURITY & AUDIT TRAIL LOGGING
   // ==========================================================================
 
-  it("blocks VIEWER_AUDITOR from exporting report data (403 Forbidden)", async () => {
+  it("blocks VIEW_ONLY from exporting report data (403 Forbidden)", async () => {
     const req = new NextRequest(
       "http://localhost:3000/api/reports/rma-master/export?format=csv",
       {

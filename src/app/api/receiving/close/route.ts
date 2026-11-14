@@ -18,12 +18,12 @@ export async function POST(req: NextRequest) {
       req.headers.get("x-session-token") ||
       await getSessionTokenFromCookies(cookieStore);
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_CONFIRM);
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
+      return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
     const parsed = closeSchema.safeParse(body);
     if (!parsed.success) {
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't close receiving. Please try again." },
+      { error: error.message || "Couldn't close receiving. Try again." },
       { status: error.statusCode || 500 }
     );
   }

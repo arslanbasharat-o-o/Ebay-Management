@@ -6,7 +6,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertEbayAccountAccess } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
@@ -46,12 +46,12 @@ export async function POST(
       cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_TRANSITION);
@@ -61,10 +61,10 @@ export async function POST(
     });
 
     if (!rma) {
-      return NextResponse.json({ error: "We couldn't find this return. Refresh the page and try again." }, { status: 404 });
+      return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
     }
 
-    assertAccountAccess(session, rma.ebayAccountId);
+    assertEbayAccountAccess(session, rma.ebayAccountId, "change this return's status");
 
     const body = await req.json().catch(() => undefined);
     const parseResult = transitionSchema.safeParse(body);
@@ -166,7 +166,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't update this return's status. Please try again." },
+      { error: error.message || "Couldn't update this return's status. Try again." },
       { status: error.statusCode || 500 }
     );
   }

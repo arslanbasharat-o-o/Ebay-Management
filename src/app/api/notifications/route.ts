@@ -8,7 +8,8 @@ import {
   createNotification,
 } from "@/lib/notifications/service";
 import { UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
+import { assertPermission } from "@/lib/rbac/permissions";
 import { z } from "zod";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
@@ -53,6 +54,7 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
     email: validated.email,
     assignedAccountIds: validated.assignedAccountIds,
     assignedLocationIds: validated.assignedLocationIds,
+    permissions: validated.permissions,
   };
 }
 
@@ -73,7 +75,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
@@ -95,7 +97,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("Notifications GET error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load your notifications. Please try again." },
+      { error: error.message || "Couldn't load your notifications. Try again." },
       { status: 500 }
     );
   }
@@ -105,7 +107,7 @@ export async function PATCH(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const body = await req.json().catch(() => null);
@@ -126,7 +128,7 @@ export async function PATCH(req: NextRequest) {
   } catch (error: any) {
     console.error("Notifications PATCH error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't update this notification. Please try again." },
+      { error: error.message || "Couldn't update this notification. Try again." },
       { status: 500 }
     );
   }
@@ -136,12 +138,10 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
-    if (session.role !== ROLES.SUPER_ADMIN) {
-      return NextResponse.json({ error: "Only an administrator can do this." }, { status: 403 });
-    }
+    assertPermission(session, PERMISSIONS.NOTIFICATION_MANAGE);
 
     const body = await req.json().catch(() => undefined);
     const parsed = createNotificationSchema.parse(body);
@@ -154,7 +154,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Check the notification details and try again." }, { status: 400 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't create the notification. Please try again." },
+      { error: error.message || "Couldn't create the notification. Try again." },
       { status: 500 }
     );
   }

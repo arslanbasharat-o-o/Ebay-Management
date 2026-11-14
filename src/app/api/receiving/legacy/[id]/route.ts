@@ -21,12 +21,12 @@ export async function GET(
       req.headers.get("x-session-token") ||
       await getSessionTokenFromCookies(cookieStore);
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
 
@@ -39,7 +39,7 @@ export async function GET(
       return NextResponse.json({ error: error.message, code: error.code }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't check the receiving status. Please try again." },
+      { error: error.message || "Couldn't check the receiving status. Try again." },
       { status: error.statusCode || 500 }
     );
   }

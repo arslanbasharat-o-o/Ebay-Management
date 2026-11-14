@@ -4,12 +4,13 @@ import {
   canTransitionRmaStatus,
   isTerminalRmaStatus,
   assertValidTransition,
-  assertTransitionRoleAuthorization,
+  assertTransitionPermissionAuthorization,
   InvalidRmaTransitionError,
 } from "@/lib/rma/lifecycle";
 import { type RmaStatus } from "@/lib/rma/intake";
 import { ROLES } from "@/lib/rbac/roles";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
   const ALL_STATUSES: RmaStatus[] = [
@@ -92,10 +93,10 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
     });
   });
 
-  describe("Role Authorization & Separation of Duties", () => {
+  describe("Permission Authorization & Separation of Duties", () => {
     const inspectorUser: UserSessionContext = {
       userId: "u-inspector",
-      role: ROLES.INSPECTOR,
+      role: ROLES.WAREHOUSE_STAFF,
       email: "inspector@txparts.internal",
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -103,7 +104,7 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
 
     const opsManagerUser: UserSessionContext = {
       userId: "u-ops",
-      role: ROLES.OPERATIONS_MANAGER,
+      role: ROLES.MANAGER,
       email: "ops@txparts.internal",
       assignedAccountIds: [],
       assignedLocationIds: [],
@@ -111,15 +112,15 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
 
     const receivingUser: UserSessionContext = {
       userId: "u-rcv",
-      role: ROLES.RECEIVING_OPERATOR,
+      role: ROLES.WAREHOUSE_STAFF,
       email: "rcv@txparts.internal",
       assignedAccountIds: [],
       assignedLocationIds: [],
     };
 
-    it("enforces Separation of Duties: INSPECTOR is strictly prohibited from approving disposition", () => {
+    it("keeps disposition approval restricted to users with approval permission", () => {
       expect(() =>
-        assertTransitionRoleAuthorization(
+        assertTransitionPermissionAuthorization(
           "AWAITING_DISPOSITION_APPROVAL",
           "APPROVED_FOR_PROCESSING",
           inspectorUser
@@ -127,9 +128,9 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
       ).toThrow(ForbiddenError);
     });
 
-    it("allows OPERATIONS_MANAGER to approve disposition", () => {
+    it("allows MANAGER to approve disposition", () => {
       expect(() =>
-        assertTransitionRoleAuthorization(
+        assertTransitionPermissionAuthorization(
           "AWAITING_DISPOSITION_APPROVAL",
           "APPROVED_FOR_PROCESSING",
           opsManagerUser
@@ -137,9 +138,9 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
       ).not.toThrow();
     });
 
-    it("allows RECEIVING_OPERATOR to confirm physical dock arrival to RECEIVED", () => {
+    it("allows WAREHOUSE_STAFF to confirm physical dock arrival to RECEIVED", () => {
       expect(() =>
-        assertTransitionRoleAuthorization(
+        assertTransitionPermissionAuthorization(
           "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
           "RECEIVED",
           receivingUser
@@ -147,14 +148,38 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
       ).not.toThrow();
     });
 
-    it("prohibits RECEIVING_OPERATOR from transitioning to INSPECTION_IN_PROGRESS", () => {
+    it("allows WAREHOUSE_STAFF to continue from check-in into inspection", () => {
       expect(() =>
-        assertTransitionRoleAuthorization(
+        assertTransitionPermissionAuthorization(
           "RECEIVED",
           "INSPECTION_IN_PROGRESS",
           receivingUser
         )
+      ).not.toThrow();
+    });
+
+    it("requires cancellation permission and keeps post-check-in cancellation manager-only", () => {
+      const migratedInventoryManager: UserSessionContext = {
+        ...opsManagerUser,
+        userId: "u-migrated-stock-manager",
+        permissions: resolvePermissions(ROLES.MANAGER, [
+          { permission: PERMISSIONS.RMA_CANCEL, effect: "REVOKE" },
+          { permission: PERMISSIONS.RMA_CANCEL_AFTER_RECEIPT, effect: "REVOKE" },
+        ]),
+      };
+
+      expect(() =>
+        assertTransitionPermissionAuthorization("ACCEPTED", "CANCELLED", opsManagerUser)
+      ).not.toThrow();
+      expect(() =>
+        assertTransitionPermissionAuthorization("ACCEPTED", "CANCELLED", migratedInventoryManager)
       ).toThrow(ForbiddenError);
+      expect(() =>
+        assertTransitionPermissionAuthorization("RECEIVED", "CANCELLED", migratedInventoryManager)
+      ).toThrow(ForbiddenError);
+      expect(() =>
+        assertTransitionPermissionAuthorization("RECEIVED", "CANCELLED", opsManagerUser)
+      ).not.toThrow();
     });
   });
 });

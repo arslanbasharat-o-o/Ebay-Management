@@ -57,7 +57,7 @@ export function PhotoCapture({
 
         if (!presignRes.ok) {
           const errData = await presignRes.json();
-          throw new Error(errData.error || "We couldn't prepare the photo upload. Please try again.");
+          throw new Error(errData.error || "Couldn't prepare the photo upload. Try again.");
         }
 
         const { data: presignData } = await presignRes.json();
@@ -72,7 +72,7 @@ export function PhotoCapture({
         });
 
         if (!uploadRes.ok) {
-          throw new Error(`We couldn't upload ${file.name}`);
+          throw new Error(`Couldn't upload ${file.name}`);
         }
 
         const previewUrl = URL.createObjectURL(file);
@@ -87,7 +87,7 @@ export function PhotoCapture({
 
       onChange([...photos, ...newPhotos]);
     } catch (err: any) {
-      setError(err.message || "We couldn't upload the photo. Please try again.");
+      setError(err.message || "Couldn't upload the photo. Try again.");
     } finally {
       setUploading(false);
       // Reset input

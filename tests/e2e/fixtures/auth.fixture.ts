@@ -4,14 +4,11 @@ import { z } from "zod";
 import { getTestEnv } from "../../support/env";
 
 export type Role =
-  | "SUPER_ADMIN"
-  | "OPERATIONS_MANAGER"
-  | "EBAY_ACCOUNT_OPERATOR"
-  | "RECEIVING_OPERATOR"
-  | "INSPECTOR"
-  | "INVENTORY_CONTROLLER"
-  | "SHIPPING_OPERATOR"
-  | "VIEWER_AUDITOR";
+  | "ADMIN"
+  | "MANAGER"
+  | "EBAY_STAFF"
+  | "WAREHOUSE_STAFF"
+  | "VIEW_ONLY";
 
 export interface TestUser {
   role: Role;
@@ -25,14 +22,11 @@ export interface TestUser {
 }
 
 const roles = [
-  "SUPER_ADMIN",
-  "OPERATIONS_MANAGER",
-  "EBAY_ACCOUNT_OPERATOR",
-  "RECEIVING_OPERATOR",
-  "INSPECTOR",
-  "INVENTORY_CONTROLLER",
-  "SHIPPING_OPERATOR",
-  "VIEWER_AUDITOR",
+  "ADMIN",
+  "MANAGER",
+  "EBAY_STAFF",
+  "WAREHOUSE_STAFF",
+  "VIEW_ONLY",
 ] as const;
 
 const testUserSchema = z.object({
@@ -77,7 +71,7 @@ if (!hasAllRoleUsers(testUsers)) {
   throw new Error("E2E_TEST_USERS_JSON must define all role personas");
 }
 
-const ebayOperator = testUsers.EBAY_ACCOUNT_OPERATOR;
+const ebayOperator = testUsers.EBAY_STAFF;
 if (
   !ebayOperator.assignedAccounts?.length ||
   !ebayOperator.unassignedAccountId ||
@@ -437,56 +431,56 @@ export interface AuthFixtures {
 export const authTest = base.extend<AuthFixtures>({
   totpHelper: async ({}, use) => {
     await use({
-      generateValid: (secret = TEST_USERS.SUPER_ADMIN.totpSecret) => generateTotp(secret),
-      generateExpired: (secret = TEST_USERS.SUPER_ADMIN.totpSecret) => generateTotp(secret, -120),
+      generateValid: (secret = TEST_USERS.ADMIN.totpSecret) => generateTotp(secret),
+      generateExpired: (secret = TEST_USERS.ADMIN.totpSecret) => generateTotp(secret, -120),
       generateInvalid: () => "000000",
     });
   },
 
   adminPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.SUPER_ADMIN, request);
+    await authenticateContext(context, TEST_USERS.ADMIN, request);
     await page.goto("/");
     await use(page);
   },
 
   opsPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.OPERATIONS_MANAGER, request);
+    await authenticateContext(context, TEST_USERS.MANAGER, request);
     await page.goto("/");
     await use(page);
   },
 
   ebayOperatorPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.EBAY_ACCOUNT_OPERATOR, request);
+    await authenticateContext(context, TEST_USERS.EBAY_STAFF, request);
     await page.goto("/");
     await use(page);
   },
 
   receivingPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.RECEIVING_OPERATOR, request);
+    await authenticateContext(context, TEST_USERS.WAREHOUSE_STAFF, request);
     await page.goto("/");
     await use(page);
   },
 
   inspectorPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.INSPECTOR, request);
+    await authenticateContext(context, TEST_USERS.WAREHOUSE_STAFF, request);
     await page.goto("/");
     await use(page);
   },
 
   inventoryPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.INVENTORY_CONTROLLER, request);
+    await authenticateContext(context, TEST_USERS.MANAGER, request);
     await page.goto("/");
     await use(page);
   },
 
   shippingPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.SHIPPING_OPERATOR, request);
+    await authenticateContext(context, TEST_USERS.WAREHOUSE_STAFF, request);
     await page.goto("/");
     await use(page);
   },
 
   viewerPage: async ({ page, context, request }, use) => {
-    await authenticateContext(context, TEST_USERS.VIEWER_AUDITOR, request);
+    await authenticateContext(context, TEST_USERS.VIEW_ONLY, request);
     await page.goto("/");
     await use(page);
   },

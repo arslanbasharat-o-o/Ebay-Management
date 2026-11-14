@@ -17,6 +17,7 @@ The application uses Next.js 15, React 19, TypeScript, PostgreSQL through Drizzl
 | `scripts/` | Database migration and administrator provisioning scripts |
 | `drizzle/` | PostgreSQL migration SQL and snapshots |
 | `tests/` | Unit, integration, adversarial, and browser tests |
+| `docs/` | Architecture, operations, environment, API, and user documentation |
 
 ## State Contracts
 
