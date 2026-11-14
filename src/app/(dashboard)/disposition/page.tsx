@@ -13,8 +13,9 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
-import { ArrowRight, RefreshCw, AlertTriangle, CheckCircle } from "lucide-react";
+import { ArrowRight, AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 
 export default function DispositionQueuePage() {
@@ -48,16 +49,16 @@ export default function DispositionQueuePage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Next steps</h1>
+          <h1 className="type-page-title">Next steps</h1>
         </div>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-medium">
+            <CardTitle>
               Waiting for approval <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{loadError ? "—" : queue.length}</span>
             </CardTitle>
-            <Button variant="ghost" size="icon" aria-label="Refresh list" onClick={fetchQueue}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            <Button variant="ghost" size="icon" aria-label={loading ? "Refreshing list" : "Refresh list"} onClick={fetchQueue} loading={loading}>
+              {!loading && <RefreshCw className="h-4 w-4" />}
             </Button>
           </CardHeader>
           <Table caption="Returns waiting for a next step">
@@ -73,11 +74,7 @@ export default function DispositionQueuePage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    Loading returns…
-                  </TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={6} label="Loading returns for next steps" />
               ) : loadError ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center">

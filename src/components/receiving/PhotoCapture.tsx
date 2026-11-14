@@ -119,6 +119,8 @@ export function PhotoCapture({
               <img
                 src={photo.previewUrl}
                 alt={photo.fileName}
+                loading="lazy"
+                decoding="async"
                 className="h-12 w-12 object-cover rounded-md"
               />
             ) : (
@@ -145,7 +147,7 @@ export function PhotoCapture({
         <label
           className={`border border-dashed rounded-lg px-4 py-3 flex items-center gap-2 text-sm font-medium cursor-pointer transition-colors ${
             disabled || uploading
-              ? "opacity-50 cursor-not-allowed bg-muted/20"
+              ? "opacity-70 cursor-not-allowed bg-muted/20"
               : "hover:bg-muted/50 border-border"
           }`}
         >

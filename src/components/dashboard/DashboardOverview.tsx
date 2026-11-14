@@ -30,6 +30,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
+import { ContentSkeleton, Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import {
   Table,
@@ -96,6 +97,7 @@ function MetricCard({
   icon: Icon,
   accent,
   testId,
+  loading = false,
 }: {
   label: string;
   value: string | number;
@@ -103,6 +105,7 @@ function MetricCard({
   icon: typeof RotateCcw;
   accent: string;
   testId: string;
+  loading?: boolean;
 }) {
   return (
     <article
@@ -110,15 +113,21 @@ function MetricCard({
       style={{ "--metric-accent": accent } as React.CSSProperties}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <h2 className="truncate text-[11px] font-medium text-muted-foreground sm:text-xs xl:text-[10px] 2xl:text-xs">{label}</h2>
+        <h2 className="type-caption truncate text-muted-foreground">{label}</h2>
         <span className="dashboard-metric-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8">
           <Icon aria-hidden="true" className="h-4 w-4" />
         </span>
       </div>
-      <p className="mt-2.5 truncate text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]" data-testid={testId}>
-        {value}
-        {unit && <span className="ml-1.5 text-xs font-medium text-muted-foreground">{unit}</span>}
-      </p>
+      <div className="type-metric-value mt-2.5 truncate text-foreground" data-testid={testId}>
+        {loading ? (
+          <Skeleton className="skeleton-group mt-1 h-7 w-16" />
+        ) : (
+          <>
+            {value}
+            {unit && <span className="ml-1.5 text-xs font-medium text-muted-foreground">{unit}</span>}
+          </>
+        )}
+      </div>
     </article>
   );
 }
@@ -134,10 +143,10 @@ export function DashboardOverview({
   canCreateRma = false,
 }: DashboardOverviewProps) {
   const displayCount = (value: number | undefined) =>
-    loading ? "…" : dataUnavailable ? "—" : new Intl.NumberFormat().format(value ?? 0);
+    dataUnavailable ? "—" : new Intl.NumberFormat().format(value ?? 0);
   const metricCards = [
     {
-      label: "Active returns",
+      label: "Open returns",
       value: displayCount(metrics?.totalActiveRmas),
       icon: RotateCcw,
       accent: "var(--primary)",
@@ -214,6 +223,7 @@ export function DashboardOverview({
             icon={card.icon}
             accent={card.accent}
             testId={card.testId}
+            loading={loading}
           />
         ))}
       </section>
@@ -221,10 +231,10 @@ export function DashboardOverview({
       <section className={`grid min-w-0 grid-cols-1 gap-4 ${canViewInspectionQueue ? "lg:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr]" : "lg:grid-cols-2"}`}>
         <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
           <div className="mb-5 flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-foreground">Returns by eBay account</h2>
+            <h2 className="type-card-title">Returns by eBay account</h2>
           </div>
           {loading ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">…</p>
+            <ContentSkeleton rows={4} label="Loading returns by eBay account" className="py-3" />
           ) : accounts.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">No returns to show.</p>
           ) : (
@@ -270,13 +280,22 @@ export function DashboardOverview({
         {canViewDispositionMetrics && (
           <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-foreground">Next steps for items</h2>
+              <h2 className="type-card-title">Next steps for items</h2>
               <Link href="/disposition" className="rounded-md text-xs font-medium text-primary hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 View next steps
               </Link>
             </div>
             {loading ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">…</p>
+              <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group flex items-center justify-center gap-6 py-5">
+                <span className="sr-only">Loading next step totals</span>
+                <Skeleton className="h-36 w-36 shrink-0 rounded-full" />
+                <div aria-hidden="true" className="hidden w-36 space-y-3 sm:block">
+                  <Skeleton className="h-3 w-full" />
+                  <Skeleton className="h-3 w-4/5" />
+                  <Skeleton className="h-3 w-3/5" />
+                  <Skeleton className="h-3 w-4/5" />
+                </div>
+              </div>
             ) : dispositionTotal === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No next steps yet.</p>
             ) : (
@@ -301,8 +320,8 @@ export function DashboardOverview({
                     </PieChart>
                   </ChartContainer>
                   <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-2xl font-semibold leading-none tabular-nums text-foreground">{new Intl.NumberFormat().format(dispositionTotal)}</span>
-                    <span className="mt-1 text-[11px] text-muted-foreground">items</span>
+                    <span className="type-metric-value text-foreground">{new Intl.NumberFormat().format(dispositionTotal)}</span>
+                    <span className="mt-1 text-xs text-muted-foreground">items</span>
                   </div>
                 </div>
                 <ul className="grid w-full grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-1 sm:max-w-48 2xl:max-w-none 2xl:grid-cols-2">
@@ -322,13 +341,13 @@ export function DashboardOverview({
         {canViewInspectionQueue && (
           <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-foreground">Items to check</h2>
+              <h2 className="type-card-title">Items to check</h2>
               <Link href="/inspection" aria-label="Open item checks" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-accent hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </div>
             {loading ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">…</p>
+              <ContentSkeleton rows={4} label="Loading item check queue" className="py-2" />
             ) : inspectionQueue.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">No items waiting to be checked.</p>
             ) : (
@@ -339,7 +358,7 @@ export function DashboardOverview({
                       <span className="h-7 w-1 shrink-0 rounded-full bg-primary" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-semibold text-foreground">{item.rmaNumber}</span>
-                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{item.accountName || "eBay account"}</span>
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{item.accountName || "eBay account"}</span>
                       </span>
                       <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
                     </Link>
@@ -353,7 +372,7 @@ export function DashboardOverview({
 
       <section className="dashboard-panel min-w-0 overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-border/80 px-4 py-3.5 sm:px-5">
-          <h2 className="text-sm font-semibold text-foreground">Recent returns</h2>
+          <h2 className="type-card-title">Recent returns</h2>
           <Button asChild variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-primary hover:text-primary/80">
             <Link href="/rma">
               View all
@@ -364,10 +383,10 @@ export function DashboardOverview({
 
         <div className="space-y-2 p-3 sm:hidden">
           {loading ? (
-            <p className="px-2 py-7 text-center text-sm text-muted-foreground">…</p>
+            <ContentSkeleton rows={3} label="Loading recent returns" className="p-2 py-4" />
           ) : recentReturns.length === 0 ? (
             <div className="px-2 py-7 text-center">
-              <p className="text-sm text-muted-foreground">No active returns.</p>
+              <p className="text-sm text-muted-foreground">No open returns.</p>
               {canCreateRma && (
                 <Button asChild variant="outline" size="sm" className="mt-3">
                   <Link href="/rma/new">Create return</Link>
@@ -384,14 +403,14 @@ export function DashboardOverview({
               </div>
               <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                 <div className="min-w-0">
-                  <span className="block text-[10px] text-muted-foreground">Account</span>
+                  <span className="block text-xs text-muted-foreground">Account</span>
                   <span className="block truncate text-foreground">{item.accountName || "Not available"}</span>
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] text-muted-foreground">Buyer</span>
+                  <span className="block text-xs text-muted-foreground">Buyer</span>
                   <span className="block truncate text-foreground">{item.buyerUsername}</span>
                 </div>
-                <div className="col-span-2 text-[11px] text-muted-foreground">{formatDateTime(item.createdAt)}</div>
+                <div className="col-span-2 text-xs text-muted-foreground">{formatDateTime(item.createdAt)}</div>
               </div>
             </article>
           ))}
@@ -411,13 +430,11 @@ export function DashboardOverview({
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">…</TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={6} rows={5} label="Loading recent returns" />
               ) : recentReturns.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-10 text-center">
-                    <p className="text-sm text-muted-foreground">No active returns.</p>
+                    <p className="text-sm text-muted-foreground">No open returns.</p>
                     {canCreateRma && (
                       <Button asChild variant="outline" size="sm" className="mt-3">
                         <Link href="/rma/new">Create return</Link>

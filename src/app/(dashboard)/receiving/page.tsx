@@ -17,11 +17,12 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
-import { Barcode, Truck, ArrowRight, RefreshCw, CheckCircle } from "lucide-react";
+import { Barcode, Truck, ArrowRight, CheckCircle, RefreshCw } from "lucide-react";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 
 function formatItemCount(count: number | undefined, noun = "item") {
   const quantity = count || 1;
@@ -90,7 +91,7 @@ export default function ReceivingQueuePage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Check in returns</h1>
+          <h1 className="type-page-title">Check in returns</h1>
         </div>
 
         {/* Scan Banner */}
@@ -122,12 +123,12 @@ export default function ReceivingQueuePage() {
         {/* Inbound Parcels Queue */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-medium flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2">
               <Truck className="h-4 w-4 text-muted-foreground" />
               Returns to check in ({queue.length})
             </CardTitle>
-            <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh check-in list">
-              <RefreshCw className="h-4 w-4" />
+            <Button variant="ghost" size="icon" onClick={fetchQueue} loading={loading} aria-label={loading ? "Refreshing check-in list" : "Refresh check-in list"}>
+              {!loading && <RefreshCw className="h-4 w-4" />}
             </Button>
           </CardHeader>
           <Table caption="Returns to check in" className="min-w-[52rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
@@ -143,11 +144,7 @@ export default function ReceivingQueuePage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    Loading returns to check in…
-                  </TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={6} label="Loading returns to check in" />
               ) : loadError ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center">

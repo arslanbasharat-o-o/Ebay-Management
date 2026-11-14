@@ -26,7 +26,7 @@ export const ALL_ROLES: Role[] = Object.values(ROLES);
 export const ROLE_LABELS: Record<Role, string> = {
   SUPER_ADMIN: "Administrator",
   OPERATIONS_MANAGER: "Manager",
-  EBAY_ACCOUNT_OPERATOR: "eBay account staff",
+  EBAY_ACCOUNT_OPERATOR: "eBay staff",
   RECEIVING_OPERATOR: "Check-in staff",
   INSPECTOR: "Item checker",
   INVENTORY_CONTROLLER: "Stock manager",

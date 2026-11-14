@@ -23,6 +23,7 @@ import { AlertCircle, Check, ShieldAlert, ArrowLeft } from "lucide-react";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PageSkeleton } from "@/components/ui/skeleton";
 
 interface SerializedEntry {
   serialNumber: string;
@@ -53,6 +54,7 @@ export default function ReceivingWorkstationPage() {
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+  const [loadRetry, setLoadRetry] = React.useState(0);
 
   // Receiving Session Inputs
   const [receivingLocationId, setReceivingLocationId] = React.useState("");
@@ -152,7 +154,7 @@ export default function ReceivingWorkstationPage() {
     return () => {
       requestId.current += 1;
     };
-  }, [id]);
+  }, [id, loadRetry]);
 
   const updateReceivedQty = (lineId: string, qty: number, isSerialized: boolean) => {
     const validQty = Math.max(0, qty);
@@ -325,7 +327,7 @@ export default function ReceivingWorkstationPage() {
   if (loading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-muted-foreground">Loading return details…</div>
+        <PageSkeleton label="Loading check-in details" variant="detail" />
       </AppShell>
     );
   }
@@ -334,13 +336,18 @@ export default function ReceivingWorkstationPage() {
     return (
       <AppShell>
         <div className="mx-auto max-w-lg rounded-lg border p-6 text-center">
-          <h1 className="font-semibold">Return not found</h1>
+          <h1 className="type-state-title">Return not found</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {loadError || "Couldn't load this return. Refresh the page and try again."}
           </p>
-          <Button className="mt-4" variant="outline" onClick={() => router.push("/receiving")}>
-            Back to check-in list
-          </Button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button variant="outline" onClick={() => setLoadRetry((attempt) => attempt + 1)}>
+              Try again
+            </Button>
+            <Button variant="ghost" onClick={() => router.push("/receiving")}>
+              Back to check-in list
+            </Button>
+          </div>
         </div>
       </AppShell>
     );
@@ -353,7 +360,7 @@ export default function ReceivingWorkstationPage() {
     return (
       <AppShell>
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6 text-center">
-          <h1 className="text-xl font-medium">Check-in complete</h1>
+          <h1 className="type-state-title">Check-in complete</h1>
           <p className="text-sm text-muted-foreground">
             This return is ready for an item check. No more items can be added.
           </p>
@@ -370,7 +377,7 @@ export default function ReceivingWorkstationPage() {
     return (
       <AppShell>
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6">
-          <h1 className="text-xl font-medium">Earlier check-in needs review</h1>
+          <h1 className="type-state-title">Earlier check-in needs review</h1>
           {reopenable && canConfirmReceiving ? (
             <>
               <p className="text-sm text-muted-foreground">
@@ -383,7 +390,7 @@ export default function ReceivingWorkstationPage() {
                 onChange={(event) => setLegacyReopenReason(event.target.value)}
                 maxLength={1000}
               />
-              <Button onClick={handleReopenLegacyReceiving} disabled={legacyReopening}>
+              <Button onClick={handleReopenLegacyReceiving} loading={legacyReopening}>
                 {legacyReopening ? "Reopening check-in…" : "Reopen check-in"}
               </Button>
             </>
@@ -416,7 +423,7 @@ export default function ReceivingWorkstationPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
-            <h1 className="text-3xl font-medium tracking-tight">
+            <h1 className="type-page-title">
               {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} — <span className="break-all font-mono">{rma.rmaNumber}</span>
             </h1>
           </div>
@@ -439,7 +446,7 @@ export default function ReceivingWorkstationPage() {
         {/* Step 1: Package Intake & Condition */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium">Package details</CardTitle>
+            <CardTitle>Package details</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -502,7 +509,7 @@ export default function ReceivingWorkstationPage() {
         {/* Step 2: Line Verification & Discrepancies */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium">Check the items</CardTitle>
+            <CardTitle>Check the items</CardTitle>
           </CardHeader>
           <Table caption="Items checked in for this return">
             <TableHeader>
@@ -616,16 +623,16 @@ export default function ReceivingWorkstationPage() {
           <Button variant="outline" onClick={() => router.back()}>
             Cancel
           </Button>
-          {canConfirmReceiving && <Button onClick={handleConfirmReceiving} disabled={submitting} className="gap-2 px-6">
+          {canConfirmReceiving && <Button onClick={handleConfirmReceiving} loading={submitting} loadingText="Saving check-in…" className="gap-2 px-6">
             <Check className="h-4 w-4" />
-            {submitting ? "Saving check-in…" : "Confirm check-in"}
+            Confirm check-in
           </Button>}
         </div>
 
         {canConfirmReceiving && rma.status === "RECEIVED" && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-medium">Finish check-in</CardTitle>
+              <CardTitle>Finish check-in</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
@@ -640,8 +647,8 @@ export default function ReceivingWorkstationPage() {
                 maxLength={1000}
               />
               <div className="flex justify-end">
-                <Button onClick={handleCloseReceiving} disabled={submitting}>
-                  {submitting ? "Finishing check-in…" : "Finish check-in and start item check"}
+                <Button onClick={handleCloseReceiving} loading={submitting} loadingText="Finishing check-in…">
+                  Finish check-in and start item check
                 </Button>
               </div>
             </CardContent>

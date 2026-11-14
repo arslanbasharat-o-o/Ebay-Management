@@ -76,6 +76,7 @@ import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES, ROLE_DESCRIPTIONS, type Role } from "@/lib/rbac/roles";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 
 interface UserProfileData {
   id: string;
@@ -555,7 +556,7 @@ export default function SettingsPage() {
       <div className="mx-auto max-w-7xl space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">Settings</h1>
+          <h1 className="type-page-title">Settings</h1>
           {profile && (
             <div className="flex items-center gap-2">
               <Badge variant="outline" className="text-xs">
@@ -604,14 +605,14 @@ export default function SettingsPage() {
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
               <MapPin className="h-4 w-4" />
-              <span>Locations</span>
+              <span>Work areas</span>
             </TabsTrigger>
             <TabsTrigger
               value="system"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
               <Server className="h-4 w-4" />
-              <span>System status</span>
+              <span>App status</span>
             </TabsTrigger>
           </TabsList>
 
@@ -621,7 +622,7 @@ export default function SettingsPage() {
               {/* User Overview Card */}
               <Card className="md:col-span-1">
                 <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2">
                     <User className="h-4 w-4 text-primary" />
                     Your account
                   </CardTitle>
@@ -632,8 +633,17 @@ export default function SettingsPage() {
                       {(profile?.name?.[0] || profile?.email?.[0] || "U").toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold text-foreground">{profile?.name || "Loading..."}</p>
-                      <p className="truncate text-xs text-muted-foreground">{profile?.email || "..."}</p>
+                      {profileState.status === "loading" ? (
+                        <div className="space-y-2 py-1" role="status" aria-label="Loading profile">
+                          <Skeleton className="h-3.5 w-28" />
+                          <Skeleton className="h-3 w-36" />
+                        </div>
+                      ) : (
+                        <>
+                          <p className="truncate font-semibold text-foreground">{profile?.name || "Name unavailable"}</p>
+                          <p className="truncate text-xs text-muted-foreground">{profile?.email || "Email unavailable"}</p>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -655,7 +665,7 @@ export default function SettingsPage() {
                   {/* Role Description */}
                   {profile?.role && ROLE_DESCRIPTIONS[profile.role] && (
                     <div className="rounded-lg bg-muted/50 p-2.5 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">What you can do: </span>
+                      <span className="font-medium text-foreground">Role access: </span>
                       {ROLE_DESCRIPTIONS[profile.role]}
                     </div>
                   )}
@@ -687,7 +697,7 @@ export default function SettingsPage() {
                 {/* Edit Profile Name */}
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">Your name</CardTitle>
+                    <CardTitle>Your name</CardTitle>
                   </CardHeader>
                   <form onSubmit={handleSaveName}>
                     <CardContent className="space-y-4">
@@ -717,7 +727,7 @@ export default function SettingsPage() {
                       </div>
                       <div className="grid gap-2">
                         <label htmlFor="email-disabled" className="text-sm font-medium text-foreground">
-                          Email Address
+                          Email address
                         </label>
                         <Input
                           id="email-disabled"
@@ -731,7 +741,7 @@ export default function SettingsPage() {
                       </div>
                     </CardContent>
                     <CardFooter className="border-t pt-4">
-                      <Button type="submit" size="sm" disabled={savingName}>
+                      <Button type="submit" size="sm" loading={savingName}>
                         {savingName ? "Saving..." : "Save name"}
                       </Button>
                     </CardFooter>
@@ -741,7 +751,7 @@ export default function SettingsPage() {
                 {/* Change Password */}
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2">
                       <KeyRound className="h-4 w-4 text-primary" />
                       Change password
                     </CardTitle>
@@ -763,7 +773,7 @@ export default function SettingsPage() {
 
                       <div className="grid gap-1.5 max-w-md">
                         <label htmlFor="current-pw" className="text-sm font-medium text-foreground">
-                          Current Password
+                          Current password
                         </label>
                         <div className="relative">
                           <Input
@@ -787,7 +797,7 @@ export default function SettingsPage() {
 
                       <div className="grid gap-1.5 max-w-md">
                         <label htmlFor="new-pw" className="text-sm font-medium text-foreground">
-                          New Password
+                          New password
                         </label>
                         <div className="relative">
                           <Input
@@ -811,7 +821,7 @@ export default function SettingsPage() {
 
                       <div className="grid gap-1.5 max-w-md">
                         <label htmlFor="confirm-pw" className="text-sm font-medium text-foreground">
-                          Repeat new password
+                          Confirm new password
                         </label>
                         <Input
                           id="confirm-pw"
@@ -823,7 +833,7 @@ export default function SettingsPage() {
                       </div>
                     </CardContent>
                     <CardFooter className="border-t pt-4">
-                      <Button type="submit" size="sm" disabled={updatingPassword}>
+                      <Button type="submit" size="sm" loading={updatingPassword}>
                         {updatingPassword ? "Saving..." : "Save password"}
                       </Button>
                     </CardFooter>
@@ -833,7 +843,7 @@ export default function SettingsPage() {
                 {/* Two-Factor Authentication Card */}
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2">
                       <Shield className="h-4 w-4 text-primary" />
                       Two-step sign-in
                     </CardTitle>
@@ -896,7 +906,7 @@ export default function SettingsPage() {
               {/* Barcode Scanner Setup */}
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2">
                     <ScanLine className="h-4 w-4 text-primary" />
                     Barcode scanner
                   </CardTitle>
@@ -976,7 +986,7 @@ export default function SettingsPage() {
               {/* Display & Interface Preferences */}
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2">
                     <Laptop className="h-4 w-4 text-primary" />
                     Display
                   </CardTitle>
@@ -1087,10 +1097,10 @@ export default function SettingsPage() {
                         <SelectValue placeholder="Select report date range" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="7d">Last 7 Days</SelectItem>
-                        <SelectItem value="30d">Last 30 Days</SelectItem>
-                        <SelectItem value="month">Current Month</SelectItem>
-                        <SelectItem value="ytd">Year to Date</SelectItem>
+                        <SelectItem value="7d">Last 7 days</SelectItem>
+                        <SelectItem value="30d">Last 30 days</SelectItem>
+                        <SelectItem value="month">Current month</SelectItem>
+                        <SelectItem value="ytd">Year to date</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1104,7 +1114,7 @@ export default function SettingsPage() {
                 {preferencesSaved && (
                   <span role="status" className="flex items-center gap-1 text-sm text-success">
                     <Check className="h-4 w-4" />
-                    Saved!
+                    Saved
                   </span>
                 )}
               </div>
@@ -1123,7 +1133,7 @@ export default function SettingsPage() {
           <TabsContent value="notifications" className="space-y-5 pt-1">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2">
                   <Bell className="h-4 w-4 text-primary" />
                   Notifications
                 </CardTitle>
@@ -1210,7 +1220,7 @@ export default function SettingsPage() {
                     <div className="min-w-0 space-y-1">
                       <label htmlFor="notification-security" className="text-sm font-medium text-foreground">Sign-in and security</label>
                       <p className="text-xs text-muted-foreground">
-                        Password, two-step sign-in, or session changes.
+                        Password or two-step sign-in changes, and new sign-ins.
                       </p>
                     </div>
                     <input
@@ -1267,7 +1277,7 @@ export default function SettingsPage() {
             <Card>
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-primary" />
                     Work areas
                   </CardTitle>
@@ -1325,11 +1335,7 @@ export default function SettingsPage() {
                     </TableHeader>
                     <TableBody>
                       {loadingLocations ? (
-                        <TableRow>
-                          <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                            Loading work areas…
-                          </TableCell>
-                        </TableRow>
+                        <TableSkeletonRows columns={6} label="Loading work areas" />
                       ) : filteredLocations.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
@@ -1372,7 +1378,7 @@ export default function SettingsPage() {
             <Dialog open={openAddLocation} onOpenChange={setOpenAddLocation}>
               <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                  <DialogTitle className="text-base flex items-center gap-2">
+                  <DialogTitle className="flex items-center gap-2">
                     <Building2 className="h-4 w-4 text-primary" />
                     Add work area
                   </DialogTitle>
@@ -1469,7 +1475,7 @@ export default function SettingsPage() {
                     >
                       Cancel
                     </Button>
-                    <Button type="submit" size="sm" disabled={creatingLocation}>
+                    <Button type="submit" size="sm" loading={creatingLocation}>
                       {creatingLocation ? "Saving..." : "Save work area"}
                     </Button>
                   </DialogFooter>
@@ -1485,7 +1491,7 @@ export default function SettingsPage() {
               <Card>
                 <CardContent className="p-4 flex items-center justify-between">
                   <div className="space-y-1">
-                    <p className="text-sm font-medium text-muted-foreground">Data storage</p>
+                    <p className="text-sm font-medium text-muted-foreground">App data</p>
                     <p className="flex items-center gap-1.5 text-sm font-semibold">
                       <span
                         className={`inline-block h-2 w-2 rounded-full ${
@@ -1510,7 +1516,7 @@ export default function SettingsPage() {
               <Card>
                 <CardContent className="p-4 flex items-center justify-between">
                   <div className="space-y-1">
-                    <p className="text-sm font-medium text-muted-foreground">Sign-in service</p>
+                    <p className="text-sm font-medium text-muted-foreground">Sign-in</p>
                     <p className="flex items-center gap-1.5 text-sm font-semibold">
                       <span
                         className={`inline-block h-2 w-2 rounded-full ${
@@ -1549,7 +1555,7 @@ export default function SettingsPage() {
               <Card>
                 <CardContent className="p-4 flex items-center justify-between">
                   <div className="space-y-1">
-                    <p className="text-sm font-medium text-muted-foreground">Uptime</p>
+                    <p className="text-sm font-medium text-muted-foreground">Running for</p>
                     <p className="text-sm font-semibold text-foreground">
                       {systemData?.system.uptimeSeconds !== undefined
                         ? `${Math.floor(systemData.system.uptimeSeconds / 60)} min`
@@ -1560,11 +1566,11 @@ export default function SettingsPage() {
                     variant="ghost"
                     size="icon"
                     onClick={fetchSystemData}
-                    disabled={loadingSystem}
+                    loading={loadingSystem}
                     aria-label="Refresh status"
                     className="h-8 w-8 text-muted-foreground hover:text-foreground"
                   >
-                    <RefreshCw className={`h-4 w-4 ${loadingSystem ? "animate-spin" : ""}`} />
+                    {!loadingSystem && <RefreshCw className="h-4 w-4" />}
                   </Button>
                 </CardContent>
               </Card>
@@ -1574,30 +1580,30 @@ export default function SettingsPage() {
             {isManagerOrAdmin && systemData?.counts && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Totals</CardTitle>
+                  <CardTitle>Totals</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
                     <div className="rounded-lg border p-3">
-                      <p className="text-2xl font-bold text-foreground">
+                      <p className="type-metric-value text-foreground">
                         {systemData.counts.usersCount ?? "—"}
                       </p>
                       <p className="text-xs text-muted-foreground">Users</p>
                     </div>
                     <div className="rounded-lg border p-3">
-                      <p className="text-2xl font-bold text-foreground">
+                      <p className="type-metric-value text-foreground">
                         {systemData.counts.ebayAccountsCount ?? "—"}
                       </p>
                       <p className="text-xs text-muted-foreground">eBay accounts</p>
                     </div>
                     <div className="rounded-lg border p-3">
-                      <p className="text-2xl font-bold text-foreground">
+                      <p className="type-metric-value text-foreground">
                         {systemData.counts.locationsCount ?? "—"}
                       </p>
                       <p className="text-xs text-muted-foreground">Work areas</p>
                     </div>
                     <div className="rounded-lg border p-3">
-                      <p className="text-2xl font-bold text-primary">
+                      <p className="type-metric-value text-primary">
                         {systemData.counts.activeRmasCount ?? "—"}
                       </p>
                       <p className="text-xs text-muted-foreground">Open returns</p>
@@ -1610,7 +1616,7 @@ export default function SettingsPage() {
             {/* Approval rules */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2">
                   <FileCheck2 className="h-4 w-4 text-primary" />
                   Approval rules
                 </CardTitle>
@@ -1620,9 +1626,7 @@ export default function SettingsPage() {
                   {(systemData?.system.sodPolicies ?? SOD_POLICY_CATALOG).map((policy) => (
                     <div key={policy.id} className="flex items-center justify-between p-3.5">
                       <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-foreground">{policy.name}</span>
-                        </div>
+                        <p className="text-sm font-semibold text-foreground">{policy.name}</p>
                         <p className="text-xs text-muted-foreground">{policy.rule}</p>
                       </div>
                       <Badge variant={policy.enforced ? "success" : "outline"} className="shrink-0 text-xs">
@@ -1638,7 +1642,7 @@ export default function SettingsPage() {
             {isSuperAdmin && (
               <Card className="border-destructive/30 bg-destructive/5">
                 <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2 text-destructive">
+                  <CardTitle className="flex items-center gap-2 text-destructive">
                     <ShieldAlert className="h-4 w-4" />
                     Administrator tools
                   </CardTitle>
@@ -1678,7 +1682,7 @@ export default function SettingsPage() {
                         type="submit"
                         variant="destructive"
                         size="sm"
-                        disabled={adminMfaLoading}
+                        loading={adminMfaLoading}
                         className="shrink-0"
                       >
                         {adminMfaLoading ? "Resetting…" : "Reset"}
@@ -1691,7 +1695,7 @@ export default function SettingsPage() {
                     <div className="space-y-1">
                       <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                         <UserX className="h-4 w-4 text-destructive" />
-                        Deactivate account
+                        Turn off sign-in access
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Signs the person out and prevents them from signing in again.
@@ -1711,7 +1715,7 @@ export default function SettingsPage() {
                     )}
                     <div className="flex gap-2 max-w-md">
                       <Input
-                        aria-label="User email for account deactivation"
+                        aria-label="User email to turn off access for"
                         type="email"
                         placeholder="person@example.com"
                         value={adminDeactEmail}
@@ -1723,10 +1727,10 @@ export default function SettingsPage() {
                         type="submit"
                         variant="destructive"
                         size="sm"
-                        disabled={adminDeactLoading}
+                        loading={adminDeactLoading}
                         className="shrink-0"
                       >
-                        {adminDeactLoading ? "Deactivating…" : "Deactivate"}
+                        {adminDeactLoading ? "Turning off…" : "Turn off access"}
                       </Button>
                     </div>
                   </form>

@@ -21,7 +21,7 @@ export default async function DashboardLayout({
 
   const session = await validateAndTouchSession(sessionToken);
   if (!session) {
-    redirect("/login");
+    redirect("/login?reason=session-ended");
   }
 
   return (

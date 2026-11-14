@@ -4,6 +4,7 @@ import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -122,7 +123,7 @@ export default function VendorsPage() {
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-medium tracking-tight">Suppliers</h1>
+            <h1 className="type-page-title">Suppliers</h1>
           </div>
           {canManageVendors && (
             <Button onClick={() => setOpenModal(true)} className="flex items-center gap-2">
@@ -149,15 +150,13 @@ export default function VendorsPage() {
         {/* Vendors Table */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-medium">
+            <CardTitle>
               Suppliers <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{filtered.length}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading suppliers…
-              </div>
+              <ContentSkeleton rows={5} label="Loading suppliers" className="p-6" />
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
                 <p role="alert" className="text-sm text-destructive">{loadError}</p>
@@ -300,7 +299,7 @@ export default function VendorsPage() {
                 <Button type="button" variant="outline" onClick={() => setOpenModal(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={submitting}>
+                <Button type="submit" loading={submitting}>
                   {submitting ? "Saving…" : "Save supplier"}
                 </Button>
               </DialogFooter>

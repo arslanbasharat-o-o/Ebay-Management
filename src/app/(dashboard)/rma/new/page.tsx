@@ -225,7 +225,7 @@ export default function NewRmaPage() {
     <AppShell>
       <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-12">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Create a return</h1>
+          <h1 className="type-page-title">Create a return</h1>
         </div>
 
         {errorMessage && (
@@ -268,7 +268,7 @@ export default function NewRmaPage() {
         {/* Section 1: Account & Return Identification */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium">Return and account details</CardTitle>
+            <CardTitle>Return and account details</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -330,7 +330,7 @@ export default function NewRmaPage() {
         {/* Section 2: Carrier Logistics & Label Upload */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium">Return shipping</CardTitle>
+            <CardTitle>Return shipping</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -393,7 +393,7 @@ export default function NewRmaPage() {
         {/* Section 3: Multi-Line Products */}
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-base font-medium">Items in this return</CardTitle>
+            <CardTitle>Items in this return</CardTitle>
             <Button type="button" variant="outline" size="sm" onClick={addLine} className="gap-1">
               <Plus className="h-4 w-4" />
               Add item
@@ -469,7 +469,7 @@ export default function NewRmaPage() {
           <Button type="button" variant="outline" onClick={() => router.back()}>
             Cancel
           </Button>
-          <Button type="submit" disabled={loading} className="px-6">
+          <Button type="submit" loading={loading} className="px-6">
             {loading ? "Saving return…" : "Create return"}
           </Button>
         </div>

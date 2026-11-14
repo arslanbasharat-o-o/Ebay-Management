@@ -28,7 +28,6 @@ import {
   Download,
   Printer,
   Filter,
-  RefreshCw,
   FileSpreadsheet,
 } from "lucide-react";
 import type { ReportColumn } from "@/lib/reports/builder";
@@ -37,6 +36,7 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { formatReportValue } from "@/lib/ui/display-labels";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { cn } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/skeleton";
 
 interface ReportItem {
   id: string;
@@ -234,7 +234,7 @@ export default function ReportsPage() {
       <div className="mx-auto w-full max-w-7xl space-y-6 print:max-w-none print:p-0">
         {/* Header Actions */}
         <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Reports</h1>
+          <h1 className="type-page-title">Reports</h1>
           <div className="flex flex-wrap items-center gap-2">
             {canExportReports && (
               <Button
@@ -244,7 +244,7 @@ export default function ReportsPage() {
                 onClick={() => handleExport("csv")}
                 disabled={reportData.length === 0 || running}
                 data-testid="export-csv-button"
-                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
+                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-70"
               >
                 <Download className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Download CSV</span>
@@ -258,7 +258,7 @@ export default function ReportsPage() {
                 onClick={() => handleExport("xlsx")}
                 disabled={reportData.length === 0 || running}
                 data-testid="export-excel-button"
-                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
+                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-70"
               >
                 <FileSpreadsheet className="h-3.5 w-3.5 text-success" />
                 <span>Download Excel</span>
@@ -271,7 +271,7 @@ export default function ReportsPage() {
               onClick={handlePrint}
               disabled={reportData.length === 0 || running}
               data-testid="print-report-button"
-              className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
+              className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-70"
             >
               <Printer className="h-3.5 w-3.5 text-muted-foreground" />
               <span>Print report</span>
@@ -281,7 +281,7 @@ export default function ReportsPage() {
 
         {/* Print Header */}
         <div className="hidden print:block mb-4 border-b pb-2">
-            <h2 className="text-xl font-medium">{formatReportLabel(selectedDef?.title || "Report")}</h2>
+            <h2 className="type-section-title">{formatReportLabel(selectedDef?.title || "Report")}</h2>
           <p className="text-xs text-muted-foreground">
             eBay Management · Created {new Date().toLocaleString()}
           </p>
@@ -291,7 +291,7 @@ export default function ReportsPage() {
         <Card className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs print:hidden">
           <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <CardTitle className="flex items-center gap-2 text-foreground">
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20">
                   <Filter className="h-3.5 w-3.5" />
                 </span>
@@ -299,7 +299,7 @@ export default function ReportsPage() {
               </CardTitle>
               {/* Quick Presets */}
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                <span className="hidden sm:inline text-[11px] font-medium text-muted-foreground mr-1">Date range:</span>
+                <span className="hidden sm:inline text-xs font-medium text-muted-foreground mr-1">Date range:</span>
                 <button
                   type="button"
                   onClick={() => handleDatePreset("today")}
@@ -423,12 +423,11 @@ export default function ReportsPage() {
                   type="button"
                   size="sm"
                   onClick={() => handleRunReport()}
-                  disabled={running}
+                  loading={running}
                   data-testid="run-report-button"
-              className="h-9 gap-2 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+              className="h-9 gap-2 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.98] disabled:opacity-70"
                 >
-                  <RefreshCw className={cn("h-3.5 w-3.5", running && "animate-spin")} />
-                  <span>{running ? "Loading results…" : "Show report"}</span>
+                  Show report
                 </Button>
               </div>
             </div>
@@ -438,7 +437,7 @@ export default function ReportsPage() {
         {/* Report Results Table */}
         <Card className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs print:border-none print:shadow-none">
           <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20 px-5 py-3.5 print:hidden">
-            <CardTitle className="text-sm font-semibold text-foreground">
+            <CardTitle className="text-foreground">
               {formatReportLabel(selectedDef?.title || "Report preview")}
             </CardTitle>
             <span className="rounded-md border border-border/60 bg-background px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-muted-foreground shadow-2xs">
@@ -447,13 +446,13 @@ export default function ReportsPage() {
           </CardHeader>
           <CardContent className="p-0">
             {running ? (
-              <div className="flex flex-col items-center justify-center p-12 text-sm text-muted-foreground">
-                <RefreshCw className="h-5 w-5 animate-spin text-primary mb-2" />
-                <p>Loading results…</p>
-              </div>
+              <ContentSkeleton rows={6} label="Loading report results" className="p-6" />
             ) : reportError ? (
-              <div role="alert" className="p-12 text-center text-sm text-destructive">
+              <div role="alert" className="flex flex-col items-center gap-3 p-12 text-center text-sm text-destructive">
                 <p>{reportError}</p>
+                <Button variant="outline" size="sm" onClick={() => void handleRunReport()}>
+                  Try again
+                </Button>
               </div>
             ) : reportData.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">

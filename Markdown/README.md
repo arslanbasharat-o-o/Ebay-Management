@@ -82,6 +82,7 @@ For complete infrastructure, monitoring, backup encryption, and rollback procedu
 
 For deep technical details, architecture specifications, API references, and database schemas:
 
+- [USER-GUIDE.md](USER-GUIDE.md) — Staff workflow for intake, check-in, item checks, next steps, and outbound shipping.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Application modules and state contracts.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — Local workflows, scripts, testing, and UI standards.
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Docker Compose, TLS, health checks, and backup/restore.

@@ -10,6 +10,7 @@ import { ArrowRight, Bell, CheckCheck, Clock, RotateCcw, ClipboardCheck, AlertTr
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { ContentSkeleton } from "@/components/ui/skeleton";
 
 interface NotificationItem {
   id: string;
@@ -38,7 +39,7 @@ function getTypeIcon(type: string) {
 
 function formatNotificationType(type: string) {
   const labels: Record<string, string> = {
-    RMA_RECEIVED: "Return received",
+    RMA_RECEIVED: "Return checked in",
     INSPECTION_COMPLETED: "Item check complete",
     SCRAP_PENDING_APPROVAL: "Disposal waiting for approval",
     DISPATCH_CONFIRMED: "Shipment sent",
@@ -51,10 +52,14 @@ export default function NotificationsPage() {
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [activeTab, setActiveTab] = React.useState<"all" | "unread">("all");
+  const [markingAllRead, setMarkingAllRead] = React.useState(false);
+  const [markingReadIds, setMarkingReadIds] = React.useState<Set<string>>(() => new Set());
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const requestId = React.useRef(0);
+  const markingAllReadRef = React.useRef(false);
+  const markingReadIdsRef = React.useRef(new Set<string>());
 
   const fetchNotifications = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;
@@ -85,6 +90,12 @@ export default function NotificationsPage() {
   }, [fetchNotifications]);
 
   const handleMarkAsRead = async (id: string) => {
+    if (markingReadIdsRef.current.has(id)) return;
+    const pending = new Set(markingReadIdsRef.current);
+    pending.add(id);
+    markingReadIdsRef.current = pending;
+    setMarkingReadIds(pending);
+
     try {
       const res = await fetch("/api/notifications", {
         method: "PATCH",
@@ -103,10 +114,19 @@ export default function NotificationsPage() {
     } catch (err) {
       console.error("Mark read error:", err);
       toast.error(err instanceof Error ? err.message : "We couldn't mark this notification as read. Please try again.");
+    } finally {
+      const pendingAfterRequest = new Set(markingReadIdsRef.current);
+      pendingAfterRequest.delete(id);
+      markingReadIdsRef.current = pendingAfterRequest;
+      setMarkingReadIds(pendingAfterRequest);
     }
   };
 
   const handleMarkAllRead = async () => {
+    if (markingAllReadRef.current) return;
+    markingAllReadRef.current = true;
+    setMarkingAllRead(true);
+
     try {
       const res = await fetch("/api/notifications", {
         method: "PATCH",
@@ -125,6 +145,9 @@ export default function NotificationsPage() {
     } catch (err) {
       console.error("Mark all as read error:", err);
       toast.error(err instanceof Error ? err.message : "We couldn't mark notifications as read. Please try again.");
+    } finally {
+      markingAllReadRef.current = false;
+      setMarkingAllRead(false);
     }
   };
 
@@ -133,13 +156,15 @@ export default function NotificationsPage() {
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-medium tracking-tight">Notifications</h1>
+            <h1 className="type-page-title">Notifications</h1>
           </div>
           {unreadCount > 0 && (
             <Button
               variant="outline"
               size="sm"
               onClick={handleMarkAllRead}
+              loading={markingAllRead}
+              loadingText="Marking all as read…"
               className="flex items-center gap-2 text-sm"
             >
               <CheckCheck className="h-4 w-4" />
@@ -184,15 +209,13 @@ export default function NotificationsPage() {
         {/* Notifications List */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-medium">
+            <CardTitle>
               {activeTab === "unread" ? "Unread notifications" : "Recent notifications"}
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading…
-              </div>
+              <ContentSkeleton rows={5} label="Loading notifications" className="p-6" />
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
                 <p role="alert" className="text-sm text-destructive">{loadError}</p>
@@ -244,6 +267,8 @@ export default function NotificationsPage() {
                             variant="ghost"
                             size="sm"
                             className="h-9 text-sm"
+                            loading={markingReadIds.has(n.id)}
+                            loadingText="Marking as read…"
                             onClick={() => handleMarkAsRead(n.id)}
                           >
                             Mark as read

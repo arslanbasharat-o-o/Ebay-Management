@@ -84,7 +84,7 @@ export function PackageConditionPicker({
               isSelected
                 ? "border-primary bg-primary/5"
                 : "border-border bg-card hover:bg-muted/50"
-            } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
+            } ${disabled ? "opacity-70 cursor-not-allowed" : "cursor-pointer"}`}
           >
             <div className="flex items-center gap-2">
               <Icon

@@ -16,11 +16,12 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
-import { Plus, Search, RotateCcw, AlertTriangle } from "lucide-react";
+import { Plus, Search, AlertTriangle, RefreshCw } from "lucide-react";
 import { format } from "date-fns";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 
 function formatItemCount(count: number | undefined, noun = "item") {
   const quantity = count || 1;
@@ -75,7 +76,7 @@ export default function RmaListPage() {
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-medium tracking-tight">Returns</h1>
+            <h1 className="type-page-title">Returns</h1>
           </div>
           {canCreateRma && (
             <Button asChild className="gap-2">
@@ -110,13 +111,13 @@ export default function RmaListPage() {
                 <option value="ACCEPTED">Accepted</option>
                 <option value="IN_TRANSIT">In transit</option>
                 <option value="DELIVERED_AWAITING_PHYSICAL_RECEIPT">Ready to check in</option>
-                <option value="RECEIVED">Received</option>
+                <option value="RECEIVED">Checked in</option>
                 <option value="INSPECTION_IN_PROGRESS">Being checked</option>
                 <option value="COMPLETED">Complete</option>
                 <option value="CANCELLED">Canceled</option>
               </select>
-              <Button variant="outline" size="sm" onClick={fetchRmas} aria-label="Refresh returns">
-                <RotateCcw className="h-4 w-4" />
+              <Button variant="outline" size="icon" onClick={fetchRmas} loading={loading} aria-label={loading ? "Refreshing returns" : "Refresh returns"}>
+                {!loading && <RefreshCw className="h-4 w-4" />}
               </Button>
             </div>
           </CardContent>
@@ -139,11 +140,7 @@ export default function RmaListPage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
-                    Loading returns…
-                  </TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={8} label="Loading returns" />
               ) : loadError ? (
                 <TableRow>
                   <TableCell colSpan={8} className="py-8 text-center">

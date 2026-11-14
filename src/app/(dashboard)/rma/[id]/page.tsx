@@ -30,12 +30,71 @@ import {
 import { format } from "date-fns";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { PageSkeleton } from "@/components/ui/skeleton";
 import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
+
+const RMA_PROGRESS_ACTIONS: Partial<
+  Record<RmaStatus, Array<{ toStatus: RmaStatus; label: string; reason: string; allowedRoles: Role[] }>>
+> = {
+  DRAFT: [
+    {
+      toStatus: "ACCEPTED",
+      label: "Accept return request",
+      reason: "Return request reviewed and accepted.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
+    },
+  ],
+  ACCEPTED: [
+    {
+      toStatus: "AWAITING_SHIPMENT",
+      label: "Mark waiting for shipment",
+      reason: "Return is waiting for shipment.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
+    },
+    {
+      toStatus: "IN_TRANSIT",
+      label: "Mark package in transit",
+      reason: "Buyer return package is in transit.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+    },
+  ],
+  AWAITING_SHIPMENT: [
+    {
+      toStatus: "IN_TRANSIT",
+      label: "Mark package in transit",
+      reason: "Buyer return package is in transit.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+    },
+    {
+      toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+      label: "Carrier reports delivered",
+      reason: "Carrier reports delivery; physical check-in is pending.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+    },
+  ],
+  IN_TRANSIT: [
+    {
+      toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+      label: "Carrier reports delivered",
+      reason: "Carrier reports delivery; physical check-in is pending.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+    },
+  ],
+  PROCESSING: [
+    {
+      toStatus: "COMPLETED",
+      label: "Complete return",
+      reason: "Approved next steps have been completed.",
+      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.INVENTORY_CONTROLLER],
+    },
+  ],
+};
 
 export default function RmaDetailPage() {
   const params = useParams();
@@ -43,6 +102,7 @@ export default function RmaDetailPage() {
   const router = useRouter();
   const role = useUserRole();
   const canConfirmReceiving = role ? hasPermission(role, PERMISSIONS.RECEIVING_CONFIRM) : false;
+  const canTransitionRma = role ? hasPermission(role, PERMISSIONS.RMA_TRANSITION) : false;
 
   const [rma, setRma] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -51,6 +111,8 @@ export default function RmaDetailPage() {
   const [closureReason, setClosureReason] = React.useState("");
   const [closureError, setClosureError] = React.useState<string | null>(null);
   const [closingReceiving, setClosingReceiving] = React.useState(false);
+  const [transitioningToStatus, setTransitioningToStatus] = React.useState<RmaStatus | null>(null);
+  const [transitionError, setTransitionError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
 
   const fetchRma = React.useCallback(async () => {
@@ -84,9 +146,7 @@ export default function RmaDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <div role="status" className="mx-auto flex max-w-lg items-center justify-center rounded-xl border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
-          Loading return…
-        </div>
+        <PageSkeleton label="Loading return" variant="detail" />
       </AppShell>
     );
   }
@@ -98,7 +158,7 @@ export default function RmaDetailPage() {
           <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
             <AlertCircle aria-hidden="true" className="h-8 w-8 text-destructive" />
             <div>
-              <h1 className="text-lg font-medium">Return unavailable</h1>
+              <h1 className="type-state-title">Return unavailable</h1>
               <p role="alert" className="mt-1 text-sm text-muted-foreground">
                 {loadError || "We couldn't load this return."}
               </p>
@@ -120,6 +180,31 @@ export default function RmaDetailPage() {
   const isReceivable =
     PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status) ||
     (rma.status === "RECEIVED" && hasOutstandingUnits && !receivingClosed);
+  const progressActions = (RMA_PROGRESS_ACTIONS[rma.status as RmaStatus] ?? []).filter(
+    ({ toStatus, allowedRoles }) =>
+      role &&
+      allowedRoles.includes(role) &&
+      canTransitionRmaStatus(rma.status as RmaStatus, toStatus)
+  );
+
+  const handleRmaStatusTransition = async (toStatus: RmaStatus, reason: string) => {
+    try {
+      setTransitioningToStatus(toStatus);
+      setTransitionError(null);
+      const res = await fetch(`/api/rma/${rma.id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toStatus, reason }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "Couldn't update this return. Try again.");
+      await fetchRma();
+    } catch (error) {
+      setTransitionError(error instanceof Error ? error.message : "Couldn't update this return. Try again.");
+    } finally {
+      setTransitioningToStatus(null);
+    }
+  };
 
   const handleCloseReceiving = async () => {
     if (hasOutstandingUnits && !closureReason.trim()) {
@@ -155,7 +240,7 @@ export default function RmaDetailPage() {
             </Button>
             <div className="min-w-0">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="break-all font-mono text-2xl font-medium tracking-tight sm:text-3xl">{rma.rmaNumber}</h1>
+                <h1 className="type-page-title break-all font-mono">{rma.rmaNumber}</h1>
                 <RmaStatusBadge status={rma.status} />
                 {rma.duplicateWarningFlag && (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-xs text-warning">
@@ -182,10 +267,37 @@ export default function RmaDetailPage() {
           </div>
         </div>
 
+        {canTransitionRma && progressActions.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Return progress</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {progressActions.map((action) => (
+                  <Button
+                    key={action.toStatus}
+                    variant={action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT" ? "outline" : "default"}
+                    onClick={() => handleRmaStatusTransition(action.toStatus, action.reason)}
+                    disabled={transitioningToStatus !== null}
+                    loading={transitioningToStatus === action.toStatus}
+                  >
+                    {transitioningToStatus === action.toStatus ? "Saving…" : action.label}
+                  </Button>
+                ))}
+              </div>
+              {progressActions.some((action) => action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") && (
+                <p className="text-sm text-muted-foreground">Carrier delivery does not complete physical check-in.</p>
+              )}
+              {transitionError && <p role="alert" className="text-sm text-destructive">{transitionError}</p>}
+            </CardContent>
+          </Card>
+        )}
+
         {canConfirmReceiving && rma.status === "RECEIVED" && !receivingClosed && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-medium">Finish check-in</CardTitle>
+              <CardTitle>Finish check-in</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
@@ -201,8 +313,8 @@ export default function RmaDetailPage() {
               />
               {closureError && <p role="alert" className="text-sm text-destructive">{closureError}</p>}
               <div className="flex justify-end">
-                <Button onClick={handleCloseReceiving} disabled={closingReceiving}>
-                  {closingReceiving ? "Finishing check-in…" : "Finish check-in and check items"}
+                <Button onClick={handleCloseReceiving} loading={closingReceiving} loadingText="Finishing check-in…">
+                  Finish check-in and check items
                 </Button>
               </div>
             </CardContent>
@@ -215,7 +327,7 @@ export default function RmaDetailPage() {
           <div className="md:col-span-2 space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base font-medium">Return details</CardTitle>
+                <CardTitle>Return details</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div className="min-w-0">
@@ -250,7 +362,7 @@ export default function RmaDetailPage() {
             {/* Line Items Table */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-base font-medium">Expected items ({rma.lineItems?.length || 0})</CardTitle>
+                <CardTitle>Expected items ({rma.lineItems?.length || 0})</CardTitle>
               </CardHeader>
               <Table caption="Items in this return" className="min-w-[42rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
                 <TableHeader>
@@ -293,7 +405,7 @@ export default function RmaDetailPage() {
             {/* Inbound Shipping Labels & Document Attachments */}
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base font-medium">
+                <CardTitle className="flex items-center gap-2">
                   <FileText className="h-4 w-4" />
                   Labels and files
                 </CardTitle>
@@ -344,7 +456,7 @@ export default function RmaDetailPage() {
           <div className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base font-medium">
+                <CardTitle className="flex items-center gap-2">
                   <Clock className="h-4 w-4" />
                   Updates
                 </CardTitle>
@@ -358,7 +470,7 @@ export default function RmaDetailPage() {
             {rma.receivingSessions && rma.receivingSessions.length > 0 && (
               <Card>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base font-medium">
+                  <CardTitle className="flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 text-muted-foreground" />
                     Check-ins
                   </CardTitle>

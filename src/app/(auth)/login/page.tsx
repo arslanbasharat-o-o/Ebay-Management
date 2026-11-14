@@ -12,6 +12,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sessionEnded, setSessionEnded] = useState(false);
+
+  React.useEffect(() => {
+    setSessionEnded(new URLSearchParams(window.location.search).get("reason") === "session-ended");
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,7 +56,7 @@ export default function LoginPage() {
   return (
     <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
       <div className="mb-6 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Sign in</h1>
+        <h1 className="type-auth-title">Sign in</h1>
       </div>
 
       {/* Error Alert */}
@@ -59,6 +64,11 @@ export default function LoginPage() {
         <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
           <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
+        </div>
+      )}
+      {sessionEnded && !errorMessage && (
+        <div role="status" className="mb-5 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
+          Your session has ended. Sign in again to continue.
         </div>
       )}
 
@@ -124,7 +134,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {loading ? (
             <>

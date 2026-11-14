@@ -12,6 +12,7 @@ import { useUserRole } from "@/components/layout/RoleContext";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { PageSkeleton } from "@/components/ui/skeleton";
 
 export default function InspectionDetailPage() {
   const params = useParams();
@@ -28,6 +29,7 @@ export default function InspectionDetailPage() {
   const loadError = getResourceLoadError(loadState);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+  const [loadRetry, setLoadRetry] = React.useState(0);
 
   // Inspection Form States
   const [skuVerified, setSkuVerified] = React.useState<boolean | null>(null);
@@ -104,7 +106,7 @@ export default function InspectionDetailPage() {
     return () => {
       requestId.current += 1;
     };
-  }, [id, resetLineAnswers]);
+  }, [id, loadRetry, resetLineAnswers]);
 
   const inspectableLineItems = (rma?.lineItems ?? []).filter(
     (line: any) => (line.receivedQuantity ?? 0) > 0
@@ -168,9 +170,7 @@ export default function InspectionDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <div role="status" className="mx-auto flex max-w-lg items-center justify-center rounded-xl border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
-          Loading item check…
-        </div>
+        <PageSkeleton label="Loading item check" variant="detail" />
       </AppShell>
     );
   }
@@ -182,15 +182,20 @@ export default function InspectionDetailPage() {
           <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
             <AlertCircle aria-hidden="true" className="h-8 w-8 text-destructive" />
             <div>
-              <h1 className="text-lg font-medium">Item check unavailable</h1>
+              <h1 className="type-state-title">Item check unavailable</h1>
               <p role="alert" className="mt-1 text-sm text-muted-foreground">
                 {loadError || "Couldn't load this item check."}
               </p>
             </div>
-            <Button variant="outline" onClick={() => router.push("/inspection")}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to item checks
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => setLoadRetry((attempt) => attempt + 1)}>
+                Try again
+              </Button>
+              <Button variant="ghost" onClick={() => router.push("/inspection")}>
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to item checks
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </AppShell>
@@ -205,7 +210,7 @@ export default function InspectionDetailPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
-            <h1 className="text-2xl font-medium tracking-tight sm:text-3xl">
+            <h1 className="type-page-title">
               Check return <span className="break-all font-mono">{rma.rmaNumber}</span>
             </h1>
             <p className="mt-1 break-all text-sm text-muted-foreground">
@@ -251,7 +256,7 @@ export default function InspectionDetailPage() {
         {/* 1. General Verification */}
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base font-medium">
+            <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-primary" />
               Confirm item details · {activeLine?.itemId || activeLine?.sku}
             </CardTitle>
@@ -295,7 +300,7 @@ export default function InspectionDetailPage() {
         {/* 2. Grading & Triage */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium">
+            <CardTitle>
               Condition and whether it works
             </CardTitle>
           </CardHeader>
@@ -337,7 +342,7 @@ export default function InspectionDetailPage() {
         {/* 4. Photos */}
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base font-medium">
+            <CardTitle className="flex items-center gap-2">
               <Camera className="h-4 w-4" />
               Item photos
             </CardTitle>
@@ -354,7 +359,7 @@ export default function InspectionDetailPage() {
         {/* 5. Recommendation & Submission */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium">
+            <CardTitle>
               Suggested next step
             </CardTitle>
           </CardHeader>
@@ -387,7 +392,7 @@ export default function InspectionDetailPage() {
 
             <Button
               onClick={handleSubmit}
-              disabled={submitting}
+              loading={submitting}
               className="w-full"
             >
               {submitting ? "Saving item check…" : "Save item check"}

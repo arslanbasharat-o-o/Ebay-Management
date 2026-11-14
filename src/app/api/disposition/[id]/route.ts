@@ -8,6 +8,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS } from "@/lib/rbac/roles";
+import { assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { DISPOSITION_CHANNEL_CONFIG } from "@/lib/disposition/engine";
 import { db } from "@/lib/db";
 import {
   dispositionApprovals,
@@ -19,7 +21,32 @@ import {
   ebayAccounts,
   users,
 } from "@/lib/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { asc, eq, desc } from "drizzle-orm";
+
+async function getTargetLocationsByChannel() {
+  const activeLocations = await db
+    .select({
+      id: warehouseLocations.id,
+      code: warehouseLocations.code,
+      name: warehouseLocations.name,
+      zone: warehouseLocations.zone,
+      locationType: warehouseLocations.locationType,
+    })
+    .from(warehouseLocations)
+    .where(eq(warehouseLocations.isActive, true))
+    .orderBy(asc(warehouseLocations.code));
+
+  return Object.fromEntries(
+    Object.entries(DISPOSITION_CHANNEL_CONFIG).map(([channel, config]) => [
+      channel,
+      activeLocations.filter(
+        (location) =>
+          config.allowedZones.includes(location.zone) ||
+          config.allowedZones.includes(location.locationType)
+      ),
+    ])
+  );
+}
 
 export async function GET(
   req: NextRequest,
@@ -121,6 +148,9 @@ export async function GET(
         );
       }
 
+      assertRmaReadAccess(session, rma.ebayAccountId);
+      const targetLocationsByChannel = await getTargetLocationsByChannel();
+
       // Check SoD for viewer
       const inspectorIds = rma.lineItems.flatMap((l) =>
         (l.inspectionSessions || []).map((s) => s.inspectorId)
@@ -132,6 +162,7 @@ export async function GET(
         data: {
           rma,
           approval: null,
+          targetLocationsByChannel,
           isViewerInspector,
           isViewerRequester: false,
           canPropose,
@@ -149,12 +180,15 @@ export async function GET(
       approval.requestedBy &&
         approval.requestedBy.trim().toLowerCase() === session.userId.trim().toLowerCase()
     );
+    assertRmaReadAccess(session, approval.rmaRecord.ebayAccountId);
+    const targetLocationsByChannel = await getTargetLocationsByChannel();
 
     return NextResponse.json({
       success: true,
       data: {
         approval,
         rma: approval.rmaRecord,
+        targetLocationsByChannel,
         isViewerInspector,
         isViewerRequester,
         canPropose,

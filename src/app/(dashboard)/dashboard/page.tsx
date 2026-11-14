@@ -16,7 +16,7 @@ export default async function DashboardRoutePage() {
 
   const session = await validateAndTouchSession(sessionToken);
   if (!session) {
-    redirect("/login");
+    redirect("/login?reason=session-ended");
   }
 
   return (

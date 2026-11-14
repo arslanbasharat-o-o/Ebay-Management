@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import type { SearchHit, SearchEntityType, SearchIdentifierType } from "@/lib/search/service";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { ContentSkeleton } from "@/components/ui/skeleton";
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { formatDisplayValue, formatIdentifierLabel } from "@/lib/ui/display-labels";
 
 function getEntityIcon(type: SearchEntityType) {
@@ -165,7 +167,7 @@ function SearchContent() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Search</h1>
+          <h1 className="type-page-title">Search</h1>
         </div>
 
         {/* Search Bar Input */}
@@ -213,7 +215,7 @@ function SearchContent() {
         {/* Results Section */}
         <Card>
           <CardHeader className="flex flex-col items-start gap-2 pb-3 sm:flex-row sm:items-center sm:justify-between">
-            <CardTitle className="min-w-0 text-base font-medium">
+            <CardTitle className="min-w-0">
               {loading ? (
                 "Searching…"
               ) : query.trim() ? (
@@ -233,12 +235,13 @@ function SearchContent() {
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <div className="p-8 text-center text-sm text-muted-foreground">
-                Searching…
-              </div>
+              <ContentSkeleton rows={6} label="Searching records" className="p-6" />
             ) : searchError ? (
-              <div role="alert" className="p-12 text-center text-sm text-destructive">
-                {searchError}
+              <div role="alert" className="flex flex-col items-center gap-3 p-12 text-center text-sm text-destructive">
+                <p>{searchError}</p>
+                <Button variant="outline" size="sm" onClick={() => void performSearch(query, activeType, page)}>
+                  Try again
+                </Button>
               </div>
             ) : !query.trim() ? (
               <div className="p-12 text-center">
@@ -339,7 +342,7 @@ function SearchContent() {
 
 export default function GlobalSearchPage() {
   return (
-    <React.Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading search…</div>}>
+    <React.Suspense fallback={<AppShell><PageSkeleton label="Loading search" variant="table" /></AppShell>}>
       <SearchContent />
     </React.Suspense>
   );
