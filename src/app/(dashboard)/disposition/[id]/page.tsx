@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -16,26 +17,31 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-const CHANNEL_LOCATIONS = {
-  RESTOCK: "b0000001-0000-0000-0000-000000000006",
-  RELIST: "b0000001-0000-0000-0000-000000000006",
-  RETURN_TO_VENDOR: "b0000001-0000-0000-0000-000000000018",
-  REPAIR: "b0000001-0000-0000-0000-000000000016",
-  SCRAP: "b0000001-0000-0000-0000-000000000019",
-  HOLD: "b0000001-0000-0000-0000-000000000003",
-} as const;
-
-type DispositionChannel = keyof typeof CHANNEL_LOCATIONS;
+type DispositionChannel =
+  | "RESTOCK"
+  | "RELIST"
+  | "RETURN_TO_VENDOR"
+  | "REPAIR"
+  | "SCRAP"
+  | "HOLD";
 type ChannelQuantities = Record<DispositionChannel, number>;
 
-const DISPOSITION_CHANNELS: DispositionChannel[] = [
+interface TargetLocation {
+  id: string;
+  code: string;
+  name: string;
+  zone: string;
+  locationType: string;
+}
+
+const DISPOSITION_CHANNELS = [
   "RESTOCK",
   "RELIST",
   "RETURN_TO_VENDOR",
   "REPAIR",
   "SCRAP",
   "HOLD",
-];
+] as const satisfies readonly DispositionChannel[];
 
 const CHANNEL_LABELS: Record<DispositionChannel, string> = {
   RESTOCK: "Return to stock",
@@ -80,10 +86,17 @@ export default function SplitDispositionReviewPage() {
   const loadError = getResourceLoadError(loadState);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+  const [loadRetry, setLoadRetry] = React.useState(0);
 
   const [lineAllocations, setLineAllocations] = React.useState<Record<string, ChannelQuantities>>({});
   const [serializedUnitChannels, setSerializedUnitChannels] = React.useState<
     Record<string, Record<string, DispositionChannel>>
+  >({});
+  const [targetLocationsByChannel, setTargetLocationsByChannel] = React.useState<
+    Partial<Record<DispositionChannel, TargetLocation[]>>
+  >({});
+  const [targetLocationByChannel, setTargetLocationByChannel] = React.useState<
+    Partial<Record<DispositionChannel, string>>
   >({});
 
   // Metadata
@@ -138,6 +151,8 @@ export default function SplitDispositionReviewPage() {
         setCanApprove(false);
         setLineAllocations({});
         setSerializedUnitChannels({});
+        setTargetLocationsByChannel({});
+        setTargetLocationByChannel({});
         setRelistAccountId("");
         setRelistNewItemId("");
         setVendorId("");
@@ -154,8 +169,10 @@ export default function SplitDispositionReviewPage() {
           const rmaData = json.data?.rma || json.data;
           const lineItems = Array.isArray(rmaData?.lineItems) ? rmaData.lineItems : [];
           const approvalItems = json.data?.approval?.items || [];
+          const availableTargets = json.data?.targetLocationsByChannel || {};
           const nextAllocations: Record<string, ChannelQuantities> = {};
           const nextSerializedUnitChannels: Record<string, Record<string, DispositionChannel>> = {};
+          const nextTargetLocations: Partial<Record<DispositionChannel, string>> = {};
 
           for (const line of lineItems) {
             nextAllocations[line.id] = emptyChannelQuantities();
@@ -170,6 +187,7 @@ export default function SplitDispositionReviewPage() {
                 : item.dispositionChannel;
               if (!lineId || !DISPOSITION_CHANNELS.includes(rawChannel)) continue;
               const channel = rawChannel as DispositionChannel;
+              if (item.targetLocationId) nextTargetLocations[channel] = item.targetLocationId;
               if (item.serializedUnitId) {
                 nextSerializedUnitChannels[lineId] ||= {};
                 nextSerializedUnitChannels[lineId][item.serializedUnitId] = channel;
@@ -224,6 +242,8 @@ export default function SplitDispositionReviewPage() {
           setRma(rmaData);
           setLoadState({ status: "ready" });
           setExistingApproval(json.data?.approval || null);
+          setTargetLocationsByChannel(availableTargets);
+          setTargetLocationByChannel(nextTargetLocations);
           setIsViewerInspector(Boolean(json.data?.isViewerInspector));
           setIsViewerRequester(Boolean(json.data?.isViewerRequester));
           setCanPropose(Boolean(json.data?.canPropose));
@@ -287,7 +307,7 @@ export default function SplitDispositionReviewPage() {
     return () => {
       requestId.current += 1;
     };
-  }, [id]);
+  }, [id, loadRetry]);
 
   const lineItems = Array.isArray(rma?.lineItems) ? rma.lineItems : [];
   const receivedQty = lineItems.reduce(
@@ -346,6 +366,13 @@ export default function SplitDispositionReviewPage() {
 
   const handleSubmitProposal = async () => {
     if (isOverAllocated || totalAllocated === 0 || lineItems.length === 0) return;
+    const missingTarget = DISPOSITION_CHANNELS.find(
+      (channel) => hasChannel(channel) && !targetLocationByChannel[channel]
+    );
+    if (missingTarget) {
+      setErrorMessage(`Choose an active work area for ${CHANNEL_LABELS[missingTarget].toLowerCase()}, or ask an administrator to configure one.`);
+      return;
+    }
     if (hasChannel("RETURN_TO_VENDOR") && (!vendorId || !vendorRmaNumber.trim())) {
       setErrorMessage("Choose a supplier and enter its return number before sending this for approval.");
       return;
@@ -380,7 +407,7 @@ export default function SplitDispositionReviewPage() {
             rmaLineItemId: line.id,
             dispositionChannel: channel,
             quantity,
-            targetLocationId: CHANNEL_LOCATIONS[channel],
+            targetLocationId: targetLocationByChannel[channel]!,
             conditionGrade: inspection?.appearanceGrade,
           };
 
@@ -503,9 +530,7 @@ export default function SplitDispositionReviewPage() {
   if (loading) {
     return (
       <AppShell>
-        <div role="status" className="mx-auto flex max-w-lg items-center justify-center rounded-xl border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
-          Loading next steps…
-        </div>
+        <PageSkeleton label="Loading next steps" variant="detail" />
       </AppShell>
     );
   }
@@ -514,13 +539,18 @@ export default function SplitDispositionReviewPage() {
     return (
       <AppShell>
         <div className="mx-auto max-w-lg rounded-xl border bg-card p-6 text-center">
-          <h1 className="text-xl font-medium">Return unavailable</h1>
+          <h1 className="type-state-title">Return unavailable</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {loadError || "Couldn't load this return. Refresh the page and try again."}
           </p>
-          <Button className="mt-4" variant="outline" onClick={() => router.push("/disposition")}>
-            Back to next steps
-          </Button>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Button variant="outline" onClick={() => setLoadRetry((attempt) => attempt + 1)}>
+              Try again
+            </Button>
+            <Button variant="ghost" onClick={() => router.push("/disposition")}>
+              Back to next steps
+            </Button>
+          </div>
         </div>
       </AppShell>
     );
@@ -534,7 +564,7 @@ export default function SplitDispositionReviewPage() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">
-            <h1 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-2xl font-medium tracking-tight">
+            <h1 className="type-page-title flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span>Choose what happens next</span>
               <span className="break-all font-mono text-muted-foreground">{rma.rmaNumber}</span>
             </h1>
@@ -610,7 +640,7 @@ export default function SplitDispositionReviewPage() {
 
         <Card className={isOverAllocated ? "border-destructive/40 bg-destructive/5" : ""}>
           <CardHeader>
-            <CardTitle className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-base font-medium">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span>Choose what happens to each item</span>
               <span className={`shrink-0 font-mono text-sm tabular-nums ${isOverAllocated ? "text-destructive" : "text-muted-foreground"}`}>
                 {totalAllocated} of {receivedQty} items chosen
@@ -640,7 +670,7 @@ export default function SplitDispositionReviewPage() {
                 <section key={line.id} className="space-y-3 rounded-lg border p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="break-words text-base font-medium">
+                      <h2 className="type-card-title break-words">
                         {line.sku ? `Item code ${line.sku}` : `Item ${index + 1}`}
                         {line.title ? <span className="ml-2 font-normal text-muted-foreground">{line.title}</span> : null}
                       </h2>
@@ -732,12 +762,40 @@ export default function SplitDispositionReviewPage() {
           </CardContent>
         </Card>
 
-        {(hasChannel("RELIST") || hasChannel("RETURN_TO_VENDOR") || hasChannel("REPAIR") || hasChannel("SCRAP") || hasChannel("HOLD")) && (
+        {(hasChannel("RESTOCK") || hasChannel("RELIST") || hasChannel("RETURN_TO_VENDOR") || hasChannel("REPAIR") || hasChannel("SCRAP") || hasChannel("HOLD")) && (
           <Card>
             <CardHeader>
-            <CardTitle className="text-base font-medium">Next-step details</CardTitle>
+            <CardTitle>Next-step details</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
+              {DISPOSITION_CHANNELS.filter(hasChannel).map((channel) => {
+                const targetLocations = targetLocationsByChannel[channel] || [];
+                return (
+                  <label key={channel} className="space-y-2 text-sm font-medium">
+                    Work area for {CHANNEL_LABELS[channel].toLowerCase()}
+                    <select
+                      value={targetLocationByChannel[channel] || ""}
+                      disabled={isProposalLocked || submitting || targetLocations.length === 0}
+                      onChange={(event) =>
+                        setTargetLocationByChannel((current) => ({ ...current, [channel]: event.target.value }))
+                      }
+                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">Choose a work area</option>
+                      {targetLocations.map((location) => (
+                        <option key={location.id} value={location.id}>
+                          {location.code} — {location.name}
+                        </option>
+                      ))}
+                    </select>
+                    {targetLocations.length === 0 && (
+                      <span role="alert" className="block text-xs text-destructive">
+                        No active work area is configured for this choice.
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
               {hasChannel("RELIST") && (
                 <div className="space-y-2 sm:col-span-2 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                   <label className="space-y-2 text-sm font-medium">
@@ -774,7 +832,11 @@ export default function SplitDispositionReviewPage() {
                         <option key={vendor.id} value={vendor.id}>{vendor.vendorName} ({vendor.vendorCode})</option>
                       ))}
                     </select>
-                    {vendorsLoading && <span className="block text-xs text-muted-foreground">Loading suppliers…</span>}
+                    {vendorsLoading && (
+                      <span role="status" aria-label="Loading suppliers" className="mt-2 block">
+                        <Skeleton className="h-3 w-28" />
+                      </span>
+                    )}
                     {vendorsUnavailable && <span role="alert" className="block text-xs text-destructive">Couldn&apos;t load suppliers. Refresh the page to try again.</span>}
                     {!vendorsLoading && !vendorsUnavailable && vendors.length === 0 && <span className="block text-xs text-muted-foreground">No active suppliers are available.</span>}
                   </label>
@@ -868,6 +930,8 @@ export default function SplitDispositionReviewPage() {
                 variant="outline"
                 onClick={handleReject}
                 disabled={submitting || isViewerInspector || isViewerRequester || !rejectionReason.trim()}
+                loading={submitting}
+                loadingText="Rejecting…"
                 className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-1/3"
               >
                 Reject suggestion
@@ -875,6 +939,8 @@ export default function SplitDispositionReviewPage() {
               <Button
                 onClick={handleApprove}
                 disabled={submitting || isOverAllocated || isViewerInspector || isViewerRequester}
+                loading={submitting}
+                loadingText="Approving…"
                 className="w-full font-semibold sm:w-2/3"
               >
                 {submitting
@@ -896,6 +962,8 @@ export default function SplitDispositionReviewPage() {
             <Button
               onClick={handleSubmitProposal}
               disabled={submitting || isOverAllocated || totalAllocated === 0}
+              loading={submitting}
+              loadingText="Sending for approval…"
               className="w-full font-semibold"
             >
               {submitting

@@ -4,6 +4,7 @@ import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -111,7 +112,7 @@ export default function AccountsPage() {
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-medium tracking-tight">eBay accounts</h1>
+            <h1 className="type-page-title">eBay accounts</h1>
           </div>
           {canManageAccounts && (
             <Button onClick={() => setOpenModal(true)} className="flex items-center gap-2">
@@ -138,15 +139,13 @@ export default function AccountsPage() {
         {/* Accounts Table */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-medium">
+            <CardTitle>
               eBay accounts <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{filtered.length}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading…
-              </div>
+              <ContentSkeleton rows={5} label="Loading eBay accounts" className="p-6" />
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
                 <p role="alert" className="text-sm text-destructive">{loadError}</p>
@@ -165,7 +164,7 @@ export default function AccountsPage() {
                       <TableHead>Code</TableHead>
                       <TableHead>eBay username</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Active returns</TableHead>
+                              <TableHead className="text-right">Open returns</TableHead>
                       <TableHead className="text-right">Completed</TableHead>
                       <TableHead className="text-right">Total returns</TableHead>
                       <TableHead className="text-right">Team members</TableHead>
@@ -270,7 +269,7 @@ export default function AccountsPage() {
                 <Button type="button" variant="outline" onClick={() => setOpenModal(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={submitting}>
+                <Button type="submit" loading={submitting}>
                   {submitting ? "Creating…" : "Create account"}
                 </Button>
               </DialogFooter>

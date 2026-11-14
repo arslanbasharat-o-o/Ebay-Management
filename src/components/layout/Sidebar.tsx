@@ -116,7 +116,7 @@ export function Sidebar({ onNavigate, role, forceExpanded = false }: SidebarProp
           )}
           <h2
             className={cn(
-              "px-2.5 text-xs font-medium text-muted-foreground",
+              "type-caption px-2.5 text-muted-foreground",
               isCollapsed ? "sr-only" : "block"
             )}
           >

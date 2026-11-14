@@ -28,7 +28,7 @@ const STATUS_CONFIG: Record<
   },
   ACCEPTED: {
     label: "Accepted",
-    className: "bg-primary/10 text-primary border-primary/20",
+    className: "bg-info/10 text-info border-info/20",
   },
   AWAITING_SHIPMENT: {
     label: "Waiting for shipment",
@@ -36,19 +36,19 @@ const STATUS_CONFIG: Record<
   },
   IN_TRANSIT: {
     label: "On the way",
-    className: "bg-primary/10 text-primary border-primary/20",
+    className: "bg-info/10 text-info border-info/20",
   },
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: {
     label: "Ready to check in",
     className: "bg-warning/10 text-warning border-warning/20",
   },
   RECEIVED: {
-    label: "Received",
-    className: "bg-primary/10 text-primary border-primary/20",
+    label: "Checked in",
+    className: "bg-info/10 text-info border-info/20",
   },
   INSPECTION_IN_PROGRESS: {
     label: "Being checked",
-    className: "bg-primary/10 text-primary border-primary/20",
+    className: "bg-info/10 text-info border-info/20",
   },
   AWAITING_DISPOSITION_APPROVAL: {
     label: "Waiting for approval",
@@ -60,7 +60,7 @@ const STATUS_CONFIG: Record<
   },
   PROCESSING: {
     label: "In progress",
-    className: "bg-primary/10 text-primary border-primary/20",
+    className: "bg-info/10 text-info border-info/20",
   },
   COMPLETED: {
     label: "Complete",

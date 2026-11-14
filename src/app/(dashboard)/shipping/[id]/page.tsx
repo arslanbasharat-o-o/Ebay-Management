@@ -23,7 +23,6 @@ import {
   Truck,
   CheckCircle2,
   AlertTriangle,
-  RefreshCw,
   Box,
   Ban,
   Clock,
@@ -39,6 +38,7 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
+import { PageSkeleton } from "@/components/ui/skeleton";
 
 export default function ShippingWorkstationDetailPage() {
   const params = useParams();
@@ -339,10 +339,7 @@ export default function ShippingWorkstationDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <div className="flex flex-col items-center justify-center min-h-[50vh] text-muted-foreground">
-          <RefreshCw className="h-8 w-8 animate-spin mb-3 text-primary" />
-          <p>Loading shipment…</p>
-        </div>
+        <PageSkeleton label="Loading shipment" variant="detail" />
       </AppShell>
     );
   }
@@ -355,6 +352,9 @@ export default function ShippingWorkstationDetailPage() {
             <CardContent className="p-6 text-center space-y-4">
               <AlertTriangle className="h-10 w-10 text-destructive mx-auto" />
               <div className="text-lg font-medium">{error || "Couldn't find this shipment."}</div>
+              <Button variant="outline" onClick={fetchShipment}>
+                Try again
+              </Button>
               <Button asChild variant="outline">
                 <Link href="/shipping">
                   <ArrowLeft className="h-4 w-4 mr-2" />
@@ -409,7 +409,7 @@ export default function ShippingWorkstationDetailPage() {
             </Button>
             <div className="min-w-0">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="break-all font-mono text-2xl font-medium tracking-tight sm:text-3xl">{shipment.shipmentNumber}</h1>
+                <h1 className="type-page-title break-all font-mono">{shipment.shipmentNumber}</h1>
                 <Badge
                   variant={
                     shipment.status === "DISPATCHED"
@@ -481,7 +481,7 @@ export default function ShippingWorkstationDetailPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card className="col-span-1 md:col-span-2">
             <CardHeader className="py-3">
-              <CardTitle className="flex items-center gap-2 text-base font-medium">
+              <CardTitle className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-muted-foreground" />
                 Customer and order
               </CardTitle>
@@ -506,7 +506,7 @@ export default function ShippingWorkstationDetailPage() {
 
           <Card>
             <CardHeader className="py-3">
-              <CardTitle className="flex items-center gap-2 text-base font-medium">
+              <CardTitle className="flex items-center gap-2">
                 <Box className="h-4 w-4 text-muted-foreground" />
                 Delivery details
               </CardTitle>
@@ -535,7 +535,7 @@ export default function ShippingWorkstationDetailPage() {
         {shipment.status !== "CANCELLED" && (
           <Card className="border-primary/20">
             <CardHeader className="border-b border-border bg-muted/20 py-3">
-              <CardTitle className="text-base flex items-center justify-between">
+              <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Barcode className="h-5 w-5 text-primary" />
                   Scan items
@@ -561,8 +561,8 @@ export default function ShippingWorkstationDetailPage() {
                       className="pl-9 font-mono"
                     />
                   </div>
-                  <Button type="submit" disabled={!shipmentCanBePicked || pickLoading || isFullyPicked || !scannedBarcode.trim()}>
-                    {pickLoading ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Add item"}
+                  <Button type="submit" disabled={!shipmentCanBePicked || isFullyPicked || !scannedBarcode.trim()} loading={pickLoading}>
+                    Add item
                   </Button>
                 </form>
               )}
@@ -680,7 +680,7 @@ export default function ShippingWorkstationDetailPage() {
         {shipment.status !== "CANCELLED" && (
           <Card className={(!isFullyPicked || !shipmentCanBePacked) && !isPacked ? "opacity-75 border-border" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
-              <CardTitle className="text-base flex items-center justify-between">
+              <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Box className="h-5 w-5 text-muted-foreground" />
                   Packing details
@@ -796,19 +796,12 @@ export default function ShippingWorkstationDetailPage() {
                     <Button
                       type="submit"
                       disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                      className={!isFullyPicked ? "cursor-not-allowed opacity-50" : ""}
+                      loading={packingLoading}
+                      loadingText="Saving package details…"
+                      className={!isFullyPicked ? "cursor-not-allowed opacity-70" : ""}
                     >
-                      {packingLoading ? (
-                        <>
-                          <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                          Saving package details…
-                        </>
-                      ) : (
-                        <>
-                          <Check className="h-4 w-4 mr-1" />
-                          Finish packing
-                        </>
-                      )}
+                      <Check className="h-4 w-4 mr-1" />
+                      Finish packing
                     </Button>
                   </div>
                 </form>
@@ -823,7 +816,7 @@ export default function ShippingWorkstationDetailPage() {
         {shipment.status !== "CANCELLED" && (
           <Card className={!shipmentCanBeDispatched && !isDispatched ? "opacity-75" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
-              <CardTitle className="text-base flex items-center justify-between">
+              <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Send className="h-5 w-5 text-muted-foreground" />
                   Shipping details
@@ -901,18 +894,11 @@ export default function ShippingWorkstationDetailPage() {
                     <Button
                       type="submit"
                       disabled={!shipmentCanBeDispatched || dispatchLoading || !trackingNumber.trim()}
+                      loading={dispatchLoading}
+                      loadingText="Saving tracking details…"
                     >
-                      {dispatchLoading ? (
-                        <>
-                          <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                          Saving tracking details…
-                        </>
-                      ) : (
-                        <>
-                          <Truck className="h-4 w-4 mr-1" />
-                          Mark as shipped
-                        </>
-                      )}
+                      <Truck className="h-4 w-4 mr-1" />
+                      Mark as shipped
                     </Button>
                   </div>
                 </form>
@@ -945,10 +931,10 @@ export default function ShippingWorkstationDetailPage() {
 
         {/* Modal: Cancel Shipment */}
         {canCancel && showCancelModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/50 p-4">
             <Card className="w-full max-w-md border-destructive/30 shadow-[0_8px_24px_rgba(0,0,0,0.08)] dark:shadow-none">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base font-medium text-destructive">
+                <CardTitle className="flex items-center gap-2 text-destructive">
                   <Ban className="h-5 w-5" />
                   Cancel shipment
                 </CardTitle>
@@ -981,8 +967,10 @@ export default function ShippingWorkstationDetailPage() {
                     type="submit"
                     variant="destructive"
                     disabled={cancelLoading || !cancelReason.trim()}
+                    loading={cancelLoading}
+                    loadingText="Making items available…"
                   >
-                    {cancelLoading ? "Making items available…" : "Cancel shipment"}
+                    Cancel shipment
                   </Button>
                 </div>
               </form>

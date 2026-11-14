@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,6 @@ import {
 import {
   Package,
   Search,
-  RefreshCw,
   Plus,
   ArrowRight,
   Truck,
@@ -207,13 +207,12 @@ export default function ShippingListPage() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h1 className="flex items-center gap-2 text-3xl font-medium tracking-tight">
+            <h1 className="type-page-title flex items-center gap-2">
               Shipping
             </h1>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={fetchShipments} disabled={loading} aria-label="Refresh shipments">
-              <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
+            <Button variant="outline" size="sm" onClick={fetchShipments} loading={loading} aria-label="Refresh shipments">
               Refresh
             </Button>
             {canCreateShipment && (
@@ -271,7 +270,7 @@ export default function ShippingListPage() {
         {/* Shipments Table */}
         <Card>
           <CardHeader className="py-4">
-            <CardTitle className="text-base flex items-center justify-between">
+            <CardTitle className="flex items-center justify-between">
               <span>Shipments ({shipments.length})</span>
             </CardTitle>
           </CardHeader>
@@ -289,12 +288,7 @@ export default function ShippingListPage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
-                    <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2" />
-                    Loading shipments…
-                  </TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={7} label="Loading shipments" />
               ) : shipments.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
@@ -372,10 +366,10 @@ export default function ShippingListPage() {
 
         {/* Modal: Create Shipment Order */}
         {showCreateModal && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center">
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-overlay/50 p-4 sm:items-center">
               <Card className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto">
               <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2">
                   <Package className="h-5 w-5 text-primary" />
                   New shipment
                 </CardTitle>
@@ -532,15 +526,8 @@ export default function ShippingListPage() {
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={creating}>
-                    {creating ? (
-                      <>
-                        <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                        Setting items aside…
-                      </>
-                    ) : (
-                      "Create shipment"
-                    )}
+                  <Button type="submit" loading={creating} loadingText="Setting items aside…">
+                    Create shipment
                   </Button>
                 </div>
               </form>

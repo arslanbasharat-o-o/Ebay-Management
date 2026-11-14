@@ -18,7 +18,7 @@ export default async function DashboardPage() {
   // Validate session against Redis cache and PostgreSQL durable store
   const session = await validateAndTouchSession(sessionToken);
   if (!session) {
-    redirect("/login");
+    redirect("/login?reason=session-ended");
   }
 
   return (

@@ -48,7 +48,7 @@ export default function TwoFactorVerifyPage() {
   return (
     <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
       <div className="mb-6 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Confirm it&apos;s you</h1>
+        <h1 className="type-auth-title">Confirm it&apos;s you</h1>
       </div>
 
       {error && (
@@ -87,7 +87,7 @@ export default function TwoFactorVerifyPage() {
         <button
           type="submit"
           disabled={loading || (useBackupCode ? code.length < 8 : code.length !== 6)}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {loading ? (
             <>

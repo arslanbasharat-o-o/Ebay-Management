@@ -11,6 +11,7 @@ export function AppToaster() {
       theme={resolvedTheme === "dark" ? "dark" : "light"}
       richColors
       position="top-right"
+      style={{ fontFamily: "var(--type-font-sans)" }}
     />
   );
 }

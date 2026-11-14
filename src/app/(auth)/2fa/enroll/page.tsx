@@ -130,7 +130,7 @@ export default function TwoFactorEnrollPage() {
   return (
     <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
       <div className="mb-6 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Set up two-step sign-in</h1>
+        <h1 className="type-auth-title">Set up two-step sign-in</h1>
       </div>
 
       {error && (
@@ -176,7 +176,7 @@ export default function TwoFactorEnrollPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
             >
               {loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
               <span>{loading ? "Checking password…" : "Continue"}</span>
@@ -196,10 +196,10 @@ export default function TwoFactorEnrollPage() {
             <span className="mb-2 text-sm font-medium text-foreground">
               1. Scan this code with your sign-in app
             </span>
-            <div className="rounded-lg border bg-white p-3">
+            <div className="rounded-lg border bg-qr-surface p-3 text-qr-foreground">
               {loading && !qrCodeDataUrl ? (
                 <div className="h-48 w-48 flex items-center justify-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-neutral-800" />
+                  <Loader2 className="h-8 w-8 animate-spin text-qr-foreground" />
                 </div>
               ) : qrCodeDataUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -209,7 +209,7 @@ export default function TwoFactorEnrollPage() {
                   className="h-48 w-48 object-contain"
                 />
               ) : (
-                  <p className="flex h-48 w-48 items-center justify-center p-4 text-center text-xs text-neutral-700">
+                  <p className="flex h-48 w-48 items-center justify-center p-4 text-center text-xs text-qr-foreground">
                   This code isn&apos;t available. Use the setup key below instead.
                 </p>
               )}
@@ -263,7 +263,7 @@ export default function TwoFactorEnrollPage() {
               <button
                 type="submit"
                 disabled={loading || verificationCode.length !== 6}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
               >
                 {loading ? (
                   <>
@@ -342,7 +342,7 @@ export default function TwoFactorEnrollPage() {
             type="button"
             onClick={handleFinishEnrollment}
             disabled={!codesSavedConfirmed}
-            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
           >
             Continue to dashboard
           </button>

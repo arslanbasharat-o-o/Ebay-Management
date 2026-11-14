@@ -17,7 +17,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "dialog-overlay fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px]",
+      "dialog-overlay fixed inset-0 z-50 bg-overlay/50 backdrop-blur-[2px]",
       className
     )}
     {...props}
@@ -87,7 +87,7 @@ const DialogTitle = React.forwardRef<
   <DialogPrimitive.Title
     ref={ref}
     className={cn(
-      "text-lg font-medium leading-snug tracking-tight",
+      "type-section-title",
       className
     )}
     {...props}

@@ -165,15 +165,15 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
           <div className="flex items-center justify-between border-t border-border/50 bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground">
             <div className="flex items-center gap-3">
               <span className="inline-flex items-center gap-1">
-                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground shadow-xs">↵</kbd>
+                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground shadow-xs">↵</kbd>
                 <span>Search all</span>
               </span>
               <span className="inline-flex items-center gap-1">
-                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground shadow-xs">Esc</kbd>
+                <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground shadow-xs">Esc</kbd>
                 <span>Close</span>
               </span>
             </div>
-            <span className="text-[11px] text-muted-foreground/80">Search returns, stock, or accounts</span>
+            <span className="text-xs text-muted-foreground/80">Search returns, stock, or accounts</span>
           </div>
         )}
       </DialogContent>

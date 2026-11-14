@@ -17,11 +17,12 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
-import { Barcode, ArrowRight, RefreshCw, CheckCircle } from "lucide-react";
+import { Barcode, ArrowRight, CheckCircle, RefreshCw } from "lucide-react";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -162,7 +163,7 @@ export default function InspectionQueuePage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Item checks</h1>
+          <h1 className="type-page-title">Item checks</h1>
         </div>
 
         {/* Scan & Search Bar */}
@@ -185,8 +186,8 @@ export default function InspectionQueuePage() {
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full md:w-64"
               />
-              <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh item checks">
-                <RefreshCw className="h-4 w-4" />
+              <Button variant="ghost" size="icon" onClick={fetchQueue} loading={loading} aria-label={loading ? "Refreshing item checks" : "Refresh item checks"}>
+                {!loading && <RefreshCw className="h-4 w-4" />}
               </Button>
             </div>
           </CardContent>
@@ -195,7 +196,7 @@ export default function InspectionQueuePage() {
         {/* Queue Table */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-medium flex items-center justify-between">
+            <CardTitle className="flex items-center justify-between">
               <span>Returns waiting for an item check ({loadError ? "—" : filtered.length})</span>
             </CardTitle>
           </CardHeader>
@@ -212,11 +213,7 @@ export default function InspectionQueuePage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                    <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    Loading returns…
-                  </TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={6} label="Loading returns for item checks" />
               ) : loadError ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center">
@@ -286,6 +283,7 @@ export default function InspectionQueuePage() {
                                   size="sm"
                                   onClick={() => handleAssignBay(targetId)}
                                   disabled={!selectedBays[targetId] || locationsLoading || !!locationsError || assigningRmaId === targetId}
+                                  loading={assigningRmaId === targetId}
                                 >
                                   {assigningRmaId === targetId ? "Saving…" : "Save area"}
                                 </Button>

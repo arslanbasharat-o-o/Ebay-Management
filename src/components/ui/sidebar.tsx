@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MOTION_TOKENS } from "@/lib/ui/motion";
 import {
   Dialog,
   DialogContent,
@@ -81,7 +82,7 @@ export function DesktopSidebar({
     <motion.aside
       initial={false}
       animate={{ width: animate ? (open ? 256 : 64) : 256 }}
-      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: MOTION_TOKENS.duration.standard, ease: MOTION_TOKENS.ease }}
       onMouseEnter={(event) => {
         if (animate) setOpen(true);
         onMouseEnter?.(event);
@@ -135,7 +136,7 @@ export function MobileSidebar({
             <Menu aria-hidden="true" className="size-4" />
           </button>
         </DialogTrigger>
-        <DialogContent className="!left-0 !top-0 !h-dvh !w-screen !max-w-none !translate-x-0 !translate-y-0 flex flex-col gap-5 overflow-y-auto rounded-none border-0 p-5 sm:p-8">
+        <DialogContent className="drawer-content !left-0 !top-0 !h-dvh !w-screen !max-w-none !translate-x-0 !translate-y-0 flex flex-col gap-5 overflow-y-auto rounded-none border-0 p-5 sm:p-8">
           <DialogTitle className="sr-only">Navigation</DialogTitle>
           <div
             className="flex min-h-0 flex-1 flex-col"
@@ -205,7 +206,7 @@ export function SidebarLink({
       aria-label={!open ? link.label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group/sidebar flex items-center overflow-hidden rounded-md border-l-2 text-sm font-normal transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "group/sidebar flex items-center overflow-hidden rounded-md border-l-2 text-sm font-normal transition-colors duration-[var(--motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         open
           ? "h-9 w-full justify-start gap-2.5 px-2.5"
           : "mx-auto h-9 w-9 justify-center border-transparent px-0",

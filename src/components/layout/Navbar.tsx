@@ -105,7 +105,7 @@ export function Navbar({
             </span>
             <kbd
               aria-hidden="true"
-              className="hidden shrink-0 rounded-md border border-border/80 bg-background px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground shadow-xs sm:inline-flex"
+              className="hidden shrink-0 rounded-md border border-border/80 bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground shadow-xs sm:inline-flex"
             >
               Ctrl / ⌘ K
             </kbd>
@@ -150,7 +150,7 @@ export function Navbar({
                   <div className="hidden flex-col items-start leading-tight sm:flex" data-testid="user-info">
                     <span className="text-xs font-semibold text-foreground">{formattedRole}</span>
                     {userEmail && (
-                      <span data-testid="user-email" className="max-w-[10rem] truncate text-[11px] text-muted-foreground">
+                      <span data-testid="user-email" className="max-w-[10rem] truncate text-xs text-muted-foreground">
                         {userEmail}
                       </span>
                     )}
@@ -163,11 +163,11 @@ export function Navbar({
                   <div className="flex flex-col space-y-1">
                     <p className="text-xs font-semibold leading-none text-foreground">{formattedRole}</p>
                     {userEmail && (
-                      <p className="truncate text-[11px] leading-none text-muted-foreground">{userEmail}</p>
+                      <p className="truncate text-xs text-muted-foreground">{userEmail}</p>
                     )}
                     {userRole === "EBAY_ACCOUNT_OPERATOR" && assignedAccountsCount !== undefined && (
                       <div className="pt-1">
-                        <Badge variant="secondary" className="text-[10px]">
+                        <Badge variant="secondary" className="text-xs">
                           {assignedAccountsCount}{" "}
                           {assignedAccountsCount === 1 ? "account" : "accounts"}
                         </Badge>
