@@ -1,0 +1,68 @@
+export const RMA_STATUS_COMPLETED = "COMPLETED" as const;
+export const RMA_STATUS_CANCELLED = "CANCELLED" as const;
+
+export const RMA_STATUSES = [
+  "DRAFT",
+  "ACCEPTED",
+  "AWAITING_SHIPMENT",
+  "IN_TRANSIT",
+  "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+  "RECEIVED",
+  "INSPECTION_IN_PROGRESS",
+  "AWAITING_DISPOSITION_APPROVAL",
+  "APPROVED_FOR_PROCESSING",
+  "PROCESSING",
+  RMA_STATUS_COMPLETED,
+  RMA_STATUS_CANCELLED,
+] as const;
+
+export type RmaStatus = (typeof RMA_STATUSES)[number];
+
+export const TERMINAL_RMA_STATUSES: readonly RmaStatus[] = [
+  RMA_STATUS_COMPLETED,
+  RMA_STATUS_CANCELLED,
+];
+
+export const VALID_RMA_TRANSITIONS: Record<RmaStatus, readonly RmaStatus[]> = {
+  DRAFT: ["ACCEPTED", "CANCELLED"],
+  ACCEPTED: ["AWAITING_SHIPMENT", "IN_TRANSIT", "RECEIVED", "CANCELLED"],
+  AWAITING_SHIPMENT: [
+    "IN_TRANSIT",
+    "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+    "RECEIVED",
+    "CANCELLED",
+  ],
+  IN_TRANSIT: [
+    "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+    "RECEIVED",
+    "CANCELLED",
+  ],
+  DELIVERED_AWAITING_PHYSICAL_RECEIPT: [
+    "RECEIVED",
+    "IN_TRANSIT",
+    "CANCELLED",
+  ],
+  RECEIVED: ["INSPECTION_IN_PROGRESS", "AWAITING_DISPOSITION_APPROVAL", "CANCELLED"],
+  INSPECTION_IN_PROGRESS: ["AWAITING_DISPOSITION_APPROVAL", "RECEIVED"],
+  AWAITING_DISPOSITION_APPROVAL: ["APPROVED_FOR_PROCESSING", "INSPECTION_IN_PROGRESS"],
+  APPROVED_FOR_PROCESSING: ["PROCESSING", "AWAITING_DISPOSITION_APPROVAL"],
+  PROCESSING: ["COMPLETED", "APPROVED_FOR_PROCESSING"],
+  [RMA_STATUS_COMPLETED]: [],
+  [RMA_STATUS_CANCELLED]: [],
+};
+
+export function canTransitionRmaStatus(
+  currentStatus: RmaStatus,
+  targetStatus: RmaStatus
+): boolean {
+  if (currentStatus === targetStatus) return false;
+  return VALID_RMA_TRANSITIONS[currentStatus]?.includes(targetStatus) ?? false;
+}
+
+export function getValidNextStatuses(currentStatus: RmaStatus): readonly RmaStatus[] {
+  return VALID_RMA_TRANSITIONS[currentStatus] ?? [];
+}
+
+export function isTerminalRmaStatus(status: RmaStatus): boolean {
+  return TERMINAL_RMA_STATUSES.includes(status);
+}

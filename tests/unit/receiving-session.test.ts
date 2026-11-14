@@ -113,7 +113,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
       };
 
       await expect(confirmPhysicalReceiving(params)).rejects.toThrow(PhysicalReceivingError);
-      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/positive integer/);
+      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/package count of 1 or more/);
     });
 
     it("rejects invalid package condition enum values", async () => {
@@ -127,7 +127,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
       };
 
       await expect(confirmPhysicalReceiving(params)).rejects.toThrow(PhysicalReceivingError);
-      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/Invalid package condition/);
+      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/valid package condition/);
     });
 
     it("rejects empty line items list", async () => {
@@ -141,7 +141,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
       };
 
       await expect(confirmPhysicalReceiving(params)).rejects.toThrow(PhysicalReceivingError);
-      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/at least one line item/);
+      await expect(confirmPhysicalReceiving(params)).rejects.toThrow(/at least one product/);
     });
   });
 

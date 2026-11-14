@@ -13,28 +13,22 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { SHIPMENT_STATUSES } from "@/lib/shipping/states";
+import { RMA_STATUSES } from "@/lib/rma/states";
+import {
+  INVENTORY_STATES,
+  MOVEMENT_TYPES,
+  MOVEMENT_REFERENCE_TYPES,
+} from "@/lib/inventory/states";
+import { DISPOSITION_APPROVAL_STATUSES } from "@/lib/disposition/states";
 
 // ==============================================================================
-// 1. POSTGRESQL NATIVE ENUMS (17 DOMAIN ENUMS)
+// 1. POSTGRESQL NATIVE ENUMS (16 DOMAIN ENUMS)
 // ==============================================================================
 
 /**
  * 12-State RMA Return Lifecycle State Machine
  */
-export const rmaStatusEnum = pgEnum("rma_status_enum", [
-  "DRAFT",
-  "ACCEPTED",
-  "AWAITING_SHIPMENT",
-  "IN_TRANSIT",
-  "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-  "RECEIVED",
-  "INSPECTION_IN_PROGRESS",
-  "AWAITING_DISPOSITION_APPROVAL",
-  "APPROVED_FOR_PROCESSING",
-  "PROCESSING",
-  "COMPLETED",
-  "CANCELLED",
-]);
+export const rmaStatusEnum = pgEnum("rma_status_enum", RMA_STATUSES);
 
 /**
  * RMA Operational Priority Levels
@@ -110,47 +104,20 @@ export const locationTypeEnum = pgEnum("location_type_enum", [
 /**
  * 9 Authoritative Immutable Inventory States
  */
-export const inventoryStateEnum = pgEnum("inventory_state_enum", [
-  "AVAILABLE",
-  "QUARANTINE",
-  "RESERVED_FOR_LISTING",
-  "RESERVED_FOR_SHIPMENT",
-  "REPAIR_HOLD",
-  "VENDOR_RETURN_PENDING",
-  "SCRAP_PENDING",
-  "SCRAPPED",
-  "SHIPPED",
-]);
+export const inventoryStateEnum = pgEnum("inventory_state_enum", INVENTORY_STATES);
 
 /**
  * 13 Authoritative Inventory Transaction Ledger Movement Types
  */
-export const movementTypeEnum = pgEnum("movement_type_enum", [
-  "RECEIVING_INTO_QUARANTINE",
-  "QUARANTINE_TO_INSPECTION",
-  "RESTOCK_AVAILABLE",
-  "RELIST_RESERVED",
-  "RTV_TRANSFER",
-  "REPAIR_TRANSFER",
-  "SCRAP_TRANSFER",
-  "HOLD_TRANSFER",
-  "SHIPMENT_RESERVATION",
-  "SHIPMENT_PICK",
-  "SHIPMENT_DISPATCH",
-  "SHIPMENT_CANCEL_RELEASE",
-  "CYCLE_COUNT_ADJUSTMENT",
-]);
+export const movementTypeEnum = pgEnum("movement_type_enum", MOVEMENT_TYPES);
 
 /**
  * Source Reference Domain for Inventory Ledger Audit Links
  */
-export const movementReferenceTypeEnum = pgEnum("movement_reference_type_enum", [
-  "RMA_RECEIVING",
-  "DISPOSITION",
-  "SHIPMENT",
-  "CYCLE_COUNT_ADJUSTMENT",
-  "VENDOR_RETURN",
-]);
+export const movementReferenceTypeEnum = pgEnum(
+  "movement_reference_type_enum",
+  MOVEMENT_REFERENCE_TYPES
+);
 
 /**
  * 6 Split Disposition Routing Channels
@@ -167,11 +134,10 @@ export const dispositionChannelEnum = pgEnum("disposition_channel_enum", [
 /**
  * Split Disposition Approval Review Status
  */
-export const dispositionApprovalStatusEnum = pgEnum("disposition_approval_status_enum", [
-  "PENDING",
-  "APPROVED",
-  "REJECTED",
-]);
+export const dispositionApprovalStatusEnum = pgEnum(
+  "disposition_approval_status_enum",
+  DISPOSITION_APPROVAL_STATUSES
+);
 
 /**
  * Shipping & Return Logistics Carriers
@@ -587,7 +553,7 @@ export const rmaLineItems = pgTable(
     sku: text("sku").notNull(),
     itemId: text("item_id"), // eBay Item ID
     title: text("title").notNull(),
-    isSerialized: boolean("is_serialized").default(false).notNull(),
+    isSerialized: boolean("is_serialized").default(true).notNull(),
     expectedQuantity: integer("expected_quantity").notNull(),
     receivedQuantity: integer("received_quantity").default(0).notNull(),
     restockedQuantity: integer("restocked_quantity").default(0).notNull(),

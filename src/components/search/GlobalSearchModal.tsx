@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Search, Loader2, ArrowRight, X } from "lucide-react";
 import type { SearchHit } from "@/lib/search/service";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatDisplayValue, formatIdentifierLabel } from "@/lib/ui/display-labels";
 
 interface GlobalSearchModalProps {
   open: boolean;
@@ -89,10 +90,10 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
         <form onSubmit={handleFullSearch} className="relative flex items-center border-b px-4">
           <Search className="h-5 w-5 text-muted-foreground mr-2.5 shrink-0" />
           <Input
-            aria-label="Search returns, shipments, inventory, or vendors"
+            aria-label="Search returns, shipments, stock, or suppliers"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search returns, SKUs, serials, or tracking numbers…"
+            placeholder="Search returns, item codes, serial numbers, or tracking numbers…"
             className="h-14 border-0 pl-0 pr-16 text-base shadow-none placeholder:text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
             autoFocus
           />
@@ -133,7 +134,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
                   <div className="flex flex-col gap-0.5 min-w-0 pr-2">
                     <div className="flex items-center gap-2">
                       <Badge variant="outline" className="px-1 py-0 font-mono text-xs">
-                        {hit.identifierType.replace(/_/g, " ")}
+                        {formatIdentifierLabel(hit.identifierType)}
                       </Badge>
                       <span className="truncate text-sm font-medium">{hit.title}</span>
                     </div>
@@ -141,7 +142,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <Badge variant="secondary" className="text-xs font-mono">
-                      {hit.status}
+                      {formatDisplayValue(hit.status)}
                     </Badge>
                     <ArrowRight className="h-4 w-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                   </div>

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { useUserRole } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -184,19 +185,19 @@ export default function ShippingListPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "PENDING":
-        return <Badge variant="outline" className="border-border bg-muted text-muted-foreground">Pending</Badge>;
+        return <Badge variant="outline" className="border-border bg-muted text-muted-foreground">Waiting to be gathered</Badge>;
       case "PICKING":
-        return <Badge variant="info">Picking</Badge>;
+        return <Badge variant="info">Being gathered</Badge>;
       case "PARTIALLY_PICKED":
-        return <Badge variant="warning">Partially picked</Badge>;
+        return <Badge variant="warning">Some items gathered</Badge>;
       case "PACKED":
         return <Badge variant="info">Packed</Badge>;
       case "DISPATCHED":
-        return <Badge variant="success">Dispatched</Badge>;
+        return <Badge variant="success">Shipped</Badge>;
       case "CANCELLED":
-        return <Badge variant="destructive">Cancelled</Badge>;
+        return <Badge variant="destructive">Canceled</Badge>;
       default:
-        return <Badge variant="outline">{status}</Badge>;
+        return <Badge variant="outline">{formatDisplayValue(status)}</Badge>;
     }
   };
 
@@ -218,7 +219,7 @@ export default function ShippingListPage() {
             {canCreateShipment && (
               <Button size="sm" onClick={() => setShowCreateModal(true)}>
                 <Plus className="h-4 w-4 mr-1" />
-                New Shipment
+                New shipment
               </Button>
             )}
           </div>
@@ -230,7 +231,7 @@ export default function ShippingListPage() {
             <div className="relative w-full md:w-80">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search by shipment, tracking, or customer"
+                placeholder="Search by shipment number, tracking, or customer"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 h-9"
@@ -239,12 +240,12 @@ export default function ShippingListPage() {
             <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
               {[
                 { label: "All", val: "ALL" },
-                { label: "Pending", val: "PENDING" },
-                { label: "Partially picked", val: "PARTIALLY_PICKED" },
-                { label: "Picking", val: "PICKING" },
+                { label: "Waiting to be gathered", val: "PENDING" },
+                { label: "Some items gathered", val: "PARTIALLY_PICKED" },
+                { label: "Being gathered", val: "PICKING" },
                 { label: "Packed", val: "PACKED" },
-                { label: "Dispatched", val: "DISPATCHED" },
-                { label: "Cancelled", val: "CANCELLED" },
+                { label: "Shipped", val: "DISPATCHED" },
+                { label: "Canceled", val: "CANCELLED" },
               ].map((tab) => (
                 <Button
                   key={tab.val}
@@ -274,15 +275,15 @@ export default function ShippingListPage() {
               <span>Shipments ({shipments.length})</span>
             </CardTitle>
           </CardHeader>
-          <Table>
+          <Table caption="Shipments">
             <TableHeader>
               <TableRow>
                 <TableHead>Shipment number</TableHead>
                 <TableHead>Customer and destination</TableHead>
-                <TableHead>Line items</TableHead>
+                <TableHead>Items</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Carrier and tracking</TableHead>
-                <TableHead>Created</TableHead>
+                <TableHead>Delivery company and tracking</TableHead>
+                <TableHead>Date created</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
@@ -323,7 +324,7 @@ export default function ShippingListPage() {
                       </TableCell>
                       <TableCell>
                         <div className="text-xs font-medium">
-                          {shp.items?.length || 0} line(s) • {totalPick}/{totalReq} units
+                          {shp.items?.length || 0} items • {totalPick}/{totalReq} gathered
                         </div>
                         <div className="text-xs text-muted-foreground truncate max-w-[200px]">
                           {shp.items?.map((i: any) => `${i.sku} (${i.pickedQuantity}/${i.requestedQuantity})`).join(", ")}
@@ -337,11 +338,11 @@ export default function ShippingListPage() {
                             {shp.trackingNumber ? (
                               <span className="font-mono">{shp.trackingNumber}</span>
                             ) : (
-                              <span className="text-muted-foreground">Tracking number not added</span>
+                              <span className="text-muted-foreground">No tracking number</span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Not assigned</span>
+                          <span className="text-xs text-muted-foreground">No delivery company selected</span>
                         )}
                       </TableCell>
                       <TableCell className="text-xs tabular-nums text-muted-foreground">
@@ -351,11 +352,11 @@ export default function ShippingListPage() {
                         <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
                           <Link href={`/shipping/${shp.id}`}>
                             {shp.status === "PENDING" || shp.status === "PARTIALLY_PICKED"
-                              ? "Pick items"
+                              ? "Gather items"
                               : shp.status === "PICKING"
                               ? "Pack"
                               : shp.status === "PACKED"
-                              ? "Dispatch"
+                              ? "Mark as shipped"
                               : "View"}
                             <ArrowRight className="h-3.5 w-3.5 ml-1" />
                           </Link>
@@ -376,7 +377,7 @@ export default function ShippingListPage() {
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Package className="h-5 w-5 text-primary" />
-                  Create shipment
+                  New shipment
                 </CardTitle>
               </CardHeader>
               <form onSubmit={handleCreateShipment}>
@@ -391,7 +392,7 @@ export default function ShippingListPage() {
                   {accountListAvailable && (
                     <div>
                       <label htmlFor="shipmentEbayAccount" className="mb-1 block text-sm font-medium">
-                        eBay seller account
+                        eBay account
                       </label>
                       <select
                         id="shipmentEbayAccount"
@@ -399,7 +400,7 @@ export default function ShippingListPage() {
                         onChange={(event) => setEbayAccountId(event.target.value)}
                         className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <option value="">No eBay account linked</option>
+                        <option value="">No eBay account selected</option>
                         {accounts.map((account) => (
                           <option key={account.id} value={account.id}>
                             {account.accountName} ({account.accountCode})
@@ -413,13 +414,13 @@ export default function ShippingListPage() {
                   )}
                   {accountsUnavailable && (
                     <p role="alert" className="text-sm text-destructive">
-                      We couldn't load eBay accounts. Refresh the page before creating a shipment linked to eBay.
+                      Couldn&apos;t load eBay accounts. Refresh the page before linking one to this shipment.
                     </p>
                   )}
 
                   <div>
                     <label htmlFor="externalOrderId" className="mb-1 block text-sm font-medium">
-                      eBay order ID
+                      eBay order number
                     </label>
                     <Input
                       id="externalOrderId"
@@ -476,7 +477,7 @@ export default function ShippingListPage() {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-sm font-medium">Carrier</label>
+                      <label className="mb-1 block text-sm font-medium">Delivery company</label>
                       <select
                         value={carrier}
                         onChange={(e) => setCarrier(e.target.value)}
@@ -493,11 +494,11 @@ export default function ShippingListPage() {
 
                 <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
                     <div className="text-sm font-medium text-muted-foreground">
-                      Item and quantity
+                      Item details
                     </div>
                     <div className="grid grid-cols-3 gap-3">
                       <div className="col-span-2">
-                        <label htmlFor="product-sku" className="mb-1 block text-sm font-medium">SKU *</label>
+                        <label htmlFor="product-sku" className="mb-1 block text-sm font-medium">Item code *</label>
                         <Input
                           id="product-sku"
                           value={itemSku}
@@ -506,7 +507,7 @@ export default function ShippingListPage() {
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-sm font-medium">Quantity *</label>
+                        <label className="mb-1 block text-sm font-medium">Number of items *</label>
                         <Input
                           type="number"
                           min="1"
@@ -517,7 +518,7 @@ export default function ShippingListPage() {
                       </div>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Stock is reserved when the shipment is created. Pick all requested units before packing.
+                      Items are set aside when you create the shipment. Gather every item before packing.
                     </p>
                   </div>
                 </CardContent>
@@ -535,10 +536,10 @@ export default function ShippingListPage() {
                     {creating ? (
                       <>
                         <RefreshCw className="h-4 w-4 mr-1 animate-spin" />
-                        Reserving Stock...
+                        Setting items aside…
                       </>
                     ) : (
-                      "Create & Reserve"
+                      "Create shipment"
                     )}
                   </Button>
                 </div>

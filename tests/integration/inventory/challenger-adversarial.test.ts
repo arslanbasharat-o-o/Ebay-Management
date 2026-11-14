@@ -159,7 +159,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
           sourceLocationId: locAId,
           sourceState: "AVAILABLE",
           destinationLocationId: locBId,
-          destinationState: "AVAILABLE",
+          destinationState: "RESERVED_FOR_SHIPMENT",
           movementType: "SHIPMENT_RESERVATION",
           sourceReferenceType: "SHIPMENT",
           sourceReferenceId: `OVERDRAFT-REF-${i}`,
@@ -189,7 +189,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
       `SELECT quantity_on_hand FROM inventory_balances WHERE sku = '${overdraftSku}' AND location_id = '${locAId}' AND state = 'AVAILABLE';`
     );
     const balB = await client.query(
-      `SELECT quantity_on_hand FROM inventory_balances WHERE sku = '${overdraftSku}' AND location_id = '${locBId}' AND state = 'AVAILABLE';`
+      `SELECT quantity_on_hand FROM inventory_balances WHERE sku = '${overdraftSku}' AND location_id = '${locBId}' AND state = 'RESERVED_FOR_SHIPMENT';`
     );
 
     // Source is strictly 0 (never negative)
@@ -224,12 +224,12 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
           sourceLocationId: locAId,
           sourceState: "AVAILABLE",
           destinationLocationId: locBId,
-          destinationState: "AVAILABLE",
-          movementType: "RESTOCK_AVAILABLE",
-          sourceReferenceType: "DISPOSITION",
-          sourceReferenceId: "DISP-REPLAY-TEST",
+          destinationState: "RESERVED_FOR_SHIPMENT",
+          movementType: "SHIPMENT_RESERVATION",
+          sourceReferenceType: "SHIPMENT",
+          sourceReferenceId: "SHIP-REPLAY-TEST",
           actorId,
-          reason: `Replay attack attempt ${i}`,
+          reason: "Replay attack test",
           idempotencyKey: replayKey,
         })
       );
@@ -248,7 +248,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
       `SELECT quantity_on_hand FROM inventory_balances WHERE sku = '${replaySku}' AND location_id = '${locAId}' AND state = 'AVAILABLE';`
     );
     const balB = await client.query(
-      `SELECT quantity_on_hand FROM inventory_balances WHERE sku = '${replaySku}' AND location_id = '${locBId}' AND state = 'AVAILABLE';`
+      `SELECT quantity_on_hand FROM inventory_balances WHERE sku = '${replaySku}' AND location_id = '${locBId}' AND state = 'RESERVED_FOR_SHIPMENT';`
     );
 
     expect(balA.rows[0]?.quantity_on_hand).toBe(45);

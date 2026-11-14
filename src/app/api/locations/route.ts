@@ -21,12 +21,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.LOCATION_VIEW);

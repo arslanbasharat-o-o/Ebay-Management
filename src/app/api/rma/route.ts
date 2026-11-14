@@ -26,6 +26,9 @@ import {
 } from "@/lib/rma/intake";
 import { eq, and, sql, desc, or, ilike } from "drizzle-orm";
 import { z } from "zod";
+import { RMA_STATUSES } from "@/lib/rma/states";
+
+const RMA_LIST_STATUSES = ["ALL", ...RMA_STATUSES] as const;
 
 const createRmaSchema = z.object({
   ebayAccountId: z.string().uuid(),
@@ -58,7 +61,6 @@ const createRmaSchema = z.object({
         sku: z.string().min(1).max(50),
         itemId: z.string().trim().min(1).max(100),
         title: z.string().min(1).max(255),
-        isSerialized: z.boolean().default(false),
         expectedQuantity: z.number().int().positive(),
         lineNotes: z.string().optional().nullable(),
       })
@@ -69,23 +71,7 @@ const createRmaSchema = z.object({
 const listRmaQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  status: z
-    .enum([
-      "ALL",
-      "DRAFT",
-      "ACCEPTED",
-      "AWAITING_SHIPMENT",
-      "IN_TRANSIT",
-      "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-      "RECEIVED",
-      "INSPECTION_IN_PROGRESS",
-      "AWAITING_DISPOSITION_APPROVAL",
-      "APPROVED_FOR_PROCESSING",
-      "PROCESSING",
-      "COMPLETED",
-      "CANCELLED",
-    ])
-    .optional(),
+  status: z.enum(RMA_LIST_STATUSES).optional(),
   accountId: z.string().uuid().optional(),
   q: z.string().trim().max(200).optional(),
 });
@@ -102,12 +88,12 @@ export async function GET(req: NextRequest) {
       cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
@@ -210,12 +196,12 @@ export async function POST(req: NextRequest) {
       cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_CREATE);
@@ -270,7 +256,6 @@ export async function POST(req: NextRequest) {
         sku: li.sku,
         itemId: li.itemId,
         title: li.title,
-        isSerialized: li.isSerialized,
         expectedQuantity: li.expectedQuantity,
         lineNotes: li.lineNotes,
       })),

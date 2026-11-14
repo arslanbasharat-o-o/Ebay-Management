@@ -59,14 +59,14 @@ export default function InspectionQueuePage() {
       setLoadState({ status: "loading" });
       const res = await fetch("/api/inspection/queue");
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "We couldn't load the inspection queue. Please try again.");
+      if (!res.ok) throw new Error(json?.error || "Couldn't load returns to check. Try again.");
       setQueue(Array.isArray(json?.data) ? json.data : []);
       setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load inspection queue:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load the inspection queue. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load returns to check. Try again.",
       });
     }
   };
@@ -83,7 +83,7 @@ export default function InspectionQueuePage() {
         setLocationsLoadState({ status: "loading" });
         const response = await fetch("/api/locations");
         const json = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(json?.error || "We couldn't load inspection bays. Please try again.");
+        if (!response.ok) throw new Error(json?.error || "Couldn't load work areas. Try again.");
         if (mounted) {
           setInspectionLocations(
             (json?.locations || []).filter((location: InspectionLocation) => location.locationType === "INSPECTION")
@@ -94,7 +94,7 @@ export default function InspectionQueuePage() {
         if (mounted) {
           setLocationsLoadState({
             status: "unavailable",
-            message: error instanceof Error ? error.message : "We couldn't load inspection bays. Please try again.",
+            message: error instanceof Error ? error.message : "Couldn't load work areas. Try again.",
           });
         }
       }
@@ -108,7 +108,7 @@ export default function InspectionQueuePage() {
   const handleAssignBay = async (rmaId: string) => {
     const locationId = selectedBays[rmaId];
     if (!locationId) {
-      setAssignmentErrors((current) => ({ ...current, [rmaId]: "Select an inspection bay first." }));
+      setAssignmentErrors((current) => ({ ...current, [rmaId]: "Choose a work area first." }));
       return;
     }
 
@@ -121,13 +121,13 @@ export default function InspectionQueuePage() {
         body: JSON.stringify({ rmaId, locationId }),
       });
       const json = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(json?.error || "We couldn't assign this inspection bay. Please try again.");
+      if (!response.ok) throw new Error(json?.error || "Couldn't save this work area. Try again.");
       setSelectedBays((current) => ({ ...current, [rmaId]: "" }));
       await fetchQueue();
     } catch (error) {
       setAssignmentErrors((current) => ({
         ...current,
-        [rmaId]: error instanceof Error ? error.message : "We couldn't assign this inspection bay. Please try again.",
+        [rmaId]: error instanceof Error ? error.message : "Couldn't save this work area. Try again.",
       }));
     } finally {
       setAssigningRmaId(null);
@@ -162,7 +162,7 @@ export default function InspectionQueuePage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Inspection</h1>
+          <h1 className="text-3xl font-medium tracking-tight">Item checks</h1>
         </div>
 
         {/* Scan & Search Bar */}
@@ -179,13 +179,13 @@ export default function InspectionQueuePage() {
 
             <div className="flex gap-2 w-full md:w-auto">
               <Input
-                aria-label="Search inspection queue"
-                placeholder="RMA, account, or tracking"
+                aria-label="Search returns to check"
+                placeholder="Return number, account, or tracking number"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full md:w-64"
               />
-              <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh inspection queue">
+              <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh item checks">
                 <RefreshCw className="h-4 w-4" />
               </Button>
             </div>
@@ -196,15 +196,15 @@ export default function InspectionQueuePage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base font-medium flex items-center justify-between">
-              <span>Ready for inspection ({loadError ? "—" : filtered.length})</span>
+              <span>Returns ready for an item check ({loadError ? "—" : filtered.length})</span>
             </CardTitle>
           </CardHeader>
-          <Table>
+          <Table caption="Returns awaiting inspection">
             <TableHeader>
               <TableRow>
-                <TableHead>RMA number</TableHead>
+                <TableHead>Return number</TableHead>
                 <TableHead>eBay account</TableHead>
-                <TableHead>Line items</TableHead>
+                <TableHead className="text-right">Items</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Priority</TableHead>
                 <TableHead className="text-right">Action</TableHead>
@@ -214,7 +214,7 @@ export default function InspectionQueuePage() {
               {loading ? (
                 <TableRow>
                     <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    Loading the inspection queue…
+                    Loading returns…
                   </TableCell>
                 </TableRow>
               ) : loadError ? (
@@ -230,7 +230,7 @@ export default function InspectionQueuePage() {
                 <TableRow>
                     <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
                     <CheckCircle className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
-                    No items are waiting for inspection.
+                    No returns need an item check.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -242,9 +242,9 @@ export default function InspectionQueuePage() {
                         {rma.rmaNumber}
                       </TableCell>
                       <TableCell>{rma.ebayAccountName || rma.ebayAccount?.accountName}</TableCell>
-                      <TableCell>
+                      <TableCell className="text-right tabular-nums">
                           <span className="rounded-md bg-muted px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground">
-                          {rma.inspectedItemsCount ?? 0} / {rma.totalLineItems ?? rma.lineItems?.length ?? 0} inspected
+                          {rma.inspectedItemsCount ?? 0} / {rma.totalLineItems ?? rma.lineItems?.length ?? 0} checked
                         </span>
                       </TableCell>
                       <TableCell>
@@ -260,7 +260,7 @@ export default function InspectionQueuePage() {
                           canExecuteInspection ? (
                             <div className="ml-auto flex max-w-sm flex-col items-end gap-2">
                               <label htmlFor={`inspection-bay-${targetId}`} className="sr-only">
-                                Inspection bay for {rma.rmaNumber}
+                                Work area for {rma.rmaNumber}
                               </label>
                               <div className="flex w-full gap-2">
                                 <Select
@@ -271,8 +271,8 @@ export default function InspectionQueuePage() {
                                   }}
                                   disabled={locationsLoading || !!locationsError || inspectionLocations.length === 0 || assigningRmaId === targetId}
                                 >
-                                  <SelectTrigger id={`inspection-bay-${targetId}`} aria-label={`Inspection bay for ${rma.rmaNumber}`}>
-                                    <SelectValue placeholder={locationsLoading ? "Loading bays…" : "Select bay"} />
+                                  <SelectTrigger id={`inspection-bay-${targetId}`} aria-label={`Work area for ${rma.rmaNumber}`}>
+                                    <SelectValue placeholder={locationsLoading ? "Loading areas…" : "Select area"} />
                                   </SelectTrigger>
                                   <SelectContent>
                                     {inspectionLocations.map((location) => (
@@ -287,7 +287,7 @@ export default function InspectionQueuePage() {
                                   onClick={() => handleAssignBay(targetId)}
                                   disabled={!selectedBays[targetId] || locationsLoading || !!locationsError || assigningRmaId === targetId}
                                 >
-                                  {assigningRmaId === targetId ? "Assigning…" : "Assign bay"}
+                                  {assigningRmaId === targetId ? "Saving…" : "Save area"}
                                 </Button>
                               </div>
                               {(locationsError || assignmentErrors[targetId]) && (
@@ -296,16 +296,16 @@ export default function InspectionQueuePage() {
                                 </span>
                               )}
                               {!locationsLoading && !locationsError && inspectionLocations.length === 0 && (
-                                <span role="status" className="text-xs text-muted-foreground">No inspection bays to assign</span>
+                                <span role="status" className="text-xs text-muted-foreground">No work areas available</span>
                               )}
                             </div>
                           ) : (
-                            <span className="text-sm text-muted-foreground">Awaiting bay assignment</span>
+                            <span className="text-sm text-muted-foreground">Waiting for a work area</span>
                           )
                         ) : (
                           <Button asChild size="sm" className="gap-1">
                             <Link href={`/inspection/${targetId}`}>
-                              {canExecuteInspection ? "Inspect" : "View details"}
+                              {canExecuteInspection ? "Check items" : "View return"}
                               <ArrowRight className="h-3 w-3" />
                             </Link>
                           </Button>

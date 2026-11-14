@@ -12,7 +12,7 @@
  * - Downstream SoD guarantee: inspectorId is immutably recorded to prevent self-approving disposition.
  */
 
-import { eq, and, or, sql, inArray, exists, notExists, like } from "drizzle-orm";
+import { eq, and, or, sql, inArray, exists, notExists, like, isNotNull } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -39,6 +39,7 @@ import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { isInspectionLineItemComplete } from "./states";
 import {
   type CosmeticGrade,
   type FunctionalStatus,
@@ -144,7 +145,7 @@ export class RmaNotReadyForInspectionError extends InspectionEngineError {
   constructor(status: string, rmaNumber?: string) {
     const ident = rmaNumber ? `RMA '${rmaNumber}'` : "RMA";
     super(
-      `Inspection can't start for ${ident} until receiving is complete. Ask a receiving operator to close receiving first.`,
+      `Item checks can't start for ${ident} until check-in is finished. Ask a team member to finish check-in first.`,
       422,
       "RMA_NOT_RECEIVED_FOR_INSPECTION"
     );
@@ -193,7 +194,7 @@ async function prepareRmaForInspection(
       rmaId: rma.id,
       toStatus: "INSPECTION_IN_PROGRESS",
       actorId: actor.userId,
-      reason: `Physical receiving closed as inspection began by ${actor.email}.`,
+      reason: `Receiving closed: Inspection started by ${actor.email}.`,
       notes: notes ?? undefined,
       metadata: {
         receivingClosed: true,
@@ -210,7 +211,7 @@ async function prepareRmaForInspection(
 export class UnreceivedLineItemInspectionError extends InspectionEngineError {
   constructor(lineItemId: string, sku: string) {
     super(
-      `${sku} hasn't been received yet, so it can't be inspected.`,
+      `${sku} hasn't been checked in yet, so it can't be checked.`,
       400,
       "UNRECEIVED_LINE_ITEM_INSPECTION"
     );
@@ -220,7 +221,7 @@ export class UnreceivedLineItemInspectionError extends InspectionEngineError {
 
 export class InspectionSessionNotFoundError extends InspectionEngineError {
   constructor(identifier: string) {
-    super("We couldn't find this inspection. Refresh the page and try again.", 404, "INSPECTION_NOT_FOUND");
+    super("We couldn't find this item check. Refresh the page and try again.", 404, "INSPECTION_NOT_FOUND");
     this.name = "InspectionSessionNotFoundError";
   }
 }
@@ -228,7 +229,7 @@ export class InspectionSessionNotFoundError extends InspectionEngineError {
 function assertRmaAccountAccess(
   actor: UserSessionContext,
   ebayAccountId: string,
-  actionDescription = "access RMA inspection"
+  actionDescription = "open item checks"
 ): void {
   if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.OPERATIONS_MANAGER) {
     return;
@@ -379,10 +380,21 @@ export async function getInspectionQueue(
 
     if (lineItemIds.length > 0) {
       const sessions = await db
-        .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
+        .select({
+          rmaLineItemId: inspectionSessions.rmaLineItemId,
+          completedAt: inspectionSessions.completedAt,
+        })
         .from(inspectionSessions)
         .where(inArray(inspectionSessions.rmaLineItemId, lineItemIds));
-      inspectedLineItemIds = Array.from(new Set(sessions.map((s) => s.rmaLineItemId)));
+      const sessionsByLineItem = new Map<string, typeof sessions>();
+      for (const session of sessions) {
+        const lineSessions = sessionsByLineItem.get(session.rmaLineItemId) ?? [];
+        lineSessions.push(session);
+        sessionsByLineItem.set(session.rmaLineItemId, lineSessions);
+      }
+      inspectedLineItemIds = Array.from(sessionsByLineItem.entries())
+        .filter(([, lineSessions]) => isInspectionLineItemComplete(lineSessions))
+        .map(([lineItemId]) => lineItemId);
     }
 
     const totalExpected = lineItems.reduce((sum, li) => sum + li.expectedQuantity, 0);
@@ -471,7 +483,12 @@ export async function getRmaInspectionDetails(
     const [session] = await db
       .select()
       .from(inspectionSessions)
-      .where(eq(inspectionSessions.rmaLineItemId, item.id))
+      .where(
+        and(
+          eq(inspectionSessions.rmaLineItemId, item.id),
+          isNotNull(inspectionSessions.completedAt)
+        )
+      )
       .orderBy(sql`${inspectionSessions.createdAt} DESC`)
       .limit(1);
 
@@ -623,7 +640,7 @@ export async function submitInspectionChecklist(
 
     if (!lineItem) {
       throw new InspectionEngineError(
-        "We couldn't find this product on the return. Refresh the page and try again.",
+        "We couldn't find this item on the return. Refresh the page and try again.",
         404,
         "LINE_ITEM_NOT_FOUND"
       );
@@ -657,7 +674,7 @@ export async function submitInspectionChecklist(
       .returning();
 
     if (!session) {
-      throw new InspectionEngineError("We couldn't save this inspection. Please try again.", 500, "SESSION_CREATION_FAILED");
+      throw new InspectionEngineError("We couldn't save this item check. Please try again.", 500, "SESSION_CREATION_FAILED");
     }
 
     // 7. Attach Defect Photos
@@ -717,7 +734,7 @@ export async function submitInspectionChecklist(
             inArray(serializedUnits.id, targetUnitIds)
           )
         );
-    } else if (lineItem.isSerialized) {
+    } else {
       // Update all serialized units linked to this line item
       await tx
         .update(serializedUnits)
@@ -768,11 +785,24 @@ export async function submitInspectionChecklist(
     const lineItemIds = receivedItems.map((li) => li.id);
 
     const existingSessions = await tx
-      .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
+      .select({
+        rmaLineItemId: inspectionSessions.rmaLineItemId,
+        completedAt: inspectionSessions.completedAt,
+      })
       .from(inspectionSessions)
       .where(inArray(inspectionSessions.rmaLineItemId, lineItemIds));
 
-    const inspectedLineItemIds = new Set(existingSessions.map((s) => s.rmaLineItemId));
+    const sessionsByLineItem = new Map<string, typeof existingSessions>();
+    for (const session of existingSessions) {
+      const lineSessions = sessionsByLineItem.get(session.rmaLineItemId) ?? [];
+      lineSessions.push(session);
+      sessionsByLineItem.set(session.rmaLineItemId, lineSessions);
+    }
+    const inspectedLineItemIds = new Set(
+      Array.from(sessionsByLineItem.entries())
+        .filter(([, lineSessions]) => isInspectionLineItemComplete(lineSessions))
+        .map(([lineItemId]) => lineItemId)
+    );
     // Include current session
     inspectedLineItemIds.add(lineItem.id);
 
@@ -838,7 +868,7 @@ export async function getInspectionSessionById(
     .where(eq(rmaLineItems.id, session.rmaLineItemId));
 
   if (!lineItem) {
-    throw new InspectionEngineError("We couldn't find this product on the return. Refresh the page and try again.", 404, "LINE_ITEM_NOT_FOUND");
+    throw new InspectionEngineError("We couldn't find this item on the return. Refresh the page and try again.", 404, "LINE_ITEM_NOT_FOUND");
   }
 
   const [rma] = await db

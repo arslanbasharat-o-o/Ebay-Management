@@ -114,7 +114,7 @@ export default function RmaDetailPage() {
 
   const handleCloseReceiving = async () => {
     if (hasOutstandingUnits && !closureReason.trim()) {
-      setClosureError("Add a reason for closing intake with items still expected.");
+      setClosureError("Add a reason for finishing check-in with items still expected.");
       return;
     }
     try {
@@ -126,10 +126,10 @@ export default function RmaDetailPage() {
         body: JSON.stringify({ rmaId: rma.id, reason: closureReason.trim() || undefined }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "We couldn't finish receiving. Please try again.");
+      if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
       await fetchRma();
     } catch (error) {
-      setClosureError(error instanceof Error ? error.message : "We couldn't finish receiving. Please try again.");
+      setClosureError(error instanceof Error ? error.message : "Couldn't finish check-in. Try again.");
     } finally {
       setClosingReceiving(false);
     }
@@ -166,7 +166,7 @@ export default function RmaDetailPage() {
               <Button asChild className="gap-2">
                 <Link href={`/receiving/${rma.id}`}>
                   <PackageCheck className="h-4 w-4" />
-                  {rma.status === "RECEIVED" ? "Continue receiving" : "Receive package"}
+                  {rma.status === "RECEIVED" ? "Continue check-in" : "Check in package"}
                 </Link>
               </Button>
             )}
@@ -176,16 +176,16 @@ export default function RmaDetailPage() {
         {canConfirmReceiving && rma.status === "RECEIVED" && !receivingClosed && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-medium">Finish receiving</CardTitle>
+              <CardTitle className="text-base font-medium">Finish check-in</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
                 {hasOutstandingUnits
-                  ? "Expected units remain. Add a reason to finalize the shortage and send the return to inspection."
-                  : "All expected items are recorded. Finish receiving when no more packages are expected."}
+                  ? "Some expected items are still missing. Add a reason to finish check-in and send the return for an item check."
+                  : "All expected items are here. Finish check-in when no more packages are expected."}
               </p>
               <Input
-                aria-label="Receiving closure reason"
+                aria-label="Reason for finishing check-in"
                 value={closureReason}
                 onChange={(event) => setClosureReason(event.target.value)}
                 maxLength={1000}
@@ -193,7 +193,7 @@ export default function RmaDetailPage() {
               {closureError && <p role="alert" className="text-sm text-destructive">{closureError}</p>}
               <div className="flex justify-end">
                 <Button onClick={handleCloseReceiving} disabled={closingReceiving}>
-                  {closingReceiving ? "Closing receiving…" : "Finish receiving and start inspection"}
+                  {closingReceiving ? "Finishing check-in…" : "Finish check-in and check items"}
                 </Button>
               </div>
             </CardContent>
@@ -210,23 +210,23 @@ export default function RmaDetailPage() {
               </CardHeader>
               <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
                 <div>
-                  <span className="text-xs text-muted-foreground block">eBay seller account</span>
+                  <span className="text-xs text-muted-foreground block">eBay account</span>
                   <span className="font-medium">{rma.ebayAccount?.accountName || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-muted-foreground block">Return request ID</span>
+                  <span className="text-xs text-muted-foreground block">eBay return request number</span>
                   <span className="font-mono font-medium">{rma.returnRequestId}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-muted-foreground block">Order ID</span>
+                  <span className="text-xs text-muted-foreground block">eBay order number</span>
                   <span className="font-mono">{rma.orderId}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-muted-foreground block">Buyer's username</span>
+                  <span className="text-xs text-muted-foreground block">Buyer&apos;s eBay name</span>
                   <span className="font-medium">{rma.buyerUsername}</span>
                 </div>
                 <div>
-                  <span className="text-xs text-muted-foreground block">Carrier and tracking</span>
+                  <span className="text-xs text-muted-foreground block">Delivery company and tracking</span>
                   <span className="font-mono">
                     {rma.carrier || "—"}: {rma.trackingNumber || "—"}
                   </span>
@@ -243,27 +243,26 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle className="text-base font-medium">Expected items ({rma.lineItems?.length || 0})</CardTitle>
               </CardHeader>
-              <Table>
+              <Table caption="Items in this return">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-12">#</TableHead>
-                    <TableHead>SKU</TableHead>
-                    <TableHead>eBay item ID</TableHead>
-                    <TableHead>Title</TableHead>
-                    <TableHead className="text-center">Expected</TableHead>
-                    <TableHead className="text-center">Received</TableHead>
-                    <TableHead>Serial tracking</TableHead>
+                    <TableHead className="w-12 text-right">#</TableHead>
+                    <TableHead>Item code</TableHead>
+                    <TableHead>eBay item number</TableHead>
+                <TableHead>Item name</TableHead>
+                    <TableHead className="text-right">Expected</TableHead>
+                    <TableHead className="text-right">Checked in</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rma.lineItems?.map((line: any) => (
                     <TableRow key={line.id}>
-                      <TableCell className="font-mono text-xs">{line.lineNumber}</TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums">{line.lineNumber}</TableCell>
                       <TableCell className="font-mono text-sm font-medium">{line.sku}</TableCell>
                       <TableCell className="font-mono text-sm">{line.itemId || "—"}</TableCell>
                       <TableCell className="text-sm">{line.title}</TableCell>
-                      <TableCell className="text-center font-semibold">{line.expectedQuantity}</TableCell>
-                      <TableCell className="text-center">
+                      <TableCell className="text-right font-semibold tabular-nums">{line.expectedQuantity}</TableCell>
+                      <TableCell className="text-right tabular-nums">
                         <span
                           className={`font-medium tabular-nums ${
                             (line.receivedQuantity ?? 0) >= line.expectedQuantity
@@ -276,15 +275,6 @@ export default function RmaDetailPage() {
                           {line.receivedQuantity ?? 0}
                         </span>
                       </TableCell>
-                      <TableCell>
-                        {line.isSerialized ? (
-                          <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
-                            Tracked
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -296,13 +286,13 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base font-medium">
                   <FileText className="h-4 w-4" />
-                  Labels and attachments
+                  Labels and files
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 {!rma.attachments || rma.attachments.length === 0 ? (
                   <div className="text-sm text-muted-foreground py-4 text-center">
-                    No shipping labels have been added to this return.
+                    No labels or files have been added to this return.
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -316,7 +306,7 @@ export default function RmaDetailPage() {
                           <div>
                             <div className="text-sm font-medium">{att.fileName}</div>
                             <div className="text-xs tabular-nums text-muted-foreground">
-                              {att.category} · {(att.fileSizeBytes / 1024).toFixed(0)} KB
+                              {(att.category === "RETURN_LABEL" ? "Return label" : att.category === "CARRIER_LABEL" ? "Shipping label" : att.category === "DEFECT_PHOTO" ? "Item photo" : "Package photo")} · {(att.fileSizeBytes / 1024).toFixed(0)} KB
                             </div>
                           </div>
                         </div>
@@ -331,7 +321,7 @@ export default function RmaDetailPage() {
                             <ExternalLink className="h-3.5 w-3.5" />
                           </a>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Private storage key</span>
+                          <span className="text-xs text-muted-foreground">File preview unavailable</span>
                         )}
                       </div>
                     ))}
@@ -347,7 +337,7 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base font-medium">
                   <Clock className="h-4 w-4" />
-                  Status history
+                  Updates
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -361,23 +351,23 @@ export default function RmaDetailPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base font-medium">
                     <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-                    Receiving sessions
+                    Check-ins
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {rma.receivingSessions.map((sess: any) => (
                     <div key={sess.id} className="space-y-2 rounded-lg border border-border bg-muted/20 p-4 text-sm">
                       <div className="flex items-center justify-between gap-3 font-medium">
-                        <span>Dock Intake: {sess.receivingLocation?.code || "Dock"}</span>
+                        <span>Work area: {sess.receivingLocation?.code || "Work area"}</span>
                         <span className="text-xs font-normal tabular-nums text-muted-foreground">
                           {format(new Date(sess.createdAt), "MMM d, HH:mm")}
                         </span>
                       </div>
                       <div>
-                        Condition: <span className="font-medium text-foreground">{sess.packageCondition}</span> · {sess.packageCount} packages
+                        Package condition: <span className="font-medium text-foreground">{sess.packageCondition}</span> · {sess.packageCount} packages
                       </div>
                       <div>
-                        Received by: <span className="font-medium text-foreground">{sess.receivedByUser?.name || "Dock operator"}</span>
+                        Checked in by: <span className="font-medium text-foreground">{sess.receivedByUser?.name || "Staff"}</span>
                       </div>
                       {sess.receivingNotes && <div className="text-muted-foreground">{sess.receivingNotes}</div>}
                     </div>

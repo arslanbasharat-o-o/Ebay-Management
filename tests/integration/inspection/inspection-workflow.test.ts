@@ -326,7 +326,6 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
             sku: "IP14-SER-CAM",
             title: "iPhone 14 Rear Camera Module",
             itemId: "test-item-001",
-            isSerialized: true,
             expectedQuantity: 1,
           },
         ],

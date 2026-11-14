@@ -23,6 +23,11 @@ import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 
+function formatItemCount(count: number | undefined, noun = "item") {
+  const quantity = count || 1;
+  return `${quantity} ${noun}${quantity === 1 ? "" : "s"}`;
+}
+
 export default function ReceivingQueuePage() {
   const router = useRouter();
   const role = useUserRole();
@@ -38,14 +43,14 @@ export default function ReceivingQueuePage() {
       setLoadState({ status: "loading" });
       const res = await fetch("/api/receiving");
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "We couldn't load the receiving queue. Please try again.");
+      if (!res.ok) throw new Error(json?.error || "Couldn't load returns to check in. Try again.");
       setQueue(Array.isArray(json?.data) ? json.data : []);
       setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load receiving queue:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load the receiving queue. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load returns to check in. Try again.",
       });
     }
   };
@@ -85,7 +90,7 @@ export default function ReceivingQueuePage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-3xl font-medium tracking-tight">Receiving</h1>
+          <h1 className="text-3xl font-medium tracking-tight">Check in returns</h1>
         </div>
 
         {/* Scan Banner */}
@@ -96,19 +101,19 @@ export default function ReceivingQueuePage() {
                 <Barcode className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-medium">Find a package</div>
+                <div className="text-sm font-medium">Find a return</div>
               </div>
             </div>
 
             <form onSubmit={handleManualSearch} className="flex gap-2 w-full md:w-auto">
               <Input
-                placeholder="RMA or tracking number"
+                placeholder="Return number or tracking number"
                 value={manualBarcode}
                 onChange={(e) => setManualBarcode(e.target.value)}
                 className="w-full md:w-64"
               />
               <Button type="submit" size="sm" className="px-4">
-                Find package
+                Find return
               </Button>
             </form>
           </CardContent>
@@ -119,19 +124,19 @@ export default function ReceivingQueuePage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base font-medium flex items-center gap-2">
               <Truck className="h-4 w-4 text-muted-foreground" />
-              Receiving queue ({queue.length})
+              Returns to check in ({queue.length})
             </CardTitle>
-            <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh receiving queue">
+            <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh check-in list">
               <RefreshCw className="h-4 w-4" />
             </Button>
           </CardHeader>
-          <Table>
+          <Table caption="Returns awaiting receiving" className="min-w-[52rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
             <TableHeader>
               <TableRow>
-                <TableHead>RMA number</TableHead>
+                <TableHead>Return number</TableHead>
                 <TableHead>eBay account</TableHead>
-                <TableHead>Carrier / tracking</TableHead>
-                <TableHead>Expected items</TableHead>
+                <TableHead>Delivery company / tracking</TableHead>
+                <TableHead className="text-right">Items expected</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
@@ -140,7 +145,7 @@ export default function ReceivingQueuePage() {
               {loading ? (
                 <TableRow>
                     <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    Loading the receiving queue…
+                    Loading returns to check in…
                   </TableCell>
                 </TableRow>
               ) : loadError ? (
@@ -156,7 +161,7 @@ export default function ReceivingQueuePage() {
                 <TableRow>
                     <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
                     <CheckCircle className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
-                    No packages are waiting to be received.
+                    No returns are ready to check in.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -180,12 +185,12 @@ export default function ReceivingQueuePage() {
                       <div className="text-sm">{rma.carrier}</div>
                       <div className="font-mono text-xs tabular-nums text-muted-foreground">{rma.trackingNumber || "—"}</div>
                     </TableCell>
-                    <TableCell>{rma.lineItems?.length || 1} line item(s)</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
                     <TableCell>
                       <RmaStatusBadge status={rma.status} />
                       {isLegacyReceiving && (
                         <div className={`mt-1 text-xs ${legacyReopenable ? "text-amber-700 dark:text-amber-300" : "text-destructive"}`}>
-                          {legacyReopenable ? "Older receipt needs to be closed" : "An admin needs to review this receipt."}
+                          {legacyReopenable ? "Earlier check-in needs to be closed" : "An administrator needs to review this return."}
                         </div>
                       )}
                     </TableCell>
@@ -193,12 +198,12 @@ export default function ReceivingQueuePage() {
                       <Button asChild size="sm" className="gap-2">
                         <Link href={actionHref}>
                           {!canConfirmReceiving
-                            ? "View receipt"
+                            ? "View check-in"
                             : rma.receivingClosed
-                            ? "View closed receipt"
+                            ? "View completed check-in"
                             : isLegacyReceiving
-                              ? legacyReopenable ? "Review older receipt" : "An admin needs to review this receipt."
-                              : openRmaDetails ? "Finish receiving" : "Receive"}
+                              ? legacyReopenable ? "Review earlier check-in" : "An administrator needs to review this return."
+                              : openRmaDetails ? "View return" : "Check in return"}
                           <ArrowRight className="h-3 w-3" />
                         </Link>
                       </Button>

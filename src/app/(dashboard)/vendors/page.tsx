@@ -63,14 +63,14 @@ export default function VendorsPage() {
       setLoadState({ status: "loading" });
       const res = await fetch("/api/vendors");
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't load vendors. Please try again.");
+      if (!res.ok) throw new Error(data?.error || "Couldn't load suppliers. Try again.");
       setVendors(Array.isArray(data?.vendors) ? data.vendors : []);
       setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load vendors:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load vendors. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load suppliers. Try again.",
       });
     }
   }, []);
@@ -90,7 +90,7 @@ export default function VendorsPage() {
         body: JSON.stringify(form),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't add the vendor. Please try again.");
+      if (!res.ok) throw new Error(data?.error || "Couldn't add supplier. Try again.");
       setOpenModal(false);
       setForm({
         vendorName: "",
@@ -104,7 +104,7 @@ export default function VendorsPage() {
       fetchVendors();
     } catch (e) {
       console.error("Failed to create vendor:", e);
-      setCreateError(e instanceof Error ? e.message : "We couldn't add the vendor. Please try again.");
+      setCreateError(e instanceof Error ? e.message : "Couldn't add supplier. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -122,12 +122,12 @@ export default function VendorsPage() {
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h1 className="text-3xl font-medium tracking-tight">Vendors</h1>
+            <h1 className="text-3xl font-medium tracking-tight">Suppliers</h1>
           </div>
           {canManageVendors && (
             <Button onClick={() => setOpenModal(true)} className="flex items-center gap-2">
               <Plus className="h-4 w-4" />
-              <span>Add vendor</span>
+              <span>Add supplier</span>
             </Button>
           )}
         </div>
@@ -139,8 +139,8 @@ export default function VendorsPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              aria-label="Search vendors"
-              placeholder="Search by vendor name, code, or contact"
+              aria-label="Search suppliers"
+              placeholder="Search by supplier name, code, or contact"
               className="pl-9 h-9"
             />
           </div>
@@ -150,13 +150,13 @@ export default function VendorsPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-medium">
-              Vendors <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{filtered.length}</span>
+              Suppliers <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{filtered.length}</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading vendors…
+                Loading suppliers…
               </div>
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
@@ -166,20 +166,19 @@ export default function VendorsPage() {
             ) : filtered.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
                 <Building2 className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                <p>{search ? "No vendors match your search." : "No vendors added."}</p>
+                <p>{search ? "No suppliers match your search." : "No suppliers added."}</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
+              <Table caption="Vendors">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Vendor name</TableHead>
-                      <TableHead>Code</TableHead>
+                      <TableHead>Supplier name</TableHead>
+                      <TableHead>Supplier code</TableHead>
                       <TableHead>Contact person</TableHead>
                       <TableHead>Contact details</TableHead>
-                      <TableHead>Return policy</TableHead>
-                      <TableHead className="text-right">Returns filed</TableHead>
-                      <TableHead className="text-right">Units returned</TableHead>
+                      <TableHead>Return notes</TableHead>
+                      <TableHead className="text-right">Returns made</TableHead>
+                      <TableHead className="text-right">Items returned</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -214,13 +213,12 @@ export default function VendorsPage() {
                           {v.totalReturns}
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">
-                          {v.totalUnitsReturned} units
+                          {v.totalUnitsReturned} items
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
-                </Table>
-              </div>
+              </Table>
             )}
           </CardContent>
         </Card>
@@ -229,12 +227,12 @@ export default function VendorsPage() {
         <Dialog open={openModal} onOpenChange={setOpenModal}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Add vendor</DialogTitle>
+              <DialogTitle>Add supplier</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
               {createError && <p role="alert" className="rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{createError}</p>}
               <div>
-                <label htmlFor="vendor-name" className="mb-1 block text-sm font-medium">Vendor name</label>
+                <label htmlFor="vendor-name" className="mb-1 block text-sm font-medium">Supplier name</label>
                 <Input
                   id="vendor-name"
                   required
@@ -243,7 +241,7 @@ export default function VendorsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="vendor-code" className="mb-1 block text-sm font-medium">Vendor code</label>
+                <label htmlFor="vendor-code" className="mb-1 block text-sm font-medium">Supplier code</label>
                 <Input
                   id="vendor-code"
                   required
@@ -291,7 +289,7 @@ export default function VendorsPage() {
                 />
               </div>
               <div>
-                <label htmlFor="vendor-rma-policy" className="mb-1 block text-sm font-medium">Return policy notes (optional)</label>
+                <label htmlFor="vendor-rma-policy" className="mb-1 block text-sm font-medium">Return notes (optional)</label>
                 <Input
                   id="vendor-rma-policy"
                   value={form.rmaPolicyNotes}
@@ -303,7 +301,7 @@ export default function VendorsPage() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={submitting}>
-                  {submitting ? "Saving…" : "Save vendor"}
+                  {submitting ? "Saving…" : "Save supplier"}
                 </Button>
               </DialogFooter>
             </form>

@@ -200,11 +200,6 @@
     to { opacity: 0; scale: 0.98; }
   }
 
-  @keyframes tab-content-enter {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
   .page-enter {
     animation: page-enter 320ms var(--ease-out) backwards;
   }
@@ -216,10 +211,6 @@
       color 150ms var(--ease-out),
       background-color 150ms var(--ease-out),
       border-color 150ms var(--ease-out);
-  }
-
-  .tab-content-enter {
-    animation: tab-content-enter 180ms var(--ease-out) backwards;
   }
 
   .motion-tab::after {
@@ -267,10 +258,131 @@
     }
 
     .page-enter,
-    .tab-content-enter,
     .dialog-overlay,
     .dialog-content {
       animation: none !important;
     }
   }
+}
+
+.operations-shell {
+  --ops-chart-blue: 213 96% 66%;
+  --ops-chart-cyan: 202 95% 63%;
+  --ops-chart-violet: 281 88% 72%;
+  --ops-chart-purple: 267 88% 72%;
+  --ops-chart-green: 157 68% 54%;
+  --ops-chart-amber: 39 93% 60%;
+  --background: 218 30% 7%;
+  --foreground: 214 28% 94%;
+  --card: 218 24% 11%;
+  --card-foreground: 214 28% 94%;
+  --popover: 218 25% 12%;
+  --popover-foreground: 214 28% 94%;
+  --primary: 214 96% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 218 20% 16%;
+  --secondary-foreground: 214 24% 91%;
+  --muted: 218 20% 15%;
+  --muted-foreground: 215 16% 68%;
+  --accent: 215 32% 20%;
+  --accent-foreground: 211 78% 88%;
+  --destructive: 0 68% 56%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 216 22% 22%;
+  --input: 216 22% 26%;
+  --ring: 211 90% 65%;
+  --success: 157 62% 48%;
+  --success-foreground: 155 50% 8%;
+  --warning: 39 90% 59%;
+  --warning-foreground: 32 55% 11%;
+  background-color: hsl(var(--background));
+  background-image:
+    radial-gradient(ellipse at 0% 100%, hsl(229 91% 54% / 0.17), transparent 30rem),
+    linear-gradient(145deg, hsl(218 30% 8%), hsl(220 32% 6%));
+}
+
+html.light .operations-shell {
+  --background: 210 20% 97%;
+  --foreground: 218 27% 13%;
+  --card: 0 0% 100%;
+  --card-foreground: 218 27% 13%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 218 27% 13%;
+  --primary: 213 78% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 214 18% 94%;
+  --secondary-foreground: 218 22% 18%;
+  --muted: 214 20% 94%;
+  --muted-foreground: 215 11% 39%;
+  --accent: 211 90% 94%;
+  --accent-foreground: 213 76% 28%;
+  --destructive: 0 67% 44%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 215 18% 87%;
+  --input: 215 18% 82%;
+  --ring: 213 78% 40%;
+  --success: 151 58% 31%;
+  --success-foreground: 0 0% 100%;
+  --warning: 36 83% 38%;
+  --warning-foreground: 0 0% 100%;
+  background-image: none;
+}
+
+.operations-shell .dashboard-panel {
+  border: 1px solid hsl(var(--border) / 0.9);
+  background: linear-gradient(145deg, hsl(var(--card) / 0.98), hsl(var(--card) / 0.78));
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.035), 0 16px 35px hsl(220 38% 2% / 0.12);
+}
+
+.operations-shell .dashboard-metric {
+  border-color: hsl(var(--metric-accent) / 0.32);
+  background:
+    linear-gradient(145deg, hsl(var(--metric-accent) / 0.09), transparent 76%),
+    linear-gradient(145deg, hsl(var(--card) / 0.98), hsl(var(--card) / 0.82));
+}
+
+.operations-shell .dashboard-metric-icon {
+  background: hsl(var(--metric-accent) / 0.14);
+  color: hsl(var(--metric-accent));
+}
+
+.operations-shell .dashboard-table thead {
+  background: hsl(var(--muted) / 0.72);
+}
+
+@media (max-width: 767px) {
+  .operations-shell main {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  .operations-shell [data-table-viewport] table > thead > tr > th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background-color: hsl(var(--muted));
+    box-shadow: 1px 0 0 hsl(var(--border) / 0.8);
+  }
+
+  .operations-shell [data-table-viewport] table > tbody > tr > td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: hsl(var(--card));
+    box-shadow: 1px 0 0 hsl(var(--border) / 0.8);
+  }
+
+  .operations-shell [data-table-viewport] table > tbody > tr:nth-child(even) > td:first-child {
+    background-color: hsl(var(--muted) / 0.12);
+  }
+
+  .operations-shell [data-table-viewport] table > tbody > tr:hover > td:first-child {
+    background-color: hsl(var(--accent) / 0.45);
+  }
+}
+
+.operations-shell main h1 {
+  font-size: clamp(1.375rem, 1.8vw, 1.875rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }

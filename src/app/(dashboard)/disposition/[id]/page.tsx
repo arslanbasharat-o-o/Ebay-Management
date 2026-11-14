@@ -4,6 +4,7 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -37,12 +38,12 @@ const DISPOSITION_CHANNELS: DispositionChannel[] = [
 ];
 
 const CHANNEL_LABELS: Record<DispositionChannel, string> = {
-  RESTOCK: "Restock",
-  RELIST: "Relist on eBay",
-  RETURN_TO_VENDOR: "Return to vendor",
+  RESTOCK: "Return to stock",
+  RELIST: "List on eBay",
+  RETURN_TO_VENDOR: "Send back to supplier",
   REPAIR: "Repair",
-  SCRAP: "Scrap",
-  HOLD: "Hold",
+  SCRAP: "Dispose",
+  HOLD: "Set aside",
 };
 
 const emptyChannelQuantities = (): ChannelQuantities => ({
@@ -53,12 +54,6 @@ const emptyChannelQuantities = (): ChannelQuantities => ({
   SCRAP: 0,
   HOLD: 0,
 });
-
-function formatDisplayText(value: string) {
-  const label = value.replace(/_/g, " ").toLowerCase();
-  if (label.length === 1) return label.toUpperCase();
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
 
 interface VendorOption {
   id: string;
@@ -111,7 +106,7 @@ export default function SplitDispositionReviewPage() {
 
     void fetch("/api/vendors")
       .then((response) => {
-        if (!response.ok) throw new Error("We couldn't load vendors. Please try again.");
+        if (!response.ok) throw new Error("We couldn't load suppliers. Please try again.");
         return response.json();
       })
       .then((data: { vendors?: VendorOption[] }) => {
@@ -275,7 +270,7 @@ export default function SplitDispositionReviewPage() {
           } else {
             setLoadState({
               status: "unavailable",
-              message: "We couldn't load this return. Refresh the page or go back to the disposition queue.",
+              message: "We couldn't load this return. Refresh the page or go back to the next steps list.",
             });
           }
         }
@@ -284,7 +279,7 @@ export default function SplitDispositionReviewPage() {
         console.error("Load error:", e);
         setLoadState({
           status: "unavailable",
-          message: "We couldn't load this return. Refresh the page or go back to the disposition queue.",
+          message: "We couldn't load this return. Refresh the page or go back to the next steps list.",
         });
       }
     }
@@ -352,11 +347,11 @@ export default function SplitDispositionReviewPage() {
   const handleSubmitProposal = async () => {
     if (isOverAllocated || totalAllocated === 0 || lineItems.length === 0) return;
     if (hasChannel("RETURN_TO_VENDOR") && (!vendorId || !vendorRmaNumber.trim())) {
-      setErrorMessage("Choose a vendor and enter its return number before submitting.");
+      setErrorMessage("Choose a supplier and enter its return number before sending this for approval.");
       return;
     }
     if (hasChannel("REPAIR") && (!repairWorkOrderId.trim() || !repairTechnicianId.trim())) {
-      setErrorMessage("Add the repair order number and assign a technician before submitting.");
+      setErrorMessage("Enter the repair job number and repairer account ID before sending these choices for approval.");
       return;
     }
     if (hasChannel("SCRAP") && !scrapReason.trim()) {
@@ -414,7 +409,7 @@ export default function SplitDispositionReviewPage() {
       }
 
       if (items.length === 0) {
-        throw new Error("Assign at least one item to a destination before submitting.");
+        throw new Error("Choose what happens to at least one item before sending these choices for approval.");
       }
 
       const propRes = await fetch("/api/disposition", {
@@ -425,7 +420,7 @@ export default function SplitDispositionReviewPage() {
 
       if (!propRes.ok) {
         const err = await propRes.json();
-        throw new Error(err.error || "We couldn't submit the proposal. Please try again.");
+        throw new Error(err.error || "Couldn't send these choices for approval. Try again.");
       }
 
       const json = await propRes.json();
@@ -435,10 +430,10 @@ export default function SplitDispositionReviewPage() {
         items,
       });
       setIsViewerRequester(true);
-      setSuccessMessage("Proposal sent for approval. Inventory updates after a manager approves it.");
+      setSuccessMessage("Choices sent for approval. Stock updates after a manager approves them.");
     } catch (e: any) {
       console.error("Proposal submission error:", e);
-      setErrorMessage(e.message || "We couldn't submit the proposal. Please try again.");
+      setErrorMessage(e.message || "Couldn't send these choices for approval. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -459,13 +454,13 @@ export default function SplitDispositionReviewPage() {
 
       if (!apprRes.ok) {
         const err = await apprRes.json();
-        throw new Error(err.error || "We couldn't approve this proposal. Please try again.");
+        throw new Error(err.error || "Couldn't approve these choices. Try again.");
       }
 
       router.push("/disposition");
     } catch (e: any) {
       console.error("Approval error:", e);
-      setErrorMessage(e.message || "We couldn't approve this proposal. Please try again.");
+      setErrorMessage(e.message || "Couldn't approve these choices. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -474,7 +469,7 @@ export default function SplitDispositionReviewPage() {
   const handleReject = async () => {
     if (!existingApproval?.id || !canApprove || isViewerInspector || isViewerRequester) return;
     if (!rejectionReason.trim()) {
-      setErrorMessage("Add a reason before rejecting this proposal.");
+      setErrorMessage("Add a reason before rejecting these choices.");
       return;
     }
     try {
@@ -493,13 +488,13 @@ export default function SplitDispositionReviewPage() {
 
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "We couldn't reject this proposal. Please try again.");
+        throw new Error(err.error || "Couldn't reject these choices. Try again.");
       }
 
       router.push("/disposition");
     } catch (e: any) {
       console.error("Reject error:", e);
-      setErrorMessage(e.message || "We couldn't reject this proposal. Please try again.");
+      setErrorMessage(e.message || "Couldn't reject these choices. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -509,7 +504,7 @@ export default function SplitDispositionReviewPage() {
     return (
       <AppShell>
         <div role="status" className="mx-auto flex max-w-lg items-center justify-center rounded-xl border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
-          Loading disposition review…
+          Loading next steps…
         </div>
       </AppShell>
     );
@@ -521,10 +516,10 @@ export default function SplitDispositionReviewPage() {
         <div className="mx-auto max-w-lg rounded-xl border bg-card p-6 text-center">
           <h1 className="text-xl font-medium">Return unavailable</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {loadError || "We couldn't load this return. Refresh the page and try again."}
+            {loadError || "Couldn't load this return. Refresh the page and try again."}
           </p>
           <Button className="mt-4" variant="outline" onClick={() => router.push("/disposition")}>
-            Back to disposition queue
+            Back to next steps
           </Button>
         </div>
       </AppShell>
@@ -535,13 +530,13 @@ export default function SplitDispositionReviewPage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" aria-label="Back to disposition review" onClick={() => router.push("/disposition")}>
+          <Button variant="ghost" size="icon" aria-label="Back to next steps" onClick={() => router.push("/disposition")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div>
-            <h1 className="text-2xl font-medium tracking-tight">Disposition review <span className="font-mono text-muted-foreground">{rma.rmaNumber}</span></h1>
+            <h1 className="text-2xl font-medium tracking-tight">Choose what happens next <span className="font-mono text-muted-foreground">{rma.rmaNumber}</span></h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {rma.ebayAccount?.accountName || "eBay Seller"} · {receivedQty} received {receivedQty === 1 ? "unit" : "units"}
+              {rma.ebayAccount?.accountName || "eBay account"} · {receivedQty} {receivedQty === 1 ? "item" : "items"} received
             </p>
           </div>
         </div>
@@ -564,9 +559,9 @@ export default function SplitDispositionReviewPage() {
           <div className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-900 dark:text-emerald-200">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
             <div>
-              <div className="font-semibold text-sm">Disposition approved</div>
+              <div className="font-semibold text-sm">Next steps approved</div>
               <div className="mt-1 text-sm text-emerald-800 dark:text-emerald-200">
-                Inventory is up to date.
+                Stock is up to date.
                 {existingApproval.approvedByUser?.name ? ` Approved by ${existingApproval.approvedByUser.name}.` : ""}
               </div>
             </div>
@@ -579,7 +574,7 @@ export default function SplitDispositionReviewPage() {
             <div>
               <div className="font-semibold text-sm">Waiting for approval</div>
               <div className="mt-1 text-sm text-amber-900 dark:text-amber-200">
-                Waiting for supervisor approval before inventory changes.
+                Stock will update after a manager approves these choices.
               </div>
             </div>
           </div>
@@ -590,9 +585,9 @@ export default function SplitDispositionReviewPage() {
           <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
-              <div className="font-semibold text-sm">Waiting for supervisor approval</div>
+              <div className="font-semibold text-sm">Waiting for a manager</div>
               <div className="mt-1 text-sm">
-                You inspected this return, so you can submit a disposition but cannot approve it. Ask a supervisor to review it.
+                You checked this return, so you can suggest what happens next but can&apos;t approve it. Ask a manager to review it.
               </div>
             </div>
           </div>
@@ -604,7 +599,7 @@ export default function SplitDispositionReviewPage() {
             <div>
               <div className="font-semibold text-sm">Another approver is needed</div>
               <div className="mt-1 text-sm">
-                You submitted this proposal, so you can't approve it. Ask another authorized supervisor to review it.
+                You suggested these next steps, so you can&apos;t approve them. Ask another manager to review them.
               </div>
             </div>
           </div>
@@ -613,19 +608,19 @@ export default function SplitDispositionReviewPage() {
         <Card className={isOverAllocated ? "border-destructive/40 bg-destructive/5" : ""}>
           <CardHeader>
             <CardTitle className="flex items-center justify-between text-base font-medium">
-              <span>Choose a destination for each item</span>
+              <span>Choose what happens to each item</span>
               <span className={`font-mono text-sm tabular-nums ${isOverAllocated ? "text-destructive" : "text-muted-foreground"}`}>
-                {totalAllocated} of {receivedQty} units allocated
+                {totalAllocated} of {receivedQty} items chosen
               </span>
             </CardTitle>
             <p className="text-sm text-muted-foreground">
-              Assign each received item to a destination. Allocations cannot exceed the received quantity for that item.
+              Choose what happens to each received item. You can&apos;t assign more items than were received.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
             {lineItems.length === 0 && (
               <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
-                This RMA has no item lines to allocate.
+                This return has no items to assign.
               </p>
             )}
             {lineItems.map((line: any, index: number) => {
@@ -643,7 +638,7 @@ export default function SplitDispositionReviewPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="text-base font-medium">
-                        {line.sku || `Item ${index + 1}`}
+                        {line.sku ? `Item code ${line.sku}` : `Item ${index + 1}`}
                         {line.title ? <span className="ml-2 font-normal text-muted-foreground">{line.title}</span> : null}
                       </h2>
                       <p className="text-sm text-muted-foreground">
@@ -651,17 +646,17 @@ export default function SplitDispositionReviewPage() {
                       </p>
                     </div>
                     <p className={`text-sm font-medium tabular-nums ${overAllocated ? "text-destructive" : "text-muted-foreground"}`}>
-                      {allocated} / {received} allocated
+                      {allocated} / {received} assigned
                     </p>
                   </div>
 
                   {inspection && (
                     <div className="rounded-md bg-muted/40 p-3 text-sm">
                       <div className="flex flex-wrap gap-x-4 gap-y-1">
-                        <span>Grade: <strong>{inspection.appearanceGrade ? formatDisplayText(inspection.appearanceGrade) : "Not recorded"}</strong></span>
-                        <span>Function: <strong>{inspection.functionalStatus ? formatDisplayText(inspection.functionalStatus) : "Not recorded"}</strong></span>
-                        <span>Inspector recommendation: <strong>{inspection.recommendedDisposition ? CHANNEL_LABELS[inspection.recommendedDisposition as DispositionChannel] || formatDisplayText(inspection.recommendedDisposition) : "Not recorded"}</strong></span>
-                        {inspection.inspector?.email && <span>Inspector: {inspection.inspector.email}</span>}
+                        <span>Condition: <strong>{inspection.appearanceGrade ? formatDisplayValue(inspection.appearanceGrade) : "Not recorded"}</strong></span>
+                        <span>Does it work?: <strong>{inspection.functionalStatus ? formatDisplayValue(inspection.functionalStatus) : "Not recorded"}</strong></span>
+                        <span>Suggested next step: <strong>{inspection.recommendedDisposition ? CHANNEL_LABELS[inspection.recommendedDisposition as DispositionChannel] || formatDisplayValue(inspection.recommendedDisposition) : "Not recorded"}</strong></span>
+                        {inspection.inspector?.email && <span>Checked by: {inspection.inspector.email}</span>}
                       </div>
                       {inspection.inspectorNotes && <p className="mt-2 text-muted-foreground">{inspection.inspectorNotes}</p>}
                     </div>
@@ -669,18 +664,18 @@ export default function SplitDispositionReviewPage() {
 
                   {line.isSerialized ? (
                     <div className="space-y-2">
-                      <p className="text-sm font-medium">Choose where each scanned unit should go.</p>
+                      <p className="text-sm font-medium">Choose what happens to each scanned item.</p>
                       {availableUnits.length > 0 ? availableUnits.map((unit: any) => (
                         <div key={unit.id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
-                          <span className="truncate font-mono text-xs">{unit.serialNumber || unit.id}</span>
+                          <span className="truncate font-mono text-xs">{unit.serialNumber || "No serial number"}</span>
                           <select
-                            aria-label={`Destination for ${unit.serialNumber || unit.id}`}
+                          aria-label={`Next step for ${unit.serialNumber || "this item"}`}
                             value={serializedUnitChannels[line.id]?.[unit.id] || ""}
                             disabled={isProposalLocked || submitting}
                             onChange={(event) => updateSerializedChannel(line.id, unit.id, event.target.value)}
                             className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <option value="">Unassigned</option>
+                            <option value="">Choose a next step</option>
                             {DISPOSITION_CHANNELS.map((channel) => (
                               <option key={channel} value={channel}>{CHANNEL_LABELS[channel]}</option>
                             ))}
@@ -688,7 +683,7 @@ export default function SplitDispositionReviewPage() {
                         </div>
                       )) : (
                         <p role="alert" className="rounded-md bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
-                          No received items have a serial number yet. Add serial numbers during receiving before choosing a destination.
+                          No received items have a serial number yet. Add serial numbers during check-in before choosing what happens next.
                         </p>
                       )}
                     </div>
@@ -706,7 +701,7 @@ export default function SplitDispositionReviewPage() {
                             disabled={isProposalLocked || submitting || received <= 0}
                             onChange={(event) => updateLineQuantity(line.id, channel, event.target.value)}
                             className="font-mono"
-                            aria-label={`${CHANNEL_LABELS[channel]} quantity for ${line.sku || `item ${index + 1}`}`}
+                            aria-label={`Number of items to ${CHANNEL_LABELS[channel].toLowerCase()} for ${line.sku || `item ${index + 1}`}`}
                           />
                         </label>
                       ))}
@@ -715,7 +710,7 @@ export default function SplitDispositionReviewPage() {
 
                   <div className="space-y-1">
                     <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Allocated</span>
+                      <span>Items chosen</span>
                       <span>{allocated} / {received}</span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -725,7 +720,7 @@ export default function SplitDispositionReviewPage() {
                       />
                     </div>
                     {overAllocated && (
-                      <p className="text-sm text-destructive">Reduce this item&apos;s allocation to {received} units or fewer.</p>
+                      <p className="text-sm text-destructive">Choose no more than {received} items.</p>
                     )}
                   </div>
                 </section>
@@ -737,13 +732,13 @@ export default function SplitDispositionReviewPage() {
         {(hasChannel("RELIST") || hasChannel("RETURN_TO_VENDOR") || hasChannel("REPAIR") || hasChannel("SCRAP") || hasChannel("HOLD")) && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-medium">Destination details</CardTitle>
+            <CardTitle className="text-base font-medium">Next-step details</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               {hasChannel("RELIST") && (
                 <div className="space-y-2 sm:col-span-2 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
                   <label className="space-y-2 text-sm font-medium">
-                    eBay seller account ID
+                    eBay account
                     <Input
                       value={relistAccountId}
                       disabled={isProposalLocked || submitting}
@@ -751,7 +746,7 @@ export default function SplitDispositionReviewPage() {
                     />
                   </label>
                   <label className="space-y-2 text-sm font-medium">
-                    New eBay item ID (optional)
+                    New eBay item number (optional)
                     <Input
                       value={relistNewItemId}
                       disabled={isProposalLocked || submitting}
@@ -764,24 +759,24 @@ export default function SplitDispositionReviewPage() {
               {hasChannel("RETURN_TO_VENDOR") && (
                 <>
                   <label className="space-y-2 text-sm font-medium">
-                    Vendor
+                    Supplier
                     <select
                       value={vendorId}
                       disabled={isProposalLocked || submitting || vendorsLoading}
                       onChange={(event) => setVendorId(event.target.value)}
                       className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <option value="">Select a vendor</option>
+                      <option value="">Select a supplier</option>
                       {vendors.map((vendor) => (
                         <option key={vendor.id} value={vendor.id}>{vendor.vendorName} ({vendor.vendorCode})</option>
                       ))}
                     </select>
-                    {vendorsLoading && <span className="block text-xs text-muted-foreground">Loading vendors…</span>}
-                    {vendorsUnavailable && <span role="alert" className="block text-xs text-destructive">We couldn't load vendors. Refresh the page to try again.</span>}
-                    {!vendorsLoading && !vendorsUnavailable && vendors.length === 0 && <span className="block text-xs text-muted-foreground">No active vendors are available.</span>}
+                    {vendorsLoading && <span className="block text-xs text-muted-foreground">Loading suppliers…</span>}
+                    {vendorsUnavailable && <span role="alert" className="block text-xs text-destructive">Couldn&apos;t load suppliers. Refresh the page to try again.</span>}
+                    {!vendorsLoading && !vendorsUnavailable && vendors.length === 0 && <span className="block text-xs text-muted-foreground">No active suppliers are available.</span>}
                   </label>
                   <label className="space-y-2 text-sm font-medium">
-                    Vendor RMA number
+                    Supplier return number
                     <Input
                       value={vendorRmaNumber}
                       disabled={isProposalLocked || submitting}
@@ -794,7 +789,7 @@ export default function SplitDispositionReviewPage() {
               {hasChannel("REPAIR") && (
                 <>
                   <label className="space-y-2 text-sm font-medium">
-                    Repair work order
+                    Repair job number
                     <Input
                       value={repairWorkOrderId}
                       disabled={isProposalLocked || submitting}
@@ -802,7 +797,7 @@ export default function SplitDispositionReviewPage() {
                     />
                   </label>
                   <label className="space-y-2 text-sm font-medium">
-                    Assigned technician ID
+                    Repairer account ID
                     <Input
                       value={repairTechnicianId}
                       disabled={isProposalLocked || submitting}
@@ -814,7 +809,7 @@ export default function SplitDispositionReviewPage() {
 
               {hasChannel("SCRAP") && (
                 <label className="space-y-2 text-sm font-medium sm:col-span-2">
-                  Scrap reason
+                  Reason for disposal
                   <textarea
                     value={scrapReason}
                     disabled={isProposalLocked || submitting}
@@ -827,7 +822,7 @@ export default function SplitDispositionReviewPage() {
 
               {hasChannel("HOLD") && (
                 <label className="space-y-2 text-sm font-medium sm:col-span-2">
-                  Hold reason
+                  Reason for setting the item aside
                   <textarea
                     value={holdReason}
                     disabled={isProposalLocked || submitting}
@@ -843,7 +838,7 @@ export default function SplitDispositionReviewPage() {
 
         {existingApproval?.status === "PENDING" && canApprove && !isViewerInspector && !isViewerRequester && (
           <label className="space-y-2 text-sm font-medium">
-            Reason for rejection
+            Why reject this suggestion?
             <textarea
               value={rejectionReason}
               disabled={submitting}
@@ -862,7 +857,7 @@ export default function SplitDispositionReviewPage() {
               onClick={() => router.push("/disposition")}
               className="w-full"
             >
-              Return to disposition queue
+              Return to next steps
             </Button>
           ) : existingApproval?.status === "PENDING" && canApprove ? (
             <>
@@ -872,7 +867,7 @@ export default function SplitDispositionReviewPage() {
                 disabled={submitting || isViewerInspector || isViewerRequester || !rejectionReason.trim()}
                 className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-1/3"
               >
-                Reject proposal
+                Reject suggestion
               </Button>
               <Button
                 onClick={handleApprove}
@@ -882,17 +877,17 @@ export default function SplitDispositionReviewPage() {
                 {submitting
                   ? "Approving…"
                   : isViewerInspector
-                  ? "You cannot approve your own inspection"
+                  ? "You can't approve your own item check"
                   : isViewerRequester
-                  ? "You cannot approve your proposal"
+                  ? "You can't approve your own suggestion"
                   : isOverAllocated
-                  ? "Fix the quantity allocation first"
-                  : "Approve and update inventory"}
+                  ? "Assign the correct number of items first"
+                  : "Approve and update stock"}
               </Button>
             </>
           ) : existingApproval?.status === "PENDING" ? (
             <p className="w-full rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
-              This proposal is waiting for an authorized supervisor.
+              This suggestion is waiting for a manager&apos;s approval.
             </p>
           ) : canPropose ? (
             <Button
@@ -901,16 +896,16 @@ export default function SplitDispositionReviewPage() {
               className="w-full font-semibold"
             >
               {submitting
-                ? "Submitting…"
+                ? "Sending for approval…"
                 : isOverAllocated
-                ? "Fix the quantity allocation first"
+                ? "Assign the correct number of items first"
                 : totalAllocated === 0
-                ? "Allocate units to continue"
-                : "Submit proposal"}
+                ? "Choose what happens to the items"
+                : "Send for approval"}
             </Button>
           ) : (
             <p className="w-full rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
-              You can view this disposition but cannot submit a proposal.
+              You can view these next steps, but you can&apos;t suggest changes.
             </p>
           )}
         </div>

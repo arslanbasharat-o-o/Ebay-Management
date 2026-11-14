@@ -25,7 +25,7 @@ const approveDispositionSchema = z.object({
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["rejectionReason"],
-      message: "Add a reason for rejecting this disposition.",
+      message: "Add a reason for rejecting these choices.",
     });
   }
 });
@@ -41,12 +41,12 @@ export async function POST(
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_APPROVE);

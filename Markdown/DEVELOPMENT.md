@@ -1,0 +1,137 @@
+# Developer Guide: eBay RMA & Warehouse System
+
+This guide outlines prerequisites, local environment configuration, coding standards, testing practices, and development workflows for engineers and AI agents contributing to the eBay RMA system.
+
+---
+
+## 1. System Prerequisites
+
+Ensure the following runtimes and services are available on your development host:
+
+- **Node.js**: `v22.0.0` or higher (verified with Node `v24.x`)
+- **Package Manager**: `pnpm` `v10.x` or higher
+- **PostgreSQL**: `v16` or higher (`v18` recommended)
+- **Redis**: `v7.0` or higher
+- **S3 Object Store**: MinIO (local) or AWS S3 (staging/prod)
+
+---
+
+## 2. Local Environment Setup
+
+### 2.1 Clone and Install Dependencies
+```bash
+# Clone the repository
+git clone <repository-url>
+cd "Ebay RMA system"
+
+# Install dependencies using pnpm
+pnpm install
+```
+
+### 2.2 Configure Environment Files
+Copy the environment template:
+```bash
+cp .env.example .env
+```
+
+Populate the required values in `.env` using credentials from your local services. Generate a unique `BETTER_AUTH_SECRET` for each environment and keep populated environment files out of version control. `.env.example` lists the variables used by the application and Docker stack.
+
+For test execution, configure a dedicated database and Redis index in `.env.test`. Never point test variables at a database containing operational data.
+
+### 2.3 Run Database Migrations & Seeding
+```bash
+# Apply database schema migrations
+pnpm db:migrate
+
+# Bootstrap the initial Super Administrator user
+pnpm db:bootstrap-admin
+```
+
+### 2.4 Start Local Development Server
+```bash
+pnpm dev
+```
+The application will be accessible at [http://localhost:3000](http://localhost:3000).
+
+---
+
+## 3. Available Scripts
+
+| Command | Purpose |
+| :--- | :--- |
+| `pnpm dev` | Starts Next.js development server with hot reload |
+| `pnpm build` | Cleans `.next` and compiles an optimized production build |
+| `pnpm start` | Runs the compiled Next.js production server |
+| `pnpm lint` | Runs Next.js ESLint checks |
+| `pnpm typecheck` | Runs `tsc --noEmit` to verify TypeScript types |
+| `pnpm test` | Runs all unit, integration, and adversarial tests via Vitest |
+| `pnpm test:watch` | Runs Vitest in watch mode |
+| `pnpm test:coverage` | Generates test coverage report via `@vitest/coverage-v8` |
+| `pnpm test:e2e` | Runs Playwright end-to-end browser test suites |
+| `pnpm db:generate` | Generates SQL migrations using Drizzle Kit |
+| `pnpm db:migrate` | Applies pending SQL migrations to the database |
+| `pnpm db:push` | Pushes schema directly to the database (dev only) |
+| `pnpm db:studio` | Opens Drizzle Studio web GUI for inspecting tables |
+| `pnpm db:bootstrap-admin` | Creates the initial Super Admin account when the users table is empty |
+| `pnpm db:verify-sequences` | Stress tests concurrent gapless RMA sequence generation |
+
+---
+
+## 4. Testing & Verification Workflows
+
+The test suite consists of 600+ tests spanning unit, integration, and adversarial stress tests:
+
+```bash
+# 1. Typecheck the entire codebase
+pnpm typecheck
+
+# 2. Run the complete Vitest test suite
+pnpm test
+
+# 3. Run targeted test suites
+pnpm vitest run tests/unit/
+pnpm vitest run tests/integration/
+pnpm vitest run tests/adversarial/
+
+# 4. Verify RMA sequence generator under transaction rollback
+pnpm db:verify-sequences
+```
+
+### Test Suite Structure
+- `tests/unit/`: Pure algorithmic and isolated component tests (state machines, redactor, scoping, ledger).
+- `tests/integration/`: Multi-table database workflows (intake, receiving, inspection, disposition, shipping, reporting).
+- `tests/adversarial/`: Concurrency race conditions, separation of duties bypass attempts, and quantity conservation stress harnesses.
+- `tests/e2e/`: End-to-end browser workflows using Playwright.
+
+---
+
+## 5. Coding & UI Standards
+
+### 5.1 Strict UI Guidelines (Zero AI Boilerplate Copy)
+To maintain an enterprise warehouse tool appearance, all engineers and coding agents must strictly adhere to these rules:
+
+1. **No Subtitles Under Page Headings**:
+   - Do NOT add AI-generated subtitles or summary captions under `<h1>` or `<h2>` elements.
+   - Forbidden: `Real-time returns, receiving, inspection...`, `Returns and warehouse operations`.
+   - Correct: Clean, direct headers such as `<h1>Operations overview</h1>` or `<h1>Returns</h1>`.
+
+2. **No Filler Text on Metric / KPI Cards**:
+   - Do NOT add explanatory caption strings under numbers.
+   - Forbidden: `Across all eBay accounts`, `Awaiting physical inspection`, `Requires supervisor sign-off`.
+   - Correct: Display only the metric title and the formatted tabular count.
+
+3. **No Duplicate Messaging in Empty States**:
+   - Use a single, concise statement for empty states.
+   - Correct: `<p>No eBay accounts added.</p>` or `<p>No items found.</p>`.
+   - Never stack redundant titles and descriptions.
+
+4. **Professional Warehouse Tone**:
+   - Keep interface copy concise, functional, and uncluttered.
+   - Display actionable operational data only.
+
+### 5.2 TypeScript & Architecture Best Practices
+- **Explicit Types**: Avoid `any`; use strictly typed interfaces and PostgreSQL enums defined in `src/lib/db/schema.ts`.
+- **State Machine Isolation**: Define domain states and transition maps in `src/lib/<domain>/states.ts` rather than mixing them with execution logic.
+- **Transactional Atomicity**: All multi-table balance or state modifications must execute inside `db.transaction(async (tx) => { ... })`.
+- **Row-Level Locking**: Acquire row locks with `.for("update")` when checking quantities or advancing statuses to prevent race conditions.
+- **Deadlock Avoidance**: When locking multiple items or balances, always sort identifiers lexicographically before acquiring locks.

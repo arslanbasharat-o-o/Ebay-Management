@@ -1,0 +1,1 @@
+ALTER TABLE "rma_line_items" ALTER COLUMN "is_serialized" SET DEFAULT true;

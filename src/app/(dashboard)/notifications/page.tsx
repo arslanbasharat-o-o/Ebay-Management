@@ -39,13 +39,12 @@ function getTypeIcon(type: string) {
 function formatNotificationType(type: string) {
   const labels: Record<string, string> = {
     RMA_RECEIVED: "Return received",
-    INSPECTION_COMPLETED: "Inspection completed",
-    SCRAP_PENDING_APPROVAL: "Disposal awaiting approval",
-    DISPATCH_CONFIRMED: "Shipment dispatched",
+    INSPECTION_COMPLETED: "Item check complete",
+    SCRAP_PENDING_APPROVAL: "Disposal waiting for approval",
+    DISPATCH_CONFIRMED: "Shipment sent",
   };
   if (labels[type]) return labels[type];
-  const label = type.replace(/_/g, " ").toLowerCase();
-  return label.charAt(0).toUpperCase() + label.slice(1);
+  return "Update";
 }
 
 export default function NotificationsPage() {
@@ -192,7 +191,7 @@ export default function NotificationsPage() {
           <CardContent className="p-0">
             {loading ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading notifications…
+                Loading…
               </div>
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
@@ -202,7 +201,7 @@ export default function NotificationsPage() {
             ) : notifications.length === 0 ? (
               <div className="p-12 text-center">
                 <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-40" />
-                <p className="font-medium text-sm">You're all caught up.</p>
+                <p className="font-medium text-sm">You&apos;re all caught up.</p>
               </div>
             ) : (
               <div className="divide-y">
@@ -247,13 +246,13 @@ export default function NotificationsPage() {
                             className="h-9 text-sm"
                             onClick={() => handleMarkAsRead(n.id)}
                           >
-                            Mark read
+                            Mark as read
                           </Button>
                         )}
                         {n.linkUrl && (
                           <Button asChild variant="outline" size="sm" className="h-9 gap-2 text-sm">
                             <Link href={n.linkUrl} onClick={() => isUnread && handleMarkAsRead(n.id)}>
-                              <span>Open</span>
+                              <span>Open notification</span>
                               <ArrowRight aria-hidden="true" className="h-4 w-4" />
                             </Link>
                           </Button>

@@ -10,6 +10,13 @@ export const SHIPMENT_STATUSES = [
 
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 
+export const SHIPMENT_RESERVATION_STATUSES = [
+  "PENDING",
+  "PICKING",
+  "PARTIALLY_PICKED",
+  "PACKED",
+] as const satisfies readonly ShipmentStatus[];
+
 export type ShipmentAction = "PICK" | "PACK" | "DISPATCH" | "CANCEL" | "UPLOAD_LABEL";
 
 export const VALID_SHIPMENT_TRANSITIONS: Record<

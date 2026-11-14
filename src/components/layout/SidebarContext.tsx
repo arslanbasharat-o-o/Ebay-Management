@@ -3,7 +3,7 @@
 import * as React from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-interface SidebarContextValue {
+export interface SidebarContextValue {
   isCollapsed: boolean;
   lockedCollapsed: boolean;
   setIsCollapsed: (value: boolean | ((prev: boolean) => boolean)) => void;
@@ -31,21 +31,10 @@ export function SidebarProvider({
       // Clean up legacy key so old expanded state does not linger in browser
       localStorage.removeItem("rma_sidebar_collapsed");
       document.cookie = "rma_sidebar_collapsed=; path=/; max-age=0;";
-
-      if (lockedCollapsed) {
-        setIsCollapsedState(true);
-        localStorage.setItem(STORAGE_KEY, "true");
-        document.cookie = `${COOKIE_NAME}=true; path=/; max-age=31536000; SameSite=Lax`;
-        return;
-      }
-
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored !== null) {
-        setIsCollapsedState(stored === "true");
-      } else {
-        setIsCollapsedState(defaultCollapsed);
-        localStorage.setItem(STORAGE_KEY, String(defaultCollapsed));
-      }
+      const initiallyCollapsed = lockedCollapsed || defaultCollapsed;
+      setIsCollapsedState(initiallyCollapsed);
+      localStorage.setItem(STORAGE_KEY, String(initiallyCollapsed));
+      document.cookie = `${COOKIE_NAME}=${initiallyCollapsed}; path=/; max-age=31536000; SameSite=Lax`;
     } catch {
       // ignore
     }
@@ -71,28 +60,6 @@ export function SidebarProvider({
   const toggleSidebar = React.useCallback(() => {
     setIsCollapsed((prev) => !prev);
   }, [setIsCollapsed]);
-
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (lockedCollapsed) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
-        const target = event.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable)
-        ) {
-          return;
-        }
-        event.preventDefault();
-        toggleSidebar();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [lockedCollapsed, toggleSidebar]);
 
   const value = React.useMemo(
     () => ({ isCollapsed: lockedCollapsed || isCollapsed, lockedCollapsed, setIsCollapsed, toggleSidebar }),

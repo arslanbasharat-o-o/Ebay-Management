@@ -89,7 +89,7 @@ export default function TwoFactorEnrollPage() {
   const handleVerifyEnrollment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (verificationCode.length !== 6) {
-      setError("Enter the 6-digit code from your authenticator app.");
+      setError("Enter the 6-digit code from your sign-in app.");
       return;
     }
 
@@ -104,7 +104,7 @@ export default function TwoFactorEnrollPage() {
       if (res.error) {
         setError(
           res.error.message ||
-            "That code didn't work. Check that your authenticator is set to the correct time, then try again."
+            "That code didn't work. Check your sign-in app's time and try again."
         );
         setLoading(false);
         return;
@@ -130,7 +130,7 @@ export default function TwoFactorEnrollPage() {
   return (
     <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
       <div className="mb-6 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Set up two-factor sign-in</h1>
+        <h1 className="text-xl font-semibold tracking-tight">Set up two-step sign-in</h1>
       </div>
 
       {error && (
@@ -194,7 +194,7 @@ export default function TwoFactorEnrollPage() {
         <div className="space-y-6">
           <div className="flex flex-col items-center">
             <span className="mb-2 text-sm font-medium text-foreground">
-              1. Scan this QR code
+              1. Scan this code with your sign-in app
             </span>
             <div className="rounded-lg border bg-white p-3">
               {loading && !qrCodeDataUrl ? (
@@ -205,12 +205,12 @@ export default function TwoFactorEnrollPage() {
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={qrCodeDataUrl}
-                  alt="Authenticator setup QR code"
+                  alt="Sign-in setup code"
                   className="h-48 w-48 object-contain"
                 />
               ) : (
                   <p className="flex h-48 w-48 items-center justify-center p-4 text-center text-xs text-neutral-700">
-                  The QR code isn't available. Use the setup key below instead.
+                  This code isn&apos;t available. Use the setup key below instead.
                 </p>
               )}
             </div>
@@ -219,7 +219,7 @@ export default function TwoFactorEnrollPage() {
           <div className="rounded-lg border bg-muted/50 p-3">
             <div className="flex items-center justify-between mb-1">
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Key aria-hidden="true" className="h-4 w-4" /> Authenticator setup key
+                <Key aria-hidden="true" className="h-4 w-4" /> Setup key
               </span>
               <button
                 type="button"
@@ -242,7 +242,7 @@ export default function TwoFactorEnrollPage() {
           <form onSubmit={handleVerifyEnrollment} className="space-y-4">
             <div>
               <label htmlFor="code" className="mb-1.5 block text-sm font-medium text-center">
-                2. Enter the 6-digit code from your authenticator app
+                2. Enter the 6-digit code from your sign-in app
               </label>
               <input
                 id="code"
@@ -287,7 +287,7 @@ export default function TwoFactorEnrollPage() {
       ) : (
         <div className="space-y-5">
           <div className="rounded-lg border border-emerald-600/20 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
-            <span className="font-medium">Two-factor authentication is set up.</span> Keep these backup codes somewhere safe. Each one can be used once if you lose access to your authenticator.
+            <span className="font-medium">Two-step sign-in is ready.</span> Save these codes somewhere safe. Use each code once if you can&apos;t access your sign-in app.
           </div>
 
           <div className="rounded-lg border bg-muted/50 p-4">

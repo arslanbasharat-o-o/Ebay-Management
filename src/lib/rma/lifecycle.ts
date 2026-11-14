@@ -32,59 +32,27 @@ import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
 import {
+  canTransitionRmaStatus,
+  getValidNextStatuses,
+  isTerminalRmaStatus,
+  VALID_RMA_TRANSITIONS,
+} from "./states";
+import {
   type RmaStatus,
   RmaNotFoundError,
   RmaValidationError,
 } from "./intake";
 
+export {
+  canTransitionRmaStatus,
+  getValidNextStatuses,
+  isTerminalRmaStatus,
+  VALID_RMA_TRANSITIONS,
+} from "./states";
+
 // ==============================================================================
 // 1. TRANSITION MATRIX & ROLE AUTHORIZATIONS
 // ==============================================================================
-
-/**
- * Strict 12-State Finite State Machine Transition Matrix
- *
- * States:
- * 1.  DRAFT
- * 2.  ACCEPTED
- * 3.  AWAITING_SHIPMENT
- * 4.  IN_TRANSIT
- * 5.  DELIVERED_AWAITING_PHYSICAL_RECEIPT
- * 6.  RECEIVED
- * 7.  INSPECTION_IN_PROGRESS
- * 8.  AWAITING_DISPOSITION_APPROVAL
- * 9.  APPROVED_FOR_PROCESSING
- * 10. PROCESSING
- * 11. COMPLETED (Terminal)
- * 12. CANCELLED (Terminal)
- */
-export const VALID_RMA_TRANSITIONS: Record<RmaStatus, ReadonlyArray<RmaStatus>> = {
-  DRAFT: ["ACCEPTED", "CANCELLED"],
-  ACCEPTED: ["AWAITING_SHIPMENT", "IN_TRANSIT", "RECEIVED", "CANCELLED"],
-  AWAITING_SHIPMENT: [
-    "IN_TRANSIT",
-    "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-    "RECEIVED",
-    "CANCELLED",
-  ],
-  IN_TRANSIT: [
-    "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-    "RECEIVED",
-    "CANCELLED",
-  ],
-  DELIVERED_AWAITING_PHYSICAL_RECEIPT: [
-    "RECEIVED",
-    "IN_TRANSIT",
-    "CANCELLED",
-  ],
-  RECEIVED: ["INSPECTION_IN_PROGRESS", "AWAITING_DISPOSITION_APPROVAL", "CANCELLED"],
-  INSPECTION_IN_PROGRESS: ["AWAITING_DISPOSITION_APPROVAL", "RECEIVED"],
-  AWAITING_DISPOSITION_APPROVAL: ["APPROVED_FOR_PROCESSING", "INSPECTION_IN_PROGRESS"],
-  APPROVED_FOR_PROCESSING: ["PROCESSING", "AWAITING_DISPOSITION_APPROVAL"],
-  PROCESSING: ["COMPLETED", "APPROVED_FOR_PROCESSING"],
-  COMPLETED: [], // Terminal
-  CANCELLED: [], // Terminal
-};
 
 for (const sourceStatus of PHYSICAL_RECEIPT_SOURCE_STATUSES) {
   if (!VALID_RMA_TRANSITIONS[sourceStatus].includes("RECEIVED")) {
@@ -237,32 +205,6 @@ export class InvalidRmaTransitionError extends Error {
 // ==============================================================================
 // 3. VALIDATION FUNCTIONS
 // ==============================================================================
-
-/**
- * Returns true if a transition from currentStatus to targetStatus is permitted.
- */
-export function canTransitionRmaStatus(
-  currentStatus: RmaStatus,
-  targetStatus: RmaStatus
-): boolean {
-  if (currentStatus === targetStatus) return false;
-  const allowed = VALID_RMA_TRANSITIONS[currentStatus];
-  return allowed ? allowed.includes(targetStatus) : false;
-}
-
-/**
- * Returns the list of valid next target statuses for a given current status.
- */
-export function getValidNextStatuses(currentStatus: RmaStatus): readonly RmaStatus[] {
-  return VALID_RMA_TRANSITIONS[currentStatus] ?? [];
-}
-
-/**
- * Returns true if the status is terminal (COMPLETED or CANCELLED).
- */
-export function isTerminalRmaStatus(status: RmaStatus): boolean {
-  return status === "COMPLETED" || status === "CANCELLED";
-}
 
 /**
  * Asserts that a status transition is valid, throwing InvalidRmaTransitionError if not.

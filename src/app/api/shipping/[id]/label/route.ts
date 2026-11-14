@@ -35,10 +35,10 @@ export async function POST(
 
     const cookieStore = await cookies();
     const sessionToken = await getSessionTokenFromCookies(cookieStore);
-    if (!sessionToken) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+    if (!sessionToken) return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
 
     const session = await validateAndTouchSession(sessionToken);
-    if (!session) return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+    if (!session) return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     assertPermission(session, PERMISSIONS.SHIPPING_PACK);
 
     const shipment = await db.query.outboundShipments.findFirst({
@@ -76,7 +76,7 @@ export async function POST(
     });
     if (!validUpload) {
       return NextResponse.json(
-        { error: "Choose a carrier label uploaded for this shipment." },
+        { error: "Choose a shipping label uploaded for this shipment." },
         { status: 400 }
       );
     }
@@ -104,7 +104,7 @@ export async function POST(
       .returning())[0];
 
     if (!attachment) {
-      return NextResponse.json({ error: "We couldn't save the carrier label. Please try again." }, { status: 500 });
+      return NextResponse.json({ error: "We couldn't save the shipping label. Please try again." }, { status: 500 });
     }
 
     await db
@@ -122,7 +122,7 @@ export async function POST(
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't save the carrier label. Please try again." },
+      { error: error.message || "We couldn't save the shipping label. Please try again." },
       { status: error.statusCode || 500 }
     );
   }

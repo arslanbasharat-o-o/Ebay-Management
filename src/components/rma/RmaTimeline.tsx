@@ -17,7 +17,7 @@ export interface StatusHistoryItem {
 
 export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
   if (!history || history.length === 0) {
-    return <div className="text-sm text-muted-foreground p-4">No updates have been recorded yet.</div>;
+    return <div className="text-sm text-muted-foreground p-4">No updates yet.</div>;
   }
 
   return (
@@ -48,7 +48,7 @@ export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
 
             <div className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
               <User className="h-3.5 w-3.5" />
-              <span>{item.actor?.name || "System"}</span>
+              <span>{item.actor?.name || "Automatic"}</span>
             </div>
           </div>
         </div>

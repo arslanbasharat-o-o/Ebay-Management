@@ -14,7 +14,6 @@ interface LineItemForm {
   sku: string;
   itemId: string;
   title: string;
-  isSerialized: boolean;
   expectedQuantity: number;
 }
 
@@ -66,7 +65,6 @@ export default function NewRmaPage() {
       sku: "",
       itemId: "",
       title: "",
-      isSerialized: false,
       expectedQuantity: 1,
     },
   ]);
@@ -102,7 +100,6 @@ export default function NewRmaPage() {
         sku: "",
         itemId: "",
         title: "",
-        isSerialized: false,
         expectedQuantity: 1,
       },
     ]);
@@ -254,12 +251,12 @@ export default function NewRmaPage() {
                 className="rounded"
               />
               <label htmlFor="override" className="cursor-pointer text-sm font-medium">
-                Allow this duplicate with supervisor approval
+                Allow this duplicate with a manager&apos;s approval
               </label>
             </div>
             {overrideDuplicate && (
               <Input
-                aria-label="Allow this duplicate with supervisor approval justification"
+                aria-label="Why should a manager allow this duplicate?"
                 value={overrideNotes}
                 onChange={(e) => setOverrideNotes(e.target.value)}
                 required
@@ -275,7 +272,7 @@ export default function NewRmaPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="ebayAccountId" className="text-sm font-medium">eBay seller account</label>
+              <label htmlFor="ebayAccountId" className="text-sm font-medium">eBay account</label>
               <select
                 id="ebayAccountId"
                 className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -291,12 +288,12 @@ export default function NewRmaPage() {
                   </option>
                 ))}
               </select>
-              {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">We couldn't load accounts. Refresh the page to try again.</p>}
+              {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">We couldn&apos;t load accounts. Refresh the page to try again.</p>}
               {!accountsLoading && !accountsUnavailable && accounts.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>}
             </div>
 
             <div>
-              <label htmlFor="return-request-id" className="text-sm font-medium">eBay return request ID</label>
+              <label htmlFor="return-request-id" className="text-sm font-medium">eBay return request number</label>
               <Input
                 id="return-request-id"
                 value={returnRequestId}
@@ -307,7 +304,7 @@ export default function NewRmaPage() {
             </div>
 
             <div>
-              <label htmlFor="order-id" className="text-sm font-medium">eBay order ID</label>
+              <label htmlFor="order-id" className="text-sm font-medium">eBay order number</label>
               <Input
                 id="order-id"
                 value={orderId}
@@ -318,7 +315,7 @@ export default function NewRmaPage() {
             </div>
 
             <div>
-              <label htmlFor="buyer-username" className="text-sm font-medium">Buyer's eBay username</label>
+              <label htmlFor="buyer-username" className="text-sm font-medium">Buyer&apos;s eBay name</label>
               <Input
                 id="buyer-username"
                 value={buyerUsername}
@@ -337,7 +334,7 @@ export default function NewRmaPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Carrier</label>
+              <label className="text-sm font-medium">Delivery company</label>
               <select
                 className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={carrier}
@@ -347,7 +344,7 @@ export default function NewRmaPage() {
                 <option value="UPS">UPS</option>
                 <option value="FEDEX">FedEx</option>
                 <option value="DHL">DHL</option>
-                <option value="OTHER">Other carrier</option>
+                <option value="OTHER">Other delivery company</option>
               </select>
             </div>
 
@@ -376,7 +373,7 @@ export default function NewRmaPage() {
                     <label className="flex cursor-pointer flex-col items-center gap-2">
                     <Upload className="h-5 w-5 text-muted-foreground" />
                     <span className="text-sm font-medium">
-                      {uploadingLabel ? "Uploading…" : "Click to upload return label"}
+                      {uploadingLabel ? "Uploading…" : "Add return label"}
                     </span>
                     <span className="text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
                     <input
@@ -399,14 +396,14 @@ export default function NewRmaPage() {
               <CardTitle className="text-base font-medium">Items in this return</CardTitle>
             <Button type="button" variant="outline" size="sm" onClick={addLine} className="gap-1">
               <Plus className="h-4 w-4" />
-              Add product line
+              Add item
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
             {lines.map((line, idx) => (
               <div key={idx} className="grid grid-cols-1 items-end gap-3 rounded-md border bg-muted/10 p-3 sm:grid-cols-2 lg:grid-cols-6">
                 <div className="lg:col-span-1">
-                  <label htmlFor={`sku-${idx}`} className="text-sm font-medium">SKU</label>
+                  <label htmlFor={`sku-${idx}`} className="text-sm font-medium">Item code</label>
                   <Input
                     id={`sku-${idx}`}
                     value={line.sku}
@@ -428,7 +425,7 @@ export default function NewRmaPage() {
                 </div>
 
                 <div className="lg:col-span-1">
-                  <label htmlFor={`item-id-${idx}`} className="text-sm font-medium">eBay item ID</label>
+                  <label htmlFor={`item-id-${idx}`} className="text-sm font-medium">eBay item number</label>
                   <Input
                     id={`item-id-${idx}`}
                     value={line.itemId}
@@ -440,7 +437,7 @@ export default function NewRmaPage() {
                 </div>
 
                 <div className="lg:col-span-1">
-                  <label className="text-sm font-medium">Expected quantity</label>
+                  <label className="text-sm font-medium">Number expected</label>
                   <Input
                     type="number"
                     min="1"
@@ -452,14 +449,6 @@ export default function NewRmaPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <label className="flex cursor-pointer items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={line.isSerialized}
-                      onChange={(e) => updateLine(idx, { isSerialized: e.target.checked })}
-                    />
-                    <span>Track serial numbers</span>
-                  </label>
                   <Button
                     type="button"
                     variant="ghost"

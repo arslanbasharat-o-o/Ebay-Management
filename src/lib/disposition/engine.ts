@@ -50,8 +50,20 @@ import {
 } from "@/lib/rbac/permissions";
 import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { transitionRmaStatus } from "@/lib/rma/lifecycle";
+import { canTransitionRmaStatus } from "@/lib/rma/states";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
+import {
+  canTransitionDispositionApproval,
+  DISPOSITION_ELIGIBLE_RMA_STATUSES,
+  type DispositionApprovalStatus,
+} from "./states";
+
+export {
+  canTransitionDispositionApproval,
+  VALID_DISPOSITION_APPROVAL_TRANSITIONS,
+} from "./states";
+export type { DispositionApprovalStatus } from "./states";
 
 // ==============================================================================
 // 1. TYPES & ENUMS
@@ -71,24 +83,6 @@ export type CosmeticGrade =
   | "GRADE_C"
   | "DEFECTIVE"
   | "UNTESTED";
-
-export type DispositionApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
-
-export const VALID_DISPOSITION_APPROVAL_TRANSITIONS: Record<
-  DispositionApprovalStatus,
-  readonly DispositionApprovalStatus[]
-> = {
-  PENDING: ["APPROVED", "REJECTED"],
-  APPROVED: [],
-  REJECTED: [],
-};
-
-export function canTransitionDispositionApproval(
-  currentStatus: DispositionApprovalStatus,
-  targetStatus: DispositionApprovalStatus
-): boolean {
-  return VALID_DISPOSITION_APPROVAL_TRANSITIONS[currentStatus].includes(targetStatus);
-}
 
 /**
  * Channel metadata mapping configuration
@@ -238,7 +232,7 @@ export class ConservationOfQuantityViolationError extends DispositionError {
     excessQuantity: number;
   }) {
     super(
-      `You can't assign more units of ${details.sku} than were received. ${details.receivedQuantity} received, ${details.alreadyDisposedQuantity} already assigned, and this change would assign ${details.requestedQuantity} more.`,
+      `You can't choose more items for ${details.sku} than were checked in. ${details.receivedQuantity} checked in, ${details.alreadyDisposedQuantity} already chosen, and this change would add ${details.requestedQuantity} more.`,
       422,
       "CONSERVATION_OF_QUANTITY_VIOLATION"
     );
@@ -250,7 +244,7 @@ export class ConservationOfQuantityViolationError extends DispositionError {
 export class NoReceivedStockError extends DispositionError {
   constructor(lineItemId: string, sku: string) {
     super(
-      `No units of ${sku} have been received yet. Receive the item before assigning a disposition.`,
+      `${sku} hasn't been checked in yet. Check in the item before choosing what happens next.`,
       422,
       "NO_RECEIVED_STOCK"
     );
@@ -268,7 +262,7 @@ export class InvalidDispositionQuantityError extends DispositionError {
 export class InvalidDispositionChannelError extends DispositionError {
   constructor(channel: string) {
     super(
-      "Choose a valid disposition.",
+      "Choose what happens to each item.",
       400,
       "INVALID_DISPOSITION_CHANNEL"
     );
@@ -279,7 +273,7 @@ export class InvalidDispositionChannelError extends DispositionError {
 export class MissingChannelMetadataError extends DispositionError {
   constructor(channel: DispositionChannel, missingField: string, message?: string) {
     super(
-      message || "Fill in the required details for this disposition.",
+      message || "Fill in the details for the next step.",
       400,
       "MISSING_CHANNEL_METADATA"
     );
@@ -289,7 +283,7 @@ export class MissingChannelMetadataError extends DispositionError {
 
 export class DispositionNotFoundError extends DispositionError {
   constructor(approvalId: string) {
-    super("We couldn't find this disposition request. Refresh the page and try again.", 404, "DISPOSITION_NOT_FOUND");
+    super("We couldn't find these choices. Refresh the page and try again.", 404, "DISPOSITION_NOT_FOUND");
     this.name = "DispositionNotFoundError";
   }
 }
@@ -297,7 +291,7 @@ export class DispositionNotFoundError extends DispositionError {
 export class DispositionAlreadyProcessedError extends DispositionError {
   constructor(approvalId: string, currentStatus: string) {
     super(
-      `This disposition request has already been ${currentStatus.toLowerCase()}. Refresh the page to see the latest status.`,
+      `These choices have already been ${currentStatus.toLowerCase()}. Refresh the page to see the latest status.`,
       409,
       "DISPOSITION_ALREADY_PROCESSED"
     );
@@ -372,7 +366,7 @@ async function validateOperationalDestination(
 
     if (!account?.isActive) {
       throw new DispositionError(
-        "The selected eBay relist account does not exist or is inactive.",
+        "The selected eBay account isn't available. Choose another account.",
         422,
         "INVALID_RELIST_ACCOUNT"
       );
@@ -392,7 +386,7 @@ async function validateOperationalDestination(
 
     if (!vendor?.isActive) {
       throw new DispositionError(
-        "Choose an active vendor.",
+        "Choose an available supplier.",
         422,
         "INVALID_VENDOR"
       );
@@ -429,43 +423,43 @@ export function validateChannelMetadata(
   switch (channel) {
     case "RESTOCK":
       if (!item.conditionGrade) {
-        throw new MissingChannelMetadataError("RESTOCK", "conditionGrade", "Add a condition grade for items being restocked.");
+        throw new MissingChannelMetadataError("RESTOCK", "conditionGrade", "Add the item condition before returning it to stock.");
       }
       break;
 
     case "RELIST":
       if (!item.relistEbayAccountId || !item.relistEbayAccountId.trim()) {
-        throw new MissingChannelMetadataError("RELIST", "relistEbayAccountId", "Choose the eBay account where these items will be relisted.");
+        throw new MissingChannelMetadataError("RELIST", "relistEbayAccountId", "Choose the eBay account where these items will be listed again.");
       }
       break;
 
     case "RETURN_TO_VENDOR":
       if (!item.vendorId || !item.vendorId.trim()) {
-        throw new MissingChannelMetadataError("RETURN_TO_VENDOR", "vendorId", "Choose a vendor for these items.");
+        throw new MissingChannelMetadataError("RETURN_TO_VENDOR", "vendorId", "Choose a supplier for these items.");
       }
       if (!item.vendorRmaNumber || !item.vendorRmaNumber.trim()) {
-        throw new MissingChannelMetadataError("RETURN_TO_VENDOR", "vendorRmaNumber", "Enter the vendor's RMA number.");
+        throw new MissingChannelMetadataError("RETURN_TO_VENDOR", "vendorRmaNumber", "Enter the supplier return number.");
       }
       break;
 
     case "REPAIR":
       if (!item.repairWorkOrderId || !item.repairWorkOrderId.trim()) {
-        throw new MissingChannelMetadataError("REPAIR", "repairWorkOrderId", "Enter the repair work order number.");
+        throw new MissingChannelMetadataError("REPAIR", "repairWorkOrderId", "Enter the repair job number.");
       }
       if (!item.repairTechnicianId || !item.repairTechnicianId.trim()) {
-        throw new MissingChannelMetadataError("REPAIR", "repairTechnicianId", "Assign a repair technician.");
+        throw new MissingChannelMetadataError("REPAIR", "repairTechnicianId", "Choose a repairer.");
       }
       break;
 
     case "SCRAP":
       if (!item.scrapReason || !item.scrapReason.trim()) {
-        throw new MissingChannelMetadataError("SCRAP", "scrapReason", "Add a reason for scrapping these items.");
+        throw new MissingChannelMetadataError("SCRAP", "scrapReason", "Add a reason for disposing of these items.");
       }
       break;
 
     case "HOLD":
       if (!item.holdReason || !item.holdReason.trim()) {
-        throw new MissingChannelMetadataError("HOLD", "holdReason", "Add a reason for putting these items on hold.");
+        throw new MissingChannelMetadataError("HOLD", "holdReason", "Add a reason for setting these items aside.");
       }
       break;
   }
@@ -497,8 +491,8 @@ async function validateTargetLocation(
   if (!isAllowed) {
     throw new DispositionError(
       location
-        ? `This location is inactive or can't receive these items. Choose another location.`
-        : "We couldn't find the selected destination. Choose another location.",
+        ? `This work area can't be used for these items. Choose another area.`
+        : "We couldn't find that work area. Choose another area.",
       422,
       "INVALID_DISPOSITION_LOCATION"
     );
@@ -524,7 +518,7 @@ async function assertRmaReadyForDisposition(
 
   if (hasReceivingItem && !(await hasReceivingClosure(rmaId, tx))) {
     throw new DispositionError(
-      `Close receiving for RMA ${rmaNumber} before you ${action === "proposed" ? "submit" : "approve"} the disposition.`,
+      `Finish check-in for return ${rmaNumber} before you ${action === "proposed" ? "send" : "approve"} these choices.`,
       422,
       "RECEIVING_NOT_CLOSED"
     );
@@ -535,23 +529,31 @@ async function assertRmaReadyForDisposition(
     .from(rmaLineItems)
     .where(and(eq(rmaLineItems.rmaId, rmaId), sql`${rmaLineItems.receivedQuantity} > 0`));
   const receivedLineIds = receivedLines.map((line) => line.id);
-  const completedInspectionRows = receivedLineIds.length
-    ? await tx
-        .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
-        .from(inspectionSessions)
-        .where(inArray(inspectionSessions.rmaLineItemId, receivedLineIds))
-    : [];
-  const completedInspectionLineIds = new Set(
-    completedInspectionRows.map((row) => row.rmaLineItemId)
+  if (receivedLineIds.length === 0) {
+    throw new DispositionError(
+      `Check in at least one item for return ${rmaNumber} before you ${action === "proposed" ? "send" : "approve"} these choices.`,
+      422,
+      "NO_RECEIVED_ITEMS"
+    );
+  }
+
+  const completedInspections = await tx
+    .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
+    .from(inspectionSessions)
+    .where(
+      and(
+        inArray(inspectionSessions.rmaLineItemId, receivedLineIds),
+        isNotNull(inspectionSessions.completedAt)
+      )
+    );
+  const completedLineIds = new Set(
+    completedInspections.map((inspection) => inspection.rmaLineItemId)
   );
 
-  if (
-    receivedLineIds.length === 0 ||
-    receivedLineIds.some((lineId) => !completedInspectionLineIds.has(lineId))
-  ) {
+  if (receivedLineIds.some((lineId) => !completedLineIds.has(lineId))) {
     const actionLabel = action === "proposed" ? "submit" : "approve";
     throw new DispositionError(
-      `Complete an inspection for every received item on RMA ${rmaNumber} before you ${actionLabel} the disposition.`,
+      `Check every item in return ${rmaNumber} before you ${actionLabel} these choices.`,
       422,
       "INSPECTION_INCOMPLETE"
     );
@@ -596,14 +598,7 @@ export async function createDispositionProposal(
 
     assertRmaAccountAccess(requester, rma.ebayAccountId, "propose disposition");
 
-    const validRmaStatuses = [
-      "RECEIVED",
-      "INSPECTION_IN_PROGRESS",
-      "AWAITING_DISPOSITION_APPROVAL",
-      "APPROVED_FOR_PROCESSING",
-      "PROCESSING",
-    ];
-    if (!validRmaStatuses.includes(rma.status)) {
+    if (!DISPOSITION_ELIGIBLE_RMA_STATUSES.includes(rma.status)) {
       throw new InvalidRmaStateForDispositionError(rma.status, rma.rmaNumber);
     }
     await assertRmaReadyForDisposition(rma.id, rma.rmaNumber, "proposed", tx);
@@ -623,7 +618,7 @@ export async function createDispositionProposal(
     for (const itemId of lineItemIds) {
       if (!lineMap.has(itemId)) {
         throw new DispositionError(
-          `We couldn't find one of the selected product lines on RMA ${rma.rmaNumber}. Refresh the page and try again.`,
+          `We couldn't find one of the selected items on return ${rma.rmaNumber}. Refresh the page and try again.`,
           404,
           "LINE_ITEM_NOT_FOUND"
         );
@@ -687,7 +682,7 @@ export async function createDispositionProposal(
       if (line.isSerialized) {
         if (!item.serializedUnitIds || item.serializedUnitIds.length !== item.quantity) {
           throw new SerializedDispositionMismatchError(
-            `Choose one serial number for each of the ${item.quantity} ${line.sku} units.`
+            `Choose one serial number for each of the ${item.quantity} ${line.sku} items.`
           );
         }
 
@@ -711,7 +706,7 @@ export async function createDispositionProposal(
         for (const u of units) {
           if (u.currentState !== "QUARANTINE") {
             throw new SerializedDispositionMismatchError(
-              "This item isn't in quarantine, so it can't be assigned a disposition yet."
+              "This item isn't ready for its next step yet."
             );
           }
         }
@@ -731,7 +726,7 @@ export async function createDispositionProposal(
       .returning();
 
     if (!approval) {
-      throw new DispositionError("We couldn't save the disposition proposal. Please try again.", 500, "APPROVAL_CREATION_FAILED");
+      throw new DispositionError("We couldn't save these choices. Please try again.", 500, "APPROVAL_CREATION_FAILED");
     }
 
     // 6. Persist disposition items
@@ -793,11 +788,7 @@ export async function createDispositionProposal(
     }
 
     // 7. Transition RMA status to AWAITING_DISPOSITION_APPROVAL if currently RECEIVED, INSPECTION_IN_PROGRESS, or APPROVED_FOR_PROCESSING
-    if (
-      rma.status === "RECEIVED" ||
-      rma.status === "INSPECTION_IN_PROGRESS" ||
-      rma.status === "APPROVED_FOR_PROCESSING"
-    ) {
+    if (canTransitionRmaStatus(rma.status, "AWAITING_DISPOSITION_APPROVAL")) {
       await transitionRmaStatus({
         rmaId: rma.id,
         toStatus: "AWAITING_DISPOSITION_APPROVAL",
@@ -906,7 +897,7 @@ export async function approveDisposition(
       approval.requestedBy.trim().toLowerCase() === approver.userId.trim().toLowerCase()
     ) {
       throw new SoDViolationError(
-        `You can't approve a disposition proposal you submitted. Ask another authorized manager to review RMA ${rma.rmaNumber}.`
+        `You can't approve choices you submitted. Ask another manager to review return ${rma.rmaNumber}.`
       );
     }
     await assertRmaReadyForDisposition(rma.id, rma.rmaNumber, "approved", tx);
@@ -921,7 +912,7 @@ export async function approveDisposition(
 
       if (items.length === 0) {
         throw new DispositionError(
-          "This disposition proposal doesn't include any items.",
+          "These choices don't include any items.",
           400,
           "NO_DISPOSITION_ITEMS"
         );
@@ -992,7 +983,7 @@ export async function approveDisposition(
       .where(eq(dispositionItems.dispositionApprovalId, approval.id));
 
     if (items.length === 0) {
-      throw new DispositionError("This disposition proposal doesn't include any items.", 400, "NO_DISPOSITION_ITEMS");
+      throw new DispositionError("These choices don't include any items.", 400, "NO_DISPOSITION_ITEMS");
     }
 
     const hasScrap = items.some((i) => i.dispositionChannel === "SCRAP");
@@ -1146,7 +1137,7 @@ export async function approveDisposition(
 
         if (!sourceLocId) {
           throw new DispositionError(
-            `We couldn't find a quarantine location for ${line.sku}. Make sure the item has been received.`,
+            `We couldn't find the work area for ${line.sku}. Make sure the item has been checked in.`,
             422,
             "MISSING_SOURCE_LOCATION"
           );

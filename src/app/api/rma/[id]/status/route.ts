@@ -19,22 +19,10 @@ import {
 import { RmaValidationError, type RmaStatus } from "@/lib/rma/intake";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { RMA_STATUSES } from "@/lib/rma/states";
 
 const transitionSchema = z.object({
-  toStatus: z.enum([
-    "DRAFT",
-    "ACCEPTED",
-    "AWAITING_SHIPMENT",
-    "IN_TRANSIT",
-    "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-    "RECEIVED",
-    "INSPECTION_IN_PROGRESS",
-    "AWAITING_DISPOSITION_APPROVAL",
-    "APPROVED_FOR_PROCESSING",
-    "PROCESSING",
-    "COMPLETED",
-    "CANCELLED",
-  ]),
+  toStatus: z.enum(RMA_STATUSES),
   reason: z.string().min(1).max(255),
   notes: z.string().optional().nullable(),
 });
@@ -58,12 +46,12 @@ export async function POST(
       cookieStore.get?.("better-auth.session_token")?.value;
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RMA_TRANSITION);
@@ -94,7 +82,7 @@ export async function POST(
     if (toStatus === "RECEIVED") {
       return NextResponse.json(
         {
-          error: "Confirm physical receipt from the receiving screen.",
+          error: "Check in this return before moving it forward.",
           code: "PHYSICAL_RECEIPT_REQUIRED",
         },
         { status: 400 }
@@ -103,7 +91,7 @@ export async function POST(
     if (toStatus === "INSPECTION_IN_PROGRESS") {
       return NextResponse.json(
         {
-          error: "Close receiving before starting the inspection.",
+          error: "Finish check-in before checking the items.",
           code: "RECEIVING_CLOSURE_REQUIRED",
         },
         { status: 400 }
@@ -112,7 +100,7 @@ export async function POST(
     if (toStatus === "AWAITING_DISPOSITION_APPROVAL") {
       return NextResponse.json(
         {
-          error: "Complete an inspection before moving this return to disposition approval.",
+          error: "Check the items before asking for approval on the next steps.",
           code: "INSPECTION_SUBMISSION_REQUIRED",
         },
         { status: 400 }
@@ -121,7 +109,7 @@ export async function POST(
     if (toStatus === "APPROVED_FOR_PROCESSING") {
       return NextResponse.json(
         {
-          error: "Approve the disposition proposal before moving this return to processing.",
+          error: "Get approval for the next steps before moving this return forward.",
           code: "DISPOSITION_APPROVAL_REQUIRED",
         },
         { status: 400 }
@@ -130,7 +118,7 @@ export async function POST(
     if (toStatus === "PROCESSING") {
       return NextResponse.json(
         {
-          error: "Approve and complete the disposition before moving this return to processing.",
+          error: "Approve and finish the next steps before moving this return forward.",
           code: "INVENTORY_EXECUTION_REQUIRED",
         },
         { status: 400 }
