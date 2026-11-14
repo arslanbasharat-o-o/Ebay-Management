@@ -43,13 +43,33 @@ export function assertIsolatedTestServices(testDatabaseUrl: string, testRedisUrl
   }
 
   const envPath = path.resolve(process.cwd(), ".env");
-  const appDatabaseUrl = process.env.DATABASE_URL ?? readEnvFileValue(envPath, "DATABASE_URL");
-  if (appDatabaseUrl && databaseTarget(testDatabaseUrl) === databaseTarget(appDatabaseUrl)) {
+  const configuredAppDatabaseUrl = readEnvFileValue(envPath, "DATABASE_URL");
+  const runtimeDatabaseUrl = process.env.DATABASE_URL;
+  const testDatabaseTarget = databaseTarget(testDatabaseUrl);
+  const runtimeDatabaseWasRemappedToTest =
+    runtimeDatabaseUrl &&
+    databaseTarget(runtimeDatabaseUrl) === testDatabaseTarget &&
+    (!configuredAppDatabaseUrl || databaseTarget(configuredAppDatabaseUrl) !== testDatabaseTarget);
+  const appDatabaseUrls = [
+    configuredAppDatabaseUrl,
+    runtimeDatabaseWasRemappedToTest ? undefined : runtimeDatabaseUrl,
+  ].filter((value): value is string => Boolean(value));
+  if (appDatabaseUrls.some((appDatabaseUrl) => testDatabaseTarget === databaseTarget(appDatabaseUrl))) {
     throw new Error("TEST_DATABASE_URL points to the application database; tests were stopped to protect app data.");
   }
 
-  const appRedisUrl = process.env.REDIS_URL ?? readEnvFileValue(envPath, "REDIS_URL");
-  if (appRedisUrl && redisTarget(testRedisUrl) === redisTarget(appRedisUrl)) {
+  const configuredAppRedisUrl = readEnvFileValue(envPath, "REDIS_URL");
+  const runtimeRedisUrl = process.env.REDIS_URL;
+  const testRedisTarget = redisTarget(testRedisUrl);
+  const runtimeRedisWasRemappedToTest =
+    runtimeRedisUrl &&
+    redisTarget(runtimeRedisUrl) === testRedisTarget &&
+    (!configuredAppRedisUrl || redisTarget(configuredAppRedisUrl) !== testRedisTarget);
+  const appRedisUrls = [
+    configuredAppRedisUrl,
+    runtimeRedisWasRemappedToTest ? undefined : runtimeRedisUrl,
+  ].filter((value): value is string => Boolean(value));
+  if (appRedisUrls.some((appRedisUrl) => testRedisTarget === redisTarget(appRedisUrl))) {
     throw new Error("TEST_REDIS_URL points to the application Redis database; tests were stopped to protect app state.");
   }
 }

@@ -27,9 +27,9 @@ import {
   serializedUnits,
   rmaStatusHistory,
 } from "@/lib/db/schema";
-import { ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { SoDViolationError } from "@/lib/rbac/sod";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
 import { eq, and, sql } from "drizzle-orm";
 
 describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration Tests", () => {
@@ -49,7 +49,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
     userId: "u0000001-0000-0000-0000-000000000005",
     role: ROLES.WAREHOUSE_STAFF,
     email: "inspector.tech@txparts.internal",
-    assignedAccountIds: [],
+    assignedAccountIds: [testAccountId],
     assignedLocationIds: ["b0000001-0000-0000-0000-000000000003"],
   };
 
@@ -67,6 +67,9 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
     email: "inventory.controller@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
+    permissions: resolvePermissions(ROLES.MANAGER, [
+      { permission: PERMISSIONS.CAN_APPROVE_SCRAP, effect: "REVOKE" },
+    ]),
   };
 
   const ebayOperatorUser: UserSessionContext = {
@@ -277,7 +280,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         ],
       });
 
-      // Inventory Controller lacks scrap approval authorization
+      // A manager without the dedicated scrap approval grant cannot approve scrap.
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,

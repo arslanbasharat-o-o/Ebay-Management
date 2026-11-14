@@ -47,6 +47,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     // Verify admin navigation or indicator is present
     await expect(
       page.locator(`text="${TEST_USERS.ADMIN.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Admin"'))
+      .first()
     ).toBeVisible({ timeout: 10000 });
   });
 
@@ -59,6 +60,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
     await expect(
       page.locator(`text="${TEST_USERS.MANAGER.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Operations Manager"'))
+      .first()
     ).toBeVisible({ timeout: 10000 });
   });
 

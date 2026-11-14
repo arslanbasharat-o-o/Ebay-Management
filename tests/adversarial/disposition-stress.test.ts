@@ -280,8 +280,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${rmaRcv5Id}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineRcv5Id}', '${inspectorUser1.userId}', 'GRADE_B', 'PASS', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${lineRcv5Id}', '${inspectorUser1.userId}', 'GRADE_B', 'PASS', 'RESTOCK', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -303,8 +303,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${rmaRcv1Id}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineRcv1Id}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${lineRcv1Id}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -328,10 +328,10 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${rmaMultiLineId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
         VALUES 
-          (gen_random_uuid(), '${lineMulti1Id}', '${inspectorUser1.userId}', 'GRADE_B', 'PASS', 'RESTOCK'),
-          (gen_random_uuid(), '${lineMulti2Id}', '${inspectorUser2.userId}', 'GRADE_C', 'PARTIAL_FAIL', 'REPAIR');
+          (gen_random_uuid(), '${lineMulti1Id}', '${inspectorUser1.userId}', 'GRADE_B', 'PASS', 'RESTOCK', now()),
+          (gen_random_uuid(), '${lineMulti2Id}', '${inspectorUser2.userId}', 'GRADE_C', 'PARTIAL_FAIL', 'REPAIR', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -361,8 +361,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           ('${serUnit2Id}', '${lineSerializedId}', '${skuSerialized}', 'SN-ADV-002', '${dockLocId}', 'QUARANTINE', 'GRADE_B', 'PASS');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineSerializedId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${lineSerializedId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -394,8 +394,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${rmaRelistStressId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineRelistStressId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RELIST');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${lineRelistStressId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RELIST', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -1124,8 +1124,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${concurRmaId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
-        VALUES (gen_random_uuid(), '${concurLineId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES (gen_random_uuid(), '${concurLineId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK', now());
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
