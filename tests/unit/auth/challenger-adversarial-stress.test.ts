@@ -11,6 +11,7 @@ import {
 
 // Accurate in-memory Redis mock replicating real Redis semantics
 const redisStore = new Map<string, any>();
+let lastRequestedSessionToken: string | undefined;
 
 vi.mock("@/lib/redis", () => ({
   redis: {
@@ -26,6 +27,8 @@ vi.mock("@/lib/redis", () => ({
       return next;
     }),
     hgetall: vi.fn(async (key: string) => {
+      if (!key.startsWith("session:")) return null;
+      lastRequestedSessionToken = key.slice("session:".length);
       return redisStore.get(key) || null;
     }),
     hget: vi.fn(async (key: string, field: string) => {
@@ -79,14 +82,22 @@ vi.mock("@/lib/db", () => ({
   db: {
     query: {
       sessions: {
-        findFirst: vi.fn(async ({ where }: any) => {
-          for (const s of dbSessions.values()) {
-            const user = dbUsers.get(s.userId);
-            if (user) {
-              return { ...s, user };
-            }
-          }
-          return null;
+        findFirst: vi.fn(async () => {
+          if (!lastRequestedSessionToken) return null;
+          const session = dbSessions.get(lastRequestedSessionToken);
+          if (!session) return null;
+          const user = dbUsers.get(session.userId);
+          return user
+            ? {
+                ...session,
+                user: {
+                  ...user,
+                  ebayAccountAssignments: user.ebayAccountAssignments ?? [],
+                  locationAssignments: user.locationAssignments ?? [],
+                  permissionOverrides: user.permissionOverrides ?? [],
+                },
+              }
+            : null;
         }),
       },
     },
@@ -111,14 +122,18 @@ vi.mock("@/lib/db", () => ({
     })),
     update: vi.fn((table: any) => ({
       set: vi.fn((values: any) => ({
-        where: vi.fn(async () => {
-          for (const [id, u] of dbUsers.entries()) {
-            if (values.status) u.status = values.status;
-            if (values.twoFactorEnabled !== undefined) u.twoFactorEnabled = values.twoFactorEnabled;
-            if (values.updatedAt) u.updatedAt = values.updatedAt;
-            u.sessionVersion = (u.sessionVersion || 1) + 1;
+        where: vi.fn(() => {
+          if (values.sessionVersion !== undefined || values.status !== undefined || values.twoFactorEnabled !== undefined) {
+            for (const u of dbUsers.values()) {
+              if (values.status !== undefined) u.status = values.status;
+              if (values.twoFactorEnabled !== undefined) u.twoFactorEnabled = values.twoFactorEnabled;
+              if (values.updatedAt) u.updatedAt = values.updatedAt;
+              if (values.sessionVersion !== undefined) u.sessionVersion = (u.sessionVersion || 1) + 1;
+            }
           }
-          return { rowCount: 1 };
+          return Object.assign(Promise.resolve({ rowCount: 1 }), {
+            returning: vi.fn(async () => [{ id: dbSessions.get(lastRequestedSessionToken ?? "")?.id }]),
+          });
         }),
       })),
     })),
@@ -131,11 +146,27 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
   const tokenBeta = "session-token-beta";
   const now = Math.floor(Date.now() / 1000);
 
+  const seedDurableSession = (
+    token: string,
+    id: string,
+    createdAtSeconds = now,
+    updatedAtSeconds = createdAtSeconds
+  ) => {
+    dbSessions.set(token, {
+      id,
+      token,
+      userId,
+      createdAt: new Date(createdAtSeconds * 1000),
+      updatedAt: new Date(updatedAtSeconds * 1000),
+    });
+  };
+
   beforeEach(() => {
     redisStore.clear();
     dbUsers.clear();
     dbSessions.clear();
     dbTwoFactor.clear();
+    lastRequestedSessionToken = undefined;
     vi.clearAllMocks();
 
     dbUsers.set(userId, {
@@ -161,6 +192,7 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
   // ============================================================================
   describe("Section 1: Monotonic Revocation Version in Layer 1 (Redis)", () => {
     it("REV-01.1: Single epoch revocation: sessionVersion=1 invalidated when activeUserRevokeVer=1", async () => {
+      seedDurableSession(tokenAlpha, "sess-1", now - 60, now - 10);
       redisStore.set(`session:${tokenAlpha}`, {
         userId,
         sessionId: "sess-1",
@@ -209,6 +241,8 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
 
     it("REV-01.3: Post-revocation legitimate session: sessionVersion=2 is accepted when activeUserRevokeVer=1", async () => {
       redisStore.set(`user_revoke_ver:${userId}`, "1");
+      dbUsers.get(userId).sessionVersion = 2;
+      seedDurableSession(tokenBeta, "sess-new-epoch");
 
       // Newly authenticated session issued under epoch 2
       redisStore.set(`session:${tokenBeta}`, {
@@ -365,7 +399,7 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
         version: "1",
         twoFactorEnabled: "true",
       });
-      dbSessions.set(tokenAlpha, { id: "sess-1", token: tokenAlpha, userId });
+      seedDurableSession(tokenAlpha, "sess-1");
 
       // Admin resets MFA
       await resetUserMfa(userId, "admin-actor-42");
@@ -380,6 +414,8 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
 
     it("MFA-01.2: After MFA reset, a password-only authenticated session in Layer 1 is rejected", async () => {
+      dbUsers.get(userId).sessionVersion = 2;
+      seedDurableSession(tokenAlpha, "sess-pwd-only");
       // Attacker gets password-only session with twoFactorEnabled: "false" in Redis
       redisStore.set(`session:${tokenAlpha}`, {
         userId,
@@ -423,6 +459,8 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
 
     it("MFA-01.4: unenrolled user session has twoFactorVerified=false in both Layer 1 and Layer 2", async () => {
+      dbUsers.get(userId).sessionVersion = 2;
+      seedDurableSession(tokenAlpha, "sess-enrollment");
       redisStore.set(`session:${tokenAlpha}`, {
         userId,
         sessionId: "sess-enrollment",
@@ -446,6 +484,7 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
   // ============================================================================
   describe("Section 4: Concurrency & Race Conditions Stress", () => {
     it("CONC-01: 50 concurrent session touches intermingled with revokeAllUserSessions safely converge to null", async () => {
+      seedDurableSession(tokenAlpha, "sess-conc");
       redisStore.set(`session:${tokenAlpha}`, {
         userId,
         sessionId: "sess-conc",
@@ -483,6 +522,8 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
 
       for (let cycle = 1; cycle <= 10; cycle++) {
         const cycleToken = `token-cycle-${cycle}`;
+        dbUsers.get(userId).sessionVersion = currentVersion;
+        seedDurableSession(cycleToken, `sess-cycle-${cycle}`);
 
         // Issue session
         redisStore.set(`session:${cycleToken}`, {

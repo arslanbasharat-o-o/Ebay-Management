@@ -63,19 +63,19 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
   const RUN_ID = `SHP_${Date.now()}`;
 
   // Test Locations
-  const locBinAId = "b0000005-0000-0000-0000-000000000001";
-  const locShipStageId = "b0000005-0000-0000-0000-000000000002";
+  const locBinAId = "b0000005-0000-4000-8000-000000000001";
+  const locShipStageId = "b0000005-0000-4000-8000-000000000002";
 
   // Test Accounts
-  const testAccountAId = "e0000005-0000-0000-0000-000000000001";
-  const testAccountBId = "e0000005-0000-0000-0000-000000000002";
+  const testAccountAId = "e0000005-0000-4000-8000-000000000001";
+  const testAccountBId = "e0000005-0000-4000-8000-000000000002";
 
   // SKUs (strictly uppercase for deterministic balance canonical keys)
   const testSkuStandard = `SKU-STD-${RUN_ID}`.toUpperCase();
   const testSkuSerialized = `SKU-SER-${RUN_ID}`.toUpperCase();
 
   // Serialized Unit
-  const testUnitId = `a0000005-0000-0000-0000-000000000001`;
+  const testUnitId = `a0000005-0000-4000-8000-000000000001`;
   const testSerialNum = `SN-SHP-${RUN_ID}`.toUpperCase();
 
   // Personas
@@ -443,7 +443,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       if (!isDbConnected) return;
 
       // Seed a new serialized unit in AVAILABLE
-      const dynUnitId = `a0000005-0000-0000-0000-000000000099`;
+      const dynUnitId = `a0000005-0000-4000-8000-000000000099`;
       const dynSerial = `SN-DYN-${RUN_ID}`.toUpperCase();
 
       await pool.query(`
@@ -596,7 +596,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     it("rejects picking serialized units in ineligible states (SCRAPPED, QUARANTINE, SHIPPED)", async () => {
       if (!isDbConnected) return;
 
-      const scrappedUnitId = `a0000005-0000-0000-0000-000000000077`;
+      const scrappedUnitId = `a0000005-0000-4000-8000-000000000077`;
       const scrappedSerial = `SN-SCRAP-${RUN_ID}`.toUpperCase();
 
       await pool.query(`
@@ -631,7 +631,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     it("strictly blocks cross-shipment duplicate picking of the same serialized unit", async () => {
       if (!isDbConnected) return;
 
-      const sharedUnitId = `a0000005-0000-0000-0000-000000000088`;
+      const sharedUnitId = `a0000005-0000-4000-8000-000000000088`;
       const sharedSerial = `SN-SHARED-${RUN_ID}`.toUpperCase();
 
       await pool.query(`
@@ -676,7 +676,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     it("supports batch pick confirmation via confirmPickLines with serialized unit IDs", async () => {
       if (!isDbConnected) return;
 
-      const batchUnitId = `a0000005-0000-0000-0000-000000000055`;
+      const batchUnitId = `a0000005-0000-4000-8000-000000000055`;
       const batchSerial = `SN-BATCH-${RUN_ID}`.toUpperCase();
 
       await pool.query(`
@@ -1157,7 +1157,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     it("releases dynamically picked serialized units back to AVAILABLE on cancellation", async () => {
       if (!isDbConnected) return;
 
-      const cancelDynUnitId = `a0000005-0000-0000-0000-000000000033`;
+      const cancelDynUnitId = `a0000005-0000-4000-8000-000000000033`;
       const cancelDynSerial = `SN-CANDYN-${RUN_ID}`.toUpperCase();
 
       await pool.query(`

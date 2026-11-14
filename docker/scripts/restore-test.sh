@@ -27,10 +27,22 @@ TEST_DB="${TEST_DB:?Set TEST_DB to an isolated temporary database name}"
 : "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}"
 DB_NAME="$(compose exec -T db printenv POSTGRES_DB)"
 DB_USER="$(compose exec -T db printenv POSTGRES_USER)"
+TEST_DB_CREATED=0
 
 # Safety guard: strictly prohibit using production database name as test target
-if [[ ! "${TEST_DB}" =~ ^[A-Za-z0-9_]+$ || "${TEST_DB}" == "${DB_NAME}" || "${TEST_DB}" == "postgres" || "${TEST_DB}" != *"test"* ]]; then
+if [[ ! "${TEST_DB}" =~ ^[a-z][a-z0-9_]*$ || "${TEST_DB}" == "${DB_NAME}" || "${TEST_DB}" == "postgres" || "${TEST_DB}" != *"test"* ]]; then
     echo "CRITICAL ERROR: Refusing to run restore against invalid/production database name: '${TEST_DB}'" >&2
+    exit 1
+fi
+
+if [[ "$(printf '%s' "${TEST_DB}" | tr '[:upper:]' '[:lower:]')" == "$(printf '%s' "${DB_NAME}" | tr '[:upper:]' '[:lower:]')" ]]; then
+    echo "CRITICAL ERROR: TEST_DB resolves to the configured application database." >&2
+    exit 1
+fi
+
+EXISTING_TEST_DB="$(compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -t -A -c "SELECT 1 FROM pg_database WHERE datname = '${TEST_DB}';")"
+if [[ "${EXISTING_TEST_DB}" == "1" ]]; then
+    echo "ERROR: TEST_DB '${TEST_DB}' already exists. Choose a new isolated name; existing databases are never overwritten." >&2
     exit 1
 fi
 
@@ -57,7 +69,9 @@ sha256_verify_cmd() {
 cleanup() {
     log "Executing teardown and temporary file cleanup..."
     rm -f "${TEMP_RESTORE_DUMP}" "${TEMP_RESTORE_MINIO}"
-    compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE IF EXISTS ${TEST_DB};" >/dev/null 2>&1 || true
+    if [[ "${TEST_DB_CREATED}" == "1" ]]; then
+        compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE ${TEST_DB};" >/dev/null 2>&1 || true
+    fi
 }
 trap cleanup EXIT INT TERM
 
@@ -94,8 +108,8 @@ fi
 
 # 4. Provision Isolated Test Database
 log "Creating temporary validation database: ${TEST_DB}..."
-compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE IF EXISTS ${TEST_DB};"
 compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "CREATE DATABASE ${TEST_DB};"
+TEST_DB_CREATED=1
 
 # 5. Restore Database
 log "Restoring pg_dump into ${TEST_DB}..."

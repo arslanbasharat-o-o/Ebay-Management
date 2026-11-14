@@ -75,7 +75,9 @@ vi.mock("@/lib/db", () => ({
     })),
     update: vi.fn(() => ({
       set: vi.fn(() => ({
-        where: vi.fn(async () => ({ rowCount: 1 })),
+        where: vi.fn(() => ({
+          returning: vi.fn(async () => [{ id: Array.from(dbSessions.values())[0]?.id }]),
+        })),
       })),
     })),
   },
@@ -99,6 +101,9 @@ describe("Adversarial Stress Test: Timeouts, Boundary Conditions & Concurrency",
       status: "ACTIVE",
       sessionVersion: 1,
       twoFactorEnabled: true,
+      ebayAccountAssignments: [],
+      locationAssignments: [],
+      permissionOverrides: [],
     });
   });
 
@@ -116,6 +121,13 @@ describe("Adversarial Stress Test: Timeouts, Boundary Conditions & Concurrency",
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
     });
+    dbSessions.set(token, {
+      id: "s1",
+      token,
+      userId,
+      createdAt: new Date((now - 2000) * 1000),
+      updatedAt: new Date((now - IDLE_TIMEOUT_SECONDS) * 1000),
+    });
 
     const sessionExact = await validateAndTouchSession(token);
     expect(sessionExact).not.toBeNull();
@@ -132,6 +144,13 @@ describe("Adversarial Stress Test: Timeouts, Boundary Conditions & Concurrency",
       version: "1",
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
+    });
+    dbSessions.set(token, {
+      id: "s1",
+      token,
+      userId,
+      createdAt: new Date((now - 2000) * 1000),
+      updatedAt: new Date((now - IDLE_TIMEOUT_SECONDS - 1) * 1000),
     });
 
     const sessionOver = await validateAndTouchSession(token);
@@ -152,6 +171,13 @@ describe("Adversarial Stress Test: Timeouts, Boundary Conditions & Concurrency",
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
     });
+    dbSessions.set(token, {
+      id: "s2",
+      token,
+      userId,
+      createdAt: new Date((now - ABSOLUTE_LIFETIME_SECONDS) * 1000),
+      updatedAt: new Date((now - 5) * 1000),
+    });
 
     const sessionExact = await validateAndTouchSession(token);
     expect(sessionExact).not.toBeNull();
@@ -168,6 +194,13 @@ describe("Adversarial Stress Test: Timeouts, Boundary Conditions & Concurrency",
       version: "1",
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
+    });
+    dbSessions.set(token, {
+      id: "s2",
+      token,
+      userId,
+      createdAt: new Date((now - ABSOLUTE_LIFETIME_SECONDS - 1) * 1000),
+      updatedAt: new Date((now - 5) * 1000),
     });
 
     const sessionExpired = await validateAndTouchSession(token);
@@ -186,6 +219,13 @@ describe("Adversarial Stress Test: Timeouts, Boundary Conditions & Concurrency",
       version: "1",
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
+    });
+    dbSessions.set(token, {
+      id: "s-concurrent",
+      token,
+      userId,
+      createdAt: new Date((now - 1000) * 1000),
+      updatedAt: new Date((now - 100) * 1000),
     });
 
     // Fire 50 concurrent requests

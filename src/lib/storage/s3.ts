@@ -78,23 +78,21 @@ export interface PresignedUploadResult {
 
 // Singleton S3 client instance
 let s3ClientInstance: S3Client | null = null;
+let s3PresignClientInstance: S3Client | null = null;
 
-export function getS3Client(): S3Client {
-  if (s3ClientInstance) {
-    return s3ClientInstance;
-  }
-
-  const endpoint = getRequiredEnv("S3_ENDPOINT");
+function createS3Client(endpoint: string): S3Client {
   const accessKeyId = getRequiredEnv("S3_ACCESS_KEY");
   const secretAccessKey = getRequiredEnv("S3_SECRET_KEY");
   const region = getRequiredEnv("S3_REGION");
+  const internalEndpoint = process.env.S3_ENDPOINT || endpoint;
 
   const forcePathStyle =
     process.env.S3_FORCE_PATH_STYLE === "true" ||
     endpoint.includes("minio") ||
-    endpoint.includes("localhost");
+    endpoint.includes("localhost") ||
+    internalEndpoint.includes("minio");
 
-  s3ClientInstance = new S3Client({
+  return new S3Client({
     endpoint,
     region,
     credentials: {
@@ -103,8 +101,30 @@ export function getS3Client(): S3Client {
     },
     forcePathStyle,
   });
+}
+
+export function getS3Client(): S3Client {
+  if (s3ClientInstance) {
+    return s3ClientInstance;
+  }
+
+  s3ClientInstance = createS3Client(getRequiredEnv("S3_ENDPOINT"));
 
   return s3ClientInstance;
+}
+
+/**
+ * Signs browser-facing URLs against a hostname that the user's browser can
+ * resolve. Container-to-container requests continue to use S3_ENDPOINT.
+ */
+function getS3PresignClient(): S3Client {
+  if (s3PresignClientInstance) {
+    return s3PresignClientInstance;
+  }
+
+  const endpoint = process.env.S3_PUBLIC_ENDPOINT?.trim() || getRequiredEnv("S3_ENDPOINT");
+  s3PresignClientInstance = createS3Client(endpoint);
+  return s3PresignClientInstance;
 }
 
 /**
@@ -189,7 +209,7 @@ export async function generatePresignedUploadUrl(
     );
   }
 
-  const client = getS3Client();
+  const client = getS3PresignClient();
   const bucket = resolveBucketName(bucketType);
   const fileKey = generateObjectKey(bucketType, entityType, entityId, fileName);
 
@@ -267,7 +287,7 @@ export async function generatePresignedViewUrl(
   fileKey: string,
   expiresInSeconds = DEFAULT_PRESIGN_EXPIRATION_SECONDS
 ): Promise<string> {
-  const client = getS3Client();
+  const client = getS3PresignClient();
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: fileKey,

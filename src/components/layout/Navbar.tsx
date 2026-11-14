@@ -134,7 +134,7 @@ export function Navbar({
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search"
-            className="flex h-9 w-full max-w-lg items-center justify-between gap-3 rounded-lg border border-input/60 bg-muted/40 px-3 text-sm text-muted-foreground transition-all hover:border-input hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex h-9 w-full max-w-lg items-center justify-between gap-3 rounded-lg border border-input/60 bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:border-input hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="flex min-w-0 items-center gap-2.5">
               <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />

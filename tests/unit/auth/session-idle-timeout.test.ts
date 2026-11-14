@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { validateAndTouchSession, IDLE_TIMEOUT_SECONDS } from "@/lib/auth/session-guard";
 import { redis } from "@/lib/redis";
+import { db } from "@/lib/db";
 
 vi.mock("@/lib/redis", () => {
   const store = new Map<string, Record<string, string>>();
@@ -28,7 +29,11 @@ vi.mock("@/lib/redis", () => {
 vi.mock("@/lib/db", () => ({
   db: {
     delete: vi.fn(() => ({ where: vi.fn(async () => ({ rowCount: 1 })) })),
-    update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => ({})) })) })),
+    update: vi.fn(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() => ({ returning: vi.fn(async () => [{ id: "session-1" }]) })),
+      })),
+    })),
     query: {
       sessions: {
         findFirst: vi.fn(async () => null),
@@ -60,6 +65,23 @@ describe("F06: 30-Minute Idle Session Sliding Window Guard", () => {
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
     });
+    vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce({
+      id: "session-1",
+      token,
+      userId: "user-test-1",
+      createdAt: new Date((now - 3600) * 1000),
+      updatedAt: new Date(twentyFiveMinutesAgo * 1000),
+      user: {
+        id: "user-test-1",
+        email: "ops@txparts.internal",
+        role: "MANAGER",
+        status: "ACTIVE",
+        sessionVersion: 1,
+        ebayAccountAssignments: [],
+        locationAssignments: [],
+        permissionOverrides: [],
+      },
+    } as never);
 
     const session = await validateAndTouchSession(token);
 
@@ -67,8 +89,7 @@ describe("F06: 30-Minute Idle Session Sliding Window Guard", () => {
     expect(session?.userId).toBe("user-test-1");
     expect(redis.hset).toHaveBeenCalledWith(
       `session:${token}`,
-      "lastActiveAt",
-      expect.any(String)
+      expect.objectContaining({ lastActiveAt: expect.any(String) })
     );
     expect(redis.expire).toHaveBeenCalledWith(`session:${token}`, IDLE_TIMEOUT_SECONDS);
   });
@@ -88,6 +109,23 @@ describe("F06: 30-Minute Idle Session Sliding Window Guard", () => {
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
     });
+    vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce({
+      id: "session-1",
+      token,
+      userId: "user-test-1",
+      createdAt: new Date((now - 3600) * 1000),
+      updatedAt: new Date(thirtyMinutesOneSecondAgo * 1000),
+      user: {
+        id: "user-test-1",
+        email: "ops@txparts.internal",
+        role: "MANAGER",
+        status: "ACTIVE",
+        sessionVersion: 1,
+        ebayAccountAssignments: [],
+        locationAssignments: [],
+        permissionOverrides: [],
+      },
+    } as never);
 
     const session = await validateAndTouchSession(token);
 

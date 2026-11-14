@@ -1,6 +1,11 @@
 {
   "name": "ebay-management",
   "version": "1.0.0",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=12.18.0"
+  },
   "private": true,
   "description": "eBay Management system for returns and warehouse operations",
   "scripts": {

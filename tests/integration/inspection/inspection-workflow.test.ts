@@ -23,7 +23,7 @@ import {
   UnreceivedLineItemInspectionError,
 } from "@/lib/inspection/engine";
 import { createRma } from "@/lib/rma/intake";
-import { confirmPhysicalReceiving } from "@/lib/receiving/session";
+import { closePhysicalReceiving, confirmPhysicalReceiving, hasReceivingClosure } from "@/lib/receiving/session";
 import { assertInspectorCannotApprove, SoDViolationError } from "@/lib/rbac/sod";
 import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
@@ -329,7 +329,6 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
             isSerialized: true,
             title: "iPhone 14 Rear Camera Module",
             itemId: "test-item-001",
-            isSerialized: false,
             expectedQuantity: 1,
           },
         ],
@@ -441,6 +440,8 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
         { rmaLineItemId: rma.lineItems![1]!.id, quantityReceived: 1 },
       ],
     });
+    await closePhysicalReceiving({ rmaId: rma.id, actor: receivingUser });
+    expect(await hasReceivingClosure(rma.id)).toBe(true);
 
     // Inspect first item: RMA should remain INSPECTION_IN_PROGRESS
     const firstResult = await submitInspectionChecklist({

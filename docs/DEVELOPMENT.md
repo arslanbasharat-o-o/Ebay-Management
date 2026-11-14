@@ -9,7 +9,7 @@ This guide outlines prerequisites, local environment configuration, coding stand
 Ensure the following runtimes and services are available on your development host:
 
 - **Node.js**: `v22.0.0` or higher (verified with Node `v24.x`)
-- **Package Manager**: `pnpm` `v10.x` or higher
+- **Package Manager**: `pnpm` `v12.18.0` (matches the container build)
 - **PostgreSQL**: `v16` or higher (`v18` recommended)
 - **Redis**: `v7.0` or higher
 - **S3 Object Store**: MinIO (local) or AWS S3 (staging/prod)

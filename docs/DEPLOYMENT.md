@@ -6,12 +6,12 @@ This document outlines the production deployment topology, container orchestrati
 
 ## 1. Production Topology
 
-The production environment is packaged as a multi-container Docker Compose service cluster on an isolated internal network:
+The repository includes a Docker Compose stack for a single deployment. It uses a private bridge network for app-to-service traffic and a dedicated public hostname for the MinIO API:
 
 ```
                             INTERNET
                                │
-                      [Port 80 / 443]
+               [Port 80 / 443]
                                │
                                ▼
                ┌───────────────────────────────┐
@@ -27,14 +27,18 @@ The production environment is packaged as a multi-container Docker Compose servi
                        │       │       │ internal_net
          ┌─────────────┘       │       └─────────────┐
          ▼                     ▼                     ▼
-┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
-│  PostgreSQL 18   │  │     Redis 7      │  │     MinIO S3     │
-│  Relational DB   │  │  Session Cache   │  │  Private Storage │
-│ (127.0.0.1:5432) │  │ (127.0.0.1:6379) │  │   (MinIO/S3)     │
-└──────────────────┘  └──────────────────┘  └──────────────────┘
+┌──────────────────┐  ┌──────────────────┐  ┌────────────────────────────┐
+│  PostgreSQL 18   │  │     Redis 7      │  │       MinIO S3             │
+│  Relational DB   │  │  Session Cache   │  │  Private signed objects    │
+│   db:5432        │  │   redis:6379     │  │  minio:9000 / storage host │
+└──────────────────┘  └──────────────────┘  └────────────────────────────┘
 ```
 
-Only Caddy binds to public host ports (`80` and `443`). PostgreSQL and Redis are bound exclusively to `127.0.0.1` and communicate with Next.js over an internal Docker bridge network (`internal_net`).
+Only Caddy binds to public host ports (`80` and `443`). PostgreSQL, Redis, and the MinIO console/API host ports bind to loopback; the web container uses Docker service names. MinIO signed URLs use `S3_PUBLIC_DOMAIN`, which Caddy routes to MinIO over the private bridge network. Caddy permits browser `GET`/`PUT`/`HEAD` requests only from `APP_DOMAIN` and handles storage preflight requests.
+
+> **Shared-host safety:** choose a unique `COMPOSE_PROJECT_NAME` for every deployment. This stack still requires exclusive host ports `80` and `443`; it also binds loopback ports `5432`, `6379`, `9000`, and `9001`. Check existing projects before starting it. If any port is already in use, adapt the reverse-proxy and port mappings for that host. This repository audit did not inspect or change KVM4 or any live deployment.
+
+> **Storage deployment blocker:** the Compose file currently references `minio/minio:latest`. The [official MinIO project status and licensing notes](https://github.com/minio/minio) say the repository is archived, the community edition is source-only, and legacy binaries no longer receive updates. Select and verify an approved, supported S3-compatible storage target before deployment, and review AGPLv3 obligations for the intended commercial use. The current Compose proxy and backup scripts are MinIO-specific; changing providers requires an explicit configuration and object-data migration plan. No image substitution or storage migration was performed during this audit.
 
 ---
 
@@ -44,6 +48,7 @@ Only Caddy binds to public host ports (`80` and `443`). PostgreSQL and Redis are
 - **Docker Engine**: `v24.0+`
 - **Docker Compose**: `v2.20+`
 - **Domain Name**: Registered DNS pointing to the host's public IPv4 (for example, `your-domain.example`)
+- **Storage DNS Name**: A separate hostname, `S3_PUBLIC_DOMAIN`, pointing to the same host for browser uploads and private file views
 - **Port Availability**: `80` (HTTP challenge) and `443` (HTTPS) open in firewall / security groups
 
 ---
@@ -59,8 +64,10 @@ Only Caddy binds to public host ports (`80` and `443`). PostgreSQL and Redis are
    ```ini
    # Set the variables listed in .env.example for the deployment environment.
    # Use unique generated secrets and credentials from a secret manager.
-   # DATABASE_URL_DOCKER, REDIS_URL_DOCKER, and S3_ENDPOINT_DOCKER must use
-   # the Docker service names shown in docker/docker-compose.yml.
+   # Set a deployment-unique COMPOSE_PROJECT_NAME.
+   # APP_DOMAIN and S3_PUBLIC_DOMAIN need DNS records to this host.
+   # DATABASE_URL_DOCKER, REDIS_URL_DOCKER, and S3_ENDPOINT_DOCKER use Docker
+   # service names. Browser-facing S3 URLs use https://S3_PUBLIC_DOMAIN.
    ```
 
 ---
@@ -146,11 +153,13 @@ Verify backup restoration using the automated restore test harness (`docker/scri
 ```bash
 ./docker/scripts/restore-test.sh
 ```
-Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a test-only `TEST_DB` name in the root `.env` first. The script selects the latest backup in `BACKUP_DIR`, restores it to the isolated test database, checks inventory and audit invariants, and drops the test database when it exits.
+Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_DB` name in the root `.env` first. The script selects the latest backup in `BACKUP_DIR`, restores it to the isolated test database, checks inventory and audit invariants, and drops only the database it created. If `TEST_DB` already exists, the script stops without changing it.
 
 ---
 
 ## 7. Updates & Rollbacks
+
+The repository does not currently contain a CI/CD workflow. Run the local verification commands before preparing a release; select and configure a CI provider and its protected secrets before enabling automated releases. No automatic production push is configured.
 
 ### Updating to a New Version
 ```bash

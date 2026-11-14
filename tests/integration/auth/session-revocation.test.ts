@@ -3,6 +3,7 @@ import {
   revokeAllUserSessions,
   setUserAccountStatus,
   resetUserMfa,
+  validateAndTouchSession,
 } from "@/lib/auth/session-guard";
 import { redis } from "@/lib/redis";
 import { db } from "@/lib/db";
@@ -30,6 +31,11 @@ vi.mock("@/lib/db", () => ({
   db: {
     delete: vi.fn(() => ({ where: vi.fn(async () => ({ rowCount: 2 })) })),
     update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => ({})) })) })),
+    query: {
+      sessions: {
+        findFirst: vi.fn(async () => null),
+      },
+    },
   },
 }));
 
@@ -49,6 +55,26 @@ describe("F07: Dual-Layer Instant Session Revocation Engine", () => {
     expect(redis.del).toHaveBeenCalledWith(`user_sessions:${userId}`);
     expect(db.delete).toHaveBeenCalled();
     expect(db.update).toHaveBeenCalled();
+  });
+
+  it("rejects a Redis session cache entry when its durable database session is gone", async () => {
+    const now = Math.floor(Date.now() / 1000).toString();
+    vi.mocked(redis.hgetall).mockResolvedValueOnce({
+      userId: "revoked-user",
+      sessionId: "revoked-session",
+      role: "ADMIN",
+      email: "admin@example.test",
+      status: "ACTIVE",
+      createdAt: now,
+      lastActiveAt: now,
+      version: "1",
+      assignedAccountIds: "[]",
+      assignedLocationIds: "[]",
+    });
+    vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce(null as never);
+
+    await expect(validateAndTouchSession("revoked-token")).resolves.toBeNull();
+    expect(redis.del).toHaveBeenCalledWith("session:revoked-token");
   });
 
   it("setUserAccountStatus to INACTIVE immediately revokes all active sessions", async () => {

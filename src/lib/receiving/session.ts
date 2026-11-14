@@ -180,7 +180,12 @@ export async function hasReceivingClosure(
   client: DrizzleTransaction | typeof db = db
 ): Promise<boolean> {
   const closureRows = await client
-    .select({ reason: rmaStatusHistory.reason, metadata: rmaStatusHistory.metadata })
+    .select({
+      oldStatus: rmaStatusHistory.oldStatus,
+      newStatus: rmaStatusHistory.newStatus,
+      reason: rmaStatusHistory.reason,
+      metadata: rmaStatusHistory.metadata,
+    })
     .from(rmaStatusHistory)
     .where(
       and(

@@ -40,7 +40,6 @@ import {
   SoDViolationError,
 } from "@/lib/rbac/sod";
 import {
-  assertAccountAccess,
   assertEbayAccountAccess,
 } from "@/lib/rbac/scoping";
 import {
@@ -520,14 +519,6 @@ async function assertRmaReadyForDisposition(
     .from(rmaLineItems)
     .where(and(eq(rmaLineItems.rmaId, rmaId), sql`${rmaLineItems.receivedQuantity} > 0`));
   const receivedLineIds = receivedLines.map((line) => line.id);
-  if (receivedLineIds.length === 0) {
-    throw new DispositionError(
-      `Check in at least one item for return ${rmaNumber} before you ${action === "proposed" ? "send" : "approve"} these choices.`,
-      422,
-      "NO_RECEIVED_ITEMS"
-    );
-  }
-
   const completedInspections = await tx
     .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
     .from(inspectionSessions)

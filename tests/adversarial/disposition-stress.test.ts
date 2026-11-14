@@ -38,8 +38,8 @@ import {
   assertScrapApprovalAuthorized,
   SoDViolationError,
 } from "@/lib/rbac/sod";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES, type Role } from "@/lib/rbac/roles";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import {
   rmaRecords,
   rmaLineItems,
@@ -121,6 +121,9 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     email: "inv.ctrl.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
+    permissions: resolvePermissions(ROLES.MANAGER, [
+      { permission: PERMISSIONS.CAN_APPROVE_SCRAP, effect: "REVOKE" },
+    ]),
   };
 
   const ebayOpUser: UserSessionContext = {
@@ -1216,6 +1219,12 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${multiRmaId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
+        VALUES
+          (gen_random_uuid(), '${line1Id}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK', now()),
+          (gen_random_uuid(), '${line2Id}', '${inspectorUser2.userId}', 'GRADE_A', 'PASS', 'RESTOCK', now());
+      `);
+      await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
         VALUES 
           (gen_random_uuid(), '${sku1}', '${dockLocId}', 'QUARANTINE', 5, 0),
@@ -1269,6 +1278,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       // Cleanup
       await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id IN ('${line1Id}', '${line2Id}');`);
       await pool.query(`DELETE FROM disposition_approvals WHERE rma_id = '${multiRmaId}';`);
+      await pool.query(`DELETE FROM inspection_sessions WHERE rma_line_item_id IN ('${line1Id}', '${line2Id}');`);
       await pool.query(`DELETE FROM physical_receiving_sessions WHERE rma_id = '${multiRmaId}';`);
       await pool.query(`DELETE FROM inventory_movements WHERE sku IN ('${sku1}', '${sku2}');`);
       await pool.query(`DELETE FROM inventory_balances WHERE sku IN ('${sku1}', '${sku2}');`);

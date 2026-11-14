@@ -394,7 +394,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       // Proposal created by requester
       const proposal = await createDispositionProposal({
         rmaId: testRmaId,
-        requester: inspectorUser,
+        requester: ebayOperatorUser,
         items,
       });
 

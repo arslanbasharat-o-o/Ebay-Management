@@ -206,6 +206,8 @@ export default function TwoFactorEnrollPage() {
                 <img
                   src={qrCodeDataUrl}
                   alt="Sign-in setup code"
+                  width={192}
+                  height={192}
                   className="h-48 w-48 object-contain"
                 />
               ) : (

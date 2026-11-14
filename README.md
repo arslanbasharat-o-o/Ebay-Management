@@ -1,6 +1,6 @@
 # eBay RMA & Warehouse Management System
 
-An enterprise-grade, production-ready web application engineered for high-volume multi-account eBay sellers and warehouse electronics refurbishing facilities.
+An operations web application for multi-account eBay sellers and warehouse electronics teams handling returns, inspections, inventory, and shipping.
 
 ---
 
@@ -28,7 +28,7 @@ An enterprise-grade, production-ready web application engineered for high-volume
 - **Object Storage**: S3-compatible private storage (MinIO / AWS S3 via `@aws-sdk/client-s3`)
 - **Authentication & Security**: Better Auth, Argon2id, RFC 6238 TOTP (`otplib`, `qrcode`)
 - **Reverse Proxy & TLS**: Caddy 2 with automated Let's Encrypt SSL/TLS certificates
-- **Testing**: Vitest 3, Playwright, Testing Library
+- **Testing**: Vitest 4, Playwright, Testing Library
 
 ---
 
