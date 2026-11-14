@@ -173,7 +173,7 @@ export default function InspectionQueuePage() {
                 <Barcode className="h-5 w-5" />
               </div>
               <div>
-                <div className="text-sm font-medium">Find an item</div>
+                <div className="text-sm font-medium">Find a return</div>
               </div>
             </div>
 
@@ -196,10 +196,10 @@ export default function InspectionQueuePage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base font-medium flex items-center justify-between">
-              <span>Returns ready for an item check ({loadError ? "—" : filtered.length})</span>
+              <span>Returns waiting for an item check ({loadError ? "—" : filtered.length})</span>
             </CardTitle>
           </CardHeader>
-          <Table caption="Returns awaiting inspection">
+          <Table caption="Returns waiting for an item check">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
@@ -229,7 +229,7 @@ export default function InspectionQueuePage() {
               ) : filtered.length === 0 ? (
                 <TableRow>
                     <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    <CheckCircle className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
+                    <CheckCircle className="mx-auto mb-2 h-5 w-5 text-success" />
                     No returns need an item check.
                   </TableCell>
                 </TableRow>
@@ -237,13 +237,13 @@ export default function InspectionQueuePage() {
                 filtered.map((rma) => {
                   const targetId = rma.rmaId || rma.id;
                   return (
-                    <TableRow key={targetId} className="hover:bg-muted/50">
+                    <TableRow key={targetId}>
                       <TableCell className="font-semibold font-mono text-primary">
                         {rma.rmaNumber}
                       </TableCell>
                       <TableCell>{rma.ebayAccountName || rma.ebayAccount?.accountName}</TableCell>
                       <TableCell className="text-right tabular-nums">
-                          <span className="rounded-md bg-muted px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground">
+                        <span className="rounded-md bg-muted px-2 py-1 font-mono text-xs tabular-nums text-muted-foreground">
                           {rma.inspectedItemsCount ?? 0} / {rma.totalLineItems ?? rma.lineItems?.length ?? 0} checked
                         </span>
                       </TableCell>
@@ -251,7 +251,7 @@ export default function InspectionQueuePage() {
                         <RmaStatusBadge status={rma.status} />
                       </TableCell>
                       <TableCell>
-                          <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
                           {String(rma.priority || "NORMAL").replaceAll("_", " ").toLowerCase().replace(/^./, (letter: string) => letter.toUpperCase())}
                         </span>
                       </TableCell>

@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   RotateCcw,
   Send,
+  Settings,
   Split,
   Truck,
   Users2,
@@ -56,6 +57,12 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         icon: FileBarChart2,
         anyPermission: [PERMISSIONS.REPORT_VIEW_ALL, PERMISSIONS.REPORT_VIEW_SCOPED],
       },
+    ],
+  },
+  {
+    label: "Preferences",
+    items: [
+      { title: "Settings", href: "/settings", icon: Settings },
     ],
   },
 ];

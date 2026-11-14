@@ -143,7 +143,7 @@ export class InspectionEngineError extends Error {
 
 export class RmaNotReadyForInspectionError extends InspectionEngineError {
   constructor(status: string, rmaNumber?: string) {
-    const ident = rmaNumber ? `RMA '${rmaNumber}'` : "RMA";
+    const ident = rmaNumber ? `return ${rmaNumber}` : "this return";
     super(
       `Item checks can't start for ${ident} until check-in is finished. Ask a team member to finish check-in first.`,
       422,
@@ -250,7 +250,7 @@ function assertInspectorHasAssignedLocation(actor: UserSessionContext): void {
   // is modeled, so do not infer it from the receiving dock location.
   if (actor.role === ROLES.INSPECTOR && (actor.assignedLocationIds?.length ?? 0) === 0) {
     throw new ForbiddenError(
-      "Ask an administrator to assign you to an inspection location before you start."
+      "Ask an admin to assign you to a work area before you start checking items."
     );
   }
 }
@@ -451,7 +451,7 @@ export async function getRmaInspectionDetails(
     throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
   }
 
-  assertRmaAccountAccess(actor, rma.ebayAccountId, "view inspection details");
+  assertRmaAccountAccess(actor, rma.ebayAccountId, "view item check details");
 
 
   const [account] = await db
@@ -562,7 +562,7 @@ export async function startInspectionSession(
       throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(actor, rma.ebayAccountId, "initiate inspection");
+    assertRmaAccountAccess(actor, rma.ebayAccountId, "start item checks");
 
     // 2. Pre-condition check: Block if physical receiving is not completed
     if (rma.status !== "RECEIVED" && rma.status !== "INSPECTION_IN_PROGRESS") {
@@ -620,7 +620,7 @@ export async function submitInspectionChecklist(
       throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(actor, rma.ebayAccountId, "submit inspection checklist");
+    assertRmaAccountAccess(actor, rma.ebayAccountId, "save item check results");
 
     // 2. Pre-condition check: Block if not physically received
     if (rma.status !== "RECEIVED" && rma.status !== "INSPECTION_IN_PROGRESS") {
@@ -715,7 +715,7 @@ export async function submitInspectionChecklist(
         .for("update");
       if (targetUnits.length !== targetUnitIds.length) {
         throw new InspectionEngineError(
-          "One or more serialized units do not belong to this RMA line item.",
+          "One or more serial numbers don't match the items on this return.",
           400,
           "SERIALIZED_UNIT_MISMATCH"
         );
@@ -880,7 +880,7 @@ export async function getInspectionSessionById(
     throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
   }
 
-  assertRmaAccountAccess(actor, rma.ebayAccountId, "view inspection session");
+  assertRmaAccountAccess(actor, rma.ebayAccountId, "view item check details");
 
   const [inspector] = await db
     .select({ id: users.id, name: users.name, email: users.email })

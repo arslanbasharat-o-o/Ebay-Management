@@ -309,7 +309,7 @@ export default function ShippingListPage() {
                   const isFullyPicked = totalPick >= totalReq;
 
                   return (
-                    <TableRow key={shp.id} className="hover:bg-muted/50">
+                    <TableRow key={shp.id}>
                       <TableCell className="font-mono font-semibold text-primary">
                         <Link href={`/shipping/${shp.id}`} className="hover:underline flex items-center gap-1.5">
                           <Package className="h-4 w-4" />

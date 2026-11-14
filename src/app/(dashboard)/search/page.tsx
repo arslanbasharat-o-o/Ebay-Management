@@ -263,7 +263,7 @@ function SearchContent() {
                   </TableHeader>
                   <TableBody>
                     {hits.map((hit) => (
-                      <TableRow key={`${hit.entityType}:${hit.id}:${hit.identifierType}`} className="hover:bg-muted/40">
+                      <TableRow key={`${hit.entityType}:${hit.id}:${hit.identifierType}`}>
                         <TableCell>
                           <div className="flex items-center gap-2">
                             {getEntityIcon(hit.entityType)}
@@ -306,11 +306,11 @@ function SearchContent() {
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-between p-4 border-t">
+              <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
                 <span className="text-xs text-muted-foreground">
                   Showing {(page - 1) * 20 + 1}–{Math.min(page * 20, totalHits)} of {totalHits} results
                 </span>
-                <div className="flex gap-2">
+                <div className="flex w-full justify-between gap-2 sm:w-auto sm:justify-start">
                   <Button
                     variant="outline"
                     size="sm"

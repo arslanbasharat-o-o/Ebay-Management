@@ -528,7 +528,7 @@ export class LastActiveSuperAdminError extends Error {
   readonly statusCode = 409;
 
   constructor() {
-    super("The last active Super Admin cannot be deactivated.");
+    super("You can't turn off the only administrator account.");
     this.name = "LastActiveSuperAdminError";
   }
 }

@@ -24,25 +24,25 @@ export const DISPOSITION_PROPOSER_ROLES: Role[] = [
 export const ALL_ROLES: Role[] = Object.values(ROLES);
 
 export const ROLE_LABELS: Record<Role, string> = {
-  SUPER_ADMIN: "Super Administrator",
-  OPERATIONS_MANAGER: "Operations Manager",
-  EBAY_ACCOUNT_OPERATOR: "eBay Account Operator",
-  RECEIVING_OPERATOR: "Receiving Operator",
-  INSPECTOR: "Inspector",
-  INVENTORY_CONTROLLER: "Inventory Controller",
-  SHIPPING_OPERATOR: "Shipping Operator",
-  VIEWER_AUDITOR: "Viewer / Auditor",
+  SUPER_ADMIN: "Administrator",
+  OPERATIONS_MANAGER: "Manager",
+  EBAY_ACCOUNT_OPERATOR: "eBay account staff",
+  RECEIVING_OPERATOR: "Check-in staff",
+  INSPECTOR: "Item checker",
+  INVENTORY_CONTROLLER: "Stock manager",
+  SHIPPING_OPERATOR: "Shipping staff",
+  VIEWER_AUDITOR: "View only",
 };
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  SUPER_ADMIN: "Full system administration, user management, and complete operational authority.",
-  OPERATIONS_MANAGER: "Operational supervisor authority, scrap approvals, and complete reporting visibility.",
-  EBAY_ACCOUNT_OPERATOR: "Manages RMA returns and outbound orders scoped strictly to assigned eBay seller accounts.",
-  RECEIVING_OPERATOR: "Warehouse intake, physical receipt confirmation, discrepancy logging, and quarantine intake.",
-  INSPECTOR: "Product verification, condition assessment, and disposition recommendations.",
-  INVENTORY_CONTROLLER: "Materialized stock balance put-away, internal transfers, cycle count adjustments, and ledger audit.",
-  SHIPPING_OPERATOR: "Item-by-item barcode wedge picking, packing, label attachment, and dispatch confirmation.",
-  VIEWER_AUDITOR: "Strictly read-only access to records, inventory ledger, compliance audit logs, and reports.",
+  SUPER_ADMIN: "Manage users and settings, and access all parts of the system.",
+  OPERATIONS_MANAGER: "Manage returns, stock, shipping, suppliers, and work areas; approve next steps and view reports.",
+  EBAY_ACCOUNT_OPERATOR: "Manage returns and shipments for assigned eBay accounts.",
+  RECEIVING_OPERATOR: "Check in returns and record item counts and package condition.",
+  INSPECTOR: "Check item condition and suggest what should happen next.",
+  INVENTORY_CONTROLLER: "Manage stock, work areas, and stock counts.",
+  SHIPPING_OPERATOR: "Gather, pack, and ship items.",
+  VIEWER_AUDITOR: "View returns, stock, activity, and reports.",
 };
 
 /**

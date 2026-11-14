@@ -411,13 +411,13 @@ export default function ReceivingWorkstationPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
-        <div className="flex items-center gap-3">
-          <Button variant="outline" size="icon" onClick={() => router.back()}>
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <Button className="mt-0.5 shrink-0 sm:mt-0" variant="outline" size="icon" aria-label="Back to returns" onClick={() => router.back()}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-3xl font-medium tracking-tight">
-              {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} — {rma.rmaNumber}
+              {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} — <span className="break-all font-mono">{rma.rmaNumber}</span>
             </h1>
           </div>
         </div>
@@ -444,7 +444,7 @@ export default function ReceivingWorkstationPage() {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="receivingLocationId" className="text-sm font-medium">Warehouse area</label>
+                <label htmlFor="receivingLocationId" className="text-sm font-medium">Work area</label>
                 <select
                   id="receivingLocationId"
                   className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -513,7 +513,7 @@ export default function ReceivingWorkstationPage() {
                 <TableHead>Item name</TableHead>
                 <TableHead className="text-right">Still expected</TableHead>
                 <TableHead className="text-right">Checked in</TableHead>
-                <TableHead>Number difference</TableHead>
+                <TableHead>Difference</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -543,11 +543,11 @@ export default function ReceivingWorkstationPage() {
                       </TableCell>
                       <TableCell>
                         {diff === 0 ? (
-                          <span className="text-sm text-emerald-700 dark:text-emerald-300">Counts match</span>
+                          <span className="text-sm text-success">Counts match</span>
                         ) : diff < 0 ? (
-                          <span className="text-sm text-amber-700 dark:text-amber-300">Missing {Math.abs(diff)}</span>
+                          <span className="text-sm text-warning">Missing {Math.abs(diff)}</span>
                         ) : (
-                          <span className="text-sm text-rose-700 dark:text-rose-300">Extra (+{diff})</span>
+                          <span className="text-sm text-destructive">Extra (+{diff})</span>
                         )}
                         {diff !== 0 && (
                           <Input
@@ -578,7 +578,7 @@ export default function ReceivingWorkstationPage() {
                               return (
                                 <div key={idx} className="flex flex-col gap-2 rounded-md border border-border bg-background p-3 text-sm">
                                   <div className="flex items-center justify-between font-mono text-xs font-medium">
-                                    <span>Item #{idx + 1}</span>
+                                    <span>Item {idx + 1}</span>
                                     <span className="text-muted-foreground">Serial number</span>
                                   </div>
                                   <Input

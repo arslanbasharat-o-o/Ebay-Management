@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (session.role !== ROLES.SUPER_ADMIN) {
-      return NextResponse.json({ error: "Only a Super Admin can do this." }, { status: 403 });
+      return NextResponse.json({ error: "Only an administrator can do this." }, { status: 403 });
     }
 
     const body = await req.json().catch(() => undefined);
@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("Notifications POST error:", error);
     if (error.name === "ZodError") {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+      return NextResponse.json({ error: "Check the notification details and try again." }, { status: 400 });
     }
     return NextResponse.json(
       { error: error.message || "We couldn't create the notification. Please try again." },

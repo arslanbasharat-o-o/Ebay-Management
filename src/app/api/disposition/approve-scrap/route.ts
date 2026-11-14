@@ -35,6 +35,6 @@ export async function POST(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "We couldn't approve these items for scrap. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "We couldn't approve these items for disposal. Please try again." }, { status: 500 });
   }
 }

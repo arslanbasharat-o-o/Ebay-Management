@@ -60,7 +60,7 @@ export default function DispositionQueuePage() {
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             </Button>
           </CardHeader>
-          <Table caption="Returns awaiting disposition">
+          <Table caption="Returns waiting for a next step">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
@@ -90,7 +90,7 @@ export default function DispositionQueuePage() {
               ) : queue.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    <CheckCircle className="mx-auto mb-2 h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                    <CheckCircle className="mx-auto mb-2 h-6 w-6 text-success" />
                     No returns are waiting for a next step.
                   </TableCell>
                 </TableRow>
@@ -99,7 +99,7 @@ export default function DispositionQueuePage() {
                   const firstLine = rma.lineItems?.[0];
                   const insp = firstLine?.inspectionSessions?.[0];
                   return (
-                    <TableRow key={rma.id} className="hover:bg-muted/50">
+                    <TableRow key={rma.id}>
                       <TableCell className="font-mono text-sm font-medium tabular-nums">
                         {rma.rmaNumber}
                       </TableCell>
@@ -121,7 +121,7 @@ export default function DispositionQueuePage() {
                             <AlertTriangle className="h-4 w-4" /> Needs another reviewer
                           </span>
                         ) : (
-                          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                          <span className="text-sm font-medium text-success">
                             Ready for approval
                           </span>
                         )}

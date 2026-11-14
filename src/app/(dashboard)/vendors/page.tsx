@@ -169,7 +169,7 @@ export default function VendorsPage() {
                 <p>{search ? "No suppliers match your search." : "No suppliers added."}</p>
               </div>
             ) : (
-              <Table caption="Vendors">
+              <Table caption="Suppliers">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Supplier name</TableHead>
@@ -183,7 +183,7 @@ export default function VendorsPage() {
                   </TableHeader>
                   <TableBody>
                     {filtered.map((v) => (
-                      <TableRow key={v.id} className="hover:bg-muted/40">
+                      <TableRow key={v.id}>
                         <TableCell className="text-sm font-medium">
                           <div className="flex items-center gap-2">
                             <Building2 aria-hidden="true" className="h-4 w-4 text-muted-foreground" />

@@ -69,7 +69,7 @@ export async function GET(
 
     const format = (searchParams.get("format") || "csv").toLowerCase();
     if (format !== "csv" && format !== "xlsx") {
-      return NextResponse.json({ error: "Choose CSV or Excel as the export format." }, { status: 400 });
+      return NextResponse.json({ error: "Choose CSV or Excel as the file type." }, { status: 400 });
     }
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");

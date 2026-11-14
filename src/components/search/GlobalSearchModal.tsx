@@ -173,7 +173,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
                 <span>Close</span>
               </span>
             </div>
-            <span className="text-[11px] text-muted-foreground/80">Search returns, inventory, or accounts</span>
+            <span className="text-[11px] text-muted-foreground/80">Search returns, stock, or accounts</span>
           </div>
         )}
       </DialogContent>

@@ -528,14 +528,17 @@ export default function SplitDispositionReviewPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" aria-label="Back to next steps" onClick={() => router.push("/disposition")}>
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <Button className="mt-0.5 shrink-0 sm:mt-0" variant="ghost" size="icon" aria-label="Back to next steps" onClick={() => router.push("/disposition")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div>
-            <h1 className="text-2xl font-medium tracking-tight">Choose what happens next <span className="font-mono text-muted-foreground">{rma.rmaNumber}</span></h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <div className="min-w-0">
+            <h1 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-2xl font-medium tracking-tight">
+              <span>Choose what happens next</span>
+              <span className="break-all font-mono text-muted-foreground">{rma.rmaNumber}</span>
+            </h1>
+            <p className="mt-1 break-words text-sm text-muted-foreground">
               {rma.ebayAccount?.accountName || "eBay account"} · {receivedQty} {receivedQty === 1 ? "item" : "items"} received
             </p>
           </div>
@@ -549,18 +552,18 @@ export default function SplitDispositionReviewPage() {
         )}
 
         {successMessage && (
-          <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+          <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>{successMessage}</span>
           </div>
         )}
 
         {existingApproval?.status === "APPROVED" && (
-          <div className="flex items-start gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/10 p-4 text-emerald-900 dark:text-emerald-200">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+          <div className="flex items-start gap-3 rounded-md border border-success/30 bg-success/10 p-4 text-success">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <div className="font-semibold text-sm">Next steps approved</div>
-              <div className="mt-1 text-sm text-emerald-800 dark:text-emerald-200">
+              <div className="mt-1 text-sm text-success">
                 Stock is up to date.
                 {existingApproval.approvedByUser?.name ? ` Approved by ${existingApproval.approvedByUser.name}.` : ""}
               </div>
@@ -569,11 +572,11 @@ export default function SplitDispositionReviewPage() {
         )}
 
         {existingApproval?.status === "PENDING" && (
-          <div className="flex items-start gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-4 text-amber-950 dark:text-amber-200">
-            <Layers className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-amber-300" />
+          <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
+            <Layers className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <div className="font-semibold text-sm">Waiting for approval</div>
-              <div className="mt-1 text-sm text-amber-900 dark:text-amber-200">
+              <div className="mt-1 text-sm text-warning">
                 Stock will update after a manager approves these choices.
               </div>
             </div>
@@ -607,9 +610,9 @@ export default function SplitDispositionReviewPage() {
 
         <Card className={isOverAllocated ? "border-destructive/40 bg-destructive/5" : ""}>
           <CardHeader>
-            <CardTitle className="flex items-center justify-between text-base font-medium">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-base font-medium">
               <span>Choose what happens to each item</span>
-              <span className={`font-mono text-sm tabular-nums ${isOverAllocated ? "text-destructive" : "text-muted-foreground"}`}>
+              <span className={`shrink-0 font-mono text-sm tabular-nums ${isOverAllocated ? "text-destructive" : "text-muted-foreground"}`}>
                 {totalAllocated} of {receivedQty} items chosen
               </span>
             </CardTitle>
@@ -619,7 +622,7 @@ export default function SplitDispositionReviewPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             {lineItems.length === 0 && (
-              <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+              <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
                 This return has no items to assign.
               </p>
             )}
@@ -636,8 +639,8 @@ export default function SplitDispositionReviewPage() {
               return (
                 <section key={line.id} className="space-y-3 rounded-lg border p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-medium">
+                    <div className="min-w-0">
+                      <h2 className="break-words text-base font-medium">
                         {line.sku ? `Item code ${line.sku}` : `Item ${index + 1}`}
                         {line.title ? <span className="ml-2 font-normal text-muted-foreground">{line.title}</span> : null}
                       </h2>
@@ -645,7 +648,7 @@ export default function SplitDispositionReviewPage() {
                         Received {received} of {Number(line.expectedQuantity) || 0} expected
                       </p>
                     </div>
-                    <p className={`text-sm font-medium tabular-nums ${overAllocated ? "text-destructive" : "text-muted-foreground"}`}>
+                    <p className={`shrink-0 text-sm font-medium tabular-nums ${overAllocated ? "text-destructive" : "text-muted-foreground"}`}>
                       {allocated} / {received} assigned
                     </p>
                   </div>
@@ -682,7 +685,7 @@ export default function SplitDispositionReviewPage() {
                           </select>
                         </div>
                       )) : (
-                        <p role="alert" className="rounded-md bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+                        <p role="alert" className="rounded-md bg-warning/10 p-3 text-sm text-warning">
                           No received items have a serial number yet. Add serial numbers during check-in before choosing what happens next.
                         </p>
                       )}
@@ -715,7 +718,7 @@ export default function SplitDispositionReviewPage() {
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-muted">
                       <div
-                        className={`h-full ${overAllocated ? "bg-destructive" : "bg-emerald-600 dark:bg-emerald-400"}`}
+                        className={`h-full ${overAllocated ? "bg-destructive" : "bg-success"}`}
                         style={{ width: `${received > 0 ? Math.min(100, (allocated / received) * 100) : 0}%` }}
                       />
                     </div>

@@ -372,13 +372,13 @@ export function assertValidInventoryMovementReference(
 ): void {
   if (!MOVEMENT_REFERENCE_TYPES.includes(referenceType)) {
     throw new InvalidInventoryMovementContractError(
-      "Choose a valid inventory movement reference type.",
+      "We couldn't update stock. Please try again.",
       "INVALID_MOVEMENT_REFERENCE_TYPE"
     );
   }
   if (!canUseInventoryMovementReference(movementType, referenceType)) {
     throw new InvalidInventoryMovementContractError(
-      `Movement type ${movementType} can't reference ${referenceType} records.`,
+      `We couldn't update stock. Please try again.`,
       "INVALID_MOVEMENT_REFERENCE"
     );
   }
@@ -460,7 +460,7 @@ export async function transitionSerializedUnitState(params: {
   }
   if (unit.currentState !== params.expectedState) {
     throw new SerializedStateMismatchError(
-      `Serialized unit '${unit.id}' is in '${unit.currentState}', not '${params.expectedState}'.`
+      `This item has changed since you opened it. Refresh the page and try again.`
     );
   }
   assertValidSerializedTransition(unit.currentState, params.targetState);
@@ -478,7 +478,7 @@ export async function transitionSerializedUnitState(params: {
 
   if (!updated) {
     throw new SerializedStateMismatchError(
-      `Serialized unit '${unit.id}' changed state while this operation was being applied.`
+      `This item has changed. Refresh the page and try again.`
     );
   }
 }
@@ -656,7 +656,7 @@ export async function executeInventoryMovement(
 
     if (sourceKey && destKey && sourceKey === destKey) {
       throw new IdenticalSourceDestinationError(
-        `Source and destination are identical: Location '${normSourceLoc}', State '${normSourceState}'.`
+        `Choose a different work area or item status.`
       );
     }
 
@@ -848,7 +848,7 @@ export async function executeInventoryMovement(
         // Validate SKU
         if (unit.sku.toUpperCase() !== normSku) {
           throw new SerializedSkuMismatchError(
-            `Serialized unit '${unit.id}' SKU '${unit.sku}' does not match movement SKU '${normSku}'.`
+            `This item code doesn't match the stock update. Refresh the page and try again.`
           );
         }
 
@@ -856,12 +856,12 @@ export async function executeInventoryMovement(
         if (hasSource) {
           if (unit.currentLocationId?.toLowerCase() !== normSourceLoc) {
             throw new SerializedLocationMismatchError(
-              `Serialized unit '${unit.id}' location '${unit.currentLocationId}' does not match movement source '${normSourceLoc}'.`
+              `This item isn't in the work area for this update. Refresh the page and try again.`
             );
           }
           if (unit.currentState?.toUpperCase() !== normSourceState) {
             throw new SerializedStateMismatchError(
-              `Serialized unit '${unit.id}' state '${unit.currentState}' does not match movement source state '${normSourceState}'.`
+              `This item has changed since you opened it. Refresh the page and try again.`
             );
           }
         }

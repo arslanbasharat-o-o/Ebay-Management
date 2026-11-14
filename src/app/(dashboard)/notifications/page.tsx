@@ -214,21 +214,21 @@ export default function NotificationsPage() {
                         isUnread ? "bg-primary/5" : "hover:bg-muted/40"
                       }`}
                     >
-                      <div className="flex items-start gap-3">
+                      <div className="flex min-w-0 items-start gap-3">
                         <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
                           {getTypeIcon(n.type)}
                         </div>
-                        <div className="flex flex-col gap-1">
-                          <div className="flex items-center gap-2">
-                            <Badge variant="outline" className="text-xs font-normal">
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <Badge variant="outline" className="shrink-0 text-xs font-normal">
                               {formatNotificationType(n.type)}
                             </Badge>
-                            <span className="text-sm font-medium">{n.title}</span>
+                            <span className="min-w-0 break-words text-sm font-medium">{n.title}</span>
                             {isUnread && (
                               <span role="img" aria-label="Unread" className="h-2 w-2 shrink-0 rounded-full bg-primary" />
                             )}
                           </div>
-                          <p className="text-sm text-muted-foreground">{n.message}</p>
+                          <p className="break-words text-sm text-muted-foreground">{n.message}</p>
                           <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                             <Clock className="h-4 w-4" />
                             <span>
@@ -238,7 +238,7 @@ export default function NotificationsPage() {
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-2 self-end sm:self-start">
+                      <div className="flex flex-wrap items-center justify-end gap-2 self-stretch sm:shrink-0 sm:self-start">
                         {isUnread && (
                           <Button
                             variant="ghost"

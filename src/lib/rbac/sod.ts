@@ -1,6 +1,33 @@
 import { ForbiddenError, type UserSessionContext } from "./permissions";
 import { ROLES } from "./roles";
 
+export const SOD_POLICY_CATALOG = [
+  {
+    id: "SOD-01",
+    name: "Inspector self-approval",
+    rule: "An inspector cannot approve a disposition they inspected.",
+    enforced: true,
+  },
+  {
+    id: "SOD-02",
+    name: "Proposer self-approval",
+    rule: "A user cannot approve their own disposition proposal.",
+    enforced: true,
+  },
+  {
+    id: "SOD-03",
+    name: "Scrap authorization",
+    rule: "A manager must approve inventory write-offs to scrap.",
+    enforced: true,
+  },
+  {
+    id: "SOD-04",
+    name: "Append-only inventory ledger",
+    rule: "Inventory movements are recorded as immutable ledger entries.",
+    enforced: true,
+  },
+] as const;
+
 export class SoDViolationError extends Error {
   public readonly statusCode = 409; // HTTP 409 Conflict
   public readonly code = "SOD_VIOLATION";
@@ -27,7 +54,7 @@ export function assertInspectorCannotApprove(params: {
 
   if (!cleanInspector || !cleanApprover || cleanInspector === cleanApprover) {
     throw new SoDViolationError(
-      "You can't approve a disposition for a return you inspected. Ask another authorized manager to review it."
+      "You can't approve next steps for a return you checked. Ask another manager to review it."
     );
   }
 }
@@ -56,7 +83,7 @@ export function assertScrapApprovalAuthorized(params: {
     (params.scrapQuantity < 0 || Number.isNaN(params.scrapQuantity))
   ) {
     throw new ForbiddenError(
-      "Scrap quantity can't be negative. Check the quantity and try again."
+      "The number of items to dispose of can't be negative. Check the count and try again."
     );
   }
 
@@ -71,7 +98,7 @@ export function assertScrapApprovalAuthorized(params: {
     params.approver.role !== ROLES.OPERATIONS_MANAGER
   ) {
     throw new ForbiddenError(
-      "Only an operations manager or super admin can approve scrap items."
+      "Only a manager or administrator can approve disposal."
     );
   }
 }
@@ -88,7 +115,7 @@ export function assertPhysicalReceiptAuthorized(params: {
 }): void {
   if (params.isCarrierAutomatedUpdate) {
     throw new SoDViolationError(
-      "Carrier tracking updates can't confirm physical receipt. A receiving team member must check and record the items at the dock."
+      "Delivery updates can't check in a return. A team member must check the package and items at the work area."
     );
   }
 
@@ -98,7 +125,7 @@ export function assertPhysicalReceiptAuthorized(params: {
     params.actor.role !== ROLES.RECEIVING_OPERATOR
   ) {
     throw new ForbiddenError(
-      "Only receiving staff, an operations manager, or a super admin can confirm receipt."
+      "Only check-in staff or a manager can finish check-in."
     );
   }
 }
@@ -123,18 +150,18 @@ export function assertDispatchEligibility(params: DispatchCheckParams): { alread
   }
 
   if (params.shipmentStatus === "CANCELLED") {
-    throw new SoDViolationError("You can't dispatch a canceled shipment.");
+    throw new SoDViolationError("A canceled shipment can't be marked as shipped.");
   }
 
   if (params.shipmentStatus !== "PACKED") {
     throw new SoDViolationError(
-      "Pack all items before dispatching this shipment."
+      "Pack all items before marking this shipment as shipped."
     );
   }
 
   if (params.totalPicked < params.totalRequested) {
     throw new SoDViolationError(
-      `Pick all ${params.totalRequested} items before dispatching (${params.totalPicked} picked so far).`
+      `Gather all ${params.totalRequested} items before marking this shipment as shipped (${params.totalPicked} gathered so far).`
     );
   }
 
@@ -144,7 +171,7 @@ export function assertDispatchEligibility(params: DispatchCheckParams): { alread
     params.actor.role !== ROLES.SHIPPING_OPERATOR
   ) {
     throw new ForbiddenError(
-      "Only shipping staff, an operations manager, or a super admin can confirm dispatch."
+      "Only shipping staff or a manager can mark shipments as shipped."
     );
   }
 

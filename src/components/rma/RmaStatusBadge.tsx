@@ -59,7 +59,7 @@ const STATUS_CONFIG: Record<
     className: "bg-success/10 text-success border-success/20",
   },
   PROCESSING: {
-    label: "Processing",
+    label: "In progress",
     className: "bg-primary/10 text-primary border-primary/20",
   },
   COMPLETED: {

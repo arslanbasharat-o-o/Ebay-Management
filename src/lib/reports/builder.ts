@@ -188,16 +188,16 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     columns: [
       { key: "rmaNumber", label: "Return number" },
       { key: "accountName", label: "eBay account" },
-      { key: "returnRequestId", label: "eBay request number" },
-      { key: "orderId", label: "Order number" },
-      { key: "buyerUsername", label: "Buyer eBay name" },
+      { key: "returnRequestId", label: "eBay return request number" },
+      { key: "orderId", label: "eBay order number" },
+      { key: "buyerUsername", label: "Buyer's eBay name" },
       { key: "status", label: "Status" },
       { key: "reasonCategory", label: "Return reason" },
       { key: "carrier", label: "Delivery company" },
       { key: "trackingNumber", label: "Tracking number" },
       { key: "totalLines", label: "Items" },
       { key: "totalQuantity", label: "Total items" },
-      { key: "createdAt", label: "Created" },
+      { key: "createdAt", label: "Date created" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -565,7 +565,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   // --------------------------------------------------------------------------
   "scrap-log": {
     id: "scrap-log",
-    title: "Disposal approvals",
+    title: "Items approved for disposal",
     description: "Review items approved for disposal, reasons, and approvers.",
     category: "DISPOSITION",
     columns: [
@@ -625,7 +625,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
       { key: "sku", label: "Item code" },
       { key: "quantity", label: "Number of items" },
       { key: "isExecuted", label: "Shipped" },
-      { key: "createdAt", label: "Created" },
+      { key: "createdAt", label: "Date created" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -762,7 +762,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "movement-ledger": {
     id: "movement-ledger",
     title: "Stock changes",
-    description: "Review stock changes across warehouse areas and item statuses.",
+    description: "Review stock changes across work areas and item statuses.",
     category: "INVENTORY",
     columns: [
       { key: "movementNumber", label: "Stock change" },
@@ -771,9 +771,9 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
       { key: "movementType", label: "Change" },
       { key: "sourceState", label: "From" },
       { key: "destinationState", label: "To" },
-      { key: "actorId", label: "Team member" },
+      { key: "actorId", label: "Team member ID" },
       { key: "sourceReferenceType", label: "Related item type" },
-      { key: "sourceReferenceId", label: "Related item number" },
+      { key: "sourceReferenceId", label: "Related item ID" },
       { key: "reason", label: "Reason" },
       { key: "createdAt", label: "Date" },
     ],
@@ -811,7 +811,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
   "current-balances": {
     id: "current-balances",
     title: "Current stock",
-    description: "See items in stock, set aside, and available by item code and warehouse area.",
+    description: "See items in stock, set aside, and available by item code and work area.",
     category: "INVENTORY",
     columns: [
       { key: "sku", label: "Item code" },

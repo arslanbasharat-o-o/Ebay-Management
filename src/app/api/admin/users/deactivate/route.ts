@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session || session.role !== ROLES.SUPER_ADMIN) {
-      return NextResponse.json({ error: "Only a Super Admin can do this." }, { status: 403 });
+      return NextResponse.json({ error: "Only an administrator can do this." }, { status: 403 });
     }
 
     const body = await req.json().catch(() => ({}));
@@ -41,14 +41,14 @@ export async function POST(req: NextRequest) {
 
     await setUserAccountStatus(targetUser.id, "INACTIVE", session.userId);
 
-    return NextResponse.json({ success: true, message: `User ${email} deactivated and sessions revoked` });
+    return NextResponse.json({ success: true, message: `Access turned off for ${email}. They will need to sign in again.` });
   } catch (error: any) {
     if (error instanceof LastActiveSuperAdminError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: error.statusCode });
     }
     return NextResponse.json(
       {
-        error: error.message || "We couldn't deactivate this user. Please try again.",
+        error: error.message || "We couldn't turn off this account. Please try again.",
         ...(error.code ? { code: error.code } : {}),
       },
       { status: error.statusCode || 500 }

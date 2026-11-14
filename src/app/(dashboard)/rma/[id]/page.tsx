@@ -22,6 +22,7 @@ import {
   PackageCheck,
   FileText,
   ExternalLink,
+  AlertCircle,
   AlertTriangle,
   Clock,
   ShieldCheck,
@@ -83,7 +84,9 @@ export default function RmaDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-sm text-muted-foreground">Loading return…</div>
+        <div role="status" className="mx-auto flex max-w-lg items-center justify-center rounded-xl border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
+          Loading return…
+        </div>
       </AppShell>
     );
   }
@@ -91,15 +94,21 @@ export default function RmaDetailPage() {
   if (loadError || !rma) {
     return (
       <AppShell>
-        <div className="mx-auto flex max-w-xl flex-col items-center gap-4 p-8 text-center">
-          <p role="alert" className="text-sm text-destructive">
-            {loadError || "We couldn't load this return."}
-          </p>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={fetchRma}>Try again</Button>
-            <Button variant="ghost" onClick={() => router.push("/rma")}>Back to returns</Button>
-          </div>
-        </div>
+        <Card className="mx-auto max-w-xl border-destructive/25">
+          <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
+            <AlertCircle aria-hidden="true" className="h-8 w-8 text-destructive" />
+            <div>
+              <h1 className="text-lg font-medium">Return unavailable</h1>
+              <p role="alert" className="mt-1 text-sm text-muted-foreground">
+                {loadError || "We couldn't load this return."}
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={fetchRma}>Try again</Button>
+              <Button variant="ghost" onClick={() => router.push("/rma")}>Back to returns</Button>
+            </div>
+          </CardContent>
+        </Card>
       </AppShell>
     );
   }
@@ -141,7 +150,7 @@ export default function RmaDetailPage() {
         {/* Top Header / Actions */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Button variant="outline" size="icon" onClick={() => router.back()}>
+            <Button variant="outline" size="icon" aria-label="Back to returns" onClick={() => router.back()}>
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="min-w-0">
@@ -149,7 +158,7 @@ export default function RmaDetailPage() {
                 <h1 className="break-all font-mono text-2xl font-medium tracking-tight sm:text-3xl">{rma.rmaNumber}</h1>
                 <RmaStatusBadge status={rma.status} />
                 {rma.duplicateWarningFlag && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1 text-xs text-amber-800 dark:text-amber-200">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-xs text-warning">
                     <AlertTriangle className="h-3 w-3" />
                     Duplicate tracking flagged
                   </span>
@@ -208,30 +217,30 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle className="text-base font-medium">Return details</CardTitle>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-                <div>
+              <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">eBay account</span>
-                  <span className="font-medium">{rma.ebayAccount?.accountName || "—"}</span>
+                  <span className="break-words font-medium">{rma.ebayAccount?.accountName || "—"}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">eBay return request number</span>
-                  <span className="font-mono font-medium">{rma.returnRequestId}</span>
+                  <span className="break-all font-mono font-medium">{rma.returnRequestId}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">eBay order number</span>
-                  <span className="font-mono">{rma.orderId}</span>
+                  <span className="break-all font-mono">{rma.orderId}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">Buyer&apos;s eBay name</span>
-                  <span className="font-medium">{rma.buyerUsername}</span>
+                  <span className="break-words font-medium">{rma.buyerUsername}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">Delivery company and tracking</span>
-                  <span className="font-mono">
+                  <span className="break-all font-mono">
                     {rma.carrier || "—"}: {rma.trackingNumber || "—"}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">Return reason</span>
                   <span>{rma.reasonCategory}</span>
                 </div>
@@ -243,7 +252,7 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle className="text-base font-medium">Expected items ({rma.lineItems?.length || 0})</CardTitle>
               </CardHeader>
-              <Table caption="Items in this return">
+              <Table caption="Items in this return" className="min-w-[42rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-12 text-right">#</TableHead>
@@ -266,9 +275,9 @@ export default function RmaDetailPage() {
                         <span
                           className={`font-medium tabular-nums ${
                             (line.receivedQuantity ?? 0) >= line.expectedQuantity
-                              ? "text-emerald-600"
+                              ? "text-success"
                               : (line.receivedQuantity ?? 0) > 0
-                              ? "text-amber-600"
+                              ? "text-warning"
                               : "text-muted-foreground"
                           }`}
                         >
@@ -299,12 +308,12 @@ export default function RmaDetailPage() {
                     {rma.attachments.map((att: any) => (
                       <div
                         key={att.id}
-                        className="p-3 border rounded-md flex items-center justify-between bg-muted/20"
+                        className="flex flex-col items-start justify-between gap-3 rounded-md border bg-muted/20 p-3 sm:flex-row sm:items-center"
                       >
-                        <div className="flex items-center gap-2">
-                          <FileText className="h-5 w-5 text-primary" />
-                          <div>
-                            <div className="text-sm font-medium">{att.fileName}</div>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <FileText className="h-5 w-5 shrink-0 text-primary" />
+                          <div className="min-w-0">
+                            <div className="break-all text-sm font-medium">{att.fileName}</div>
                             <div className="text-xs tabular-nums text-muted-foreground">
                               {(att.category === "RETURN_LABEL" ? "Return label" : att.category === "CARRIER_LABEL" ? "Shipping label" : att.category === "DEFECT_PHOTO" ? "Item photo" : "Package photo")} · {(att.fileSizeBytes / 1024).toFixed(0)} KB
                             </div>

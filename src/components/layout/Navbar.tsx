@@ -10,6 +10,7 @@ import {
   PackageCheck,
   RotateCcw,
   Search,
+  Settings,
   Shield,
   Truck,
   Users2,
@@ -129,7 +130,7 @@ export function Navbar({
             className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Bell aria-hidden="true" className="h-4 w-4" />
-            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-blue-500 ring-2 ring-background" />
+            <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-primary ring-2 ring-background" />
           </Link>
 
           <GlobalSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
@@ -203,6 +204,12 @@ export function Navbar({
                   <Link href="/2fa/enroll" className="cursor-pointer">
                     <Shield className="h-4 w-4 text-muted-foreground" />
                     <span>Sign-in security</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/settings" className="cursor-pointer">
+                    <Settings className="h-4 w-4 text-muted-foreground" />
+                    <span>Settings</span>
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />

@@ -106,12 +106,12 @@ export function parseRmaNumber(rmaNumber: string): {
   sequence: number;
 } {
   if (typeof rmaNumber !== "string") {
-    throw new InvalidRmaFormatError("RMA number must be a string.");
+    throw new InvalidRmaFormatError("Enter a valid return number.");
   }
   const match = rmaNumber.trim().match(RMA_NUMBER_REGEX);
   if (!match || !match[1] || !match[2]) {
     throw new InvalidRmaFormatError(
-      `Invalid RMA number format: "${rmaNumber}". Expected format: RMA-YYYY-XXXXXX (e.g. RMA-2026-000001).`
+      `Enter a return number in this format: RMA-YYYY-XXXXXX (for example, RMA-2026-000001).`
     );
   }
   const year = parseInt(match[1], 10);

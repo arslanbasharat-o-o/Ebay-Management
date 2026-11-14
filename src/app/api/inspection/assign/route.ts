@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json({ error: "We couldn't read the request. Check the details and try again." }, { status: 400 });
+      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     const parsed = assignInspectionLocationSchema.safeParse(body);
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't assign an inspection location. Please try again." },
+      { error: error.message || "We couldn't assign a work area. Please try again." },
       { status: error.statusCode || 500 }
     );
   }

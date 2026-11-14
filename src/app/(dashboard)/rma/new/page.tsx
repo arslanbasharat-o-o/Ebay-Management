@@ -236,7 +236,7 @@ export default function NewRmaPage() {
         )}
 
         {duplicateWarning && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-200 flex flex-col gap-3">
+          <div className="flex flex-col gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
             <div className="flex items-center gap-2 font-medium">
               <AlertCircle className="h-4 w-4" />
               <span>This tracking number is already in use</span>
@@ -358,14 +358,14 @@ export default function NewRmaPage() {
               />
             </div>
 
-            <div className="col-span-2">
+            <div className="col-span-1 md:col-span-2">
               <label className="text-sm font-medium">Return shipping label</label>
               <div className="mt-1 flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
                 {labelAttachment ? (
-                  <div className="flex items-center gap-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="h-5 w-5" />
-                    <span>Attached: {labelAttachment.fileName} ({(labelAttachment.fileSizeBytes / 1024).toFixed(0)} KB)</span>
-                    <Button variant="ghost" size="sm" onClick={() => setLabelAttachment(null)}>
+                  <div className="flex min-w-0 flex-wrap items-center justify-center gap-3 text-sm font-medium text-success sm:flex-nowrap">
+                    <CheckCircle2 className="h-5 w-5 shrink-0" />
+                    <span className="min-w-0 break-all">Attached: {labelAttachment.fileName} ({(labelAttachment.fileSizeBytes / 1024).toFixed(0)} KB)</span>
+                    <Button className="shrink-0" variant="ghost" size="sm" onClick={() => setLabelAttachment(null)}>
                       Remove
                     </Button>
                   </div>
@@ -392,8 +392,8 @@ export default function NewRmaPage() {
 
         {/* Section 3: Multi-Line Products */}
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="text-base font-medium">Items in this return</CardTitle>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-base font-medium">Items in this return</CardTitle>
             <Button type="button" variant="outline" size="sm" onClick={addLine} className="gap-1">
               <Plus className="h-4 w-4" />
               Add item
@@ -401,8 +401,8 @@ export default function NewRmaPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-1 items-end gap-3 rounded-md border bg-muted/10 p-3 sm:grid-cols-2 lg:grid-cols-6">
-                <div className="lg:col-span-1">
+              <div key={idx} className="grid grid-cols-1 items-end gap-3 rounded-md border bg-muted/10 p-3 sm:grid-cols-2 xl:grid-cols-6">
+                <div className="xl:col-span-1">
                   <label htmlFor={`sku-${idx}`} className="text-sm font-medium">Item code</label>
                   <Input
                     id={`sku-${idx}`}
@@ -413,7 +413,7 @@ export default function NewRmaPage() {
                   />
                 </div>
 
-                <div className="sm:col-span-2 lg:col-span-2">
+                <div className="sm:col-span-2 xl:col-span-2">
                   <label htmlFor={`product-title-${idx}`} className="text-sm font-medium">Title or description</label>
                   <Input
                     id={`product-title-${idx}`}
@@ -424,7 +424,7 @@ export default function NewRmaPage() {
                   />
                 </div>
 
-                <div className="lg:col-span-1">
+                <div className="xl:col-span-1">
                   <label htmlFor={`item-id-${idx}`} className="text-sm font-medium">eBay item number</label>
                   <Input
                     id={`item-id-${idx}`}
@@ -436,7 +436,7 @@ export default function NewRmaPage() {
                   />
                 </div>
 
-                <div className="lg:col-span-1">
+                <div className="xl:col-span-1">
                   <label className="text-sm font-medium">Number expected</label>
                   <Input
                     type="number"

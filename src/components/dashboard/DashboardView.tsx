@@ -115,7 +115,7 @@ export function DashboardView({
         </div>
 
         {dataUnavailable && (
-          <div role="alert" className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <div role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
             <span>Couldn&apos;t load the overview. Refresh the page to try again.</span>
           </div>

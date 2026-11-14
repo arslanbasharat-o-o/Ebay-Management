@@ -76,7 +76,7 @@ export function buildAccountScopeFilter(
 export function assertRmaReadAccess(
   user: UserSessionContext,
   targetAccountId: string,
-  actionDescription = "view this RMA"
+  actionDescription = "view this return"
 ): void {
   assertPermission(user, PERMISSIONS.RMA_VIEW);
   if (user.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
@@ -121,7 +121,7 @@ export function assertLocationAccess(
   if (user.assignedLocationIds && user.assignedLocationIds.length > 0) {
     if (!user.assignedLocationIds.includes(targetLocationId)) {
       throw new ForbiddenError(
-        "You don't have access to this warehouse location."
+        "You don't have access to this work area."
       );
     }
   }
@@ -129,13 +129,13 @@ export function assertLocationAccess(
   // Role-to-Location Type Integrity Constraints
   if (user.role === ROLES.RECEIVING_OPERATOR && targetLocationType && targetLocationType !== "RECEIVING") {
     throw new ForbiddenError(
-      "Receiving staff can only receive items in receiving or quarantine areas."
+      "Check-in staff can only check in items in check-in or set-aside areas."
     );
   }
 
   if (user.role === ROLES.INSPECTOR && targetLocationType && targetLocationType !== "INSPECTION") {
     throw new ForbiddenError(
-      "Inspectors can only work in inspection areas."
+      "Item checkers can only work in item check areas."
     );
   }
 
@@ -146,7 +146,7 @@ export function assertLocationAccess(
     targetLocationType !== "AVAILABLE_STOCK"
   ) {
     throw new ForbiddenError(
-      "Shipping staff can only pick available stock and dispatch from shipping areas."
+      "Shipping staff can only gather available items and mark shipments as shipped from shipping work areas."
     );
   }
 }
