@@ -1,8 +1,8 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { assertPermission, hasPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { ebayAccounts, rmaRecords, userEbayAccountAssignments } from "@/lib/db/schema";
 import { eq, inArray, notInArray, sql, count, desc } from "drizzle-orm";
@@ -54,6 +54,7 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
     email: validated.email,
     assignedAccountIds: validated.assignedAccountIds,
     assignedLocationIds: validated.assignedLocationIds,
+      permissions: validated.permissions,
   };
 }
 
@@ -68,12 +69,12 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW);
 
-    const isOperator = session.role === ROLES.EBAY_ACCOUNT_OPERATOR;
+    const isOperator = !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
     const assigned = session.assignedAccountIds || [];
 
     let whereClause = undefined;
@@ -135,7 +136,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't load the eBay accounts. Please try again." },
+      { error: error.message || "Couldn't load the eBay accounts. Try again." },
       { status: 500 }
     );
   }
@@ -145,7 +146,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);
@@ -173,7 +174,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.errors }, { status: 400 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't add this eBay account. Check the details and try again." },
+      { error: error.message || "Couldn't add this eBay account. Check the details and try again." },
       { status: 500 }
     );
   }

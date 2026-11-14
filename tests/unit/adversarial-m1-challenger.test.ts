@@ -13,10 +13,10 @@ import {
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
-  assertRole,
   hasPermission,
   hasAllPermissions,
   hasAnyPermission,
+  resolvePermissions,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
@@ -27,19 +27,34 @@ const dummyTable = pgTable("test_rma", {
   ebayAccountId: uuid("ebay_account_id").notNull(),
 });
 
+const revoke = (role: Role, permissions: Permission[]) => resolvePermissions(
+  role,
+  permissions.map((permission) => ({ permission, effect: "REVOKE" as const }))
+);
+
 describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness", () => {
   // Test personas
   const inspector: UserSessionContext = {
     userId: "tech-inspector-007",
-    role: ROLES.INSPECTOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "inspector007@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-insp-1"],
+    permissions: revoke(ROLES.WAREHOUSE_STAFF, [
+      PERMISSIONS.RECEIVING_VIEW,
+      PERMISSIONS.RECEIVING_CONFIRM,
+      PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
+      PERMISSIONS.SHIPPING_VIEW,
+      PERMISSIONS.SHIPPING_PICK,
+      PERMISSIONS.SHIPPING_PACK,
+      PERMISSIONS.SHIPPING_DISPATCH,
+      PERMISSIONS.INVENTORY_VIEW_STOCK,
+    ]),
   };
 
   const opsManager: UserSessionContext = {
     userId: "ops-manager-42",
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: "ops42@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -47,7 +62,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
 
   const superAdmin: UserSessionContext = {
     userId: "admin-root-01",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     email: "root@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -55,31 +70,60 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
 
   const receivingOp: UserSessionContext = {
     userId: "dock-receiver-10",
-    role: ROLES.RECEIVING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "dock10@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-rcv-1"],
+    permissions: revoke(ROLES.WAREHOUSE_STAFF, [
+      PERMISSIONS.INSPECTION_VIEW,
+      PERMISSIONS.INSPECTION_EXECUTE,
+      PERMISSIONS.INSPECTION_RECOMMEND,
+      PERMISSIONS.DISPOSITION_VIEW,
+      PERMISSIONS.DISPOSITION_PROPOSE,
+      PERMISSIONS.INVENTORY_VIEW_STOCK,
+      PERMISSIONS.SHIPPING_VIEW,
+      PERMISSIONS.SHIPPING_PICK,
+      PERMISSIONS.SHIPPING_PACK,
+      PERMISSIONS.SHIPPING_DISPATCH,
+      PERMISSIONS.VENDOR_VIEW,
+    ]),
   };
 
   const shippingOp: UserSessionContext = {
     userId: "shipping-agent-20",
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: "ship20@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-ship-1"],
+    permissions: revoke(ROLES.WAREHOUSE_STAFF, [
+      PERMISSIONS.RECEIVING_VIEW,
+      PERMISSIONS.RECEIVING_CONFIRM,
+      PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
+      PERMISSIONS.INSPECTION_VIEW,
+      PERMISSIONS.INSPECTION_EXECUTE,
+      PERMISSIONS.INSPECTION_RECOMMEND,
+      PERMISSIONS.DISPOSITION_VIEW,
+      PERMISSIONS.DISPOSITION_PROPOSE,
+      PERMISSIONS.VENDOR_VIEW,
+    ]),
   };
 
   const inventoryCtrl: UserSessionContext = {
     userId: "inv-controller-30",
-    role: ROLES.INVENTORY_CONTROLLER,
+    role: ROLES.MANAGER,
     email: "inv30@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: ["loc-stock-1"],
+    permissions: revoke(ROLES.MANAGER, [
+      PERMISSIONS.EBAY_ACCOUNT_VIEW,
+      PERMISSIONS.RECEIVING_CONFIRM,
+      PERMISSIONS.CAN_APPROVE_SCRAP,
+    ]),
   };
 
   const viewer: UserSessionContext = {
     userId: "compliance-auditor-99",
-    role: ROLES.VIEWER_AUDITOR,
+    role: ROLES.VIEW_ONLY,
     email: "audit99@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -207,7 +251,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
       viewer,
       {
         userId: "user-ebay-op",
-        role: ROLES.EBAY_ACCOUNT_OPERATOR,
+        role: ROLES.EBAY_STAFF,
         email: "ebay@txparts.internal",
         assignedAccountIds: [],
         assignedLocationIds: [],
@@ -385,7 +429,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
 
     const ebayOp: UserSessionContext = {
       userId: "op-1",
-      role: ROLES.EBAY_ACCOUNT_OPERATOR,
+      role: ROLES.EBAY_STAFF,
       email: "op1@txparts.internal",
       assignedAccountIds: [validAccountAlpha, validAccountBeta],
       assignedLocationIds: [],
@@ -411,7 +455,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
     it("strictly blocks forged role context tokens attempting privilege escalation", () => {
       const forgedSuperAdminWhitespace: UserSessionContext = {
         userId: "hacker-1",
-        role: "SUPER_ADMIN " as any,
+        role: "ADMIN " as any,
         email: "hacker@evil.internal",
         assignedAccountIds: [],
         assignedLocationIds: [],
@@ -420,14 +464,6 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
       const forgedSuperAdminLowercase: UserSessionContext = {
         userId: "hacker-2",
         role: "super_admin" as any,
-        email: "hacker@evil.internal",
-        assignedAccountIds: [],
-        assignedLocationIds: [],
-      };
-
-      const forgedAdminShort: UserSessionContext = {
-        userId: "hacker-3",
-        role: "ADMIN" as any,
         email: "hacker@evil.internal",
         assignedAccountIds: [],
         assignedLocationIds: [],
@@ -443,8 +479,8 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
 
       expect(() => assertAccountAccess(forgedSuperAdminWhitespace, validAccountAlpha)).toThrow(ForbiddenError);
       expect(() => assertAccountAccess(forgedSuperAdminLowercase, validAccountAlpha)).toThrow(ForbiddenError);
-      expect(() => assertAccountAccess(forgedAdminShort, validAccountAlpha)).toThrow(ForbiddenError);
       expect(() => assertAccountAccess(forgedNullRole, validAccountAlpha)).toThrow(ForbiddenError);
+      expect(() => assertAccountAccess(superAdmin, validAccountAlpha)).not.toThrow();
     });
 
     it("strictly blocks SQL injection payload or wildcard in targetAccountId", () => {
@@ -457,7 +493,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
     it("buildAccountScopeFilter fails closed (1 = 0) for hostile or unassigned contexts", () => {
       const unassignedOp: UserSessionContext = {
         userId: "op-orphan",
-        role: ROLES.EBAY_ACCOUNT_OPERATOR,
+        role: ROLES.EBAY_STAFF,
         email: "orphan@txparts.internal",
         assignedAccountIds: [],
         assignedLocationIds: [],
@@ -465,7 +501,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
 
       const nullAccountsOp: UserSessionContext = {
         userId: "op-null",
-        role: ROLES.EBAY_ACCOUNT_OPERATOR,
+        role: ROLES.EBAY_STAFF,
         email: "null@txparts.internal",
         assignedAccountIds: null as any,
         assignedLocationIds: [],
@@ -532,7 +568,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
   // 4. ADVERSARIAL STRESS: PHYSICAL RECEIPT DECOUPLING & DISPATCH
   // =========================================================================
   describe("Adversarial Stress: Physical Receipt & Dispatch SoD Invariants", () => {
-    it("carrier tracking automated event CANNOT confirm receipt even if executed by SUPER_ADMIN", () => {
+    it("carrier tracking automated event CANNOT confirm receipt even if executed by ADMIN", () => {
       expect(() =>
         assertPhysicalReceiptAuthorized({
           actor: superAdmin,

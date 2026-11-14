@@ -36,6 +36,27 @@
       "when": 1794676698830,
       "tag": "0004_mandatory_serial_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794687882001,
+      "tag": "0005_inventory_product_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794687885957,
+      "tag": "0006_simplified_user_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794688430048,
+      "tag": "0007_enforce_user_role_catalog",
+      "breakpoints": true
     }
   ]
 }

@@ -39,7 +39,7 @@ export default function TwoFactorVerifyPage() {
       // Successful verification upgrades session and routes to operations dashboard
       router.push("/");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "We couldn't verify your sign-in. Please try again.";
+      const msg = err instanceof Error ? err.message : "Couldn't verify your sign-in. Try again.";
       setError(msg);
       setLoading(false);
     }
@@ -87,7 +87,7 @@ export default function TwoFactorVerifyPage() {
         <button
           type="submit"
           disabled={loading || (useBackupCode ? code.length < 8 : code.length !== 6)}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
+          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {loading ? (
             <>

@@ -193,7 +193,7 @@ export const users = pgTable(
     email: text("email").notNull().unique(),
     emailVerified: boolean("email_verified").default(false).notNull(),
     image: text("image"),
-    role: text("role").notNull().default("VIEWER_AUDITOR"),
+    role: text("role").notNull().default("VIEW_ONLY"),
     status: text("status").notNull().default("ACTIVE"),
     sessionVersion: integer("session_version").notNull().default(1),
     twoFactorEnabled: boolean("two_factor_enabled").default(false).notNull(),
@@ -201,9 +201,29 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    check("ck_users_role", sql`${table.role} in ('ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'VIEW_ONLY')`),
     index("idx_users_email").on(table.email),
     index("idx_users_status").on(table.status),
     index("idx_users_role").on(table.role),
+  ]
+);
+
+/** Explicit per-user grants or restrictions layered over the role defaults. */
+export const userPermissionOverrides = pgTable(
+  "user_permission_overrides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    effect: text("effect").notNull(),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("uq_user_permission_override").on(table.userId, table.permission),
+    check("ck_user_permission_override_effect", sql`${table.effect} in ('GRANT', 'REVOKE')`),
+    index("idx_user_permission_overrides_user_id").on(table.userId),
   ]
 );
 
@@ -812,6 +832,23 @@ export const inventoryBalances = pgTable(
       sql`${table.quantityAllocated} <= ${table.quantityOnHand}`
     ),
   ]
+);
+
+/**
+ * Product catalog displayed in Inventory. Quantities remain authoritative in
+ * the inventory movement ledger and its materialized balance table.
+ */
+export const inventoryProducts = pgTable(
+  "inventory_products",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sku: text("sku").notNull().unique(),
+    name: text("name").notNull(),
+    description: text("description"),
+    createdBy: text("created_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  }
 );
 
 /**

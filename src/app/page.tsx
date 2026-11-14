@@ -26,6 +26,7 @@ export default async function DashboardPage() {
       userRole={session.role}
       userEmail={session.email}
       assignedAccountsCount={session.assignedAccountIds.length}
+      userPermissions={session.permissions}
     />
   );
 }

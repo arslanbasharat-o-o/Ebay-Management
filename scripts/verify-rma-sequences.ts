@@ -3,12 +3,15 @@ import path from "node:path";
 import process from "node:process";
 import { Client } from "pg";
 import { getRequiredEnv } from "../src/lib/config/env";
+import { assertIsolatedTestEnvironment } from "./assert-test-environment.mjs";
 
 async function main() {
   const testEnvPath = path.resolve(process.cwd(), ".env.test");
   if (existsSync(testEnvPath)) {
     process.loadEnvFile(testEnvPath);
   }
+
+  assertIsolatedTestEnvironment();
 
   const testDatabaseUrl = getRequiredEnv("TEST_DATABASE_URL");
   process.env.DATABASE_URL = testDatabaseUrl;

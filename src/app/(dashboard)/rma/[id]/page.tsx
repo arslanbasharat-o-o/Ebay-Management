@@ -6,6 +6,8 @@ import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { RmaTimeline } from "@/components/rma/RmaTimeline";
+import { PageBackLink } from "@/components/ui/page-back-link";
+import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -18,7 +20,6 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
-  ArrowLeft,
   PackageCheck,
   FileText,
   ExternalLink,
@@ -28,9 +29,9 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { format } from "date-fns";
-import { useUserRole } from "@/components/layout/RoleContext";
-import { hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
+import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
+import { hasAnyPermission } from "@/lib/rbac/permissions";
 import { canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { PageSkeleton } from "@/components/ui/skeleton";
@@ -40,14 +41,14 @@ import {
 } from "@/lib/receiving/states";
 
 const RMA_PROGRESS_ACTIONS: Partial<
-  Record<RmaStatus, Array<{ toStatus: RmaStatus; label: string; reason: string; allowedRoles: Role[] }>>
+  Record<RmaStatus, Array<{ toStatus: RmaStatus; label: string; reason: string; permissions: Permission[] }>>
 > = {
   DRAFT: [
     {
       toStatus: "ACCEPTED",
       label: "Accept return request",
       reason: "Return request reviewed and accepted.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
+      permissions: [PERMISSIONS.RMA_TRANSITION],
     },
   ],
   ACCEPTED: [
@@ -55,13 +56,13 @@ const RMA_PROGRESS_ACTIONS: Partial<
       toStatus: "AWAITING_SHIPMENT",
       label: "Mark waiting for shipment",
       reason: "Return is waiting for shipment.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
+      permissions: [PERMISSIONS.RMA_TRANSITION],
     },
     {
       toStatus: "IN_TRANSIT",
       label: "Mark package in transit",
       reason: "Buyer return package is in transit.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
     },
   ],
   AWAITING_SHIPMENT: [
@@ -69,13 +70,13 @@ const RMA_PROGRESS_ACTIONS: Partial<
       toStatus: "IN_TRANSIT",
       label: "Mark package in transit",
       reason: "Buyer return package is in transit.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
     },
     {
       toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
       label: "Carrier reports delivered",
       reason: "Carrier reports delivery; physical check-in is pending.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
     },
   ],
   IN_TRANSIT: [
@@ -83,7 +84,7 @@ const RMA_PROGRESS_ACTIONS: Partial<
       toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
       label: "Carrier reports delivered",
       reason: "Carrier reports delivery; physical check-in is pending.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR, ROLES.RECEIVING_OPERATOR],
+      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
     },
   ],
   PROCESSING: [
@@ -91,7 +92,7 @@ const RMA_PROGRESS_ACTIONS: Partial<
       toStatus: "COMPLETED",
       label: "Complete return",
       reason: "Approved next steps have been completed.",
-      allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.INVENTORY_CONTROLLER],
+      permissions: [PERMISSIONS.RMA_PROCESS],
     },
   ],
 };
@@ -100,9 +101,8 @@ export default function RmaDetailPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
-  const role = useUserRole();
-  const canConfirmReceiving = role ? hasPermission(role, PERMISSIONS.RECEIVING_CONFIRM) : false;
-  const canTransitionRma = role ? hasPermission(role, PERMISSIONS.RMA_TRANSITION) : false;
+  const authorization = useUserAuthorization();
+  const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
 
   const [rma, setRma] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -121,8 +121,8 @@ export default function RmaDetailPage() {
       setLoadState({ status: "loading" });
       const res = await fetch(`/api/rma/${id}`);
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "We couldn't load this return. Refresh the page and try again.");
-      if (!json?.data?.id) throw new Error("We couldn't find this return. Refresh the page and try again.");
+      if (!res.ok) throw new Error(json?.error || "Couldn't load this return. Reload the page and try again.");
+      if (!json?.data?.id) throw new Error("Couldn't find this return. Reload the page and try again.");
       if (currentRequestId !== requestId.current) return;
       setRma(json.data);
       setLoadState({ status: "ready" });
@@ -131,7 +131,7 @@ export default function RmaDetailPage() {
       console.error("Failed to load RMA details:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load this return. Refresh the page and try again.",
+        message: e instanceof Error ? e.message : "Couldn't load this return. Reload the page and try again.",
       });
     }
   }, [id]);
@@ -154,21 +154,17 @@ export default function RmaDetailPage() {
   if (loadError || !rma) {
     return (
       <AppShell>
-        <Card className="mx-auto max-w-xl border-destructive/25">
-          <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
-            <AlertCircle aria-hidden="true" className="h-8 w-8 text-destructive" />
-            <div>
-              <h1 className="type-state-title">Return unavailable</h1>
-              <p role="alert" className="mt-1 text-sm text-muted-foreground">
-                {loadError || "We couldn't load this return."}
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" onClick={fetchRma}>Try again</Button>
-              <Button variant="ghost" onClick={() => router.push("/rma")}>Back to returns</Button>
-            </div>
-          </CardContent>
-        </Card>
+        <PageErrorState
+          className="my-6"
+          title="Return unavailable"
+          description={loadError || "Couldn't load this return."}
+          actions={
+            <>
+              <Button onClick={fetchRma}>Try again</Button>
+              <PageBackLink href="/rma" label="Back to returns" className="mt-0 w-full justify-center sm:w-auto" />
+            </>
+          }
+        />
       </AppShell>
     );
   }
@@ -181,9 +177,9 @@ export default function RmaDetailPage() {
     PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status) ||
     (rma.status === "RECEIVED" && hasOutstandingUnits && !receivingClosed);
   const progressActions = (RMA_PROGRESS_ACTIONS[rma.status as RmaStatus] ?? []).filter(
-    ({ toStatus, allowedRoles }) =>
-      role &&
-      allowedRoles.includes(role) &&
+    ({ toStatus, permissions }) =>
+      authorization &&
+      hasAnyPermission(authorization, permissions) &&
       canTransitionRmaStatus(rma.status as RmaStatus, toStatus)
   );
 
@@ -233,11 +229,9 @@ export default function RmaDetailPage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
         {/* Top Header / Actions */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="icon" aria-label="Back to returns" onClick={() => router.back()}>
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
+        <div className="flex flex-col gap-3">
+          <PageBackLink href="/rma" label="Back to returns" />
+          <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="min-w-0">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <h1 className="type-page-title break-all font-mono">{rma.rmaNumber}</h1>
@@ -253,21 +247,20 @@ export default function RmaDetailPage() {
                 Created {format(new Date(rma.createdAt), "MMM d, yyyy · HH:mm")}
               </p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isReceivable && canConfirmReceiving && (
-              <Button asChild className="gap-2">
-                <Link href={`/receiving/${rma.id}`}>
-                  <PackageCheck className="h-4 w-4" />
-                  {rma.status === "RECEIVED" ? "Continue check-in" : "Check in package"}
-                </Link>
-              </Button>
-            )}
+            <div className="flex items-center gap-2">
+              {isReceivable && canConfirmReceiving && (
+                <Button asChild className="gap-2">
+                  <Link href={`/receiving/${rma.id}`}>
+                    <PackageCheck className="h-4 w-4" />
+                    {rma.status === "RECEIVED" ? "Continue check-in" : "Check in package"}
+                  </Link>
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
-        {canTransitionRma && progressActions.length > 0 && (
+        {progressActions.length > 0 && (
           <Card>
             <CardHeader>
               <CardTitle>Return progress</CardTitle>
@@ -302,8 +295,8 @@ export default function RmaDetailPage() {
             <CardContent className="space-y-3">
               <p className="text-sm text-muted-foreground">
                 {hasOutstandingUnits
-                  ? "Some expected items are still missing. Add a reason to finish check-in and send the return for an item check."
-                  : "All expected items are here. Finish check-in when no more packages are expected."}
+                  ? "Some items are missing. Enter a reason to finish check-in and start the item check."
+                  : "Finish check-in when all packages have arrived."}
               </p>
               <Input
                 aria-label="Reason for finishing check-in"

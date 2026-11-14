@@ -67,7 +67,7 @@ export default function NotificationsPage() {
       setLoadState({ status: "loading" });
       const res = await fetch(`/api/notifications?unread=${activeTab === "unread"}`);
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't load notifications. Please try again.");
+      if (!res.ok) throw new Error(data?.error || "Couldn't load notifications. Try again.");
       if (currentRequestId !== requestId.current) return;
       setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
       setUnreadCount(data?.unreadCount || 0);
@@ -77,7 +77,7 @@ export default function NotificationsPage() {
       if (currentRequestId !== requestId.current) return;
       setLoadState({
         status: "unavailable",
-        message: err instanceof Error ? err.message : "We couldn't load notifications. Please try again.",
+        message: err instanceof Error ? err.message : "Couldn't load notifications. Try again.",
       });
     }
   }, [activeTab]);
@@ -104,16 +104,17 @@ export default function NotificationsPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.success !== true) {
-        throw new Error(data?.error || "We couldn't mark this notification as read. Please try again.");
+        throw new Error(data?.error || "Couldn't mark this notification as read. Try again.");
       }
       setNotifications((prev) => activeTab === "unread"
         ? prev.filter((n) => n.id !== id)
         : prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n))
       );
       setUnreadCount((c) => Math.max(0, c - 1));
+      window.dispatchEvent(new Event("notifications:updated"));
     } catch (err) {
       console.error("Mark read error:", err);
-      toast.error(err instanceof Error ? err.message : "We couldn't mark this notification as read. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn't mark this notification as read. Try again.");
     } finally {
       const pendingAfterRequest = new Set(markingReadIdsRef.current);
       pendingAfterRequest.delete(id);
@@ -135,16 +136,17 @@ export default function NotificationsPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.success !== true) {
-        throw new Error(data?.error || "We couldn't mark notifications as read. Please try again.");
+        throw new Error(data?.error || "Couldn't mark notifications as read. Try again.");
       }
       setNotifications((prev) => activeTab === "unread"
         ? []
         : prev.map((n) => ({ ...n, readAt: new Date().toISOString() }))
       );
       setUnreadCount(0);
+      window.dispatchEvent(new Event("notifications:updated"));
     } catch (err) {
       console.error("Mark all as read error:", err);
-      toast.error(err instanceof Error ? err.message : "We couldn't mark notifications as read. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Couldn't mark notifications as read. Try again.");
     } finally {
       markingAllReadRef.current = false;
       setMarkingAllRead(false);

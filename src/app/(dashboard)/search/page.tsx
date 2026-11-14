@@ -102,7 +102,7 @@ function SearchContent() {
 
         const res = await fetch(`/api/search?${params.toString()}`);
         const json = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(json?.error || "We couldn't complete the search. Please try again.");
+        if (!res.ok) throw new Error(json?.error || "Couldn't complete the search. Try again.");
         if (currentRequestId !== requestId.current) return;
         setHits(Array.isArray(json?.hits) ? json.hits : []);
         setTotalHits(json?.totalHits || 0);
@@ -116,7 +116,7 @@ function SearchContent() {
         setTotalPages(1);
         setSearchState({
           status: "unavailable",
-          message: err instanceof Error ? err.message : "We couldn't complete the search. Please try again.",
+          message: err instanceof Error ? err.message : "Couldn't complete the search. Try again.",
         });
       }
     },

@@ -31,7 +31,7 @@ export default function LoginPage() {
 
       if (response.error) {
         setErrorMessage(
-          response.error.message || "We couldn't sign you in. Check your email and password, then try again."
+          response.error.message || "Couldn't sign you in. Check your email and password, then try again."
         );
         setLoading(false);
         return;
@@ -47,7 +47,7 @@ export default function LoginPage() {
       router.push("/");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Something went wrong while signing you in. Please try again.";
+        err instanceof Error ? err.message : "Sign-in failed. Try again.";
       setErrorMessage(message);
       setLoading(false);
     }
@@ -120,7 +120,7 @@ export default function LoginPage() {
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute right-3 top-3 text-muted-foreground hover:text-foreground focus:outline-none transition-colors"
+              className="absolute right-3 top-3 rounded-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {showPassword ? (
                 <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -134,7 +134,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-70"
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {loading ? (
             <>

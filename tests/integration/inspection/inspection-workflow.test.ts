@@ -93,13 +93,13 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
           id: `u-insp-${testSuffix}`,
           name: "M4 Inspector Alice",
           email: `inspector.alice.${testSuffix}@txparts.internal`,
-          role: ROLES.INSPECTOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       inspectorUser = {
         userId: uInsp!.id,
-        role: ROLES.INSPECTOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uInsp!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [inspectionLocationId],
@@ -111,13 +111,13 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
           id: `u-mgr-${testSuffix}`,
           name: "M4 Manager Bob",
           email: `manager.bob.${testSuffix}@txparts.internal`,
-          role: ROLES.OPERATIONS_MANAGER,
+          role: ROLES.MANAGER,
           status: "ACTIVE",
         })
         .returning();
       managerUser = {
         userId: uMgr!.id,
-        role: ROLES.OPERATIONS_MANAGER,
+        role: ROLES.MANAGER,
         email: uMgr!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [dockLocationId, inspectionLocationId],
@@ -129,13 +129,13 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
           id: `u-rcv-${testSuffix}`,
           name: "M4 Receiver Charlie",
           email: `receiver.charlie.${testSuffix}@txparts.internal`,
-          role: ROLES.RECEIVING_OPERATOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       receivingUser = {
         userId: uRcv!.id,
-        role: ROLES.RECEIVING_OPERATOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uRcv!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [dockLocationId],
@@ -147,13 +147,13 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
           id: `u-ship-${testSuffix}`,
           name: "M4 Shipper Dave",
           email: `shipper.dave.${testSuffix}@txparts.internal`,
-          role: ROLES.SHIPPING_OPERATOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       shippingUser = {
         userId: uShip!.id,
-        role: ROLES.SHIPPING_OPERATOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uShip!.email,
         assignedAccountIds: [testAccountId],
         assignedLocationIds: [],
@@ -165,13 +165,13 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
           id: `u-unassigned-${testSuffix}`,
           name: "M4 Unassigned Inspector Eve",
           email: `eve.${testSuffix}@txparts.internal`,
-          role: ROLES.INSPECTOR,
+          role: ROLES.WAREHOUSE_STAFF,
           status: "ACTIVE",
         })
         .returning();
       unassignedInspector = {
         userId: uUnassigned!.id,
-        role: ROLES.INSPECTOR,
+        role: ROLES.WAREHOUSE_STAFF,
         email: uUnassigned!.email,
         assignedAccountIds: ["some-other-account-id"],
         assignedLocationIds: [],

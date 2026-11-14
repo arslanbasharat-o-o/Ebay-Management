@@ -4,12 +4,13 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCapture";
+import { PageBackLink } from "@/components/ui/page-back-link";
+import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { ArrowLeft, Camera, ShieldCheck, AlertCircle } from "lucide-react";
-import { useUserRole } from "@/components/layout/RoleContext";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { Camera, ShieldCheck, AlertCircle } from "lucide-react";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { PageSkeleton } from "@/components/ui/skeleton";
@@ -19,7 +20,7 @@ export default function InspectionDetailPage() {
   const id = params?.id as string;
   const router = useRouter();
   const role = useUserRole();
-  const canExecuteInspection = role ? hasPermission(role, PERMISSIONS.INSPECTION_EXECUTE) : false;
+  const canExecuteInspection = useUserPermission(PERMISSIONS.INSPECTION_EXECUTE);
 
   const [rma, setRma] = React.useState<any>(null);
   const [selectedLineId, setSelectedLineId] = React.useState<string>("");
@@ -65,11 +66,11 @@ export default function InspectionDetailPage() {
           res = await fetch(`/api/rma/${id}`);
         } else if (!res.ok) {
           const error = await res.json().catch(() => null);
-          throw new Error(error?.error || "We couldn't load this return. Refresh the page and try again.");
+          throw new Error(error?.error || "Couldn't load this return. Reload the page and try again.");
         }
         if (!res.ok) {
           const error = await res.json().catch(() => null);
-          throw new Error(error?.error || "We couldn't load this return. Refresh the page and try again.");
+          throw new Error(error?.error || "Couldn't load this return. Reload the page and try again.");
         }
         const json = await res.json();
         if (currentRequestId !== requestId.current) return;
@@ -83,7 +84,7 @@ export default function InspectionDetailPage() {
               lineItems: details.lineItems ?? [],
             }
           : details;
-        if (!rmaData?.id) throw new Error("We couldn't find the inspection details for this return.");
+        if (!rmaData?.id) throw new Error("Couldn't find the inspection details for this return.");
         setRma(rmaData);
         const inspectableLineItems = (rmaData.lineItems ?? []).filter(
           (line: any) => (line.receivedQuantity ?? 0) > 0
@@ -98,7 +99,7 @@ export default function InspectionDetailPage() {
         console.error("Failed to load RMA for inspection:", e);
         setLoadState({
           status: "unavailable",
-          message: e instanceof Error ? e.message : "We couldn't load this return. Refresh the page and try again.",
+          message: e instanceof Error ? e.message : "Couldn't load this return. Reload the page and try again.",
         });
       }
     }
@@ -121,7 +122,7 @@ export default function InspectionDetailPage() {
       serialVerified === null ||
       !recommendation
     ) {
-      setErrorMessage("Complete each check and choose what should happen to the item before submitting.");
+      setErrorMessage("Complete each check and choose a next step.");
       return;
     }
 
@@ -157,11 +158,11 @@ export default function InspectionDetailPage() {
         router.push("/disposition");
       } else {
         const err = await res.json();
-        setErrorMessage(err.error || "We couldn't save the inspection. Please try again.");
+        setErrorMessage(err.error || "Couldn't save the inspection. Try again.");
       }
     } catch (e: any) {
       console.error("Submit error:", e);
-      setErrorMessage(e.message || "Something went wrong while saving the inspection. Please try again.");
+      setErrorMessage(e.message || "Couldn't save the item check. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -178,26 +179,17 @@ export default function InspectionDetailPage() {
   if (loadError || !rma) {
     return (
       <AppShell>
-        <Card className="mx-auto max-w-xl border-destructive/25">
-          <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
-            <AlertCircle aria-hidden="true" className="h-8 w-8 text-destructive" />
-            <div>
-              <h1 className="type-state-title">Item check unavailable</h1>
-              <p role="alert" className="mt-1 text-sm text-muted-foreground">
-                {loadError || "Couldn't load this item check."}
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" onClick={() => setLoadRetry((attempt) => attempt + 1)}>
-                Try again
-              </Button>
-              <Button variant="ghost" onClick={() => router.push("/inspection")}>
-                <ArrowLeft className="mr-2 h-4 w-4" />
-                Back to item checks
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <PageErrorState
+          className="my-6"
+          title="Item check unavailable"
+          description={loadError || "Couldn't load this item check."}
+          actions={
+            <>
+              <Button onClick={() => setLoadRetry((attempt) => attempt + 1)}>Try again</Button>
+              <PageBackLink href="/inspection" label="Back to item checks" className="mt-0 w-full justify-center sm:w-auto" />
+            </>
+          }
+        />
       </AppShell>
     );
   }
@@ -205,10 +197,8 @@ export default function InspectionDetailPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
-        <div className="flex min-w-0 items-start gap-3 sm:items-center">
-          <Button className="mt-0.5 shrink-0 sm:mt-0" variant="ghost" size="icon" aria-label="Back to item checks" onClick={() => router.push("/inspection")}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
+        <div className="flex min-w-0 flex-col items-start gap-3">
+          <PageBackLink href="/inspection" label="Back to item checks" />
           <div className="min-w-0">
             <h1 className="type-page-title">
               Check return <span className="break-all font-mono">{rma.rmaNumber}</span>

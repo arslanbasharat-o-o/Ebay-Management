@@ -6,8 +6,8 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, assertRole, ForbiddenError } from "@/lib/rbac/permissions";
-import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS } from "@/lib/rbac/roles";
+import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
   createDispositionProposal,
   DispositionError,
@@ -75,21 +75,20 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
-    assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
-    assertRole(session, DISPOSITION_PROPOSER_ROLES);
+    assertPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json(
-        { error: "We couldn't read these details. Check the form and try again." },
+        { error: "Couldn't read these details. Check the form and try again." },
         { status: 400 }
       );
     }
@@ -163,7 +162,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't send these choices for approval. Check the details and try again." },
+      { error: error.message || "Couldn't send these choices for approval. Check the details and try again." },
       { status: 500 }
     );
   }

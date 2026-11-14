@@ -252,7 +252,7 @@ export async function reopenLegacyPhysicalReceiving(params: {
       .where(eq(rmaRecords.id, params.rmaId))
       .for("update");
     if (!rma) {
-      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+      throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     const recoveryStatus = await getLegacyReceivingRecoveryStatus(rma.id, tx);
@@ -319,7 +319,7 @@ export async function closePhysicalReceiving(params: {
       .for("update");
 
     if (!rma) {
-      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+      throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
     if (rma.status !== "RECEIVED" || await hasReceivingClosure(rma.id, tx)) {
       throw new InvalidRmaStateForReceivingError(rma.status);
@@ -475,7 +475,7 @@ export class InvalidReceivingLocationError extends PhysicalReceivingError {
 export class LineItemNotFoundError extends PhysicalReceivingError {
   constructor(lineItemId: string, rmaId: string) {
     super(
-      "We couldn't find this item on the return. Refresh the page and try again.",
+      "Couldn't find this item on the return. Reload the page and try again.",
       404,
       "LINE_ITEM_NOT_FOUND"
     );
@@ -532,7 +532,7 @@ export async function handleCarrierDeliveryUpdate(
       .for("update");
 
     if (!rma) {
-      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+      throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     // If already delivered or received, return existing record
@@ -619,7 +619,7 @@ export async function handleCarrierDeliveryUpdate(
  * 
  * Guarantees:
  * 1. Separation of Duties: Blocks carrier automated updates via assertPhysicalReceiptAuthorized.
- * 2. Authorization: Restricted to RECEIVING_OPERATOR, OPERATIONS_MANAGER, SUPER_ADMIN.
+ * 2. Authorization: Restricted to WAREHOUSE_STAFF, MANAGER, ADMIN.
  * 3. Location Integrity: Receiving location must be active and in zone/type 'RECEIVING'.
  * 4. Concurrency Locking: Locks RMA and Line Items FOR UPDATE to prevent race collisions.
  * 5. Discrepancy Tracking: Calculates SHORT, OVER, EXACT, or WRONG_ITEM discrepancies.
@@ -694,7 +694,7 @@ export async function confirmPhysicalReceiving(
 
     if (!location) {
       throw new InvalidReceivingLocationError(
-        "We couldn't find that work area. Choose another area and try again."
+        "Couldn't find that work area. Choose another area and try again."
       );
     }
 
@@ -724,7 +724,7 @@ export async function confirmPhysicalReceiving(
       .for("update");
 
     if (!rma) {
-      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+      throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     // Additional intake sessions may occur while the RMA remains RECEIVED.
@@ -784,7 +784,7 @@ export async function confirmPhysicalReceiving(
       .returning();
 
     if (!session) {
-      throw new PhysicalReceivingError("We couldn't save this check-in. Please try again.", 500);
+      throw new PhysicalReceivingError("Couldn't save this check-in. Try again.", 500);
     }
 
     // --------------------------------------------------------------------------
@@ -846,7 +846,7 @@ export async function confirmPhysicalReceiving(
             .returning();
 
           if (!createdUnit) {
-            throw new PhysicalReceivingError("We couldn't save this item. Please try again.", 500);
+            throw new PhysicalReceivingError("Couldn't save this item. Try again.", 500);
           }
 
           lineSerializedUnitIds.push(createdUnit.id);

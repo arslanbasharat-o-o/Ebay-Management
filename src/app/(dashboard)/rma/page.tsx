@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,10 +15,10 @@ import {
   TableHead,
   TableBody,
   TableCell,
+  TableStateRow,
 } from "@/components/ui/table";
-import { Plus, Search, AlertTriangle, RefreshCw } from "lucide-react";
+import { Plus, Search, AlertTriangle } from "lucide-react";
 import { format } from "date-fns";
-import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
@@ -30,7 +30,7 @@ function formatItemCount(count: number | undefined, noun = "item") {
 
 export default function RmaListPage() {
   const role = useUserRole();
-  const canCreateRma = role ? hasPermission(role, PERMISSIONS.RMA_CREATE) : false;
+  const canCreateRma = useUserPermission(PERMISSIONS.RMA_CREATE);
   const [rmas, setRmas] = React.useState<any[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
@@ -49,7 +49,7 @@ export default function RmaListPage() {
 
       const res = await fetch(`/api/rma?${params.toString()}`);
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "We couldn't load the returns. Please try again.");
+      if (!res.ok) throw new Error(json?.error || "Couldn't load the returns. Try again.");
       if (currentRequestId !== requestId.current) return;
       setRmas(Array.isArray(json?.data) ? json.data : []);
       setLoadState({ status: "ready" });
@@ -58,7 +58,7 @@ export default function RmaListPage() {
       console.error("Failed to load RMAs:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "We couldn't load the returns. Please try again.",
+        message: e instanceof Error ? e.message : "Couldn't load the returns. Try again.",
       });
     }
   }, [search, statusFilter]);
@@ -116,9 +116,6 @@ export default function RmaListPage() {
                 <option value="COMPLETED">Complete</option>
                 <option value="CANCELLED">Canceled</option>
               </select>
-              <Button variant="outline" size="icon" onClick={fetchRmas} loading={loading} aria-label={loading ? "Refreshing returns" : "Refresh returns"}>
-                {!loading && <RefreshCw className="h-4 w-4" />}
-              </Button>
             </div>
           </CardContent>
         </Card>
@@ -142,20 +139,16 @@ export default function RmaListPage() {
               {loading ? (
                 <TableSkeletonRows columns={8} label="Loading returns" />
               ) : loadError ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center">
-                    <div className="flex flex-col items-center gap-3">
-                      <span role="alert" className="text-sm text-destructive">{loadError}</span>
-                      <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <TableStateRow colSpan={8}>
+                  <div className="flex flex-col items-center gap-3">
+                    <span role="alert" className="text-sm text-destructive">{loadError}</span>
+                    <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
+                  </div>
+                </TableStateRow>
               ) : rmas.length === 0 ? (
-                <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-sm text-muted-foreground">
-                    No returns match these filters.
-                  </TableCell>
-                </TableRow>
+                <TableStateRow colSpan={8} className="text-sm text-muted-foreground">
+                  No returns match these filters.
+                </TableStateRow>
               ) : (
                 rmas.map((rma) => (
                   <TableRow key={rma.id} className="cursor-pointer">

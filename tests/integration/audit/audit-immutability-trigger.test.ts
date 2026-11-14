@@ -82,7 +82,7 @@ describe("F11 Adversarial Integration: PostgreSQL Audit Log Append-Only Immutabi
         actor_id, actor_email, actor_role, action, entity_type, entity_id,
         old_values, new_values, metadata, request_ip, user_agent
       ) VALUES (
-        'actor-adversary-01', 'adversary@txparts.internal', 'OPERATIONS_MANAGER',
+        'actor-adversary-01', 'adversary@txparts.internal', 'MANAGER',
         'RMA_STATUS_TRANSITION', 'RMA', 'RMA-2026-000001',
         '{"status": "DRAFT"}', '{"status": "ACCEPTED"}', '{"ip": "10.0.0.1"}',
         '10.0.0.1', 'Adversary-Harness/1.0'

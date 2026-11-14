@@ -29,7 +29,7 @@ Errors are returned with appropriate HTTP status codes and structured JSON bodie
 {
   "statusCode": 403,
   "code": "FORBIDDEN",
-  "error": "Access Denied: Role 'INSPECTOR' lacks required permission 'DISPOSITION_APPROVE'. Ask an administrator if you need access."
+  "error": "You don't have permission to do that. Ask an administrator if you need access."
 }
 ```
 
@@ -40,7 +40,7 @@ Errors are returned with appropriate HTTP status codes and structured JSON bodie
 | `201 Created` | `CREATED` | Resource created |
 | `400 Bad Request` | `VALIDATION_ERROR` | Missing or invalid input fields |
 | `401 Unauthorized` | `UNAUTHORIZED` | Session is missing, expired, or revoked |
-| `403 Forbidden` | `FORBIDDEN` | Role lacks permission or out-of-scope account/location |
+| `403 Forbidden` | `FORBIDDEN` | The user's effective permissions or account/location assignments do not allow this action |
 | `404 Not Found` | `NOT_FOUND` | Resource identifier does not exist |
 | `409 Conflict` | `SOD_VIOLATION` / `IDEMPOTENCY_CONFLICT` | Separation of duties breach or key collision |
 | `422 Unprocessable` | `CONSERVATION_OF_QUANTITY_VIOLATION` | Business logic invariant violated |

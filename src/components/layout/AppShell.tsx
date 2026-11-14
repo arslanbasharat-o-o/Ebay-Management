@@ -6,12 +6,14 @@ import { Sidebar } from "./Sidebar";
 import { useUserRole } from "./RoleContext";
 import { SidebarContext, SidebarProvider } from "./SidebarContext";
 import { ROLES, type Role } from "@/lib/rbac/roles";
+import type { Permission } from "@/lib/rbac/roles";
 import { PageTransition } from "@/components/ui/page-transition";
 
 interface AppShellProps {
   children: React.ReactNode;
   userRole?: string;
   userEmail?: string;
+  userPermissions?: readonly Permission[];
   assignedAccountsCount?: number;
   onLogout?: () => void;
 }
@@ -20,6 +22,7 @@ function AppShellInner({
   children,
   userRole,
   userEmail,
+  userPermissions,
   assignedAccountsCount,
   onLogout,
 }: AppShellProps) {
@@ -32,11 +35,12 @@ function AppShellInner({
       <Navbar
         userRole={effectiveRole ?? userRole}
         userEmail={userEmail}
+        userPermissions={userPermissions}
         assignedAccountsCount={assignedAccountsCount}
         onLogout={onLogout}
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <Sidebar role={effectiveRole} />
+        <Sidebar role={effectiveRole} permissions={userPermissions} />
         <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-6 lg:px-7 lg:py-7">
           <PageTransition className="min-w-0">{children}</PageTransition>
         </main>

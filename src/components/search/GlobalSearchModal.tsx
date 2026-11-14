@@ -49,7 +49,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
           signal: controller.signal,
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.error || "We couldn't complete the search. Please try again.");
+        if (!res.ok) throw new Error(data?.error || "Couldn't complete the search. Try again.");
         if (currentRequestId !== requestId.current) return;
         setHits(Array.isArray(data?.hits) ? data.hits : []);
         setSearchState({ status: "ready" });
@@ -59,7 +59,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
         setHits([]);
         setSearchState({
           status: "unavailable",
-          message: err instanceof Error ? err.message : "We couldn't complete the search. Please try again.",
+          message: err instanceof Error ? err.message : "Couldn't complete the search. Try again.",
         });
       }
     }, 200);
@@ -94,7 +94,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search returns, item codes, serial numbers, or tracking numbers…"
-            className="h-14 border-0 pl-0 pr-16 text-base shadow-none placeholder:text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0 bg-transparent"
+            className="h-14 border-0 pl-0 pr-16 text-base shadow-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring bg-transparent"
             autoFocus
           />
           <div className="absolute right-12 flex items-center gap-1.5">
@@ -106,7 +106,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus:outline-none"
+                className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -156,7 +156,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
           <div className="border-t p-2.5 bg-muted/30 flex justify-end items-center text-xs text-muted-foreground px-4">
             <button
               onClick={handleFullSearch}
-              className="text-primary hover:underline font-medium inline-flex items-center gap-1"
+              className="text-primary hover:underline font-medium inline-flex items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               View all results <ArrowRight className="h-3 w-3" />
             </button>

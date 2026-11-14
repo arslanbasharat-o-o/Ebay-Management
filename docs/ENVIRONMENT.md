@@ -76,16 +76,16 @@ The system uses private S3 storage for RMA return shipping labels and inspection
 
 ## 6. One-Time Administrator Bootstrap Variables
 
-Used exclusively by `scripts/bootstrap-admin.mjs` to provision or rotate the initial Super Administrator user.
+Used exclusively by `scripts/bootstrap-admin.mjs` to provision the initial Admin user.
 
 | Variable | Description | Required | Example / Default |
 | :--- | :--- | :--- | :--- |
-| `BOOTSTRAP_ADMIN_EMAIL` | Email address for initial super admin account | No | Set for initial provisioning |
-| `BOOTSTRAP_ADMIN_NAME` | Display name for super admin account | No | Set for initial provisioning |
-| `BOOTSTRAP_ADMIN_PASSWORD` | Initial super admin password | No | Supply through a secret manager |
+| `BOOTSTRAP_ADMIN_EMAIL` | Email address for the initial Admin account | No | Set for initial provisioning |
+| `BOOTSTRAP_ADMIN_NAME` | Display name for the initial Admin account | No | Set for initial provisioning |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Initial Admin password | No | Supply through a secret manager |
 
 > [!NOTE]
-> Remove or clear bootstrap variables from `.env` once the super admin account is provisioned.
+> Remove or clear bootstrap variables from `.env` once the Admin account is provisioned.
 
 ---
 
@@ -124,12 +124,14 @@ Used by `docker/scripts/backup.sh` and `docker/scripts/restore-test.sh`:
 
 ## 9. Isolated Test Environment Variables (`.env.test`)
 
-Tests executed via `pnpm test` or `pnpm test:e2e` load `.env.test`. Test runs must never connect to live operational databases.
+Tests executed via `pnpm test` or `pnpm test:e2e` load `.env.test`. The test database name must include `test`, and the Redis index must differ from the application configuration. Test configuration checks both targets before running. Test runs must never connect to live operational databases.
 
 | Variable | Description |
 | :--- | :--- |
-| `TEST_DATABASE_URL` | Dedicated PostgreSQL test database (e.g. `rma_test_db`) |
-| `TEST_REDIS_URL` | Dedicated Redis test database index (e.g. `/1`) |
+| `TEST_DATABASE_URL` | Dedicated PostgreSQL test database; its database name must contain `test` and differ from `DATABASE_URL` |
+| `TEST_REDIS_URL` | Dedicated Redis database index or server; its endpoint and index must differ from `REDIS_URL` |
 | `TEST_BETTER_AUTH_SECRET` | 32+ byte secret key used during test runs |
+| `TEST_BETTER_AUTH_URL` | Local base URL used by Better Auth in Vitest |
 | `E2E_BASE_URL` | Base HTTP URL where Next.js is running during Playwright tests |
+| `E2E_PORT` | Port for the isolated Playwright application server |
 | `E2E_TEST_USERS_JSON` | Seed user credentials matrix used for multi-role browser testing |

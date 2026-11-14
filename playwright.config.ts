@@ -2,11 +2,15 @@ import { defineConfig, devices } from "@playwright/test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { assertIsolatedTestEnvironment } from "./scripts/assert-test-environment.mjs";
+import { assertIsolatedTestServices } from "./tests/support/test-isolation";
 
 const testEnvPath = path.resolve(process.cwd(), ".env.test");
 if (existsSync(testEnvPath)) {
   process.loadEnvFile(testEnvPath);
 }
+
+assertIsolatedTestEnvironment();
 
 const configuredBaseURL = process.env.E2E_BASE_URL;
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -18,6 +22,8 @@ if (!configuredBaseURL || !testDatabaseUrl || !testRedisUrl || !testAuthSecret) 
     "E2E_BASE_URL, TEST_DATABASE_URL, TEST_REDIS_URL, and TEST_BETTER_AUTH_SECRET must be configured"
   );
 }
+
+assertIsolatedTestServices(testDatabaseUrl, testRedisUrl);
 
 const skipWebServer = Boolean(process.env.SKIP_WEBSERVER);
 const appUrl = new URL(configuredBaseURL);
@@ -100,7 +106,7 @@ export default defineConfig({
             ? "node .next/standalone/server.js"
             : "pnpm start"),
         url: `${baseURL}/api/health`,
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: false,
         timeout: 120 * 1000,
         stdout: "pipe",
         stderr: "pipe",

@@ -25,7 +25,7 @@ const mockProfile = {
     id: "user-123",
     name: "Alex Warehouse Manager",
     email: "alex@facility.com",
-    role: ROLES.SUPER_ADMIN,
+    role: ROLES.ADMIN,
     status: "ACTIVE",
     twoFactorEnabled: true,
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -92,25 +92,25 @@ const mockSystem = {
     sodPolicies: [
       {
         id: "SOD-01",
-        name: "Inspector Self-Approval Exclusion",
+        name: "Inspector self-approval",
         rule: "Operators conducting physical testing cannot approve disposition.",
         enforced: true,
       },
       {
         id: "SOD-02",
-        name: "Proposer Self-Approval Exclusion",
+        name: "Proposer self-approval",
         rule: "Users proposing disposition cannot approve their own proposals.",
         enforced: true,
       },
       {
         id: "SOD-03",
-        name: "Scrap Dual-Authorization Rule",
+        name: "Scrap authorization",
         rule: "Scrap write-offs require manager sign-off.",
         enforced: true,
       },
       {
         id: "SOD-04",
-        name: "Immutable Inventory Ledger Rule",
+        name: "Append-only inventory ledger",
         rule: "Inventory transactions are append-only.",
         enforced: true,
       },
@@ -157,7 +157,7 @@ describe("Settings Page UI", () => {
 
   it("renders page header and navigation tabs", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <SettingsPage />
         </SidebarProvider>
@@ -165,16 +165,17 @@ describe("Settings Page UI", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Settings" })).toBeDefined();
-    expect(screen.getByRole("tab", { name: /Profile & Security/i })).toBeDefined();
-    expect(screen.getByRole("tab", { name: /Workstation/i })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Profile" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Preferences" })).toBeDefined();
     expect(screen.getByRole("tab", { name: /Notifications/i })).toBeDefined();
-    expect(screen.getByRole("tab", { name: /Locations/i })).toBeDefined();
-    expect(screen.getByRole("tab", { name: /System & Audit/i })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Work areas" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "App status" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Users" })).toBeDefined();
   });
 
   it("displays user profile details and 2FA status in Profile tab", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <SettingsPage />
         </SidebarProvider>
@@ -184,69 +185,89 @@ describe("Settings Page UI", () => {
     await waitFor(() => {
       expect(screen.getByText("Alex Warehouse Manager")).toBeDefined();
       expect(screen.getAllByText("alex@facility.com").length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText("Active (RFC 6238)")).toBeDefined();
+      expect(screen.getByText("Two-step sign-in is on")).toBeDefined();
       expect(screen.getByText("Main Store (STORE-01)")).toBeDefined();
     });
   });
 
   it("allows switching to Workstation tab and interacting with preferences", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <SettingsPage />
         </SidebarProvider>
       </RoleProvider>
     );
 
-    const workstationTab = screen.getByRole("tab", { name: /Workstation/i });
+    const workstationTab = screen.getByRole("tab", { name: "Preferences" });
     fireEvent.click(workstationTab);
 
-    expect(await screen.findByText("Barcode Wedge Scanner Station")).toBeDefined();
-    expect(screen.getByText("Audio Chime on Scan")).toBeDefined();
-    expect(screen.getByText("Auto-submit on Scanner Enter")).toBeDefined();
-    expect(screen.getByText("Save Preferences")).toBeDefined();
+    expect(await screen.findByText("Barcode scanner")).toBeDefined();
+    expect(screen.getByText("Sound when scanning")).toBeDefined();
+    expect(screen.getByText("Submit after scan")).toBeDefined();
+    expect(screen.getByText("Save preferences")).toBeDefined();
 
     // Click Save Preferences
-    const saveBtn = screen.getByText("Save Preferences");
+    const saveBtn = screen.getByText("Save preferences");
     fireEvent.click(saveBtn);
-    expect(await screen.findByText("Saved!")).toBeDefined();
+    expect(await screen.findByText("Saved")).toBeDefined();
   });
 
   it("allows switching to Locations tab and viewing warehouse locations", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <SettingsPage />
         </SidebarProvider>
       </RoleProvider>
     );
 
-    const locationsTab = screen.getByRole("tab", { name: /Locations/i });
+    const locationsTab = screen.getByRole("tab", { name: "Work areas" });
     fireEvent.click(locationsTab);
 
     expect(await screen.findByText("DOCK-01")).toBeDefined();
     expect(screen.getByText("Primary Receiving Dock")).toBeDefined();
     expect(screen.getByText("BIN-A1")).toBeDefined();
-    expect(screen.getByText("Add Location")).toBeDefined();
+    expect(screen.getByText("Add work area")).toBeDefined();
   });
 
-  it("allows switching to System & Audit tab and viewing service health and SoD rules", async () => {
+  it("allows switching to App status and viewing health and approval rules", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <SettingsPage />
         </SidebarProvider>
       </RoleProvider>
     );
 
-    const systemTab = screen.getByRole("tab", { name: /System & Audit/i });
+    const systemTab = screen.getByRole("tab", { name: "App status" });
     fireEvent.click(systemTab);
 
-    expect(await screen.findByText("PostgreSQL Database")).toBeDefined();
-    expect(screen.getByText("Redis Cache & Revocation")).toBeDefined();
-    expect(screen.getByText("Inspector Self-Approval Exclusion")).toBeDefined();
-    expect(screen.getByText("Scrap Dual-Authorization Rule")).toBeDefined();
-    expect(screen.getByText("Immutable Inventory Ledger Rule")).toBeDefined();
-    expect(screen.getByText("Super Administrator Security Tools")).toBeDefined();
+    expect(await screen.findByText("App data")).toBeDefined();
+    expect(screen.getByText("Sign-in")).toBeDefined();
+    expect(screen.getByText("Inspector self-approval")).toBeDefined();
+    expect(screen.getByText("Scrap authorization")).toBeDefined();
+    expect(screen.getByText("Append-only inventory ledger")).toBeDefined();
+    expect(screen.getByText("Approval rules")).toBeDefined();
+  });
+
+  it("hides administrative tabs from View Only", () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ user: { ...mockProfile.user, role: ROLES.VIEW_ONLY } }),
+    });
+    render(
+      <RoleProvider role={ROLES.VIEW_ONLY}>
+        <SidebarProvider>
+          <SettingsPage />
+        </SidebarProvider>
+      </RoleProvider>
+    );
+
+    expect(screen.getByRole("tab", { name: "Profile" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Preferences" })).toBeDefined();
+    expect(screen.getByRole("tab", { name: "Notifications" })).toBeDefined();
+    expect(screen.queryByRole("tab", { name: "App status" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Users" })).toBeNull();
   });
 });

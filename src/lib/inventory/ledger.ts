@@ -223,7 +223,7 @@ export class InvalidInventoryMovementTransitionError extends LedgerError {
     toState: string | null
   ) {
     super(
-      `This stock update can't be made right now. Refresh and try again.`,
+      `This stock update can't be made right now. Reload and try again.`,
       409,
       "INVALID_INVENTORY_MOVEMENT_TRANSITION"
     );
@@ -253,7 +253,7 @@ export class DuplicateSerializedUnitError extends LedgerError {
 }
 
 export class InvalidIdempotencyKeyError extends LedgerError {
-  constructor(message = "We couldn't save this change. Refresh the page and try again.") {
+  constructor(message = "Couldn't save this change. Reload the page and try again.") {
     super(message, 400, "INVALID_IDEMPOTENCY_KEY");
     this.name = "InvalidIdempotencyKeyError";
   }
@@ -262,7 +262,7 @@ export class InvalidIdempotencyKeyError extends LedgerError {
 export class IdempotencyKeyReuseError extends LedgerError {
   constructor() {
     super(
-      "This change conflicts with an earlier update. Refresh the page and try again.",
+      "This change conflicts with an earlier update. Reload the page and try again.",
       409,
       "23505"
     );
@@ -333,7 +333,7 @@ export function assertValidInventoryMovementTransition(
 
   if (!MOVEMENT_TYPES.includes(movementType)) {
     throw new InvalidInventoryMovementContractError(
-      "We couldn't update stock. Refresh the page and try again.",
+      "Couldn't update stock. Reload the page and try again.",
       "INVALID_MOVEMENT_TYPE"
     );
   }
@@ -372,13 +372,13 @@ export function assertValidInventoryMovementReference(
 ): void {
   if (!MOVEMENT_REFERENCE_TYPES.includes(referenceType)) {
     throw new InvalidInventoryMovementContractError(
-      "We couldn't update stock. Please try again.",
+      "Couldn't update stock. Try again.",
       "INVALID_MOVEMENT_REFERENCE_TYPE"
     );
   }
   if (!canUseInventoryMovementReference(movementType, referenceType)) {
     throw new InvalidInventoryMovementContractError(
-      `We couldn't update stock. Please try again.`,
+      `Couldn't update stock. Try again.`,
       "INVALID_MOVEMENT_REFERENCE"
     );
   }
@@ -452,7 +452,7 @@ export async function transitionSerializedUnitState(params: {
 
   if (!unit) {
     throw new SerializedUnitNotFoundError(
-      "We couldn't find this item. Refresh the page and try again."
+      "Couldn't find this item. Reload the page and try again."
     );
   }
   if (params.allowAlreadyAtTarget && unit.currentState === params.targetState) {
@@ -460,7 +460,7 @@ export async function transitionSerializedUnitState(params: {
   }
   if (unit.currentState !== params.expectedState) {
     throw new SerializedStateMismatchError(
-      `This item has changed since you opened it. Refresh the page and try again.`
+      `This item has changed since you opened it. Reload the page and try again.`
     );
   }
   assertValidSerializedTransition(unit.currentState, params.targetState);
@@ -478,7 +478,7 @@ export async function transitionSerializedUnitState(params: {
 
   if (!updated) {
     throw new SerializedStateMismatchError(
-      `This item has changed. Refresh the page and try again.`
+      `This item has changed. Reload the page and try again.`
     );
   }
 }
@@ -530,7 +530,7 @@ export async function executeInventoryMovement(
     const normNotes = normalizeOptionalText(params.notes);
     if (!normSourceReferenceId || !normActorId || !normReason) {
       throw new LedgerError(
-        "We couldn't update stock. Refresh the page and try again.",
+        "Couldn't update stock. Reload the page and try again.",
         400,
         "INVALID_MOVEMENT_METADATA"
       );
@@ -543,7 +543,7 @@ export async function executeInventoryMovement(
       !params.idempotencyKey.trim()
     ) {
       throw new InvalidIdempotencyKeyError(
-        "We couldn't save this change. Refresh the page and try again."
+        "Couldn't save this change. Reload the page and try again."
       );
     }
     const normIdempotencyKey = params.idempotencyKey.trim();
@@ -614,7 +614,7 @@ export async function executeInventoryMovement(
 
     if (!hasSource && !hasDestination) {
       throw new MissingLocationOrStateError(
-        "We couldn't update this item's stock. Refresh and try again."
+        "Couldn't update this item's stock. Reload and try again."
       );
     }
 
@@ -640,7 +640,7 @@ export async function executeInventoryMovement(
       normDestState !== "SCRAPPED"
     ) {
       throw new MissingLocationOrStateError(
-        "We couldn't update this item's stock. Refresh and try again."
+        "Couldn't update this item's stock. Reload and try again."
       );
     }
 
@@ -840,7 +840,7 @@ export async function executeInventoryMovement(
         const foundSet = new Set(units.map((u) => u.id));
         const missing = sortedIds.filter((id) => !foundSet.has(id));
         throw new SerializedUnitNotFoundError(
-          "We couldn't find one or more selected items. Refresh the page and try again."
+          "Couldn't find one or more selected items. Reload the page and try again."
         );
       }
 
@@ -848,7 +848,7 @@ export async function executeInventoryMovement(
         // Validate SKU
         if (unit.sku.toUpperCase() !== normSku) {
           throw new SerializedSkuMismatchError(
-            `This item code doesn't match the stock update. Refresh the page and try again.`
+            `This item code doesn't match the stock update. Reload the page and try again.`
           );
         }
 
@@ -856,12 +856,12 @@ export async function executeInventoryMovement(
         if (hasSource) {
           if (unit.currentLocationId?.toLowerCase() !== normSourceLoc) {
             throw new SerializedLocationMismatchError(
-              `This item isn't in the work area for this update. Refresh the page and try again.`
+              `This item isn't in the work area for this update. Reload the page and try again.`
             );
           }
           if (unit.currentState?.toUpperCase() !== normSourceState) {
             throw new SerializedStateMismatchError(
-              `This item has changed since you opened it. Refresh the page and try again.`
+              `This item has changed since you opened it. Reload the page and try again.`
             );
           }
         }
@@ -925,7 +925,7 @@ export async function executeInventoryMovement(
       .returning();
 
     if (!createdMovement) {
-      throw new LedgerError("We couldn't update stock. Please try again.", 500);
+      throw new LedgerError("Couldn't update stock. Try again.", 500);
     }
 
     // Link serialized units in junction table

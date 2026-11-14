@@ -6,7 +6,8 @@ import {
   setUserAccountStatus,
   LastActiveSuperAdminError,
 } from "@/lib/auth/session-guard";
-import { ROLES } from "@/lib/rbac/roles";
+import { assertPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -20,14 +21,14 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
-    if (!session || session.role !== ROLES.SUPER_ADMIN) {
-      return NextResponse.json({ error: "Only an administrator can do this." }, { status: 403 });
+    if (!session) {
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
-
+    assertPermission(session, PERMISSIONS.USER_MANAGE);
     const body = await req.json().catch(() => ({}));
     const email = typeof body?.email === "string" ? body.email.trim() : "";
     if (!email) {
@@ -36,7 +37,10 @@ export async function POST(req: NextRequest) {
 
     const [targetUser] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (!targetUser) {
-      return NextResponse.json({ error: "We couldn't find a user with that email." }, { status: 404 });
+      return NextResponse.json({ error: "Couldn't find a user with that email." }, { status: 404 });
+    }
+    if (targetUser.role === ROLES.ADMIN && session.role !== ROLES.ADMIN) {
+      return NextResponse.json({ error: "Only an admin can change another admin's access." }, { status: 403 });
     }
 
     await setUserAccountStatus(targetUser.id, "INACTIVE", session.userId);
@@ -48,7 +52,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json(
       {
-        error: error.message || "We couldn't turn off this account. Please try again.",
+        error: error.message || "Couldn't turn off this account. Try again.",
         ...(error.code ? { code: error.code } : {}),
       },
       { status: error.statusCode || 500 }

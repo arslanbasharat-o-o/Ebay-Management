@@ -60,7 +60,7 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
   // Operator personas
   const shippingOp: UserSessionContext = {
     userId: `u-chal-ship-${RUN_ID}`,
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: `chal.ship.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [locStorageId, locStageId],
@@ -68,7 +68,7 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
 
   const opsManager: UserSessionContext = {
     userId: `u-chal-mgr-${RUN_ID}`,
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: `chal.mgr.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [locStorageId, locStageId],

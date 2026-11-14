@@ -70,7 +70,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
   // Personas
   const shippingOp: UserSessionContext = {
     userId: `u-adv-ship-${RUN_ID}`,
-    role: ROLES.SHIPPING_OPERATOR,
+    role: ROLES.WAREHOUSE_STAFF,
     email: `ship.adv.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [locStorageId, locShippingStageId],
@@ -78,7 +78,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
 
   const opsManager: UserSessionContext = {
     userId: `u-adv-mgr-${RUN_ID}`,
-    role: ROLES.OPERATIONS_MANAGER,
+    role: ROLES.MANAGER,
     email: `mgr.adv.${RUN_ID}@txparts.internal`,
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [locStorageId, locShippingStageId],

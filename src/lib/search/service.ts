@@ -15,8 +15,8 @@ import {
 } from "@/lib/db/schema";
 import { eq, and, or, ilike, inArray, notInArray, sql, exists, notExists, type SQL } from "drizzle-orm";
 import { assertPermission, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
-import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 
 export type SearchEntityType = "RMA" | "SHIPMENT" | "INVENTORY_UNIT" | "VENDOR" | "DISPOSITION";
@@ -78,7 +78,7 @@ export interface SearchResult {
  * (8) Shipment number
  * (9) Vendor RMA / Vendor Name
  *
- * Enforces RBAC account-level scopes (EBAY_ACCOUNT_OPERATOR only sees records for assigned eBay accounts).
+ * Enforces RBAC account-level scopes (EBAY_STAFF only sees records for assigned eBay accounts).
  */
 export async function executeGlobalSearch(options: SearchOptions): Promise<SearchResult> {
   const { query, user, entityType = "ALL", page = 1, limit = 20 } = options;
@@ -94,11 +94,11 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     assertPermission(user, requestedPermission[entityType]);
   }
 
-  const canSearchRma = hasPermission(user.role, PERMISSIONS.RMA_VIEW);
-  const canSearchShipping = hasPermission(user.role, PERMISSIONS.SHIPPING_VIEW);
-  const canSearchInventory = hasPermission(user.role, PERMISSIONS.INVENTORY_VIEW);
-  const canSearchDisposition = hasPermission(user.role, PERMISSIONS.DISPOSITION_VIEW);
-  const canSearchVendors = hasPermission(user.role, PERMISSIONS.VENDOR_VIEW);
+  const canSearchRma = hasPermission(user, PERMISSIONS.RMA_VIEW);
+  const canSearchShipping = hasPermission(user, PERMISSIONS.SHIPPING_VIEW);
+  const canSearchInventory = hasPermission(user, PERMISSIONS.INVENTORY_VIEW);
+  const canSearchDisposition = hasPermission(user, PERMISSIONS.DISPOSITION_VIEW);
+  const canSearchVendors = hasPermission(user, PERMISSIONS.VENDOR_VIEW);
 
   if (!cleanQuery) {
     return {
@@ -111,14 +111,14 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     };
   }
 
-  const isOperator = user.role === ROLES.EBAY_ACCOUNT_OPERATOR;
+  const isOperator = hasPermission(user, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(user, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const assignedAccounts = user.assignedAccountIds || [];
-  const locationScopedRole = isLocationScopedOperationalRole(user.role);
+  const locationScopedRole = isLocationScopedOperationalUser(user);
   const assignedLocations = user.assignedLocationIds || [];
 
   // Inspection sessions have no warehouse-bay assignment in the current
   // schema. Do not expose a broad search result set to an unassigned inspector.
-  if (user.role === ROLES.INSPECTOR && assignedLocations.length === 0) {
+  if (locationScopedRole && assignedLocations.length === 0) {
     return { hits: [], totalHits: 0, page, limit, totalPages: 0, query: cleanQuery };
   }
 
@@ -150,7 +150,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     ];
 
     let whereClause = or(...rmaConditions);
-    if (user.role === ROLES.RECEIVING_OPERATOR) {
+    if (locationScopedRole) {
       whereClause = assignedLocations.length > 0
         ? and(whereClause, exists(db
             .select({ id: physicalReceivingSessions.id })
@@ -232,7 +232,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     ];
 
     let lineWhere = or(...lineConditions);
-    if (user.role === ROLES.RECEIVING_OPERATOR) {
+    if (locationScopedRole) {
       lineWhere = assignedLocations.length > 0
         ? and(lineWhere, exists(db
             .select({ id: physicalReceivingSessions.id })
@@ -312,7 +312,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     ];
 
     let shpWhere = or(...shpConditions);
-    if (user.role === ROLES.SHIPPING_OPERATOR) {
+    if (locationScopedRole) {
       if (assignedLocations.length === 0) {
         shpWhere = sql`1 = 0`;
       } else {

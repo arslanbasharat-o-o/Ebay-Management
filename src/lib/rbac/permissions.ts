@@ -1,139 +1,94 @@
 import { PERMISSIONS, type Permission, ROLES, type Role } from "./roles";
 
-/**
- * Deterministic Role-to-Permissions Mapping
- */
+const P = PERMISSIONS;
+const permissionSet = (...permissions: Permission[]) => new Set<Permission>(permissions);
+
+/** Default access for each role. Per-user overrides are applied on top. */
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
-  SUPER_ADMIN: new Set<Permission>(Object.values(PERMISSIONS)),
-
-  OPERATIONS_MANAGER: new Set<Permission>([
-    // RMA
-    PERMISSIONS.RMA_CREATE,
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.RMA_UPDATE,
-    PERMISSIONS.RMA_TRANSITION,
-    PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS,
-    PERMISSIONS.RMA_OVERRIDE_DUPLICATE,
-    // Receiving
-    PERMISSIONS.RECEIVING_VIEW,
-    PERMISSIONS.RECEIVING_CONFIRM,
-    PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
-    // Inspection
-    PERMISSIONS.INSPECTION_VIEW,
-    PERMISSIONS.INSPECTION_EXECUTE,
-    PERMISSIONS.INSPECTION_RECOMMEND,
-    // Disposition & Scrap
-    PERMISSIONS.DISPOSITION_VIEW,
-    PERMISSIONS.DISPOSITION_APPROVE,
-    PERMISSIONS.CAN_APPROVE_SCRAP,
-    // Inventory
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.INVENTORY_MOVE,
-    PERMISSIONS.INVENTORY_ADJUST,
-    PERMISSIONS.INVENTORY_PUTAWAY,
-    PERMISSIONS.INVENTORY_VIEW_LEDGER,
-    // Shipping
-    PERMISSIONS.SHIPPING_VIEW,
-    PERMISSIONS.SHIPPING_CREATE_ORDER,
-    PERMISSIONS.SHIPPING_PICK,
-    PERMISSIONS.SHIPPING_PACK,
-    PERMISSIONS.SHIPPING_DISPATCH,
-    PERMISSIONS.SHIPPING_CANCEL,
-    // Master data
-    PERMISSIONS.EBAY_ACCOUNT_VIEW,
-    PERMISSIONS.VENDOR_MANAGE,
-    PERMISSIONS.VENDOR_VIEW,
-    PERMISSIONS.LOCATION_MANAGE,
-    PERMISSIONS.LOCATION_VIEW,
-    // Admin & Audit
-    PERMISSIONS.USER_VIEW,
-    PERMISSIONS.AUDIT_LOG_VIEW,
-    // Reports
-    PERMISSIONS.REPORT_VIEW_ALL,
-    PERMISSIONS.REPORT_EXPORT,
-  ]),
-
-  EBAY_ACCOUNT_OPERATOR: new Set<Permission>([
-    PERMISSIONS.RMA_CREATE,
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.RMA_UPDATE,
-    PERMISSIONS.RMA_TRANSITION,
-    PERMISSIONS.DISPOSITION_VIEW,
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.SHIPPING_VIEW,
-    PERMISSIONS.SHIPPING_CREATE_ORDER,
-    PERMISSIONS.EBAY_ACCOUNT_VIEW,
-    PERMISSIONS.VENDOR_VIEW,
-    PERMISSIONS.REPORT_VIEW_SCOPED,
-    PERMISSIONS.REPORT_EXPORT,
-  ]),
-
-  RECEIVING_OPERATOR: new Set<Permission>([
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.RECEIVING_VIEW,
-    PERMISSIONS.RECEIVING_CONFIRM,
-    PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.INVENTORY_MOVE,
-    PERMISSIONS.LOCATION_VIEW,
-  ]),
-
-  INSPECTOR: new Set<Permission>([
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.INSPECTION_VIEW,
-    PERMISSIONS.INSPECTION_EXECUTE,
-    PERMISSIONS.INSPECTION_RECOMMEND,
-    PERMISSIONS.DISPOSITION_VIEW,
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.LOCATION_VIEW,
-    PERMISSIONS.VENDOR_VIEW,
-  ]),
-
-  INVENTORY_CONTROLLER: new Set<Permission>([
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.RMA_TRANSITION,
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.INVENTORY_MOVE,
-    PERMISSIONS.INVENTORY_ADJUST,
-    PERMISSIONS.INVENTORY_PUTAWAY,
-    PERMISSIONS.INVENTORY_VIEW_LEDGER,
-    PERMISSIONS.LOCATION_MANAGE,
-    PERMISSIONS.LOCATION_VIEW,
-    PERMISSIONS.VENDOR_VIEW,
-    PERMISSIONS.REPORT_VIEW_ALL,
-    PERMISSIONS.REPORT_EXPORT,
-  ]),
-
-  SHIPPING_OPERATOR: new Set<Permission>([
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.SHIPPING_VIEW,
-    PERMISSIONS.SHIPPING_PICK,
-    PERMISSIONS.SHIPPING_PACK,
-    PERMISSIONS.SHIPPING_DISPATCH,
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.LOCATION_VIEW,
-  ]),
-
-  VIEWER_AUDITOR: new Set<Permission>([
-    PERMISSIONS.RMA_VIEW,
-    PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS,
-    PERMISSIONS.RECEIVING_VIEW,
-    PERMISSIONS.INSPECTION_VIEW,
-    PERMISSIONS.DISPOSITION_VIEW,
-    PERMISSIONS.INVENTORY_VIEW,
-    PERMISSIONS.INVENTORY_VIEW_LEDGER,
-    PERMISSIONS.SHIPPING_VIEW,
-    PERMISSIONS.EBAY_ACCOUNT_VIEW,
-    PERMISSIONS.VENDOR_VIEW,
-    PERMISSIONS.LOCATION_VIEW,
-    PERMISSIONS.AUDIT_LOG_VIEW,
-    PERMISSIONS.REPORT_VIEW_ALL,
-  ]),
+  ADMIN: new Set<Permission>(Object.values(P)),
+  MANAGER: permissionSet(
+    P.RMA_CREATE, P.RMA_VIEW, P.RMA_UPDATE, P.RMA_TRANSITION, P.RMA_CANCEL,
+    P.RMA_VIEW_ALL_ACCOUNTS, P.RMA_OVERRIDE_DUPLICATE,
+    P.RMA_CANCEL_AFTER_RECEIPT,
+    P.RMA_PROCESS,
+    P.RECEIVING_VIEW, P.RECEIVING_CONFIRM, P.RECEIVING_LOG_DISCREPANCY,
+    P.INSPECTION_VIEW, P.INSPECTION_EXECUTE, P.INSPECTION_RECOMMEND,
+    P.DISPOSITION_VIEW, P.DISPOSITION_PROPOSE, P.DISPOSITION_APPROVE, P.CAN_APPROVE_SCRAP,
+    P.INVENTORY_VIEW, P.INVENTORY_VIEW_STOCK, P.INVENTORY_MOVE, P.INVENTORY_ADJUST, P.INVENTORY_PUTAWAY, P.INVENTORY_VIEW_LEDGER,
+    P.SHIPPING_VIEW, P.SHIPPING_CREATE_ORDER, P.SHIPPING_PICK, P.SHIPPING_PACK, P.SHIPPING_DISPATCH, P.SHIPPING_CANCEL,
+    P.EBAY_ACCOUNT_VIEW, P.VENDOR_MANAGE, P.VENDOR_VIEW, P.LOCATION_MANAGE, P.LOCATION_VIEW,
+    P.USER_VIEW, P.AUDIT_LOG_VIEW, P.REPORT_VIEW_ALL, P.REPORT_EXPORT
+  ),
+  WAREHOUSE_STAFF: permissionSet(
+    P.RMA_VIEW,
+    P.RECEIVING_VIEW, P.RECEIVING_CONFIRM, P.RECEIVING_LOG_DISCREPANCY,
+    P.INSPECTION_VIEW, P.INSPECTION_EXECUTE, P.INSPECTION_RECOMMEND,
+    P.DISPOSITION_VIEW, P.DISPOSITION_PROPOSE,
+    P.INVENTORY_VIEW, P.INVENTORY_VIEW_STOCK,
+    P.SHIPPING_VIEW, P.SHIPPING_PICK, P.SHIPPING_PACK, P.SHIPPING_DISPATCH,
+    P.LOCATION_VIEW, P.VENDOR_VIEW
+  ),
+  EBAY_STAFF: permissionSet(
+    P.RMA_CREATE, P.RMA_VIEW, P.RMA_UPDATE, P.RMA_TRANSITION, P.RMA_CANCEL,
+    P.RMA_PROCESS,
+    P.DISPOSITION_VIEW, P.DISPOSITION_PROPOSE,
+    P.INVENTORY_VIEW, P.INVENTORY_VIEW_STOCK, P.SHIPPING_VIEW, P.SHIPPING_CREATE_ORDER,
+    P.EBAY_ACCOUNT_VIEW, P.VENDOR_VIEW, P.REPORT_VIEW_SCOPED, P.REPORT_EXPORT
+  ),
+  VIEW_ONLY: permissionSet(
+    P.RMA_VIEW, P.RMA_VIEW_ALL_ACCOUNTS,
+    P.RECEIVING_VIEW, P.INSPECTION_VIEW, P.DISPOSITION_VIEW,
+    P.INVENTORY_VIEW, P.INVENTORY_VIEW_STOCK, P.INVENTORY_VIEW_LEDGER, P.SHIPPING_VIEW,
+    P.EBAY_ACCOUNT_VIEW, P.VENDOR_VIEW, P.LOCATION_VIEW,
+    P.AUDIT_LOG_VIEW, P.REPORT_VIEW_ALL
+  ),
 };
 
-/**
- * Standard HTTP Error Classes for RBAC & Security Guards
- */
+export type PermissionOverrideEffect = "GRANT" | "REVOKE";
+export interface PermissionOverride {
+  permission: Permission;
+  effect: PermissionOverrideEffect;
+}
+
+export interface PermissionSubject {
+  role: Role;
+  permissions?: readonly Permission[];
+}
+
+export function isPermission(value: string): value is Permission {
+  return (Object.values(P) as string[]).includes(value);
+}
+
+/** Resolve role defaults plus explicit user grants/restrictions. Admin remains full access. */
+export function resolvePermissions(
+  role: Role,
+  overrides: readonly { permission: string; effect: string }[] = []
+): Permission[] {
+  const effective = new Set<Permission>(ROLE_PERMISSIONS[role] ?? []);
+  if (role !== ROLES.ADMIN) {
+    for (const override of overrides) {
+      if (!isPermission(override.permission)) continue;
+      if (override.effect === "GRANT") effective.add(override.permission);
+      if (override.effect === "REVOKE") effective.delete(override.permission);
+    }
+  }
+  return [...effective];
+}
+
+export function hasPermission(subject: Role | PermissionSubject, permission: Permission): boolean {
+  if (typeof subject === "string") return ROLE_PERMISSIONS[subject]?.has(permission) ?? false;
+  if (subject.permissions) return subject.permissions.includes(permission);
+  return ROLE_PERMISSIONS[subject.role]?.has(permission) ?? false;
+}
+
+export function hasAllPermissions(subject: Role | PermissionSubject, permissions: Permission[]): boolean {
+  return permissions.every((permission) => hasPermission(subject, permission));
+}
+
+export function hasAnyPermission(subject: Role | PermissionSubject, permissions: Permission[]): boolean {
+  return permissions.some((permission) => hasPermission(subject, permission));
+}
+
 export class ForbiddenError extends Error {
   public readonly statusCode = 403;
   public readonly code = "FORBIDDEN";
@@ -148,58 +103,21 @@ export class UnauthorizedError extends Error {
   public readonly statusCode = 401;
   public readonly code = "UNAUTHORIZED";
 
-  constructor(message = "Please sign in again to continue.") {
+  constructor(message = "Sign in again to continue.") {
     super(message);
     this.name = "UnauthorizedError";
   }
 }
 
-/**
- * Check if a role possesses a specific permission token
- */
-export function hasPermission(role: Role, permission: Permission): boolean {
-  const perms = ROLE_PERMISSIONS[role];
-  return perms ? perms.has(permission) : false;
-}
-
-/**
- * Check if a role possesses ALL required permissions
- */
-export function hasAllPermissions(role: Role, permissions: Permission[]): boolean {
-  return permissions.every((perm) => hasPermission(role, perm));
-}
-
-/**
- * Check if a role possesses ANY of the specified permissions
- */
-export function hasAnyPermission(role: Role, permissions: Permission[]): boolean {
-  return permissions.some((perm) => hasPermission(role, perm));
-}
-
-export interface UserSessionContext {
+export interface UserSessionContext extends PermissionSubject {
   userId: string;
-  role: Role;
   email: string;
   assignedAccountIds: string[];
   assignedLocationIds: string[];
 }
 
-/**
- * Assert that the user's role has the required permission token, raising ForbiddenError if not.
- */
 export function assertPermission(user: UserSessionContext, permission: Permission): void {
-  if (!hasPermission(user.role, permission)) {
-    throw new ForbiddenError(
-      "You don't have permission to do that. Ask an administrator if you need access."
-    );
-  }
-}
-
-/**
- * Assert that the user's role is within the allowed roles array.
- */
-export function assertRole(user: UserSessionContext, allowedRoles: Role[]): void {
-  if (!allowedRoles.includes(user.role)) {
+  if (!hasPermission(user, permission)) {
     throw new ForbiddenError(
       "You don't have permission to do that. Ask an administrator if you need access."
     );

@@ -84,7 +84,7 @@ Execute Drizzle database migrations against the production PostgreSQL container:
 docker compose --env-file .env -f docker/docker-compose.yml exec -T web node scripts/migrate.mjs
 ```
 
-### Step 4: Bootstrap the Super Administrator Account
+### Step 4: Bootstrap the Admin Account
 Set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, and `BOOTSTRAP_ADMIN_PASSWORD` in `.env` for the initial setup, then run the one-off maintenance service:
 ```bash
 docker compose --env-file .env -f docker/docker-compose.yml --profile maintenance run --rm bootstrap-admin

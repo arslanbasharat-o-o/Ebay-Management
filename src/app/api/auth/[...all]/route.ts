@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
       return res;
     } catch {
       return NextResponse.json(
-        { error: { message: "We couldn't verify your sign-in. Please try again." } },
+        { error: { message: "Couldn't verify your sign-in. Try again." } },
         { status: 400 }
       );
     }

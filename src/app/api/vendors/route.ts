@@ -50,6 +50,7 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
     email: validated.email,
     assignedAccountIds: validated.assignedAccountIds,
     assignedLocationIds: validated.assignedLocationIds,
+    permissions: validated.permissions,
   };
 }
 
@@ -67,7 +68,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.VENDOR_VIEW);
@@ -114,7 +115,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't load the vendors. Please try again." },
+      { error: error.message || "Couldn't load the vendors. Try again." },
       { status: 500 }
     );
   }
@@ -124,7 +125,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.VENDOR_MANAGE);
@@ -155,7 +156,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.errors }, { status: 400 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't add this vendor. Check the details and try again." },
+      { error: error.message || "Couldn't add this vendor. Check the details and try again." },
       { status: 500 }
     );
   }

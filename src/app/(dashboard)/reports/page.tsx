@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,7 +31,6 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import type { ReportColumn } from "@/lib/reports/builder";
-import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { formatReportValue } from "@/lib/ui/display-labels";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
@@ -41,7 +40,6 @@ import { ContentSkeleton } from "@/components/ui/skeleton";
 interface ReportItem {
   id: string;
   title: string;
-  description: string;
   category: "RMA" | "INVENTORY" | "SHIPPING" | "DISPOSITION" | "GOVERNANCE";
   columns: ReportColumn[];
 }
@@ -56,29 +54,29 @@ const REPORT_CATEGORIES: { id: ReportItem["category"]; label: string }[] = [
 
 const DEFAULT_REPORT_ITEMS: ReportItem[] = [
   // Returns
-  { id: "rma-master", title: "Returns overview", description: "Return status, eBay account, tracking, and items", category: "RMA", columns: [] },
-  { id: "account-summary", title: "Returns by eBay account", description: "Compare return totals across eBay accounts", category: "RMA", columns: [] },
-  { id: "monthly-trend", title: "Monthly returns", description: "Returns opened, completed, and canceled each month", category: "RMA", columns: [] },
-  { id: "sku-returns", title: "Returns by product", description: "Products returned most often", category: "RMA", columns: [] },
-  { id: "return-reasons", title: "Return reasons", description: "Reasons customers gave for returning items", category: "RMA", columns: [] },
-  { id: "aging-report", title: "Returns and items on hold", description: "How long returns and held items have been waiting", category: "RMA", columns: [] },
+  { id: "rma-master", title: "Returns overview", category: "RMA", columns: [] },
+  { id: "account-summary", title: "Returns by eBay account", category: "RMA", columns: [] },
+  { id: "monthly-trend", title: "Monthly returns", category: "RMA", columns: [] },
+  { id: "sku-returns", title: "Returns by product", category: "RMA", columns: [] },
+  { id: "return-reasons", title: "Return reasons", category: "RMA", columns: [] },
+  { id: "aging-report", title: "Returns and items on hold", category: "RMA", columns: [] },
   // Item checks and next steps
-  { id: "item-performance", title: "Item check results", description: "Items that passed or failed their checks", category: "DISPOSITION", columns: [] },
-  { id: "disposition-summary", title: "Next steps for items", description: "Items sent back to stock, listed again, repaired, returned, or set aside", category: "DISPOSITION", columns: [] },
-  { id: "restock-log", title: "Items returned to stock", description: "Items approved and returned to available stock", category: "DISPOSITION", columns: [] },
-  { id: "scrap-log", title: "Items approved for disposal", description: "Items approved to be discarded or recycled", category: "DISPOSITION", columns: [] },
-  { id: "vendor-returns", title: "Returns to suppliers", description: "Items sent back to suppliers", category: "DISPOSITION", columns: [] },
-  { id: "vendor-credits", title: "Supplier credits", description: "Credits due for items returned to suppliers", category: "DISPOSITION", columns: [] },
-  { id: "relisting-log", title: "Items listed again on eBay", description: "Items listed again for sale on eBay", category: "DISPOSITION", columns: [] },
+  { id: "item-performance", title: "Item check results", category: "DISPOSITION", columns: [] },
+  { id: "disposition-summary", title: "Next steps for items", category: "DISPOSITION", columns: [] },
+  { id: "restock-log", title: "Items returned to stock", category: "DISPOSITION", columns: [] },
+  { id: "scrap-log", title: "Items approved for disposal", category: "DISPOSITION", columns: [] },
+  { id: "vendor-returns", title: "Returns to suppliers", category: "DISPOSITION", columns: [] },
+  { id: "vendor-credits", title: "Supplier credits", category: "DISPOSITION", columns: [] },
+  { id: "relisting-log", title: "Items listed again on eBay", category: "DISPOSITION", columns: [] },
   // Stock
-  { id: "movement-ledger", title: "Stock changes", description: "Items moved between work areas", category: "INVENTORY", columns: [] },
-  { id: "current-balances", title: "Current stock", description: "Items on hand and available in each work area", category: "INVENTORY", columns: [] },
+  { id: "movement-ledger", title: "Stock changes", category: "INVENTORY", columns: [] },
+  { id: "current-balances", title: "Current stock", category: "INVENTORY", columns: [] },
   // Shipping
-  { id: "dispatch-log", title: "Shipments sent", description: "Shipments, delivery companies, tracking numbers, and dates", category: "SHIPPING", columns: [] },
-  { id: "shipment-history", title: "Shipment history", description: "Orders and replacement shipments over time", category: "SHIPPING", columns: [] },
+  { id: "dispatch-log", title: "Shipments sent", category: "SHIPPING", columns: [] },
+  { id: "shipment-history", title: "Shipment history", category: "SHIPPING", columns: [] },
   // Issues and team activity
-  { id: "discrepancies", title: "Items that need attention", description: "Items missing, damaged, or not listed in the system", category: "GOVERNANCE", columns: [] },
-  { id: "workload-report", title: "Team activity", description: "Returns and shipments handled by each team member", category: "GOVERNANCE", columns: [] },
+  { id: "discrepancies", title: "Items that need attention", category: "GOVERNANCE", columns: [] },
+  { id: "workload-report", title: "Team activity", category: "GOVERNANCE", columns: [] },
 ];
 
 function formatReportLabel(value: string) {
@@ -87,7 +85,7 @@ function formatReportLabel(value: string) {
 
 export default function ReportsPage() {
   const role = useUserRole();
-  const canExportReports = role ? hasPermission(role, PERMISSIONS.REPORT_EXPORT) : false;
+  const canExportReports = useUserPermission(PERMISSIONS.REPORT_EXPORT);
   const [reports, setReports] = React.useState<ReportItem[]>([]);
   const [selectedReportId, setSelectedReportId] = React.useState<string>("rma-master");
   const [reportData, setReportData] = React.useState<Record<string, any>[]>([]);
@@ -158,7 +156,7 @@ export default function ReportsPage() {
           setReportColumns([]);
           setReportRunState({
             status: "unavailable",
-            message: err?.error || "We couldn't run this report. Please try again.",
+            message: err?.error || "Couldn't run this report. Try again.",
           });
         }
       } catch (e) {
@@ -168,7 +166,7 @@ export default function ReportsPage() {
         setReportColumns([]);
         setReportRunState({
           status: "unavailable",
-          message: "We couldn't run this report. Check your connection and try again.",
+          message: "Couldn't run this report. Check your connection and try again.",
         });
       }
     },
@@ -303,21 +301,21 @@ export default function ReportsPage() {
                 <button
                   type="button"
                   onClick={() => handleDatePreset("today")}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   Today
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDatePreset("7d")}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   7 days
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDatePreset("30d")}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   30 days
                 </button>
@@ -325,7 +323,7 @@ export default function ReportsPage() {
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="ml-1 rounded-md px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
+                    className="ml-1 rounded-md px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     Reset
                   </button>
@@ -427,7 +425,7 @@ export default function ReportsPage() {
                   data-testid="run-report-button"
               className="h-9 gap-2 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.98] disabled:opacity-70"
                 >
-                  Show report
+                  Run report
                 </Button>
               </div>
             </div>
@@ -457,7 +455,7 @@ export default function ReportsPage() {
             ) : reportData.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
                 <FileBarChart2 className="h-8 w-8 mx-auto mb-2 opacity-40 text-muted-foreground" />
-                <p>Nothing matches these filters.</p>
+                <p>No results for these filters.</p>
               </div>
             ) : (
               <Table caption="Report results">

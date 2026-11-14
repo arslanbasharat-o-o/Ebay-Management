@@ -44,7 +44,7 @@ describe("F06: 12-Hour Absolute Maximum Session Lifetime Guard", () => {
     vi.mocked(redis.hgetall).mockResolvedValueOnce({
       userId: "user-test-2",
       sessionId: "session-2",
-      role: "INVENTORY_CONTROLLER",
+      role: "MANAGER",
       email: "inv@txparts.internal",
       status: "ACTIVE",
       createdAt: elevenHoursAgo.toString(),
@@ -65,7 +65,7 @@ describe("F06: 12-Hour Absolute Maximum Session Lifetime Guard", () => {
     vi.mocked(redis.hgetall).mockResolvedValueOnce({
       userId: "user-test-2",
       sessionId: "session-2",
-      role: "INVENTORY_CONTROLLER",
+      role: "MANAGER",
       email: "inv@txparts.internal",
       status: "ACTIVE",
       createdAt: twelveHoursOneSecondAgo.toString(), // Absolute lifetime exceeded!

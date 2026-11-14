@@ -10,7 +10,8 @@ import { notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { redis } from "@/lib/redis";
 import { users, ebayAccounts, warehouseLocations, rmaRecords } from "@/lib/db/schema";
-import { ROLES } from "@/lib/rbac/roles";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { TERMINAL_RMA_STATUSES } from "@/lib/rma/states";
 import packageMetadata from "../../../../../package.json";
@@ -27,12 +28,15 @@ export async function GET(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
+    }
+    if (!hasPermission(session, PERMISSIONS.USER_VIEW)) {
+      return NextResponse.json({ error: "You don't have permission to view application status." }, { status: 403 });
     }
 
     // Health checks
@@ -51,10 +55,7 @@ export async function GET(req: NextRequest) {
       redisStatus = "unhealthy";
     }
 
-    const isPrivileged =
-      session.role === ROLES.SUPER_ADMIN ||
-      session.role === ROLES.OPERATIONS_MANAGER ||
-      session.role === ROLES.VIEWER_AUDITOR;
+    const canViewOperationalCounts = hasPermission(session, PERMISSIONS.USER_VIEW);
 
     let counts: {
       usersCount?: number;
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
       activeRmasCount?: number;
     } = {};
 
-    if (isPrivileged) {
+    if (canViewOperationalCounts) {
       try {
         const [uCount] = await db.select({ count: sql<number>`count(*)::int` }).from(users);
         const [aCount] = await db.select({ count: sql<number>`count(*)::int` }).from(ebayAccounts);
@@ -104,6 +105,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: unknown) {
     console.error("System settings error:", error);
-    return NextResponse.json({ error: "We couldn't load system settings. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "Couldn't load system settings. Try again." }, { status: 500 });
   }
 }

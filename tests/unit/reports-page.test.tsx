@@ -82,7 +82,7 @@ describe("Reports Page UI", () => {
 
   it("renders Reports header, export/print buttons, and filter card cleanly", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <ReportsPage />
         </SidebarProvider>
@@ -114,7 +114,7 @@ describe("Reports Page UI", () => {
 
   it("triggers report rerun when clicking Run report button", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <ReportsPage />
         </SidebarProvider>
@@ -135,7 +135,7 @@ describe("Reports Page UI", () => {
 
   it("updates date inputs when clicking quick presets", async () => {
     render(
-      <RoleProvider role={ROLES.SUPER_ADMIN}>
+      <RoleProvider role={ROLES.ADMIN}>
         <SidebarProvider>
           <ReportsPage />
         </SidebarProvider>

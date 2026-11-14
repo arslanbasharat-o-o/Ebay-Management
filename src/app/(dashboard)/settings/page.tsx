@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { UserManagement } from "@/components/settings/UserManagement";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +29,7 @@ import {
   TableHead,
   TableBody,
   TableCell,
+  TableStateRow,
 } from "@/components/ui/table";
 import {
   Dialog,
@@ -56,11 +58,11 @@ import {
   Laptop,
   Building2,
   MapPin,
+  Users,
   Plus,
   Search,
   Check,
   AlertCircle,
-  RefreshCw,
   Server,
   Activity,
   Database,
@@ -68,12 +70,10 @@ import {
   EyeOff,
   ShieldCheck,
   ShieldAlert,
-  UserX,
   FileCheck2,
 } from "lucide-react";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
-import { hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES, ROLE_DESCRIPTIONS, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
@@ -222,25 +222,21 @@ export default function SettingsPage() {
 
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
-  const [loadingSystem, setLoadingSystem] = React.useState(false);
-
-  // Admin Tools state (Super Admin only)
-  const [adminMfaEmail, setAdminMfaEmail] = React.useState("");
-  const [adminMfaLoading, setAdminMfaLoading] = React.useState(false);
-  const [adminMfaMsg, setAdminMfaMsg] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  const [adminDeactEmail, setAdminDeactEmail] = React.useState("");
-  const [adminDeactLoading, setAdminDeactLoading] = React.useState(false);
-  const [adminDeactMsg, setAdminDeactMsg] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Check permissions
   const effectiveRole = profile?.role || currentRole;
-  const canManageLocations = effectiveRole ? hasPermission(effectiveRole, PERMISSIONS.LOCATION_MANAGE) : false;
-  const isSuperAdmin = effectiveRole === ROLES.SUPER_ADMIN;
-  const isManagerOrAdmin =
-    effectiveRole === ROLES.SUPER_ADMIN ||
-    effectiveRole === ROLES.OPERATIONS_MANAGER ||
-    effectiveRole === ROLES.VIEWER_AUDITOR;
+  const canManageLocations = useUserPermission(PERMISSIONS.LOCATION_MANAGE);
+  const canViewLocations = useUserPermission(PERMISSIONS.LOCATION_VIEW);
+  const canManageUsers = useUserPermission(PERMISSIONS.USER_MANAGE);
+  const canViewOperations = useUserPermission(PERMISSIONS.USER_VIEW);
+  const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
+  const settingsTabCount = 3 + Number(canViewLocations) + Number(canViewOperations) + Number(canManageUsers);
+  const settingsTabColumns = {
+    3: "lg:grid-cols-3",
+    4: "lg:grid-cols-4",
+    5: "lg:grid-cols-5",
+    6: "lg:grid-cols-6",
+  }[settingsTabCount as 3 | 4 | 5 | 6];
 
   // 1. Fetch Profile
   const fetchProfile = React.useCallback(async () => {
@@ -249,7 +245,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/user/profile");
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data?.error || "We couldn't load your profile. Please try again.");
+        throw new Error(data?.error || "Couldn't load your profile. Try again.");
       }
       setProfile(data.user);
       setNameInput(data.user.name || "");
@@ -259,7 +255,7 @@ export default function SettingsPage() {
     } catch (err: unknown) {
       setProfileState({
         status: "unavailable",
-        message: err instanceof Error ? err.message : "We couldn't load your profile.",
+        message: err instanceof Error ? err.message : "Couldn't load your profile.",
       });
     }
   }, []);
@@ -283,7 +279,6 @@ export default function SettingsPage() {
   // 3. Fetch System Settings & Diagnostics
   const fetchSystemData = React.useCallback(async () => {
     try {
-      setLoadingSystem(true);
       const res = await fetch("/api/settings/system");
       const data = await res.json().catch(() => null);
       if (res.ok) {
@@ -291,16 +286,14 @@ export default function SettingsPage() {
       }
     } catch (err) {
       console.warn("Could not load system data:", err);
-    } finally {
-      setLoadingSystem(false);
     }
   }, []);
 
   // Initial load
   React.useEffect(() => {
     fetchProfile();
-    fetchLocations();
-    fetchSystemData();
+    if (canViewLocations) fetchLocations();
+    if (canViewOperations) fetchSystemData();
 
     // Load workstation preferences from localStorage
     try {
@@ -319,13 +312,13 @@ export default function SettingsPage() {
     } catch {
       // Ignore JSON parse errors
     }
-  }, [fetchProfile, fetchLocations, fetchSystemData]);
+  }, [fetchProfile, fetchLocations, fetchSystemData, canViewLocations, canViewOperations]);
 
   // Save profile name
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nameInput.trim()) {
-      setNameError("Please enter your name.");
+      setNameError("Enter your name.");
       return;
     }
     setSavingName(true);
@@ -384,9 +377,9 @@ export default function SettingsPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data?.error || "We couldn't change your password.");
+        throw new Error(data?.error || "Couldn't change your password.");
       }
-      setPasswordSuccess(data.message || "Your password has been changed successfully.");
+      setPasswordSuccess(data.message || "Password changed.");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -483,7 +476,7 @@ export default function SettingsPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data?.error || "We couldn't save this work area.");
+        throw new Error(data?.error || "Couldn't save this work area.");
       }
 
       setOpenAddLocation(false);
@@ -492,63 +485,9 @@ export default function SettingsPage() {
       setNewLocBarcode("");
       fetchLocations();
     } catch (err: unknown) {
-      setLocationCreateError(err instanceof Error ? err.message : "We couldn't save this work area.");
+      setLocationCreateError(err instanceof Error ? err.message : "Couldn't save this work area.");
     } finally {
       setCreatingLocation(false);
-    }
-  };
-
-  // Admin: Reset user MFA
-  const handleAdminResetMfa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminMfaEmail.trim()) return;
-    setAdminMfaLoading(true);
-    setAdminMfaMsg(null);
-
-    try {
-      const res = await fetch("/api/admin/users/reset-mfa", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: adminMfaEmail.trim() }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't reset two-step sign-in.");
-      setAdminMfaMsg({ type: "success", text: data.message || `Two-step sign-in reset for ${adminMfaEmail}.` });
-      setAdminMfaEmail("");
-    } catch (err: unknown) {
-      setAdminMfaMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "We couldn't reset two-step sign-in.",
-      });
-    } finally {
-      setAdminMfaLoading(false);
-    }
-  };
-
-  // Admin: Deactivate user
-  const handleAdminDeactivate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminDeactEmail.trim()) return;
-    setAdminDeactLoading(true);
-    setAdminDeactMsg(null);
-
-    try {
-      const res = await fetch("/api/admin/users/deactivate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: adminDeactEmail.trim() }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "We couldn't turn off this account.");
-      setAdminDeactMsg({ type: "success", text: data.message || `Access turned off for ${adminDeactEmail}.` });
-      setAdminDeactEmail("");
-    } catch (err: unknown) {
-      setAdminDeactMsg({
-        type: "error",
-        text: err instanceof Error ? err.message : "We couldn't turn off this account.",
-      });
-    } finally {
-      setAdminDeactLoading(false);
     }
   };
 
@@ -591,7 +530,7 @@ export default function SettingsPage() {
 
         {/* Tab Navigation */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList aria-label="Settings sections" className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border bg-card p-1.5 sm:grid-cols-3 lg:grid-cols-5">
+          <TabsList aria-label="Settings sections" className={`grid h-auto w-full grid-cols-2 gap-1 rounded-xl border bg-card p-1.5 sm:grid-cols-3 ${settingsTabColumns}`}>
             <TabsTrigger
               value="profile"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
@@ -613,20 +552,29 @@ export default function SettingsPage() {
               <Bell className="h-4 w-4" />
               <span>Notifications</span>
             </TabsTrigger>
-            <TabsTrigger
+            {canViewLocations && <TabsTrigger
               value="locations"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
               <MapPin className="h-4 w-4" />
               <span>Work areas</span>
-            </TabsTrigger>
-            <TabsTrigger
+            </TabsTrigger>}
+            {canViewOperations && <TabsTrigger
               value="system"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
               <Server className="h-4 w-4" />
               <span>App status</span>
-            </TabsTrigger>
+            </TabsTrigger>}
+            {canManageUsers && (
+              <TabsTrigger
+                value="users"
+                className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
+              >
+                <Users className="h-4 w-4" />
+                <span>Users</span>
+              </TabsTrigger>
+            )}
           </TabsList>
 
           {/* TAB 1: Profile & Security */}
@@ -696,7 +644,7 @@ export default function SettingsPage() {
                       </div>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        {profile?.role === ROLES.SUPER_ADMIN || profile?.role === ROLES.OPERATIONS_MANAGER
+                        {canViewAllAccounts
                           ? "Access to all eBay accounts."
                           : "No eBay accounts assigned."}
                       </p>
@@ -1286,7 +1234,7 @@ export default function SettingsPage() {
           </TabsContent>
 
           {/* TAB 4: Warehouse Facilities & Locations */}
-          <TabsContent value="locations" className="space-y-5 pt-1">
+          {canViewLocations && <TabsContent value="locations" className="space-y-5 pt-1">
             <Card>
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
@@ -1349,11 +1297,9 @@ export default function SettingsPage() {
                       {loadingLocations ? (
                         <TableSkeletonRows columns={5} label="Loading work areas" />
                       ) : filteredLocations.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
-                            No work areas found.
-                          </TableCell>
-                        </TableRow>
+                        <TableStateRow colSpan={5} className="text-sm text-muted-foreground">
+                          No work areas found.
+                        </TableStateRow>
                       ) : (
                         filteredLocations.map((loc) => (
                           <TableRow key={loc.id}>
@@ -1468,10 +1414,10 @@ export default function SettingsPage() {
                 </form>
               </DialogContent>
             </Dialog>
-          </TabsContent>
+          </TabsContent>}
 
           {/* TAB 5: System & Compliance */}
-          <TabsContent value="system" className="space-y-5 pt-1">
+          {canViewOperations && <TabsContent value="system" className="space-y-5 pt-1">
             {/* System Diagnostics */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Card>
@@ -1539,7 +1485,7 @@ export default function SettingsPage() {
               </Card>
 
               <Card>
-                <CardContent className="p-4 flex items-center justify-between">
+                <CardContent className="p-4">
                   <div className="space-y-1">
                     <p className="text-sm font-medium text-muted-foreground">Running for</p>
                     <p className="text-sm font-semibold text-foreground">
@@ -1548,22 +1494,12 @@ export default function SettingsPage() {
                         : "Checking…"}
                     </p>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={fetchSystemData}
-                    loading={loadingSystem}
-                    aria-label="Refresh status"
-                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                  >
-                    {!loadingSystem && <RefreshCw className="h-4 w-4" />}
-                  </Button>
                 </CardContent>
               </Card>
             </div>
 
             {/* Operational Summary counts for privileged roles */}
-            {isManagerOrAdmin && systemData?.counts && (
+            {canViewOperations && systemData?.counts && (
               <Card>
                 <CardHeader>
                   <CardTitle>Totals</CardTitle>
@@ -1624,106 +1560,13 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
-            {/* Super Admin Emergency Tools */}
-            {isSuperAdmin && (
-              <Card className="border-destructive/30 bg-destructive/5">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-destructive">
-                    <ShieldAlert className="h-4 w-4" />
-                    Administrator tools
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-5">
-                  {/* Reset User 2FA */}
-                  <form onSubmit={handleAdminResetMfa} className="space-y-3">
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">Reset two-step sign-in</p>
-                      <p className="text-xs text-muted-foreground">
-                        Signs this person out and lets them set up two-step sign-in again.
-                      </p>
-                    </div>
-                    {adminMfaMsg && (
-                      <div
-                        role={adminMfaMsg.type === "error" ? "alert" : "status"}
-                        className={`rounded-lg p-2.5 text-xs ${
-                          adminMfaMsg.type === "success"
-                            ? "bg-success/10 text-success border border-success/20"
-                            : "bg-destructive/10 text-destructive border border-destructive/20"
-                        }`}
-                      >
-                        {adminMfaMsg.text}
-                      </div>
-                    )}
-                    <div className="flex gap-2 max-w-md">
-                      <Input
-                        aria-label="User email for sign-in reset"
-                        type="email"
-                        placeholder="person@example.com"
-                        value={adminMfaEmail}
-                        onChange={(e) => setAdminMfaEmail(e.target.value)}
-                        className="h-10 text-sm"
-                        required
-                      />
-                      <Button
-                        type="submit"
-                        variant="destructive"
-                        size="sm"
-                        loading={adminMfaLoading}
-                        className="shrink-0"
-                      >
-                        {adminMfaLoading ? "Resetting…" : "Reset"}
-                      </Button>
-                    </div>
-                  </form>
+          </TabsContent>}
 
-                  {/* Deactivate User */}
-                  <form onSubmit={handleAdminDeactivate} className="border-t pt-4 space-y-3">
-                    <div className="space-y-1">
-                      <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                        <UserX className="h-4 w-4 text-destructive" />
-                        Turn off sign-in access
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Signs the person out and prevents them from signing in again.
-                      </p>
-                    </div>
-                    {adminDeactMsg && (
-                      <div
-                        role={adminDeactMsg.type === "error" ? "alert" : "status"}
-                        className={`rounded-lg p-2.5 text-xs ${
-                          adminDeactMsg.type === "success"
-                            ? "bg-success/10 text-success border border-success/20"
-                            : "bg-destructive/10 text-destructive border border-destructive/20"
-                        }`}
-                      >
-                        {adminDeactMsg.text}
-                      </div>
-                    )}
-                    <div className="flex gap-2 max-w-md">
-                      <Input
-                        aria-label="User email to turn off access for"
-                        type="email"
-                        placeholder="person@example.com"
-                        value={adminDeactEmail}
-                        onChange={(e) => setAdminDeactEmail(e.target.value)}
-                        className="h-10 text-sm"
-                        required
-                      />
-                      <Button
-                        type="submit"
-                        variant="destructive"
-                        size="sm"
-                        loading={adminDeactLoading}
-                        className="shrink-0"
-                      >
-                        {adminDeactLoading ? "Turning off…" : "Turn off access"}
-                      </Button>
-                    </div>
-                  </form>
-                </CardContent>
-              </Card>
-            )}
-          </TabsContent>
+          {canManageUsers && (
+            <TabsContent value="users" className="space-y-5 pt-1">
+              <UserManagement currentUserId={profile?.id} canManageAccess={currentRole === ROLES.ADMIN} />
+            </TabsContent>
+          )}
         </Tabs>
       </div>
     </AppShell>

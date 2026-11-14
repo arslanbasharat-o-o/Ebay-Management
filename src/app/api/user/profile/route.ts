@@ -23,12 +23,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const [userRecord] = await db
@@ -88,7 +88,7 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: unknown) {
     console.error("Profile GET error:", error);
-    return NextResponse.json({ error: "We couldn't load your profile. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "Couldn't load your profile. Try again." }, { status: 500 });
   }
 }
 
@@ -104,12 +104,12 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const body = await req.json().catch(() => null);
@@ -135,6 +135,6 @@ export async function PATCH(req: NextRequest) {
     });
   } catch (error: unknown) {
     console.error("Profile PATCH error:", error);
-    return NextResponse.json({ error: "We couldn't update your profile. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: "Couldn't update your profile. Try again." }, { status: 500 });
   }
 }

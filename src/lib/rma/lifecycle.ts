@@ -22,13 +22,15 @@ import {
 } from "@/lib/db/schema";
 import {
   assertAccountAccess,
+  assertRmaReadAccess,
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
+  hasPermission,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
 import {
@@ -75,95 +77,23 @@ const RMA_STATUS_LABELS: Record<RmaStatus, string> = {
   CANCELLED: "cancelled",
 };
 
-const ROLE_LABELS: Record<string, string> = {
-  [ROLES.SUPER_ADMIN]: "Administrator",
-  [ROLES.OPERATIONS_MANAGER]: "Manager",
-  [ROLES.EBAY_ACCOUNT_OPERATOR]: "eBay account staff",
-  [ROLES.RECEIVING_OPERATOR]: "Check-in staff",
-  [ROLES.INSPECTOR]: "Item checker",
-  [ROLES.INVENTORY_CONTROLLER]: "Stock manager",
-  [ROLES.SHIPPING_OPERATOR]: "Shipping staff",
-  [ROLES.VIEWER_AUDITOR]: "View only",
-};
-
 function formatRmaStatus(status: RmaStatus): string {
   return RMA_STATUS_LABELS[status];
 }
 
-/**
- * Required permissions / allowed roles per transition target
- */
-export const TRANSITION_ROLE_RULES: Partial<
-  Record<RmaStatus, { allowedRoles: string[]; description: string }>
-> = {
-  ACCEPTED: {
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
-    description: "Accept return request",
-  },
-  AWAITING_SHIPMENT: {
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
-    description: "Issue return shipping label",
-  },
-  IN_TRANSIT: {
-    allowedRoles: [
-      ROLES.SUPER_ADMIN,
-      ROLES.OPERATIONS_MANAGER,
-      ROLES.EBAY_ACCOUNT_OPERATOR,
-      ROLES.RECEIVING_OPERATOR,
-    ],
-    description: "Mark shipment in transit",
-  },
-  DELIVERED_AWAITING_PHYSICAL_RECEIPT: {
-    allowedRoles: [
-      ROLES.SUPER_ADMIN,
-      ROLES.OPERATIONS_MANAGER,
-      ROLES.EBAY_ACCOUNT_OPERATOR,
-      ROLES.RECEIVING_OPERATOR,
-    ],
-    description: "Carrier delivery status update (pending dock intake)",
-  },
-  RECEIVED: {
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.RECEIVING_OPERATOR],
-    description: "Physical dock receiving confirmation",
-  },
-  INSPECTION_IN_PROGRESS: {
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.INSPECTOR],
-    description: "Initiate product inspection",
-  },
-  AWAITING_DISPOSITION_APPROVAL: {
-    allowedRoles: [
-      ROLES.SUPER_ADMIN,
-      ROLES.OPERATIONS_MANAGER,
-      ROLES.EBAY_ACCOUNT_OPERATOR,
-      ROLES.INSPECTOR,
-    ],
-    description: "Submit inspection recommendation for supervisor approval",
-  },
-  APPROVED_FOR_PROCESSING: {
-    // Separation of Duties: Inspector CANNOT approve disposition!
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER],
-    description: "Approve split disposition distribution",
-  },
-  PROCESSING: {
-    allowedRoles: [
-      ROLES.SUPER_ADMIN,
-      ROLES.OPERATIONS_MANAGER,
-      ROLES.INVENTORY_CONTROLLER,
-    ],
-    description: "Execute disposition inventory movements",
-  },
-  COMPLETED: {
-    allowedRoles: [
-      ROLES.SUPER_ADMIN,
-      ROLES.OPERATIONS_MANAGER,
-      ROLES.INVENTORY_CONTROLLER,
-    ],
-    description: "Close completed RMA",
-  },
-  CANCELLED: {
-    allowedRoles: [ROLES.SUPER_ADMIN, ROLES.OPERATIONS_MANAGER, ROLES.EBAY_ACCOUNT_OPERATOR],
-    description: "Cancel RMA",
-  },
+/** The permission required to enter each workflow state. */
+export const TRANSITION_PERMISSION_RULES: Partial<Record<RmaStatus, Permission[]>> = {
+  ACCEPTED: [PERMISSIONS.RMA_TRANSITION],
+  AWAITING_SHIPMENT: [PERMISSIONS.RMA_TRANSITION],
+  IN_TRANSIT: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
+  DELIVERED_AWAITING_PHYSICAL_RECEIPT: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
+  RECEIVED: [PERMISSIONS.RECEIVING_CONFIRM],
+  INSPECTION_IN_PROGRESS: [PERMISSIONS.INSPECTION_EXECUTE],
+  AWAITING_DISPOSITION_APPROVAL: [PERMISSIONS.DISPOSITION_PROPOSE],
+  APPROVED_FOR_PROCESSING: [PERMISSIONS.DISPOSITION_APPROVE],
+  PROCESSING: [PERMISSIONS.RMA_PROCESS],
+  COMPLETED: [PERMISSIONS.RMA_PROCESS],
+  CANCELLED: [PERMISSIONS.RMA_CANCEL],
 };
 
 // ==============================================================================
@@ -230,40 +160,24 @@ export function assertValidTransition(
 /**
  * Validates that actorUser has authority to perform the specified transition.
  */
-export function assertTransitionRoleAuthorization(
+export function assertTransitionPermissionAuthorization(
   currentStatus: RmaStatus,
   targetStatus: RmaStatus,
   user: UserSessionContext
 ): void {
-  // Global super admins bypass transition-specific role restrictions
-  if (user.role === ROLES.SUPER_ADMIN) return;
-
-  const rule = TRANSITION_ROLE_RULES[targetStatus];
-  if (rule && !rule.allowedRoles.includes(user.role)) {
-    throw new ForbiddenError(
-      `Only ${rule.allowedRoles.map((role) => ROLE_LABELS[role] ?? role).join(", ")} can move this return to ${formatRmaStatus(targetStatus)}.`
-    );
+  const requiredPermissions = TRANSITION_PERMISSION_RULES[targetStatus];
+  if (requiredPermissions && !requiredPermissions.some((permission) => hasPermission(user, permission))) {
+    throw new ForbiddenError("You don't have permission to move this return to the next step.");
   }
 
-  // Separation of duties: Inspector cannot approve disposition
-  if (targetStatus === "APPROVED_FOR_PROCESSING" && user.role === ROLES.INSPECTOR) {
-    throw new ForbiddenError(
-      "You can't approve next steps for a return you checked. Ask another manager to review them."
-    );
-  }
-
-  // Special constraint: cancellation after physical receipt requires manager
+  // Cancelling after physical receipt requires its own explicit permission.
   if (
     targetStatus === "CANCELLED" &&
     (currentStatus === "RECEIVED" ||
       currentStatus === "INSPECTION_IN_PROGRESS" ||
       currentStatus === "AWAITING_DISPOSITION_APPROVAL")
   ) {
-    if (user.role !== ROLES.OPERATIONS_MANAGER) {
-      throw new ForbiddenError(
-        "Only a manager or administrator can cancel a return after items have been checked in."
-      );
-    }
+    assertPermission(user, PERMISSIONS.RMA_CANCEL_AFTER_RECEIPT);
   }
 }
 
@@ -279,7 +193,6 @@ export interface TransitionRmaParams {
   notes?: string | null;
   metadata?: Record<string, unknown> | null;
   actorUser?: UserSessionContext;
-  skipPermissionCheck?: boolean;
 }
 
 /**
@@ -297,7 +210,6 @@ async function executeTransition(
     notes,
     metadata,
     actorUser,
-    skipPermissionCheck,
   } = params;
 
   if (!reason || reason.trim().length === 0) {
@@ -323,35 +235,20 @@ async function executeTransition(
   // 3. Enforce RBAC & Scoping permissions if actorUser context provided
   if (actorUser) {
     if (
-      actorUser.role !== ROLES.SUPER_ADMIN &&
-      actorUser.role !== ROLES.OPERATIONS_MANAGER &&
-      actorUser.role !== ROLES.VIEWER_AUDITOR
+      hasPermission(actorUser, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
+      !hasPermission(actorUser, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)
     ) {
-      if (actorUser.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
-        assertAccountAccess(actorUser, rma.ebayAccountId, "change this return's status");
-      } else if (actorUser.assignedAccountIds && actorUser.assignedAccountIds.length > 0) {
-        if (!actorUser.assignedAccountIds.includes(rma.ebayAccountId)) {
-          throw new ForbiddenError(
-            "You don't have access to this eBay account, so you can't change this return's status."
-          );
-        }
-      }
+      assertAccountAccess(actorUser, rma.ebayAccountId, "change this return's status");
+    } else if (actorUser.assignedAccountIds?.length && !actorUser.assignedAccountIds.includes(rma.ebayAccountId)) {
+      throw new ForbiddenError("You don't have access to this eBay account, so you can't change this return's status.");
     }
-    assertTransitionRoleAuthorization(currentStatus, toStatus, actorUser);
-    if (
-      !skipPermissionCheck &&
-      (actorUser.role === ROLES.EBAY_ACCOUNT_OPERATOR ||
-        actorUser.role === ROLES.VIEWER_AUDITOR)
-    ) {
-      assertPermission(actorUser, PERMISSIONS.RMA_TRANSITION);
-    }
+    assertTransitionPermissionAuthorization(currentStatus, toStatus, actorUser);
   }
 
 
 
   if (
-    actorUser?.role !== ROLES.SUPER_ADMIN &&
-    actorUser?.role !== ROLES.OPERATIONS_MANAGER &&
+    (!actorUser || !hasPermission(actorUser, PERMISSIONS.DISPOSITION_APPROVE)) &&
     (toStatus === "APPROVED_FOR_PROCESSING" || toStatus === "PROCESSING")
   ) {
     const [latestApproval] = await tx
@@ -388,11 +285,7 @@ async function executeTransition(
     }
   }
 
-  if (
-    actorUser?.role !== ROLES.SUPER_ADMIN &&
-    actorUser?.role !== ROLES.OPERATIONS_MANAGER &&
-    toStatus === "COMPLETED"
-  ) {
+  if ((!actorUser || !hasPermission(actorUser, PERMISSIONS.DISPOSITION_APPROVE)) && toStatus === "COMPLETED") {
     const [pendingApproval] = await tx
       .select({ id: dispositionApprovals.id })
       .from(dispositionApprovals)
@@ -566,7 +459,7 @@ export async function getRmaStatusHistory(
       .limit(1);
 
     if (!rma) throw new RmaNotFoundError(rmaId);
-    assertAccountAccess(actorUser, rma.ebayAccountId, "view this return's updates");
+    assertRmaReadAccess(actorUser, rma.ebayAccountId, "view this return's updates");
   }
 
   return client

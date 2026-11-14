@@ -13,7 +13,7 @@ An enterprise-grade, production-ready web application engineered for high-volume
 - **Separation of Duties (SoD)**: Enforces inspector self-approval rejection, proposal requester self-approval blocking, and dedicated manager sign-off for scrap write-offs.
 - **Double-Entry Inventory Ledger**: 13 transactional movement types maintaining balanced inventory across 9 immutable states with row-level locks and idempotency keys.
 - **Outbound Shipping & Fulfillment**: 4-phase fulfillment pipeline (`SHIP-YYYY-NNNNNN`) with bin-level picking, packing dimensions/weight capture, and carrier dispatch.
-- **Role-Based Access Control (RBAC)**: Deterministic permission matrix supporting 8 warehouse roles, Argon2id password hashing, and RFC 6238 TOTP two-factor authentication.
+- **Role-Based Access Control (RBAC)**: Five simple roles with centrally enforced, per-user permission grants and restrictions, Argon2id password hashing, and RFC 6238 TOTP two-factor authentication.
 - **Multi-Tenant Account & Location Scoping**: Strict boundary enforcement isolating operators to assigned eBay seller accounts and warehouse facilities.
 - **Operational Reporting & Exports**: 19 discrete warehouse reports with date range and account filters, with streaming exports to CSV and Excel (XLSX).
 - **Tamper-Proof Audit Logging**: Immutable PostgreSQL engine triggers preventing updates or deletions of audit trail rows.
@@ -52,7 +52,7 @@ cp .env.example .env
 # 3. Apply database migrations
 pnpm db:migrate
 
-# 4. Bootstrap Super Administrator user
+# 4. Bootstrap the Admin account
 pnpm db:bootstrap-admin
 
 # 5. Start development server
@@ -74,7 +74,7 @@ docker compose --env-file .env -f docker/docker-compose.yml --profile maintenanc
 
 Set the one-time bootstrap variables in `.env` before the last command, then remove them after the administrator is created.
 
-For complete infrastructure, monitoring, backup encryption, and rollback procedures, see [DEPLOYMENT.md](DEPLOYMENT.md).
+For complete infrastructure, monitoring, backup encryption, and rollback procedures, see [Deployment](docs/DEPLOYMENT.md).
 
 ---
 
@@ -82,11 +82,11 @@ For complete infrastructure, monitoring, backup encryption, and rollback procedu
 
 For deep technical details, architecture specifications, API references, and database schemas:
 
-- [USER-GUIDE.md](USER-GUIDE.md) — Staff workflow for intake, check-in, item checks, next steps, and outbound shipping.
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Application modules and state contracts.
-- [DEVELOPMENT.md](DEVELOPMENT.md) — Local workflows, scripts, testing, and UI standards.
-- [DEPLOYMENT.md](DEPLOYMENT.md) — Docker Compose, TLS, health checks, and backup/restore.
-- [ENVIRONMENT.md](ENVIRONMENT.md) — Environment variable reference.
-- [API.md](API.md) — API endpoints and request/response formats.
-- [DATABASE.md](DATABASE.md) — Schema groups and migration workflow.
-- [CHANGELOG.md](CHANGELOG.md) — Unreleased changes.
+- [User guide](docs/USER-GUIDE.md) — Staff workflow for intake, check-in, item checks, next steps, and outbound shipping.
+- [Architecture](docs/ARCHITECTURE.md) — Application modules and state contracts.
+- [Development](docs/DEVELOPMENT.md) — Local workflows, scripts, testing, and UI standards.
+- [Deployment](docs/DEPLOYMENT.md) — Docker Compose, TLS, health checks, and backup/restore.
+- [Environment](docs/ENVIRONMENT.md) — Environment variable reference.
+- [API](docs/API.md) — API endpoints and request/response formats.
+- [Database](docs/DATABASE.md) — Schema groups and migration workflow.
+- [Changelog](docs/CHANGELOG.md) — Unreleased changes.

@@ -8,9 +8,9 @@ Staff enter an eBay return, record the parcel when it physically reaches the war
 
 The app has a browser interface and a server behind it:
 
-1. Staff use the pages in the browser: **Overview**, **Returns**, **Check in**, **Item checks**, **Next steps**, **Shipping**, **eBay accounts**, **Suppliers**, **Reports**, and **Settings**. A person only sees actions their role allows.
+1. Staff use the pages in the browser: **Overview**, **Returns**, **Check in**, **Item checks**, **Next steps**, **Shipping**, **eBay accounts**, **Suppliers**, **Reports**, and **Settings**. A person only sees actions their permissions allow.
 2. When someone saves a form, the browser sends the entered information to the app server.
-3. The server checks that the person is signed in, has the right role, and has access to the relevant eBay account or warehouse work area. It also checks that the requested action is valid at the return's current step.
+3. The server checks that the person is signed in, has the required permission, and has access to the relevant eBay account or warehouse work area. It also checks that the requested action is valid at the return's current step.
 4. The server saves the change and its history to the database. Inventory movements are recorded with the return or shipment that caused them. Photos and shipping or return labels are stored in private file storage.
 
 The browser is where staff enter and review work. The server is responsible for permissions, workflow rules, stock changes, and the official record. If a button is missing or a save is blocked, check the person's role, assigned account or work area, and the return's current status.
@@ -19,16 +19,13 @@ The browser is where staff enter and review work. The server is responsible for 
 
 | Role shown in the app | Main work |
 | --- | --- |
-| Administrator | Manage users and settings; access all work areas. |
-| Manager | Oversee returns, check-ins, item checks, next steps, stock, and shipping; approve next steps. |
-| eBay staff | Enter and manage returns and shipments for assigned eBay accounts. |
-| Check-in staff | Record parcels, counts, condition, and serial numbers at the dock. |
-| Item checker | Verify and grade received items; suggest next steps. |
-| Stock manager | Manage stock and work areas; complete eligible return processing. |
-| Shipping staff | Gather, pack, and dispatch outbound shipments. |
-| View only | Review permitted returns, stock, activity, and reports. |
+| Admin | Full access, including user, permission, and setting management. |
+| Manager | Oversee daily operations, inventory, staff workflows, approvals, and reports. |
+| Warehouse Staff | Check in and inspect items, then pick, pack, and ship. Stock information is viewable; stock management can be granted separately. |
+| eBay Staff | Manage eBay returns and orders for assigned accounts. |
+| View Only | Review permitted information without changing records. |
 
-Account and work-area assignments can further limit what a person can view or change. Managers and administrators should confirm these assignments when setting up staff access.
+Each user can also have specific permissions allowed or blocked on top of their role. Account and work-area assignments further limit what a person can view or change. Admins should confirm these settings when setting up staff access.
 
 ## Process a return from intake to completion
 

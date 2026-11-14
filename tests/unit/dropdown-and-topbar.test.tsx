@@ -34,7 +34,7 @@ describe("Top Bar & Dropdown Menus UI", () => {
     render(
       <SidebarProvider>
         <Navbar
-          userRole={ROLES.SUPER_ADMIN}
+          userRole={ROLES.ADMIN}
           userEmail="arslan@txparts.com"
           assignedAccountsCount={2}
         />
@@ -53,7 +53,7 @@ describe("Top Bar & Dropdown Menus UI", () => {
     render(
       <SidebarProvider>
         <Navbar
-          userRole={ROLES.SUPER_ADMIN}
+          userRole={ROLES.ADMIN}
           userEmail="arslan@txparts.com"
           onLogout={handleLogout}
         />

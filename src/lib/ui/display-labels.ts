@@ -70,14 +70,11 @@ const DISPLAY_LABELS: Record<string, string> = {
   VENDOR_RETURN: "Supplier return",
   AVAILABLE_STOCK: "Available stock",
   ZONE_STORAGE: "Storage area",
-  EBAY_ACCOUNT_OPERATOR: "eBay staff",
-  RECEIVING_OPERATOR: "Check-in staff",
-  INSPECTOR: "Item checker",
-  INVENTORY_CONTROLLER: "Stock manager",
-  SHIPPING_OPERATOR: "Shipping staff",
-  VIEWER_AUDITOR: "View only",
-  SUPER_ADMIN: "Administrator",
-  OPERATIONS_MANAGER: "Operations manager",
+  ADMIN: "Admin",
+  MANAGER: "Manager",
+  WAREHOUSE_STAFF: "Warehouse Staff",
+  EBAY_STAFF: "eBay Staff",
+  VIEW_ONLY: "View Only",
 };
 
 const IDENTIFIER_LABELS: Record<string, string> = {

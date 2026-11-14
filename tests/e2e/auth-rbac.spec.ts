@@ -8,7 +8,7 @@ import { test, expect, TEST_USERS, E2E_BASE_URL, generateTotp, loginViaUI, login
  *   - F05: Mandatory TOTP 2FA Enrollment & Verification
  *   - F06: Session Lifecycle & Idle/Absolute Timeout
  *   - F07: Instant Session Revocation Engine
- *   - F08: Custom 8-Role Server-Side RBAC
+ *   - F08: Five-role Server-Side RBAC
  *   - F09: Account-Level & Location-Level Scoping
  *   - F10: Separation of Duties (SoD) Engine
  *
@@ -36,36 +36,36 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     }
   });
 
-  test("F04-T1-02: Super Administrator can authenticate with valid credentials and TOTP", async ({
+  test("F04-T1-02: Administrator can authenticate with valid credentials and TOTP", async ({
     page,
   }) => {
-    const admin = TEST_USERS.SUPER_ADMIN;
+    const admin = TEST_USERS.ADMIN;
     await loginViaUI(page, admin);
 
     // Verify successful login lands on dashboard or home
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
     // Verify admin navigation or indicator is present
     await expect(
-      page.locator(`text="${TEST_USERS.SUPER_ADMIN.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Super Admin"'))
+      page.locator(`text="${TEST_USERS.ADMIN.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Admin"'))
     ).toBeVisible({ timeout: 10000 });
   });
 
   test("F04-T1-03: Operations Manager can authenticate with valid credentials and TOTP", async ({
     page,
   }) => {
-    const ops = TEST_USERS.OPERATIONS_MANAGER;
+    const ops = TEST_USERS.MANAGER;
     await loginViaUI(page, ops);
 
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
     await expect(
-      page.locator(`text="${TEST_USERS.OPERATIONS_MANAGER.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Operations Manager"'))
+      page.locator(`text="${TEST_USERS.MANAGER.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Operations Manager"'))
     ).toBeVisible({ timeout: 10000 });
   });
 
   test("F04-T1-04: Session cookie is issued with secure attributes (HttpOnly, SameSite)", async ({
     request,
   }) => {
-    const admin = TEST_USERS.SUPER_ADMIN;
+    const admin = TEST_USERS.ADMIN;
     const loginRes = await request.post("/api/auth/sign-in/email", {
       data: {
         email: admin.email,
@@ -86,7 +86,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
   test("F04-T1-05: Authenticated user can log out, terminating session and clearing session state", async ({
     page,
   }) => {
-    const admin = TEST_USERS.SUPER_ADMIN;
+    const admin = TEST_USERS.ADMIN;
     await loginViaUI(page, admin);
 
     // Trigger logout via UI
@@ -113,7 +113,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
   test("F05-T1-01: Login with valid password prompts for mandatory TOTP 2FA code", async ({
     page,
   }) => {
-    const user = TEST_USERS.EBAY_ACCOUNT_OPERATOR;
+    const user = TEST_USERS.EBAY_STAFF;
     await page.goto("/login");
 
     await page.fill('input[name="email"], input[type="email"]', user.email);
@@ -130,7 +130,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
   test("F05-T1-02: Submitting valid RFC 6238 6-digit TOTP token grants access to authenticated dashboard", async ({
     page,
   }) => {
-    const user = TEST_USERS.RECEIVING_OPERATOR;
+    const user = TEST_USERS.WAREHOUSE_STAFF;
     await loginViaUI(page, user);
 
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
@@ -149,7 +149,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
   });
 
   test("F05-T1-04: TOTP code generation matches RFC 6238 time-step window (30s)", async () => {
-    const secret = TEST_USERS.SUPER_ADMIN.totpSecret;
+    const secret = TEST_USERS.ADMIN.totpSecret;
     const codeCurrent = generateTotp(secret, 0, 30, 6);
 
     // Code must be strictly 6 numeric digits
@@ -165,10 +165,10 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
     expect(codeShifted).toHaveLength(6);
   });
 
-  test("F05-T1-05: Authenticated Super Admin can view user accounts list and MFA status", async ({
+  test("F05-T1-05: Authenticated Admin can view user accounts list and MFA status", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.SUPER_ADMIN);
+    await loginViaUI(page, TEST_USERS.ADMIN);
     await page.goto("/accounts");
 
     // Verify accounts/user management section is accessible
@@ -176,11 +176,11 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
   });
 });
 
-test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping", () => {
-  test("F08-T1-01: Super Administrator has unrestricted access across all platform modules", async ({
+test.describe("Tier 1: Features F08 & F09 - Five-role RBAC & Account Scoping", () => {
+  test("F08-T1-01: Admin has unrestricted access across all platform modules", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.SUPER_ADMIN);
+    await loginViaUI(page, TEST_USERS.ADMIN);
 
     const moduleUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
     for (const url of moduleUrls) {
@@ -195,7 +195,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   test("F08-T1-02: Operations Manager has access to operational dashboards, RMA queue, and approvals", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.OPERATIONS_MANAGER);
+    await loginViaUI(page, TEST_USERS.MANAGER);
 
     const opsUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
     for (const url of opsUrls) {
@@ -210,7 +210,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   test("F08-T1-03: eBay Account Operator has access to assigned eBay accounts", async ({
     page,
   }) => {
-    const operator = TEST_USERS.EBAY_ACCOUNT_OPERATOR;
+    const operator = TEST_USERS.EBAY_STAFF;
     await loginViaUI(page, operator);
 
     await page.goto("/rma/new");
@@ -226,7 +226,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   test("F08-T1-04: Receiving Operator has access to dock receiving station", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.RECEIVING_OPERATOR);
+    await loginViaUI(page, TEST_USERS.WAREHOUSE_STAFF);
     const res = await page.goto("/receiving");
     if (res) {
       expect([200, 304]).toContain(res.status());
@@ -237,7 +237,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   test("F08-T1-05: Inspector has access to the inspection form and grading queue", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.INSPECTOR);
+    await loginViaUI(page, TEST_USERS.WAREHOUSE_STAFF);
     const res = await page.goto("/inspection");
     if (res) {
       expect([200, 304]).toContain(res.status());
@@ -248,7 +248,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   test("F08-T1-06: Shipping Operator has access to outbound pick/pack/dispatch queue", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.SHIPPING_OPERATOR);
+    await loginViaUI(page, TEST_USERS.WAREHOUSE_STAFF);
     const res = await page.goto("/shipping");
     if (res) {
       expect([200, 304]).toContain(res.status());
@@ -259,7 +259,7 @@ test.describe("Tier 1: Features F08 & F09 - Custom 8-Role RBAC & Account Scoping
   test("F08-T1-07: Viewer/Auditor has read-only access to audit logs and reports without mutation actions", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.VIEWER_AUDITOR);
+    await loginViaUI(page, TEST_USERS.VIEW_ONLY);
     const res = await page.goto("/reports");
     if (res) {
       expect([200, 304]).toContain(res.status());
@@ -281,7 +281,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
     // API boundary test
     const res = await request.post("/api/auth/sign-in/email", {
       data: {
-        email: TEST_USERS.SUPER_ADMIN.email,
+        email: TEST_USERS.ADMIN.email,
         password: "IncorrectPassword123!",
       },
     });
@@ -291,7 +291,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
     expect(JSON.stringify(body)).not.toMatch(/argon2|hash|salt|stack|trace/i);
 
     // UI boundary test
-    await loginViaUI(page, TEST_USERS.SUPER_ADMIN, { invalidPassword: true });
+    await loginViaUI(page, TEST_USERS.ADMIN, { invalidPassword: true });
     // Expect error feedback on page
     await expect(
       page.locator('text="Invalid email or password"').or(page.locator('text="Unauthorized"')).or(page.locator('[data-testid="auth-error"]')).or(page.locator('[role="alert"]'))
@@ -317,7 +317,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
   }) => {
     const sqlInjectionPayloads = [
       "' OR '1'='1",
-      `${TEST_USERS.SUPER_ADMIN.email}'--`,
+      `${TEST_USERS.ADMIN.email}'--`,
       "' UNION SELECT null, null, null--",
       "'; DROP TABLE users;--",
     ];
@@ -359,7 +359,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
     const invalidInputs = [
       { email: "", password: "" },
       { email: "   ", password: "   " },
-      { email: TEST_USERS.SUPER_ADMIN.email, password: "" },
+      { email: TEST_USERS.ADMIN.email, password: "" },
       { email: "a".repeat(1000) + "@example.com", password: "p".repeat(5000) },
     ];
 
@@ -403,7 +403,7 @@ test.describe("Tier 2: Boundary & Security - F05 TOTP 2FA Edge Conditions", () =
   test("F05-T2-01: Invalid 6-digit TOTP code ('000000') is rejected with 400 / 401", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.INVENTORY_CONTROLLER, { invalidTotp: true });
+    await loginViaUI(page, TEST_USERS.MANAGER, { invalidTotp: true });
 
     // Expect invalid 2FA code error message
     await expect(
@@ -421,8 +421,8 @@ test.describe("Tier 2: Boundary & Security - F05 TOTP 2FA Edge Conditions", () =
 
     for (const code of malformedCodes) {
       await page.goto("/login");
-      await page.fill('input[name="email"], input[type="email"]', TEST_USERS.OPERATIONS_MANAGER.email);
-      await page.fill('input[name="password"], input[type="password"]', TEST_USERS.OPERATIONS_MANAGER.password);
+      await page.fill('input[name="email"], input[type="email"]', TEST_USERS.MANAGER.email);
+      await page.fill('input[name="password"], input[type="password"]', TEST_USERS.MANAGER.password);
       await page.click('button[type="submit"]');
 
       await page.waitForURL(/(\/2fa|\/two-factor|\/verify)/, { timeout: 10000 });
@@ -444,7 +444,7 @@ test.describe("Tier 2: Boundary & Security - F05 TOTP 2FA Edge Conditions", () =
   test("F05-T2-03: Expired TOTP code (timestamp shifted > 60 seconds) is rejected", async ({
     page,
   }) => {
-    await loginViaUI(page, TEST_USERS.SHIPPING_OPERATOR, { expiredTotp: true });
+    await loginViaUI(page, TEST_USERS.WAREHOUSE_STAFF, { expiredTotp: true });
 
     // Expired code must fail verification
     await expect(
@@ -471,7 +471,7 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
     page,
     request,
   }) => {
-    const operator = TEST_USERS.EBAY_ACCOUNT_OPERATOR;
+    const operator = TEST_USERS.EBAY_STAFF;
     const unassignedAccountId = operator.unassignedAccountId;
     if (!unassignedAccountId) {
       throw new Error("The eBay operator persona must define an unassigned account ID");
@@ -501,15 +501,15 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
     page,
     request,
   }) => {
-    await loginViaUI(page, TEST_USERS.INSPECTOR);
+    await loginViaUI(page, TEST_USERS.WAREHOUSE_STAFF);
 
     // Direct UI access to /accounts
     await page.goto("/accounts");
     // Should be on accounts page with read view or redirected
     await expect(page).not.toHaveURL(/(\/login|\/403)/);
 
-    // Direct API access to account creation (requires SUPER_ADMIN / OPS_MANAGER)
-    const { sessionCookie } = await loginViaApi(request, TEST_USERS.INSPECTOR);
+    // Direct API access to account creation (requires ADMIN / OPS_MANAGER)
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.WAREHOUSE_STAFF);
     const apiRes = await request.post("/api/accounts", {
       data: {
         accountName: "Hacker-Store",
@@ -525,7 +525,7 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
   test("F08-T2-03: Receiving Operator attempting to approve disposition returns HTTP 403 Forbidden", async ({
     request,
   }) => {
-    const { sessionCookie } = await loginViaApi(request, TEST_USERS.RECEIVING_OPERATOR);
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.WAREHOUSE_STAFF);
     const res = await request.post("/api/disposition/approve", {
       data: {
         rmaId: "mock-rma-id",
@@ -543,14 +543,14 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
     request,
   }) => {
     // Inspector tech credentials
-    const { sessionCookie } = await loginViaApi(request, TEST_USERS.INSPECTOR);
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.WAREHOUSE_STAFF);
 
     // Attempt disposition approval where approverId == inspectorId
     const res = await request.post("/api/disposition/approve", {
       data: {
         inspectionId: "mock-inspection-id",
-        inspectorId: TEST_USERS.INSPECTOR.email,
-        approverId: TEST_USERS.INSPECTOR.email,
+        inspectorId: TEST_USERS.WAREHOUSE_STAFF.email,
+        approverId: TEST_USERS.WAREHOUSE_STAFF.email,
         channel: "RESTOCK",
         quantity: 1,
       },
@@ -569,7 +569,7 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
     request,
   }) => {
     // eBay operator role attempting to approve scrap
-    const { sessionCookie } = await loginViaApi(request, TEST_USERS.EBAY_ACCOUNT_OPERATOR);
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.EBAY_STAFF);
     const res = await request.post("/api/disposition/approve-scrap", {
       data: {
         dispositionId: "mock-disp-id",
@@ -585,17 +585,17 @@ test.describe("Tier 2: Boundary & Security - F08, F09, F10 RBAC Scoping & Separa
   test("F08-T2-06: Forged or tampered role token/header in API request is rejected", async ({
     request,
   }) => {
-    const { sessionCookie } = await loginViaApi(request, TEST_USERS.VIEWER_AUDITOR);
+    const { sessionCookie } = await loginViaApi(request, TEST_USERS.VIEW_ONLY);
 
-    // Inject forged x-user-role header claiming SUPER_ADMIN
+    // Inject forged x-user-role header claiming ADMIN
     const res = await request.post(
       "/api/accounts",
       {
         data: { accountName: "Forged-Store", accountCode: "FORGE", sellerUsername: "forged" },
         headers: {
           cookie: sessionCookie,
-          "x-user-role": "SUPER_ADMIN",
-          "x-override-role": "SUPER_ADMIN",
+          "x-user-role": "ADMIN",
+          "x-override-role": "ADMIN",
         },
       }
     );
@@ -613,14 +613,14 @@ test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instan
     const adminReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
 
     // Login as target operator
-    const { sessionCookie: targetSessionCookie } = await loginViaApi(userReq, TEST_USERS.RECEIVING_OPERATOR);
+    const { sessionCookie: targetSessionCookie } = await loginViaApi(userReq, TEST_USERS.WAREHOUSE_STAFF);
 
-    // Super Admin executes user deactivation
-    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.SUPER_ADMIN);
+    // Admin executes user deactivation
+    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.ADMIN);
 
     // Trigger deactivation endpoint
     const deactivateRes = await adminReq.post("/api/admin/users/deactivate", {
-      data: { email: TEST_USERS.RECEIVING_OPERATOR.email },
+      data: { email: TEST_USERS.WAREHOUSE_STAFF.email },
       headers: { cookie: adminSessionCookie },
     });
 
@@ -639,12 +639,12 @@ test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instan
     const inspectorReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
     const adminReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
 
-    const { sessionCookie: inspectorCookie } = await loginViaApi(inspectorReq, TEST_USERS.INSPECTOR);
+    const { sessionCookie: inspectorCookie } = await loginViaApi(inspectorReq, TEST_USERS.WAREHOUSE_STAFF);
 
     // Admin resets MFA for the inspector
-    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.SUPER_ADMIN);
+    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.ADMIN);
     const resetRes = await adminReq.post("/api/admin/users/reset-mfa", {
-      data: { email: TEST_USERS.INSPECTOR.email },
+      data: { email: TEST_USERS.WAREHOUSE_STAFF.email },
       headers: { cookie: adminSessionCookie },
     });
 

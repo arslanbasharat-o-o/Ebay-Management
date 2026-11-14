@@ -16,7 +16,7 @@ import {
   rmaRecords,
   attachments,
 } from "@/lib/db/schema";
-import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
+import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import {
   confirmPhysicalReceiving,
   PhysicalReceivingError,
@@ -97,12 +97,12 @@ export async function GET(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
     // Queue open receipts and closed receipts that are ready for inspection.
     let receivingStatusFilter = inArray(rmaRecords.status, RECEIVING_QUEUE_STATUSES as any);
 
-    if (isLocationScopedOperationalRole(session.role)) {
+    if (isLocationScopedOperationalUser(session)) {
       const assignedLocationIds = session.assignedLocationIds ?? [];
       if (assignedLocationIds.length === 0) {
         receivingStatusFilter = sql`1 = 0`;
@@ -169,7 +169,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("[GET /api/receiving] Error:", error);
     return NextResponse.json(
-      { error: error.message || "We couldn't load the check-in list. Please try again." },
+      { error: error.message || "Couldn't load the check-in list. Try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -183,12 +183,12 @@ export async function POST(req: NextRequest) {
       await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_CONFIRM);
@@ -311,7 +311,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't finish check-in. Check the details and try again." },
+      { error: error.message || "Couldn't finish check-in. Check the details and try again." },
       { status: error.statusCode || 500 }
     );
   }

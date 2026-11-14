@@ -59,7 +59,7 @@ export async function POST(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_CANCEL);
@@ -71,7 +71,7 @@ export async function POST(
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
+      return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     const parsed = cancelSchema.safeParse(body);
@@ -113,7 +113,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't cancel this shipment. Please try again." },
+      { error: error.message || "Couldn't cancel this shipment. Try again." },
       { status: 500 }
     );
   }

@@ -87,7 +87,7 @@ export async function POST(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_PACK);
@@ -154,7 +154,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't confirm packing. Please try again." },
+      { error: error.message || "Couldn't confirm packing. Try again." },
       { status: 500 }
     );
   }
