@@ -1,0 +1,80 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { twoFactor } from "better-auth/plugins";
+import * as argon2 from "argon2";
+import { db } from "@/lib/db";
+import * as schema from "@/lib/db/schema";
+import { BETTER_AUTH_SECRET } from "./secret";
+
+export const auth = betterAuth({
+  database: drizzleAdapter(db, {
+    provider: "pg",
+    schema: {
+      user: schema.users,
+      session: schema.sessions,
+      account: schema.accounts,
+      verification: schema.verifications,
+      twoFactor: schema.twoFactorTable,
+    },
+  }),
+  appName: "TX Parts",
+  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  secret: BETTER_AUTH_SECRET,
+
+  // STRICTLY DISABLE PUBLIC SIGNUP (Acceptance Criteria 1)
+  signUp: {
+    enabled: false,
+  },
+
+  emailAndPassword: {
+    enabled: true,
+    disableSignUp: true, // Native Better Auth configuration to disable public email/password registration
+    requireEmailVerification: false,
+    password: {
+      hash: async (password: string) => {
+        return argon2.hash(password, {
+          type: argon2.argon2id,
+          memoryCost: 65536, // 64 MB
+          timeCost: 3, // 3 iterations
+          parallelism: 4, // 4 threads
+        });
+      },
+      verify: async ({ password, hash }: { password: string; hash: string }) => {
+        return argon2.verify(hash, password);
+      },
+    },
+  },
+
+  plugins: [
+    twoFactor({
+      issuer: "TX Parts",
+      otpOptions: {
+        period: 30, // 30-second RFC 6238 time step
+        window: 1, // +/- 1 step window for network/clock tolerance
+      },
+      backupCodes: {
+        amount: 10,
+        length: 10,
+      },
+    }),
+  ],
+
+  session: {
+    expiresIn: 12 * 60 * 60, // 12 hours absolute maximum lifetime (43,200 seconds)
+    updateAge: 60, // Throttle DB activity timestamp updates to 60s
+    cookieCache: {
+      enabled: false, // Always validate server-side against DB and Redis
+    },
+    cookie: {
+      name: "txparts_session",
+      attributes: {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+      },
+    },
+  },
+});
+
+export type Auth = typeof auth;

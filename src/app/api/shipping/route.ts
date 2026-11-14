@@ -1,0 +1,209 @@
+/**
+ * Outbound Shipping API Route
+ * GET /api/shipping - List shipments with filters
+ * POST /api/shipping - Create outbound shipment order & reserve inventory
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import { cookies } from "next/headers";
+import { validateAndTouchSession } from "@/lib/auth/session-guard";
+import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import {
+  createShipmentOrder,
+  listShipments,
+  ShippingError,
+} from "@/lib/shipping/engine";
+import { InsufficientStockError } from "@/lib/inventory/ledger";
+import { z } from "zod";
+
+const createShipmentSchema = z.object({
+  ebayAccountId: z.string().uuid().optional().nullable(),
+  externalOrderId: z.string().optional().nullable(),
+  customerName: z.string().min(1, "Customer name is required"),
+  shippingAddress: z.object({
+    name: z.string().optional(),
+    street1: z.string().min(1, "Street address is required"),
+    street2: z.string().optional().nullable(),
+    city: z.string().min(1, "City is required"),
+    state: z.string().min(1, "State is required"),
+    postalCode: z.string().min(1, "Postal code is required"),
+    country: z.string().min(1, "Country is required"),
+    phone: z.string().optional().nullable(),
+  }),
+  carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
+  trackingNumber: z.string().optional().nullable(),
+  packageCount: z.number().int().positive().default(1),
+  notes: z.string().optional().nullable(),
+  idempotencyKey: z.string().optional().nullable(),
+  items: z
+    .array(
+      z.object({
+        sku: z.string().min(1, "SKU is required"),
+        quantity: z.number().int().positive("Quantity must be positive integer"),
+        locationId: z.string().uuid().optional().nullable(),
+        serializedUnitIds: z.array(z.string().uuid()).optional(),
+        isSerialized: z.boolean().optional(),
+      })
+    )
+    .min(1, "At least one item is required"),
+});
+
+const listShipmentsQuerySchema = z.object({
+  status: z
+    .enum([
+      "DRAFT",
+      "PENDING",
+      "PICKING",
+      "PARTIALLY_PICKED",
+      "PACKED",
+      "DISPATCHED",
+      "CANCELLED",
+    ])
+    .optional(),
+  ebayAccountId: z.string().uuid().optional(),
+  search: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+
+async function getSession(req: NextRequest) {
+  const testUserId = req.headers.get("x-user-id");
+  const testUserRole = req.headers.get("x-user-role");
+  if (process.env.NODE_ENV === "test" && testUserId && testUserRole) {
+    return {
+      userId: testUserId,
+      sessionId: "test-session",
+      role: testUserRole as any,
+      email: `${testUserId}@txparts.internal`,
+      assignedAccountIds: [],
+      assignedLocationIds: [],
+    };
+  }
+
+  let sessionToken =
+    req.headers.get("x-session-token") ||
+    req.cookies.get("txparts_session")?.value ||
+    req.cookies.get("better-auth.session_token")?.value;
+
+  if (!sessionToken) {
+    try {
+      const cookieStore = await cookies();
+      sessionToken =
+        cookieStore.get("txparts_session")?.value ||
+        cookieStore.get("better-auth.session_token")?.value;
+    } catch {
+      // In test runner outside request scope
+    }
+  }
+
+  if (!sessionToken) return null;
+  return validateAndTouchSession(sessionToken);
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const session = await getSession(req);
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    assertPermission(session, PERMISSIONS.SHIPPING_VIEW);
+
+    const { searchParams } = new URL(req.url);
+    const parsedQuery = listShipmentsQuerySchema.safeParse({
+      status: searchParams.get("status") || undefined,
+      ebayAccountId: searchParams.get("ebayAccountId") || undefined,
+      search: searchParams.get("search") || undefined,
+      limit: searchParams.get("limit") ?? undefined,
+      offset: searchParams.get("offset") ?? undefined,
+    });
+
+    if (!parsedQuery.success) {
+      return NextResponse.json(
+        { error: "Invalid shipment filters", details: parsedQuery.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const result = await listShipments({
+      ...parsedQuery.data,
+      userContext: session,
+    });
+
+    return NextResponse.json({ success: true, data: result.shipments, total: result.total });
+  } catch (error: any) {
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    return NextResponse.json({ error: error.message || "Failed to list shipments" }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const session = await getSession(req);
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    assertPermission(session, PERMISSIONS.SHIPPING_CREATE_ORDER);
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+    }
+
+    const parsed = createShipmentSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+
+    const shipment = await createShipmentOrder({
+      ebayAccountId: data.ebayAccountId,
+      externalOrderId: data.externalOrderId,
+      customerName: data.customerName,
+      shippingAddress: data.shippingAddress,
+      carrier: data.carrier,
+      trackingNumber: data.trackingNumber,
+      packageCount: data.packageCount,
+      notes: data.notes,
+      idempotencyKey: data.idempotencyKey,
+      items: data.items,
+      actorId: session.userId,
+      userContext: session,
+    });
+
+    return NextResponse.json({ success: true, data: shipment }, { status: 201 });
+  } catch (error: any) {
+    console.error("[POST /api/shipping] Error:", error);
+
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+
+    if (error instanceof InsufficientStockError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code, details: error.details },
+        { status: 422 }
+      );
+    }
+
+    if (error instanceof ShippingError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.statusCode || 400 }
+      );
+    }
+
+    return NextResponse.json(
+      { error: error.message || "Failed to create shipment order" },
+      { status: 500 }
+    );
+  }
+}
