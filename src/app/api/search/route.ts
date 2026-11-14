@@ -1,6 +1,6 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { executeGlobalSearch, type SearchEntityType } from "@/lib/search/service";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import type { Role } from "@/lib/rbac/roles";
@@ -25,15 +25,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // In test runner outside request scope
     }
@@ -56,7 +54,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
@@ -64,16 +62,23 @@ export async function GET(req: NextRequest) {
     const rawType = (searchParams.get("type") || "ALL").toUpperCase();
     const entityTypes = ["ALL", "RMA", "SHIPMENT", "INVENTORY", "VENDOR"] as const;
     if (!entityTypes.includes(rawType as (typeof entityTypes)[number])) {
-      return NextResponse.json({ error: "Invalid search type" }, { status: 400 });
+      return NextResponse.json({ error: "Choose a valid search type." }, { status: 400 });
     }
     const type = rawType as (typeof entityTypes)[number];
-    const parsePositiveInteger = (value: string | null, fallback: number, max: number) => {
-      if (value === null) return fallback;
-      const parsed = Number(value);
-      return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : fallback;
-    };
-    const page = parsePositiveInteger(searchParams.get("page"), 1, Number.MAX_SAFE_INTEGER);
-    const limit = parsePositiveInteger(searchParams.get("limit"), 20, 100);
+    const rawPage = searchParams.get("page");
+    const rawLimit = searchParams.get("limit");
+    const parsedPage = rawPage === null ? 1 : Number(rawPage);
+    const parsedLimit = rawLimit === null ? 20 : Number(rawLimit);
+    if (
+      !Number.isSafeInteger(parsedPage) ||
+      parsedPage < 1 ||
+      !Number.isSafeInteger(parsedLimit) ||
+      parsedLimit < 1
+    ) {
+      return NextResponse.json({ error: "Check your search filters and try again." }, { status: 400 });
+    }
+    const page = Math.min(parsedPage, 1_000_000);
+    const limit = Math.min(parsedLimit, 100);
 
     const result = await executeGlobalSearch({
       query,
@@ -87,8 +92,8 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("Global search error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to execute search" },
-      { status: 500 }
+      { error: error.message || "We couldn't run the search. Please try again." },
+      { status: error.statusCode || 500 }
     );
   }
 }

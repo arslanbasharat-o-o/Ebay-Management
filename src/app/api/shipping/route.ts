@@ -4,31 +4,28 @@
  * POST /api/shipping - Create outbound shipment order & reserve inventory
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import {
-  createShipmentOrder,
-  listShipments,
-  ShippingError,
-} from "@/lib/shipping/engine";
+import { createShipmentOrder, listShipments, ShippingError } from "@/lib/shipping/engine";
+import { SHIPMENT_STATUSES } from "@/lib/shipping/states";
 import { InsufficientStockError } from "@/lib/inventory/ledger";
 import { z } from "zod";
 
 const createShipmentSchema = z.object({
   ebayAccountId: z.string().uuid().optional().nullable(),
   externalOrderId: z.string().optional().nullable(),
-  customerName: z.string().min(1, "Customer name is required"),
+  customerName: z.string().min(1, "Enter the customer's name."),
   shippingAddress: z.object({
     name: z.string().optional(),
-    street1: z.string().min(1, "Street address is required"),
+    street1: z.string().min(1, "Enter the street address."),
     street2: z.string().optional().nullable(),
-    city: z.string().min(1, "City is required"),
-    state: z.string().min(1, "State is required"),
-    postalCode: z.string().min(1, "Postal code is required"),
-    country: z.string().min(1, "Country is required"),
+    city: z.string().min(1, "Enter the city."),
+    state: z.string().min(1, "Enter the state or province."),
+    postalCode: z.string().min(1, "Enter the postal code."),
+    country: z.string().min(1, "Enter the country."),
     phone: z.string().optional().nullable(),
   }),
   carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
@@ -39,28 +36,18 @@ const createShipmentSchema = z.object({
   items: z
     .array(
       z.object({
-        sku: z.string().min(1, "SKU is required"),
-        quantity: z.number().int().positive("Quantity must be positive integer"),
+        sku: z.string().min(1, "Enter a SKU."),
+        quantity: z.number().int().positive("Enter a whole-number quantity greater than 0."),
         locationId: z.string().uuid().optional().nullable(),
         serializedUnitIds: z.array(z.string().uuid()).optional(),
         isSerialized: z.boolean().optional(),
       })
     )
-    .min(1, "At least one item is required"),
+    .min(1, "Add at least one item."),
 });
 
 const listShipmentsQuerySchema = z.object({
-  status: z
-    .enum([
-      "DRAFT",
-      "PENDING",
-      "PICKING",
-      "PARTIALLY_PICKED",
-      "PACKED",
-      "DISPATCHED",
-      "CANCELLED",
-    ])
-    .optional(),
+  status: z.enum(SHIPMENT_STATUSES).optional(),
   ebayAccountId: z.string().uuid().optional(),
   search: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -83,15 +70,13 @@ async function getSession(req: NextRequest) {
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // In test runner outside request scope
     }
@@ -105,7 +90,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_VIEW);
@@ -121,7 +106,7 @@ export async function GET(req: NextRequest) {
 
     if (!parsedQuery.success) {
       return NextResponse.json(
-        { error: "Invalid shipment filters", details: parsedQuery.error.flatten() },
+        { error: "Check the shipment filters and try again.", details: parsedQuery.error.flatten() },
         { status: 400 }
       );
     }
@@ -136,7 +121,7 @@ export async function GET(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "Failed to list shipments" }, { status: 500 });
+    return NextResponse.json({ error: error.message || "We couldn't load the shipments. Please try again." }, { status: 500 });
   }
 }
 
@@ -144,20 +129,20 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_CREATE_ORDER);
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+      return NextResponse.json({ error: "We couldn't read the request. Check the details and try again." }, { status: 400 });
     }
 
     const parsed = createShipmentSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.flatten() },
+        { error: "Check the form and try again.", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
@@ -202,7 +187,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to create shipment order" },
+      { error: error.message || "We couldn't create this shipment. Check the details and try again." },
       { status: 500 }
     );
   }

@@ -5,7 +5,7 @@ import { type PackageCondition } from "@/lib/receiving/session";
 import { CheckCircle2, AlertTriangle, Droplets, Package, ShieldAlert } from "lucide-react";
 
 interface PackageConditionPickerProps {
-  value: PackageCondition;
+  value: PackageCondition | "";
   onChange: (value: PackageCondition) => void;
   disabled?: boolean;
 }
@@ -20,42 +20,42 @@ const CONDITIONS: Array<{
   {
     value: "INTACT",
     label: "Intact",
-    description: "Good exterior condition, seals unbroken",
+    description: "The package looks good and the seals are intact.",
     icon: CheckCircle2,
     variant: "default",
   },
   {
     value: "DAMAGED",
-    label: "Damaged / Crushed",
-    description: "Box crushed, punctured or dented",
+    label: "Damaged or crushed",
+    description: "The box is crushed, punctured, or dented.",
     icon: AlertTriangle,
     variant: "destructive",
   },
   {
     value: "TORN",
-    label: "Torn Box",
-    description: "Carton torn or partially exposed",
+    label: "Torn box",
+    description: "The box is torn or the contents are partly exposed.",
     icon: ShieldAlert,
     variant: "warning",
   },
   {
     value: "OPENED_TAPED",
-    label: "Opened & Re-taped",
-    description: "Secondary tape or resealed parcel",
+    label: "Opened and re-taped",
+    description: "The package was opened and taped closed again.",
     icon: Package,
     variant: "warning",
   },
   {
     value: "WATER_DAMAGE",
-    label: "Water Damaged",
-    description: "Moisture, water stains, damp carton",
+    label: "Water damaged",
+    description: "The box is wet or shows water damage.",
     icon: Droplets,
     variant: "destructive",
   },
   {
     value: "OTHER",
-    label: "Other Condition",
-    description: "Unusual packaging or irregular condition",
+    label: "Other condition",
+    description: "The packaging has another issue.",
     icon: Package,
     variant: "warning",
   },
@@ -67,7 +67,7 @@ export function PackageConditionPicker({
   disabled = false,
 }: PackageConditionPickerProps) {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
       {CONDITIONS.map((cond) => {
         const isSelected = value === cond.value;
         const Icon = cond.icon;
@@ -77,11 +77,13 @@ export function PackageConditionPicker({
             key={cond.value}
             type="button"
             disabled={disabled}
+            aria-pressed={isSelected}
+            aria-label={`${cond.label}: ${cond.description}`}
             onClick={() => onChange(cond.value)}
-            className={`p-3 rounded-md border text-left flex flex-col gap-1 transition-colors ${
+            className={`flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
               isSelected
-                ? "border-primary bg-primary/10 ring-1 ring-primary"
-                : "border-border hover:bg-muted/50"
+                ? "border-primary bg-primary/5"
+                : "border-border bg-card hover:bg-muted/50"
             } ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
           >
             <div className="flex items-center gap-2">
@@ -94,9 +96,9 @@ export function PackageConditionPicker({
                     : "text-emerald-500"
                 }`}
               />
-              <span className="text-xs font-semibold">{cond.label}</span>
+              <span className="text-sm font-medium">{cond.label}</span>
             </div>
-            <span className="text-[11px] text-muted-foreground line-clamp-2">
+            <span className="text-xs text-muted-foreground line-clamp-2">
               {cond.description}
             </span>
           </button>

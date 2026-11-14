@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import type { ResourceLoadState } from "@/lib/ui/resource-state";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,12 +12,8 @@ import { Plus, Trash2, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
 interface LineItemForm {
   lineNumber: number;
   sku: string;
-  itemId?: string;
+  itemId: string;
   title: string;
-  category: string;
-  deviceModel: string;
-  modelNumber?: string;
-  variant?: string;
   isSerialized: boolean;
   expectedQuantity: number;
 }
@@ -33,8 +30,9 @@ export default function NewRmaPage() {
   const [loading, setLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
-  const [accountsLoading, setAccountsLoading] = React.useState(true);
-  const [accountsUnavailable, setAccountsUnavailable] = React.useState(false);
+  const [accountsLoadState, setAccountsLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const accountsLoading = accountsLoadState.status === "loading";
+  const accountsUnavailable = accountsLoadState.status === "unavailable" || accountsLoadState.status === "restricted";
 
   // Form State
   const [ebayAccountId, setEbayAccountId] = React.useState("");
@@ -66,9 +64,8 @@ export default function NewRmaPage() {
     {
       lineNumber: 1,
       sku: "",
+      itemId: "",
       title: "",
-      category: "LCD_ASSEMBLY",
-      deviceModel: "",
       isSerialized: false,
       expectedQuantity: 1,
     },
@@ -79,17 +76,17 @@ export default function NewRmaPage() {
 
     void fetch("/api/accounts")
       .then((response) => {
-        if (!response.ok) throw new Error("Could not load eBay accounts");
+        if (!response.ok) throw new Error("We couldn't load the eBay accounts. Please try again.");
         return response.json();
       })
       .then((data: { accounts?: EbayAccountOption[] }) => {
-        if (mounted) setAccounts((data.accounts || []).filter((account) => account.isActive));
+        if (mounted) {
+          setAccounts((data.accounts || []).filter((account) => account.isActive));
+          setAccountsLoadState({ status: "ready" });
+        }
       })
       .catch(() => {
-        if (mounted) setAccountsUnavailable(true);
-      })
-      .finally(() => {
-        if (mounted) setAccountsLoading(false);
+        if (mounted) setAccountsLoadState({ status: "unavailable" });
       });
 
     return () => {
@@ -103,9 +100,8 @@ export default function NewRmaPage() {
       {
         lineNumber: prev.length + 1,
         sku: "",
+        itemId: "",
         title: "",
-        category: "LCD_ASSEMBLY",
-        deviceModel: "",
         isSerialized: false,
         expectedQuantity: 1,
       },
@@ -145,7 +141,7 @@ export default function NewRmaPage() {
 
       if (!presignRes.ok) {
         const err = await presignRes.json();
-        throw new Error(err.error || "Failed to generate presigned upload URL");
+        throw new Error(err.error || "We couldn't prepare the label upload. Please try again.");
       }
 
       const presignData = await presignRes.json();
@@ -161,7 +157,7 @@ export default function NewRmaPage() {
       });
 
       if (!uploadRes.ok) {
-        throw new Error("Failed to upload file binary to S3 storage");
+        throw new Error("We couldn't upload the label. Please try again.");
       }
 
       setLabelAttachment({
@@ -182,7 +178,7 @@ export default function NewRmaPage() {
     e.preventDefault();
     setErrorMessage(null);
     if (!ebayAccountId) {
-      setErrorMessage("Select an eBay seller account before creating the RMA.");
+      setErrorMessage("Choose an eBay account before creating the return.");
       return;
     }
     setLoading(true);
@@ -217,7 +213,7 @@ export default function NewRmaPage() {
           setDuplicateWarning(json.error);
           return;
         }
-        throw new Error(json.error || "Failed to create RMA");
+        throw new Error(json.error || "We couldn't create the return. Please try again.");
       }
 
       router.push(`/rma/${json.data.id}`);
@@ -230,12 +226,9 @@ export default function NewRmaPage() {
 
   return (
     <AppShell>
-      <form onSubmit={handleSubmit} className="flex flex-col gap-6 max-w-5xl mx-auto pb-12">
+      <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-12">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">New RMA Return Intake</h1>
-          <p className="text-sm text-muted-foreground">
-            Register an inbound eBay return with multi-line items and private S3 shipping label
-          </p>
+          <h1 className="text-3xl font-medium tracking-tight">Create a return</h1>
         </div>
 
         {errorMessage && (
@@ -246,10 +239,10 @@ export default function NewRmaPage() {
         )}
 
         {duplicateWarning && (
-          <div className="p-4 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-sm flex flex-col gap-3">
-            <div className="flex items-center gap-2 font-semibold">
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-200 flex flex-col gap-3">
+            <div className="flex items-center gap-2 font-medium">
               <AlertCircle className="h-4 w-4" />
-              <span>Duplicate Tracking Number Detected</span>
+              <span>This tracking number is already in use</span>
             </div>
             <p>{duplicateWarning}</p>
             <div className="flex items-center gap-2">
@@ -260,13 +253,13 @@ export default function NewRmaPage() {
                 onChange={(e) => setOverrideDuplicate(e.target.checked)}
                 className="rounded"
               />
-              <label htmlFor="override" className="text-xs font-medium cursor-pointer">
-                Authorize supervisor duplicate override
+              <label htmlFor="override" className="cursor-pointer text-sm font-medium">
+                Allow this duplicate with supervisor approval
               </label>
             </div>
             {overrideDuplicate && (
               <Input
-                placeholder="Enter justification for duplicate tracking override..."
+                aria-label="Allow this duplicate with supervisor approval justification"
                 value={overrideNotes}
                 onChange={(e) => setOverrideNotes(e.target.value)}
                 required
@@ -278,14 +271,14 @@ export default function NewRmaPage() {
         {/* Section 1: Account & Return Identification */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">1. eBay Account & Return Information</CardTitle>
+            <CardTitle className="text-base font-medium">Return and account details</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="ebayAccountId" className="text-xs font-semibold">eBay seller account</label>
+              <label htmlFor="ebayAccountId" className="text-sm font-medium">eBay seller account</label>
               <select
                 id="ebayAccountId"
-                className="w-full h-9 px-3 rounded-md border text-sm bg-background mt-1"
+                className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={ebayAccountId}
                 onChange={(e) => setEbayAccountId(e.target.value)}
                 disabled={accountsLoading || accountsUnavailable || accounts.length === 0}
@@ -298,14 +291,14 @@ export default function NewRmaPage() {
                   </option>
                 ))}
               </select>
-              {accountsUnavailable && <p role="alert" className="mt-1 text-xs text-destructive">Could not load accounts. Refresh the page and try again.</p>}
-              {!accountsLoading && !accountsUnavailable && accounts.length === 0 && <p className="mt-1 text-xs text-muted-foreground">No active eBay accounts are available.</p>}
+              {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">We couldn't load accounts. Refresh the page to try again.</p>}
+              {!accountsLoading && !accountsUnavailable && accounts.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>}
             </div>
 
             <div>
-              <label className="text-xs font-semibold">eBay Return Request ID (Unique)</label>
+              <label htmlFor="return-request-id" className="text-sm font-medium">eBay return request ID</label>
               <Input
-                placeholder="e.g. RET-502918239"
+                id="return-request-id"
                 value={returnRequestId}
                 onChange={(e) => setReturnRequestId(e.target.value)}
                 required
@@ -314,9 +307,9 @@ export default function NewRmaPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold">eBay Order ID</label>
+              <label htmlFor="order-id" className="text-sm font-medium">eBay order ID</label>
               <Input
-                placeholder="e.g. 19-09482-10492"
+                id="order-id"
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
                 required
@@ -325,9 +318,9 @@ export default function NewRmaPage() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold">Buyer eBay Username</label>
+              <label htmlFor="buyer-username" className="text-sm font-medium">Buyer's eBay username</label>
               <Input
-                placeholder="e.g. tech_repairs_austin"
+                id="buyer-username"
                 value={buyerUsername}
                 onChange={(e) => setBuyerUsername(e.target.value)}
                 required
@@ -340,13 +333,13 @@ export default function NewRmaPage() {
         {/* Section 2: Carrier Logistics & Label Upload */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">2. Logistics & Return Shipping Label</CardTitle>
+            <CardTitle className="text-base font-medium">Return shipping</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-xs font-semibold">Carrier</label>
+              <label className="text-sm font-medium">Carrier</label>
               <select
-                className="w-full h-9 px-3 rounded-md border text-sm bg-background mt-1"
+                className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 value={carrier}
                 onChange={(e) => setCarrier(e.target.value)}
               >
@@ -354,14 +347,14 @@ export default function NewRmaPage() {
                 <option value="UPS">UPS</option>
                 <option value="FEDEX">FedEx</option>
                 <option value="DHL">DHL</option>
-                <option value="OTHER">Other Carrier</option>
+                <option value="OTHER">Other carrier</option>
               </select>
             </div>
 
             <div>
-              <label className="text-xs font-semibold">Tracking Number</label>
+              <label htmlFor="tracking-number" className="text-sm font-medium">Tracking number</label>
               <Input
-                placeholder="e.g. 9400111899562537482910"
+                id="tracking-number"
                 value={trackingNumber}
                 onChange={(e) => setTrackingNumber(e.target.value)}
                 className="mt-1 font-mono text-sm"
@@ -369,10 +362,10 @@ export default function NewRmaPage() {
             </div>
 
             <div className="col-span-2">
-              <label className="text-xs font-semibold">Inbound Return Shipping Label (PDF / Image)</label>
-              <div className="mt-1 border-2 border-dashed rounded-md p-4 flex flex-col items-center justify-center bg-muted/20">
+              <label className="text-sm font-medium">Return shipping label</label>
+              <div className="mt-1 flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
                 {labelAttachment ? (
-                  <div className="flex items-center gap-3 text-sm text-emerald-600 font-medium">
+                  <div className="flex items-center gap-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 className="h-5 w-5" />
                     <span>Attached: {labelAttachment.fileName} ({(labelAttachment.fileSizeBytes / 1024).toFixed(0)} KB)</span>
                     <Button variant="ghost" size="sm" onClick={() => setLabelAttachment(null)}>
@@ -380,12 +373,12 @@ export default function NewRmaPage() {
                     </Button>
                   </div>
                 ) : (
-                  <label className="cursor-pointer flex flex-col items-center gap-1">
-                    <Upload className="h-6 w-6 text-muted-foreground" />
+                    <label className="flex cursor-pointer flex-col items-center gap-2">
+                    <Upload className="h-5 w-5 text-muted-foreground" />
                     <span className="text-sm font-medium">
-                      {uploadingLabel ? "Uploading to secure S3 storage..." : "Click to upload return label"}
+                      {uploadingLabel ? "Uploading…" : "Click to upload return label"}
                     </span>
-                    <span className="text-xs text-muted-foreground">PDF, PNG, JPEG up to 10MB</span>
+                    <span className="text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
                     <input
                       type="file"
                       accept=".pdf,image/png,image/jpeg,image/webp"
@@ -403,82 +396,75 @@ export default function NewRmaPage() {
         {/* Section 3: Multi-Line Products */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base">3. Line Items Expected</CardTitle>
+              <CardTitle className="text-base font-medium">Items in this return</CardTitle>
             <Button type="button" variant="outline" size="sm" onClick={addLine} className="gap-1">
               <Plus className="h-4 w-4" />
-              Add Product Line
+              Add product line
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
             {lines.map((line, idx) => (
-              <div key={idx} className="p-3 border rounded-md bg-muted/10 grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-                <div className="md:col-span-1">
-                  <label className="text-xs font-semibold">SKU</label>
+              <div key={idx} className="grid grid-cols-1 items-end gap-3 rounded-md border bg-muted/10 p-3 sm:grid-cols-2 lg:grid-cols-6">
+                <div className="lg:col-span-1">
+                  <label htmlFor={`sku-${idx}`} className="text-sm font-medium">SKU</label>
                   <Input
+                    id={`sku-${idx}`}
                     value={line.sku}
                     onChange={(e) => updateLine(idx, { sku: e.target.value.toUpperCase() })}
-                    placeholder="SKU"
                     required
-                    className="font-mono text-xs uppercase"
+                    className="font-mono text-sm uppercase"
                   />
                 </div>
 
-                <div className="md:col-span-2">
-                  <label className="text-xs font-semibold">Title / Description</label>
+                <div className="sm:col-span-2 lg:col-span-2">
+                  <label htmlFor={`product-title-${idx}`} className="text-sm font-medium">Title or description</label>
                   <Input
+                    id={`product-title-${idx}`}
                     value={line.title}
                     onChange={(e) => updateLine(idx, { title: e.target.value })}
-                    placeholder="Product title"
                     required
-                    className="text-xs"
+                    className="text-sm"
                   />
                 </div>
 
-                <div className="md:col-span-1">
-                  <label className="text-xs font-semibold">Category</label>
-                  <select
-                    className="w-full h-9 px-2 rounded-md border text-xs bg-background"
-                    value={line.category}
-                    onChange={(e) => updateLine(idx, { category: e.target.value })}
-                  >
-                    <option value="LCD_ASSEMBLY">LCD Assembly</option>
-                    <option value="BATTERY">Battery</option>
-                    <option value="CHARGING_PORT">Charging Port</option>
-                    <option value="CAMERA">Camera</option>
-                    <option value="SPEAKER">Speaker</option>
-                    <option value="FLEX_CABLE">Flex Cable</option>
-                    <option value="BACK_GLASS">Back Glass</option>
-                    <option value="SMALL_PARTS">Small Parts</option>
-                    <option value="COMPLETE_DEVICE">Complete Device</option>
-                  </select>
+                <div className="lg:col-span-1">
+                  <label htmlFor={`item-id-${idx}`} className="text-sm font-medium">eBay item ID</label>
+                  <Input
+                    id={`item-id-${idx}`}
+                    value={line.itemId}
+                    onChange={(e) => updateLine(idx, { itemId: e.target.value.trim() })}
+                    inputMode="numeric"
+                    required
+                    className="font-mono text-sm"
+                  />
                 </div>
 
-                <div className="md:col-span-1">
-                  <label className="text-xs font-semibold">Expected Qty</label>
+                <div className="lg:col-span-1">
+                  <label className="text-sm font-medium">Expected quantity</label>
                   <Input
                     type="number"
                     min="1"
                     value={line.expectedQuantity}
                     onChange={(e) => updateLine(idx, { expectedQuantity: parseInt(e.target.value, 10) || 1 })}
                     required
-                    className="text-xs"
+                    className="text-sm"
                   />
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1 text-xs cursor-pointer">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="checkbox"
                       checked={line.isSerialized}
                       onChange={(e) => updateLine(idx, { isSerialized: e.target.checked })}
                     />
-                    <span>IMEI</span>
+                    <span>Track serial numbers</span>
                   </label>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="text-destructive h-8 w-8"
+                    className="h-9 w-9 text-destructive"
                     onClick={() => removeLine(idx)}
                     disabled={lines.length <= 1}
                   >
@@ -490,13 +476,12 @@ export default function NewRmaPage() {
           </CardContent>
         </Card>
 
-        {/* Section 4: Notes and Submit Button */}
         <div className="flex justify-end gap-3">
           <Button type="button" variant="outline" onClick={() => router.back()}>
             Cancel
           </Button>
           <Button type="submit" disabled={loading} className="px-6">
-            {loading ? "Allocating RMA & Saving..." : "Create RMA Record"}
+            {loading ? "Saving return…" : "Create return"}
           </Button>
         </div>
       </form>

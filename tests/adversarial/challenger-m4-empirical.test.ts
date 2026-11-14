@@ -48,6 +48,7 @@ let activeSession: UserSessionContext | null = null;
 
 vi.mock("@/lib/auth/session-guard", () => ({
   validateAndTouchSession: vi.fn(async () => activeSession),
+  getSessionTokenFromCookies: vi.fn(async () => "mock-challenger-session-token"),
 }));
 
 vi.mock("next/headers", () => ({
@@ -220,16 +221,16 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         VALUES ('${rmaSplit6Id}', 'RMA-2026-880001', '${testAccountId}', 'RET-CHAL-001', 'ORD-CHAL-001', 'buyer_chal_1', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerBob.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineSplit6Id}', '${rmaSplit6Id}', 1, '${skuSplit6}', 'Challenger Split Part', 'LCD_ASSEMBLY', 'iPhone 15', false, 12, 12);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineSplit6Id}', '${rmaSplit6Id}', 1, '${skuSplit6}', 'Challenger Split Part', false, 12, 12);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaSplit6Id}', '${receivingDave.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineSplit6Id}', '${inspectorAlice.userId}', 'LCD_ASSEMBLY', 'GRADE_B', 'PARTIAL_FAIL', '{}', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${lineSplit6Id}', '${inspectorAlice.userId}', 'GRADE_B', 'PARTIAL_FAIL', 'RESTOCK');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -243,16 +244,16 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         VALUES ('${rmaConcurId}', 'RMA-2026-880002', '${testAccountId}', 'RET-CHAL-002', 'ORD-CHAL-002', 'buyer_chal_2', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerBob.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineConcurId}', '${rmaConcurId}', 1, '${skuConcur}', 'Challenger Concur Battery', 'BATTERY', 'Galaxy S24', false, 10, 10);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineConcurId}', '${rmaConcurId}', 1, '${skuConcur}', 'Challenger Concur Battery', false, 10, 10);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaConcurId}', '${receivingDave.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineConcurId}', '${inspectorAlice.userId}', 'BATTERY', 'GRADE_A', 'PASS', '{}', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${lineConcurId}', '${inspectorAlice.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -266,8 +267,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         VALUES ('${rmaDraftId}', 'RMA-2026-880003', '${testAccountId}', 'RET-CHAL-003', 'ORD-CHAL-003', 'buyer_chal_3', 'DRAFT', 'DEFECTIVE_ITEM', '${opsManagerBob.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineDraftId}', '${rmaDraftId}', 1, '${skuDraft}', 'Challenger Draft Item', 'SMALL_PARTS', 'Speaker', false, 5, 0);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineDraftId}', '${rmaDraftId}', 1, '${skuDraft}', 'Challenger Draft Item', false, 5, 0);
       `);
     } catch (err) {
       console.error("Test setup failure:", err);

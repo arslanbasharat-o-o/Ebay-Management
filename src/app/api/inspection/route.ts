@@ -1,12 +1,12 @@
 /**
  * Warehouse Inspection API Route
  * GET /api/inspection: Get inspection queue
- * POST /api/inspection: Submit inspection checklist, grading, defect photos, and recommendation
+ * POST /api/inspection: Submit inspection findings, grading, photos, and disposition recommendation
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
@@ -14,37 +14,19 @@ import {
   getInspectionQueue,
   InspectionEngineError,
 } from "@/lib/inspection/engine";
-import {
-  InspectionChecklistError,
-  InvalidImeiError,
-} from "@/lib/inspection/checklists";
+import { verifyUploadedObject } from "@/lib/storage/s3";
 import { z } from "zod";
 
 const submitInspectionSchema = z.object({
   rmaId: z.string().uuid(),
   rmaLineItemId: z.string().uuid(),
-  category: z.enum([
-    "LCD_ASSEMBLY",
-    "BATTERY",
-    "CHARGING_PORT",
-    "CAMERA",
-    "SPEAKER",
-    "FLEX_CABLE",
-    "BACK_GLASS",
-    "SMALL_PARTS",
-    "COMPLETE_DEVICE",
-  ]),
   skuVerified: z.boolean(),
-  modelVerified: z.boolean(),
-  serialImeiVerified: z.boolean(),
-  serialNumber: z.string().optional().nullable(),
-  imei: z.string().optional().nullable(),
+  itemIdVerified: z.boolean(),
+  serialVerified: z.boolean(),
   appearanceGrade: z.enum(["GRADE_A", "GRADE_B", "GRADE_C", "DEFECTIVE", "UNTESTED"]),
   functionalStatus: z.enum(["PASS", "FAIL", "PARTIAL_FAIL", "UNTESTED"]),
   functionalTestPassed: z.boolean(),
-  missingAccessories: z.array(z.string()).default([]),
-  visibleDamage: z.array(z.string()).default([]),
-  checklistDetails: z.record(z.any()),
+  inspectionDetails: z.record(z.unknown()).default({}),
   recommendedDisposition: z.enum([
     "RESTOCK",
     "RELIST",
@@ -69,34 +51,44 @@ const submitInspectionSchema = z.object({
   autoAdvanceRma: z.boolean().optional(),
 });
 
+const inspectionQueueQuerySchema = z.object({
+  ebayAccountId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+
 export async function GET(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.INSPECTION_VIEW);
 
     const { searchParams } = new URL(req.url);
-    const ebayAccountId = searchParams.get("ebayAccountId") || undefined;
-    const limit = searchParams.get("limit") ? parseInt(searchParams.get("limit")!, 10) : undefined;
-    const offset = searchParams.get("offset") ? parseInt(searchParams.get("offset")!, 10) : undefined;
-
-    const result = await getInspectionQueue(session, {
-      ebayAccountId,
-      limit,
-      offset,
+    const parsedQuery = inspectionQueueQuerySchema.safeParse({
+      ebayAccountId: searchParams.get("ebayAccountId") || undefined,
+      limit: searchParams.get("limit") ?? undefined,
+      offset: searchParams.get("offset") ?? undefined,
     });
+
+    if (!parsedQuery.success) {
+      return NextResponse.json(
+        { error: "Check the inspection filters and try again.", details: parsedQuery.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const result = await getInspectionQueue(session, parsedQuery.data);
 
     return NextResponse.json({ success: true, data: result.queue, totalCount: result.totalCount });
   } catch (error: any) {
@@ -105,7 +97,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to load inspection queue" },
+      { error: error.message || "We couldn't load the inspection queue. Please try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -115,46 +107,64 @@ export async function POST(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.INSPECTION_EXECUTE);
 
-    const body = await req.json();
+    const body = await req.json().catch(() => undefined);
     const parsed = submitInspectionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.flatten() },
+        { error: "Check the form and try again.", details: parsed.error.flatten() },
         { status: 400 }
       );
     }
 
     const data = parsed.data;
 
+    if (data.photoAttachments?.length) {
+      const validUploads = await Promise.all(
+        data.photoAttachments.map((photo) =>
+          verifyUploadedObject({
+            bucketType: "photos",
+            category: "DEFECT_PHOTO",
+            fileKey: photo.fileKey,
+            uploaderId: session.userId,
+            entityType: "INSPECTION_SESSION",
+            fileName: photo.fileName,
+            mimeType: photo.mimeType,
+            fileSizeBytes: photo.fileSizeBytes,
+          })
+        )
+      );
+      if (validUploads.some((valid) => !valid)) {
+        return NextResponse.json(
+          { error: "Upload all required inspection photos from your account." },
+          { status: 400 }
+        );
+      }
+    }
+
     const result = await submitInspectionChecklist({
       rmaId: data.rmaId,
       rmaLineItemId: data.rmaLineItemId,
       actor: session,
       skuVerified: data.skuVerified,
-      modelVerified: data.modelVerified,
-      serialImeiVerified: data.serialImeiVerified,
-      serialNumber: data.serialNumber,
-      imei: data.imei,
+      itemIdVerified: data.itemIdVerified,
+      serialVerified: data.serialVerified,
       appearanceGrade: data.appearanceGrade,
       functionalStatus: data.functionalStatus,
       functionalTestPassed: data.functionalTestPassed,
-      missingAccessories: data.missingAccessories,
-      visibleDamage: data.visibleDamage,
-      checklistDetails: data.checklistDetails,
+      inspectionDetails: data.inspectionDetails,
       recommendedDisposition: data.recommendedDisposition,
       inspectorNotes: data.inspectorNotes,
       photoAttachments: data.photoAttachments ?? undefined,
@@ -170,13 +180,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
 
-    if (error instanceof InspectionChecklistError || error instanceof InvalidImeiError) {
-      return NextResponse.json(
-        { error: error.message, details: (error as any).details },
-        { status: 400 }
-      );
-    }
-
     if (error instanceof InspectionEngineError) {
       return NextResponse.json(
         { error: error.message, code: error.code },
@@ -185,7 +188,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to submit inspection session" },
+      { error: error.message || "We couldn't save this inspection. Please try again." },
       { status: 500 }
     );
   }

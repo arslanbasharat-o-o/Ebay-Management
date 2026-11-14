@@ -2,9 +2,6 @@ import { describe, it, expect, vi } from "vitest";
 import {
   sanitizeBarcodeInput,
   parseWedgeBuffer,
-  calculateLuhnCheckDigit,
-  validateLuhnChecksum,
-  isValidImei,
   isValidRmaNumber,
   isValidSku,
   isValidLocationBarcode,
@@ -13,7 +10,7 @@ import {
   attachWedgeScannerListener,
 } from "@/lib/scanner/barcode";
 
-describe("Barcode Scanner Utilities & Luhn Mod-10 Algorithm", () => {
+describe("Barcode Scanner Utilities", () => {
   describe("Control Character Sanitization & Wedge Parser", () => {
     it("strips ASCII control characters, STX, ETX, and whitespace", () => {
       const dirty = "\x02RMA-2026-000042\x03\r\n";
@@ -38,42 +35,6 @@ describe("Barcode Scanner Utilities & Luhn Mod-10 Algorithm", () => {
       expect(result.barcode).toBe("");
       expect(result.terminator).toBe("NONE");
       expect(result.hasControlChars).toBe(false);
-    });
-  });
-
-  describe("Luhn Mod-10 Checksum Algorithm for 15-Digit IMEI", () => {
-    it("calculates accurate Luhn check digit from 14-digit TAC+SNR", () => {
-      // TAC: 86341204, SNR: 123456 -> Check digit 1
-      const checkDigit = calculateLuhnCheckDigit("86341204123456");
-      expect(checkDigit).toBe(1);
-    });
-
-    it("throws error if input to calculateLuhnCheckDigit is not 14 digits", () => {
-      expect(() => calculateLuhnCheckDigit("12345")).toThrow(/14 digits required/);
-    });
-
-    it("verifies valid 15-digit IMEI numbers", () => {
-      expect(validateLuhnChecksum("863412041234561")).toBe(true);
-      expect(validateLuhnChecksum("354890098765437")).toBe(true);
-    });
-
-    it("rejects invalid check digits on 15-digit IMEIs", () => {
-      // 863412041234561 has check digit 1; test with incorrect digit 2
-      expect(validateLuhnChecksum("863412041234562")).toBe(false);
-      expect(validateLuhnChecksum("863412041234560")).toBe(false);
-    });
-
-    it("rejects malformed length or non-numeric IMEIs", () => {
-      expect(validateLuhnChecksum("86341204123456")).toBe(false); // 14 digits
-      expect(validateLuhnChecksum("8634120412345611")).toBe(false); // 16 digits
-      expect(validateLuhnChecksum("86341204123456A")).toBe(false); // Contains letter
-    });
-
-    it("isValidImei supports option to skip Luhn checksum", () => {
-      // 863412041234562 has bad check digit
-      expect(isValidImei("863412041234562", { requireLuhn: true })).toBe(false);
-      expect(isValidImei("863412041234562", { requireLuhn: false })).toBe(true);
-      expect(isValidImei("invalid-string", { requireLuhn: false })).toBe(false);
     });
   });
 
@@ -115,21 +76,6 @@ describe("Barcode Scanner Utilities & Luhn Mod-10 Algorithm", () => {
       expect(res.cleanedValue).toBe("RMA-2026-000123");
       expect(res.isValid).toBe(true);
       expect(res.metadata?.suggestedRoute).toBe("/rma/RMA-2026-000123");
-    });
-
-    it("classifies valid IMEIs", () => {
-      const res = classifyBarcode("863412041234561");
-      expect(res.type).toBe("IMEI");
-      expect(res.isValid).toBe(true);
-      expect(res.metadata?.luhnValid).toBe(true);
-    });
-
-    it("classifies invalid check-digit IMEIs with validation message", () => {
-      const res = classifyBarcode("863412041234569");
-      expect(res.type).toBe("IMEI");
-      expect(res.isValid).toBe(false);
-      expect(res.metadata?.luhnValid).toBe(false);
-      expect(res.validationMessage).toContain("Luhn");
     });
 
     it("classifies location barcodes", () => {

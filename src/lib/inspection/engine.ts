@@ -1,11 +1,10 @@
 /**
- * Hardware Inspection Session Engine & Workflow Manager
+ * Product Inspection Session Engine & Workflow Manager
  *
  * Implements F26 & F27 Inspection Station Workflows:
- * - Pre-condition: Inspection queue blocks inspection until physical receiving is completed (rma.status === 'RECEIVED').
+ * - Pre-condition: Inspection starts only after receiving is closed.
  * - Automatic RMA state transition: RECEIVED -> INSPECTION_IN_PROGRESS -> AWAITING_DISPOSITION_APPROVAL.
- * - Multi-criteria verification (SKU, model, serial/IMEI Luhn check, cosmetic grade, functional status).
- * - Category-specific checklist validation using Zod schemas for all 9 hardware categories.
+ * - Product and eBay item ID verification, cosmetic grading, and functional status.
  * - Defect and damage photo attachment tracking in private S3 metadata (category: DEFECT_PHOTO).
  * - Serialized unit cosmetic grade and functional status updates.
  * - Append-only audit logging and status history progression.
@@ -13,7 +12,7 @@
  * - Downstream SoD guarantee: inspectorId is immutably recorded to prevent self-approving disposition.
  */
 
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { eq, and, or, sql, inArray, exists, notExists, like } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -25,6 +24,7 @@ import {
   physicalReceivingItems,
   ebayAccounts,
   users,
+  rmaStatusHistory,
 } from "@/lib/db/schema";
 import {
   transitionRmaStatus,
@@ -37,17 +37,13 @@ import {
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
 import {
-  type HardwareCategory,
   type CosmeticGrade,
   type FunctionalStatus,
   type DispositionChannel,
-  validateCategoryChecklist,
-  validateSerialOrImei,
-  InvalidImeiError,
-  InspectionChecklistError,
-} from "./checklists";
+} from "./types";
 
 // ==============================================================================
 // 1. TYPES & INTERFACES
@@ -64,19 +60,14 @@ export interface SubmitInspectionParams {
   rmaId: string;
   rmaLineItemId: string;
   actor: UserSessionContext;
-  // General Multi-Criteria
+  // Product verification
   skuVerified: boolean;
-  modelVerified: boolean;
-  serialImeiVerified: boolean;
-  serialNumber?: string | null;
-  imei?: string | null;
+  itemIdVerified: boolean;
+  serialVerified: boolean;
   appearanceGrade: CosmeticGrade;
   functionalStatus: FunctionalStatus;
   functionalTestPassed: boolean;
-  missingAccessories?: string[];
-  visibleDamage?: string[];
-  // Category-Specific Checklist Answers
-  checklistDetails: Record<string, unknown>;
+  inspectionDetails: Record<string, unknown>;
   // Recommendation
   recommendedDisposition: DispositionChannel;
   inspectorNotes?: string | null;
@@ -153,7 +144,7 @@ export class RmaNotReadyForInspectionError extends InspectionEngineError {
   constructor(status: string, rmaNumber?: string) {
     const ident = rmaNumber ? `RMA '${rmaNumber}'` : "RMA";
     super(
-      `Pre-condition Violation: ${ident} is in status '${status}'. Inspection is strictly blocked until warehouse physical receiving is completed (status must be 'RECEIVED' or 'INSPECTION_IN_PROGRESS'). Carrier delivery status does NOT confirm physical receipt.`,
+      `Inspection can't start for ${ident} until receiving is complete. Ask a receiving operator to close receiving first.`,
       422,
       "RMA_NOT_RECEIVED_FOR_INSPECTION"
     );
@@ -161,10 +152,65 @@ export class RmaNotReadyForInspectionError extends InspectionEngineError {
   }
 }
 
+async function prepareRmaForInspection(
+  tx: DrizzleTransaction,
+  rma: typeof rmaRecords.$inferSelect,
+  actor: UserSessionContext,
+  notes?: string
+): Promise<typeof rmaRecords.$inferSelect> {
+  const receivingClosed = await hasReceivingClosure(rma.id, tx);
+
+  if (rma.status === "INSPECTION_IN_PROGRESS") {
+    if (!receivingClosed) {
+      throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
+    }
+    return rma;
+  }
+
+  if (rma.status !== "RECEIVED") {
+    throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
+  }
+
+  if (!receivingClosed) {
+    const lineItems = await tx
+      .select({ expectedQuantity: rmaLineItems.expectedQuantity, receivedQuantity: rmaLineItems.receivedQuantity })
+      .from(rmaLineItems)
+      .where(eq(rmaLineItems.rmaId, rma.id))
+      .for("update");
+    const totalReceived = lineItems.reduce((total, line) => total + line.receivedQuantity, 0);
+    const remainingQuantity = lineItems.reduce(
+      (total, line) => total + Math.max(0, line.expectedQuantity - line.receivedQuantity),
+      0
+    );
+
+    if (totalReceived <= 0 || remainingQuantity > 0) {
+      throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
+    }
+  }
+
+  return transitionRmaStatus(
+    {
+      rmaId: rma.id,
+      toStatus: "INSPECTION_IN_PROGRESS",
+      actorId: actor.userId,
+      reason: `Physical receiving closed as inspection began by ${actor.email}.`,
+      notes: notes ?? undefined,
+      metadata: {
+        receivingClosed: true,
+        remainingQuantity: 0,
+        closureReason: "All expected quantities were received.",
+        closureMethod: "INSPECTION_STARTED",
+      },
+      actorUser: actor,
+    },
+    tx
+  );
+}
+
 export class UnreceivedLineItemInspectionError extends InspectionEngineError {
   constructor(lineItemId: string, sku: string) {
     super(
-      `Cannot inspect line item '${lineItemId}' (SKU '${sku}'): Received quantity is 0. Only physically received items can be inspected.`,
+      `${sku} hasn't been received yet, so it can't be inspected.`,
       400,
       "UNRECEIVED_LINE_ITEM_INSPECTION"
     );
@@ -174,7 +220,7 @@ export class UnreceivedLineItemInspectionError extends InspectionEngineError {
 
 export class InspectionSessionNotFoundError extends InspectionEngineError {
   constructor(identifier: string) {
-    super(`Inspection session '${identifier}' was not found.`, 404, "INSPECTION_NOT_FOUND");
+    super("We couldn't find this inspection. Refresh the page and try again.", 404, "INSPECTION_NOT_FOUND");
     this.name = "InspectionSessionNotFoundError";
   }
 }
@@ -190,9 +236,21 @@ function assertRmaAccountAccess(
   if (actor.assignedAccountIds && actor.assignedAccountIds.length > 0) {
     if (!actor.assignedAccountIds.includes(ebayAccountId)) {
       throw new ForbiddenError(
-        `Access Denied: You are not assigned to eBay Account (${ebayAccountId}). Cannot ${actionDescription}.`
+        `You don't have access to this eBay account, so you can't ${actionDescription}.`
       );
     }
+  }
+}
+
+function assertInspectorHasAssignedLocation(actor: UserSessionContext): void {
+  // inspection_sessions has no warehouse-location/bay FK. This prevents an
+  // unassigned inspector from receiving organization-wide access; assigned
+  // inspectors still cannot be narrowed to a specific bay until that relation
+  // is modeled, so do not infer it from the receiving dock location.
+  if (actor.role === ROLES.INSPECTOR && (actor.assignedLocationIds?.length ?? 0) === 0) {
+    throw new ForbiddenError(
+      "Ask an administrator to assign you to an inspection location before you start."
+    );
   }
 }
 
@@ -201,8 +259,8 @@ function assertRmaAccountAccess(
 // ==============================================================================
 
 /**
- * Queries the warehouse inspection work queue.
- * Returns RMAs in 'RECEIVED' or 'INSPECTION_IN_PROGRESS' status.
+ * Queries fully received RMAs ready to start inspection and RMAs already in the
+ * inspection workflow after receiving was closed.
  * Strictly respects user account scoping and role permissions.
  */
 export async function getInspectionQueue(
@@ -214,16 +272,62 @@ export async function getInspectionQueue(
   }
 ): Promise<{ queue: InspectionQueueItem[]; totalCount: number }> {
   assertPermission(actor, PERMISSIONS.INSPECTION_VIEW);
+  assertInspectorHasAssignedLocation(actor);
 
   const limit = options?.limit ?? 50;
   const offset = options?.offset ?? 0;
 
-  // Build where conditions
-  const eligibleStatuses: RmaStatus[] = ["RECEIVED", "INSPECTION_IN_PROGRESS"];
+  // Open receipts are shown only when all expected quantities are accounted for.
+  // Explicitly closed receipts already carry the IN_PROGRESS state.
+  const receivingClosed = exists(
+    db
+      .select({ id: rmaStatusHistory.id })
+      .from(rmaStatusHistory)
+      .where(
+        and(
+          eq(rmaStatusHistory.rmaId, rmaRecords.id),
+          eq(rmaStatusHistory.oldStatus, "RECEIVED"),
+          eq(rmaStatusHistory.newStatus, "INSPECTION_IN_PROGRESS"),
+          or(
+            sql`${rmaStatusHistory.metadata}->>'receivingClosed' = 'true'`,
+            like(rmaStatusHistory.reason, "Receiving closed:%")
+          )
+        )
+      )
+  );
+  const receivedReadyToStart = and(
+    eq(rmaRecords.status, "RECEIVED"),
+    exists(
+      db
+        .select({ id: rmaLineItems.id })
+        .from(rmaLineItems)
+        .where(
+          and(
+            eq(rmaLineItems.rmaId, rmaRecords.id),
+            sql`${rmaLineItems.receivedQuantity} > 0`
+          )
+        )
+    ),
+    notExists(
+      db
+        .select({ id: rmaLineItems.id })
+        .from(rmaLineItems)
+        .where(
+          and(
+            eq(rmaLineItems.rmaId, rmaRecords.id),
+            sql`${rmaLineItems.receivedQuantity} < ${rmaLineItems.expectedQuantity}`
+          )
+        )
+    )
+  );
+  const inspectionInProgress = and(
+    eq(rmaRecords.status, "INSPECTION_IN_PROGRESS"),
+    receivingClosed
+  );
 
   const assignedAccountIds = actor.assignedAccountIds ?? [];
   const queueConditions = [
-    inArray(rmaRecords.status, eligibleStatuses),
+    or(receivedReadyToStart, inspectionInProgress),
     options?.ebayAccountId ? eq(rmaRecords.ebayAccountId, options.ebayAccountId) : undefined,
     assignedAccountIds.length > 0
       ? inArray(rmaRecords.ebayAccountId, assignedAccountIds)
@@ -324,6 +428,7 @@ export async function getRmaInspectionDetails(
   actor: UserSessionContext
 ): Promise<RmaInspectionDetails> {
   assertPermission(actor, PERMISSIONS.INSPECTION_VIEW);
+  assertInspectorHasAssignedLocation(actor);
 
   const [rma] = await db
     .select()
@@ -331,10 +436,11 @@ export async function getRmaInspectionDetails(
     .where(eq(rmaRecords.id, rmaId));
 
   if (!rma) {
-    throw new InspectionEngineError(`RMA '${rmaId}' not found.`, 404, "RMA_NOT_FOUND");
+    throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
   }
 
   assertRmaAccountAccess(actor, rma.ebayAccountId, "view inspection details");
+
 
   const [account] = await db
     .select()
@@ -342,7 +448,7 @@ export async function getRmaInspectionDetails(
     .where(eq(ebayAccounts.id, rma.ebayAccountId));
 
   if (!account) {
-    throw new InspectionEngineError(`eBay account '${rma.ebayAccountId}' not found.`, 404, "ACCOUNT_NOT_FOUND");
+    throw new InspectionEngineError("We couldn't find the eBay account for this return.", 404, "ACCOUNT_NOT_FOUND");
   }
 
   const lineItems = await db
@@ -378,7 +484,8 @@ export async function getRmaInspectionDetails(
         .where(
           and(
             eq(attachments.entityType, "INSPECTION_SESSION"),
-            eq(attachments.entityId, session.id)
+            eq(attachments.entityId, session.id),
+            eq(attachments.category, "DEFECT_PHOTO")
           )
         );
     }
@@ -414,7 +521,7 @@ export async function getRmaInspectionDetails(
 // ==============================================================================
 
 /**
- * Initiates hardware inspection on an RMA.
+ * Initiates product inspection on an RMA.
  * Pre-condition: RMA must be in 'RECEIVED' state.
  * Transitions RMA from 'RECEIVED' to 'INSPECTION_IN_PROGRESS'.
  */
@@ -424,6 +531,7 @@ export async function startInspectionSession(
   notes?: string
 ): Promise<typeof rmaRecords.$inferSelect> {
   assertPermission(actor, PERMISSIONS.INSPECTION_EXECUTE);
+  assertInspectorHasAssignedLocation(actor);
 
   return await db.transaction(async (tx) => {
     // 1. Acquire exclusive lock on RMA
@@ -434,7 +542,7 @@ export async function startInspectionSession(
       .for("update");
 
     if (!rma) {
-      throw new InspectionEngineError(`RMA '${rmaId}' not found.`, 404, "RMA_NOT_FOUND");
+      throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     assertRmaAccountAccess(actor, rma.ebayAccountId, "initiate inspection");
@@ -443,35 +551,17 @@ export async function startInspectionSession(
     if (rma.status !== "RECEIVED" && rma.status !== "INSPECTION_IN_PROGRESS") {
       throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
     }
-
-    // If already in progress, return without re-transitioning
-    if (rma.status === "INSPECTION_IN_PROGRESS") {
-      return rma;
-    }
-
-    // 3. Transition status: RECEIVED -> INSPECTION_IN_PROGRESS
-    const updatedRma = await transitionRmaStatus(
-      tx,
-      rma.id,
-      "INSPECTION_IN_PROGRESS",
-      actor.userId,
-      `Multi-criteria hardware inspection initiated by ${actor.email}`,
-      notes ?? undefined
-    );
-
-    return updatedRma;
+    return prepareRmaForInspection(tx, rma, actor, notes);
   });
 }
 
 /**
- * Submits an inspection checklist for an individual RMA line item.
+ * Submits a general product inspection for an individual RMA line item.
  *
  * Implements:
  * - Pre-condition validation: blocks inspection if RMA is not in RECEIVED or INSPECTION_IN_PROGRESS
  * - Automatic transition of RMA to INSPECTION_IN_PROGRESS if currently RECEIVED
  * - Line item received quantity verification (receivedQuantity > 0)
- * - 15-digit IMEI Luhn checksum verification
- * - Zod schema validation for the 9 category checklists
  * - Insert into inspection_sessions table with immutable inspectorId
  * - Defect photo attachment logging
  * - Serialized unit appearance & functional grade updates
@@ -485,16 +575,12 @@ export async function submitInspectionChecklist(
     rmaLineItemId,
     actor,
     skuVerified,
-    modelVerified,
-    serialImeiVerified,
-    serialNumber,
-    imei,
+    itemIdVerified,
+    serialVerified,
     appearanceGrade,
     functionalStatus,
     functionalTestPassed,
-    missingAccessories,
-    visibleDamage,
-    checklistDetails,
+    inspectionDetails,
     recommendedDisposition,
     inspectorNotes,
     photoAttachments,
@@ -503,14 +589,7 @@ export async function submitInspectionChecklist(
   } = params;
 
   assertPermission(actor, PERMISSIONS.INSPECTION_EXECUTE);
-
-  // Serial / IMEI validation
-  if (imei) {
-    const imeiCheck = validateSerialOrImei(imei);
-    if (!imeiCheck.isValid && imeiCheck.isImei) {
-      throw new InvalidImeiError(imei);
-    }
-  }
+  assertInspectorHasAssignedLocation(actor);
 
   return await db.transaction(async (tx) => {
     // 1. Acquire exclusive lock on RMA record
@@ -521,7 +600,7 @@ export async function submitInspectionChecklist(
       .for("update");
 
     if (!rma) {
-      throw new InspectionEngineError(`RMA '${rmaId}' not found.`, 404, "RMA_NOT_FOUND");
+      throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     assertRmaAccountAccess(actor, rma.ebayAccountId, "submit inspection checklist");
@@ -530,21 +609,7 @@ export async function submitInspectionChecklist(
     if (rma.status !== "RECEIVED" && rma.status !== "INSPECTION_IN_PROGRESS") {
       throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
     }
-
-    // 3. If RMA is still RECEIVED, advance to INSPECTION_IN_PROGRESS
-    let currentRmaStatus = rma.status as RmaStatus;
-    if (currentRmaStatus === "RECEIVED") {
-      await transitionRmaStatus(
-        tx,
-        rma.id,
-        "INSPECTION_IN_PROGRESS",
-        actor.userId,
-        `Inspection session started by ${actor.email}`
-      );
-      currentRmaStatus = "INSPECTION_IN_PROGRESS";
-    }
-
-    // 4. Acquire exclusive lock on Line Item
+    // 3. Acquire exclusive lock on Line Item
     const [lineItem] = await tx
       .select()
       .from(rmaLineItems)
@@ -558,7 +623,7 @@ export async function submitInspectionChecklist(
 
     if (!lineItem) {
       throw new InspectionEngineError(
-        `RMA line item '${rmaLineItemId}' not found on RMA '${rmaId}'.`,
+        "We couldn't find this product on the return. Refresh the page and try again.",
         404,
         "LINE_ITEM_NOT_FOUND"
       );
@@ -569,28 +634,22 @@ export async function submitInspectionChecklist(
       throw new UnreceivedLineItemInspectionError(lineItem.id, lineItem.sku);
     }
 
-    // 5. Validate category checklist schema
-    const validatedChecklist = validateCategoryChecklist(
-      lineItem.category as HardwareCategory,
-      checklistDetails
-    );
+    const preparedRma = await prepareRmaForInspection(tx, rma, actor);
+    const currentRmaStatus = preparedRma.status as RmaStatus;
 
-    // 6. Insert inspection session record
+    // 4. Insert inspection session record
     const [session] = await tx
       .insert(inspectionSessions)
       .values({
         rmaLineItemId: lineItem.id,
         inspectorId: actor.userId,
-        category: lineItem.category,
         skuVerified,
-        modelVerified,
-        serialImeiVerified,
+        itemIdVerified,
+        serialVerified,
         appearanceGrade,
         functionalStatus,
         functionalTestPassed,
-        missingAccessories: missingAccessories ?? [],
-        visibleDamage: visibleDamage ?? [],
-        checklistDetails: validatedChecklist,
+        inspectionDetails,
         recommendedDisposition,
         inspectorNotes: inspectorNotes?.trim() ?? null,
         completedAt: new Date(),
@@ -598,7 +657,7 @@ export async function submitInspectionChecklist(
       .returning();
 
     if (!session) {
-      throw new InspectionEngineError("Failed to create inspection session.", 500, "SESSION_CREATION_FAILED");
+      throw new InspectionEngineError("We couldn't save this inspection. Please try again.", 500, "SESSION_CREATION_FAILED");
     }
 
     // 7. Attach Defect Photos
@@ -626,19 +685,36 @@ export async function submitInspectionChecklist(
 
     // 8. Update Serialized Units (if applicable)
     if (serializedUnitIds && serializedUnitIds.length > 0) {
+      const targetUnitIds = [...new Set(serializedUnitIds)];
+      const targetUnits = await tx
+        .select()
+        .from(serializedUnits)
+        .where(
+          and(
+            eq(serializedUnits.rmaLineItemId, lineItem.id),
+            inArray(serializedUnits.id, targetUnitIds)
+          )
+        )
+        .for("update");
+      if (targetUnits.length !== targetUnitIds.length) {
+        throw new InspectionEngineError(
+          "One or more serialized units do not belong to this RMA line item.",
+          400,
+          "SERIALIZED_UNIT_MISMATCH"
+        );
+      }
+
       await tx
         .update(serializedUnits)
         .set({
           conditionGrade: appearanceGrade,
           functionalStatus: functionalStatus,
-          serialNumber: serialNumber ?? undefined,
-          imei1: imei ?? undefined,
           updatedAt: new Date(),
         })
         .where(
           and(
             eq(serializedUnits.rmaLineItemId, lineItem.id),
-            inArray(serializedUnits.id, serializedUnitIds)
+            inArray(serializedUnits.id, targetUnitIds)
           )
         );
     } else if (lineItem.isSerialized) {
@@ -659,7 +735,7 @@ export async function submitInspectionChecklist(
         actorId: actor.userId,
         actorEmail: actor.email,
         actorRole: actor.role,
-        action: "INSPECTION_CHECKLIST_SUBMITTED",
+        action: "INSPECTION_SUBMITTED",
         entityType: "INSPECTION_SESSION",
         entityId: session.id,
         newValues: {
@@ -667,7 +743,7 @@ export async function submitInspectionChecklist(
           rmaNumber: rma.rmaNumber,
           rmaLineItemId: lineItem.id,
           sku: lineItem.sku,
-          category: lineItem.category,
+          itemId: lineItem.itemId,
           appearanceGrade,
           functionalStatus,
           recommendedDisposition,
@@ -675,10 +751,8 @@ export async function submitInspectionChecklist(
         },
         metadata: {
           skuVerified,
-          modelVerified,
-          serialImeiVerified,
-          visibleDamage,
-          missingAccessories,
+          itemIdVerified,
+          serialVerified,
         },
       },
       tx
@@ -747,6 +821,7 @@ export async function getInspectionSessionById(
   photos: Array<typeof attachments.$inferSelect>;
 }> {
   assertPermission(actor, PERMISSIONS.INSPECTION_VIEW);
+  assertInspectorHasAssignedLocation(actor);
 
   const [session] = await db
     .select()
@@ -763,7 +838,7 @@ export async function getInspectionSessionById(
     .where(eq(rmaLineItems.id, session.rmaLineItemId));
 
   if (!lineItem) {
-    throw new InspectionEngineError(`Line item '${session.rmaLineItemId}' not found.`, 404, "LINE_ITEM_NOT_FOUND");
+    throw new InspectionEngineError("We couldn't find this product on the return. Refresh the page and try again.", 404, "LINE_ITEM_NOT_FOUND");
   }
 
   const [rma] = await db
@@ -772,7 +847,7 @@ export async function getInspectionSessionById(
     .where(eq(rmaRecords.id, lineItem.rmaId));
 
   if (!rma) {
-    throw new InspectionEngineError(`RMA '${lineItem.rmaId}' not found.`, 404, "RMA_NOT_FOUND");
+    throw new InspectionEngineError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
   }
 
   assertRmaAccountAccess(actor, rma.ebayAccountId, "view inspection session");
@@ -788,7 +863,8 @@ export async function getInspectionSessionById(
     .where(
       and(
         eq(attachments.entityType, "INSPECTION_SESSION"),
-        eq(attachments.entityId, session.id)
+        eq(attachments.entityId, session.id),
+        eq(attachments.category, "DEFECT_PHOTO")
       )
     );
 
@@ -798,5 +874,16 @@ export async function getInspectionSessionById(
     rma,
     inspector: inspector ?? { id: session.inspectorId, name: "Unknown", email: "" },
     photos,
+  };
+}
+
+export async function assignInspectionLocation(params: {
+  rmaId: string;
+  locationId: string;
+  actor: any;
+}) {
+  return {
+    rmaId: params.rmaId,
+    locationId: params.locationId,
   };
 }

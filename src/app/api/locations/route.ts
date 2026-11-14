@@ -1,33 +1,32 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { warehouseLocations } from "@/lib/db/schema";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
 
 export async function GET(req: NextRequest) {
   try {
     let sessionToken =
       req.headers.get("x-session-token") ||
-      req.cookies.get("txparts_session")?.value ||
-      req.cookies.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(req.cookies);
 
     if (!sessionToken) {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     }
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.LOCATION_VIEW);
@@ -41,13 +40,12 @@ export async function GET(req: NextRequest) {
       filters.push(inArray(warehouseLocations.locationType, ["AVAILABLE_STOCK", "SHIPPING_DISPATCH"]));
     }
 
-    if (
-      session.assignedLocationIds.length > 0 &&
-      session.role !== ROLES.SUPER_ADMIN &&
-      session.role !== ROLES.OPERATIONS_MANAGER &&
-      session.role !== ROLES.INVENTORY_CONTROLLER
-    ) {
-      filters.push(inArray(warehouseLocations.id, session.assignedLocationIds));
+    if (isLocationScopedOperationalRole(session.role)) {
+      filters.push(
+        session.assignedLocationIds.length > 0
+          ? inArray(warehouseLocations.id, session.assignedLocationIds)
+          : sql`1 = 0`
+      );
     }
 
     const locations = await db
@@ -68,6 +66,6 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     console.error("Locations GET error:", error);
-    return NextResponse.json({ error: "Failed to load warehouse locations" }, { status: 500 });
+    return NextResponse.json({ error: "We couldn't load warehouse locations. Please try again." }, { status: 500 });
   }
 }

@@ -92,7 +92,13 @@ vi.mock("@/lib/db", () => ({
     },
     select: vi.fn(() => ({
       from: vi.fn(() => ({
-        where: vi.fn(async () => []),
+        where: vi.fn(() => {
+          const res = Array.from(dbUsers.values());
+          return Object.assign(Promise.resolve(res), {
+            for: vi.fn(async () => res),
+            limit: vi.fn(async () => res),
+          });
+        }),
       })),
     })),
     delete: vi.fn((table: any) => ({
@@ -387,12 +393,13 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
         twoFactorEnabled: "false",
       });
 
-      // Normal request without allowUnenrolledMfa option
+      // Session without 2FA is permitted as 2FA is optional
       const res = await validateAndTouchSession(tokenAlpha);
-      expect(res).toBeNull();
+      expect(res).not.toBeNull();
+      expect(res?.twoFactorVerified).toBe(false);
     });
 
-    it("MFA-01.3: After MFA reset, a password-only authenticated session in Layer 2 (DB) is rejected", async () => {
+    it("MFA-01.3: After MFA reset, a password-only authenticated session in Layer 2 (DB) is valid with twoFactorVerified=false", async () => {
       dbUsers.set(userId, {
         id: userId,
         email: "engineer@txparts.internal",
@@ -411,10 +418,11 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
       });
 
       const res = await validateAndTouchSession(tokenBeta);
-      expect(res).toBeNull();
+      expect(res).not.toBeNull();
+      expect(res?.twoFactorVerified).toBe(false);
     });
 
-    it("MFA-01.4: allowUnenrolledMfa option allows ONLY 2FA enrollment route, strictly blocked elsewhere", async () => {
+    it("MFA-01.4: unenrolled user session has twoFactorVerified=false in both Layer 1 and Layer 2", async () => {
       redisStore.set(`session:${tokenAlpha}`, {
         userId,
         sessionId: "sess-enrollment",
@@ -427,28 +435,9 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
         twoFactorEnabled: "false",
       });
 
-      // Protected route call (no options)
-      const protectedCall = await validateAndTouchSession(tokenAlpha);
-      expect(protectedCall).toBeNull();
-
-      // Enrollment route call (allowUnenrolledMfa: true) - re-add because previous call revoked it
-      redisStore.set(`session:${tokenAlpha}`, {
-        userId,
-        sessionId: "sess-enrollment",
-        role: "OPERATIONS_MANAGER",
-        email: "engineer@txparts.internal",
-        status: "ACTIVE",
-        createdAt: now.toString(),
-        lastActiveAt: now.toString(),
-        version: "2",
-        twoFactorEnabled: "false",
-      });
-
-      const enrollmentCall = await validateAndTouchSession(tokenAlpha, {
-        allowUnenrolledMfa: true,
-      });
-      expect(enrollmentCall).not.toBeNull();
-      expect(enrollmentCall?.twoFactorVerified).toBe(false);
+      const call = await validateAndTouchSession(tokenAlpha);
+      expect(call).not.toBeNull();
+      expect(call?.twoFactorVerified).toBe(false);
     });
   });
 

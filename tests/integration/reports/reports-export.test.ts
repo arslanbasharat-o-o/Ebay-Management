@@ -148,8 +148,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
             sku: `SKU-REP-${ts}`,
             itemId: `ITEM-REP-${ts}`,
             title: `Battery Pack ${ts}`,
-            category: "BATTERY",
-            deviceModel: "iPhone 12",
             expectedQuantity: 3,
           },
         ],
@@ -193,7 +191,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
       "monthly-trend",
       "sku-returns",
       "return-reasons",
-      "category-performance",
+      "item-performance",
       "disposition-summary",
       "restock-log",
       "scrap-log",
@@ -372,7 +370,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
 
   it("exports XLSX format via HTTP API with correct binary headers", async () => {
     const req = new NextRequest(
-      "http://localhost:3000/api/reports/category-performance/export?format=xlsx",
+      "http://localhost:3000/api/reports/item-performance/export?format=xlsx",
       {
         headers: {
           "x-user-id": adminContext.userId,
@@ -382,7 +380,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     );
 
     const res = await exportReportRoute(req, {
-      params: Promise.resolve({ reportId: "category-performance" }),
+      params: Promise.resolve({ reportId: "item-performance" }),
     });
 
     expect(res.status).toBe(200);
@@ -390,7 +388,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
     expect(res.headers.get("Content-Disposition")).toContain(
-      "attachment; filename=\"category-performance-"
+      "attachment; filename=\"item-performance-"
     );
   });
 

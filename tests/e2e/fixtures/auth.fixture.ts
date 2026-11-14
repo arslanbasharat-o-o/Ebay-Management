@@ -1,5 +1,7 @@
-import { test as base, Page, APIRequestContext, BrowserContext } from "@playwright/test";
+import { test as base, expect, Page, APIRequestContext, BrowserContext } from "@playwright/test";
 import * as crypto from "crypto";
+import { z } from "zod";
+import { getTestEnv } from "../../support/env";
 
 export type Role =
   | "SUPER_ADMIN"
@@ -18,74 +20,79 @@ export interface TestUser {
   totpSecret: string;
   assignedAccounts?: string[];
   assignedLocation?: string;
+  unassignedAccountId?: string;
   name: string;
 }
 
-/**
- * Authoritative 8-role test user personas matching enterprise seed dataset.
- */
-export const TEST_USERS: Record<Role, TestUser> = {
-  SUPER_ADMIN: {
-    role: "SUPER_ADMIN",
-    email: "admin@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    name: "System Super Administrator",
-  },
-  OPERATIONS_MANAGER: {
-    role: "OPERATIONS_MANAGER",
-    email: "ops.manager@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    name: "Operations Lead Manager",
-  },
-  EBAY_ACCOUNT_OPERATOR: {
-    role: "EBAY_ACCOUNT_OPERATOR",
-    email: "ebay.operator1@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    assignedAccounts: ["TXParts-Direct", "TXParts-OLED-Depot"],
-    name: "Primary eBay Return Operator",
-  },
-  RECEIVING_OPERATOR: {
-    role: "RECEIVING_OPERATOR",
-    email: "receiving.dock@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    assignedLocation: "RCV-DOCK-1",
-    name: "Dock Receiving Specialist",
-  },
-  INSPECTOR: {
-    role: "INSPECTOR",
-    email: "inspector.tech@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    assignedLocation: "INSP-BAY-A",
-    name: "Hardware Inspection Technician",
-  },
-  INVENTORY_CONTROLLER: {
-    role: "INVENTORY_CONTROLLER",
-    email: "inventory.controller@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    name: "Senior Inventory Controller",
-  },
-  SHIPPING_OPERATOR: {
-    role: "SHIPPING_OPERATOR",
-    email: "shipping.lead@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    assignedLocation: "SHIP-STAGE-01",
-    name: "Outbound Dispatch Lead",
-  },
-  VIEWER_AUDITOR: {
-    role: "VIEWER_AUDITOR",
-    email: "auditor@txparts.internal",
-    password: "EnterpriseDemo2026!",
-    totpSecret: "JBSWY3DPEHPK3PXP",
-    name: "Compliance & Security Auditor",
-  },
-};
+const roles = [
+  "SUPER_ADMIN",
+  "OPERATIONS_MANAGER",
+  "EBAY_ACCOUNT_OPERATOR",
+  "RECEIVING_OPERATOR",
+  "INSPECTOR",
+  "INVENTORY_CONTROLLER",
+  "SHIPPING_OPERATOR",
+  "VIEWER_AUDITOR",
+] as const;
+
+const testUserSchema = z.object({
+  role: z.enum(roles),
+  email: z.string().email(),
+  password: z.string().min(1),
+  totpSecret: z.string().min(1),
+  assignedAccounts: z.array(z.string()).optional(),
+  assignedLocation: z.string().optional(),
+  unassignedAccountId: z.string().min(1).optional(),
+  name: z.string().min(1),
+});
+
+const testUsersSchema = z.record(z.enum(roles), testUserSchema);
+const encodedTestUsers = getTestEnv("E2E_TEST_USERS_JSON");
+let decodedTestUsers: unknown;
+
+try {
+  decodedTestUsers = JSON.parse(encodedTestUsers);
+} catch {
+  throw new Error("E2E_TEST_USERS_JSON must contain valid JSON");
+}
+
+const parsedTestUsers = testUsersSchema.safeParse(decodedTestUsers);
+if (!parsedTestUsers.success) {
+  throw new Error(`Invalid E2E_TEST_USERS_JSON: ${parsedTestUsers.error.message}`);
+}
+
+const testUsers: Partial<Record<Role, TestUser>> = parsedTestUsers.data;
+for (const role of roles) {
+  const user = testUsers[role];
+  if (!user || user.role !== role) {
+    throw new Error(`E2E_TEST_USERS_JSON must define a matching ${role} persona`);
+  }
+}
+
+function hasAllRoleUsers(users: Partial<Record<Role, TestUser>>): users is Record<Role, TestUser> {
+  return roles.every((role) => users[role] !== undefined);
+}
+
+if (!hasAllRoleUsers(testUsers)) {
+  throw new Error("E2E_TEST_USERS_JSON must define all role personas");
+}
+
+const ebayOperator = testUsers.EBAY_ACCOUNT_OPERATOR;
+if (
+  !ebayOperator.assignedAccounts?.length ||
+  !ebayOperator.unassignedAccountId ||
+  ebayOperator.assignedAccounts.includes(ebayOperator.unassignedAccountId)
+) {
+  throw new Error(
+    "The eBay operator persona must have assigned accounts and an existing unassignedAccountId"
+  );
+}
+
+export const TEST_USERS = testUsers;
+export const E2E_BASE_URL = getTestEnv("E2E_BASE_URL");
+const requestOrigin = new URL(E2E_BASE_URL).origin;
+const cookieDomain = new URL(E2E_BASE_URL).hostname;
+const isSecureCookie = new URL(E2E_BASE_URL).protocol === "https:";
 
 /**
  * Base32 decoding helper for RFC 6238 TOTP calculation.
@@ -192,6 +199,8 @@ export async function loginViaUI(
 
   // Mandatory TOTP 2FA prompt
   await page.waitForURL(/(\/2fa|\/two-factor|\/verify)/, { timeout: 10000 });
+  await page.waitForLoadState("domcontentloaded");
+  await page.waitForTimeout(600);
 
   let totpCode: string;
   if (options.tamperedTotp) {
@@ -207,9 +216,14 @@ export async function loginViaUI(
   // Locate TOTP input field
   const totpInput = page.locator('input#code, input[name="code"], input[name="totp"]').first();
   await totpInput.waitFor({ state: "visible", timeout: 10000 });
-  await totpInput.fill(totpCode);
+  await totpInput.click();
+  for (const digit of totpCode) {
+    await page.keyboard.press(digit);
+  }
+  await page.waitForTimeout(200);
 
   const verifyButton = page.locator('button[type="submit"]:has-text("Verify"), button[type="submit"]').first();
+  await expect(verifyButton).toBeEnabled({ timeout: 5000 });
   await verifyButton.click();
 
   if (options.invalidTotp || options.expiredTotp || options.tamperedTotp) {
@@ -218,7 +232,50 @@ export async function loginViaUI(
 
   // Verify successful redirection into the authenticated application shell
   const targetUrl = options.expectedRedirect || "/";
-  await page.waitForURL(new RegExp(targetUrl === "/" ? "(\/|\/dashboard)" : targetUrl), { timeout: 15000 });
+  await page.waitForURL(
+    (url) => {
+      if (url.pathname.includes("/2fa") || url.pathname.includes("/login")) {
+        return false;
+      }
+      if (targetUrl === "/") {
+        return url.pathname === "/" || url.pathname === "/dashboard";
+      }
+      return url.pathname === targetUrl || url.pathname.startsWith(targetUrl);
+    },
+    { timeout: 15000 }
+  );
+}
+
+/**
+ * Parses Set-Cookie headers into a strict RFC-compliant Cookie request header.
+ */
+export function parseCookieHeader(...headers: (string | string[] | undefined)[]): string {
+  const map = new Map<string, string>();
+  for (const h of headers) {
+    if (!h) continue;
+    const items = Array.isArray(h) ? h : [h];
+    for (const item of items) {
+      const lines = item.split(/\r?\n/);
+      for (const line of lines) {
+        const parts = line.split(";");
+        const first = parts[0]?.trim();
+        if (first && first.includes("=")) {
+          const eqIdx = first.indexOf("=");
+          const k = first.slice(0, eqIdx).trim();
+          const v = first.slice(eqIdx + 1).trim();
+          if (
+            k &&
+            !["path", "expires", "domain", "samesite", "httponly", "secure", "max-age"].includes(k.toLowerCase())
+          ) {
+            map.set(k, v);
+          }
+        }
+      }
+    }
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join("; ");
 }
 
 /**
@@ -235,17 +292,14 @@ export async function loginViaApi(
       password: user.password,
     },
     headers: {
-      origin: "http://localhost:3000",
+      origin: requestOrigin,
     },
   });
 
-  const loginCookies = loginRes.headers()["set-cookie"] || "";
-  const rawCookies = Array.isArray(loginCookies) ? loginCookies : [loginCookies];
-
-  // Extract better-auth.two_factor cookie
-  const twoFactorCookie =
-    rawCookies.find((c) => c.includes("better-auth.two_factor"))?.split(";")[0] ||
-    rawCookies.join("; ");
+  const loginSetCookie = loginRes.headers()["set-cookie"];
+  const loginCookieStr = Array.isArray(loginSetCookie) ? loginSetCookie.join("\n") : (loginSetCookie || "");
+  const tfMatch = loginCookieStr.match(/better-auth\.two_factor=([^;\r\n]+)/);
+  const twoFactorCookie = tfMatch ? tfMatch[0].trim() : "";
 
   // Step 2: TOTP 2FA verification via verify-totp endpoint
   const totpCode = generateTotp(user.totpSecret);
@@ -255,28 +309,33 @@ export async function loginViaApi(
     },
     headers: {
       cookie: twoFactorCookie,
-      origin: "http://localhost:3000",
+      origin: requestOrigin,
     },
   });
 
-  const verifyData = (await verifyRes.json().catch(() => ({}))) as { token?: string };
-  const cleanToken = verifyData?.token || "";
+  const verifySetCookie = verifyRes.headers()["set-cookie"];
+  const verifyCookieStr = Array.isArray(verifySetCookie) ? verifySetCookie.join("\n") : (verifySetCookie || "");
+  const verifyData = (await verifyRes.json().catch(() => ({}))) as {
+    token?: string;
+    session?: { token?: string };
+  };
 
-  const finalCookies = verifyRes.headers()["set-cookie"] || "";
-  const finalCookiesArr = Array.isArray(finalCookies) ? finalCookies : [finalCookies];
-  const allCookies = rawCookies.concat(finalCookiesArr);
+  const signedMatch = verifyCookieStr.match(/better-auth\.session_token=([^;\r\n]+)/);
+  const signedCookieValue = signedMatch?.[1]?.trim() ?? "";
+  const token = verifyData?.token || signedCookieValue.split(".")[0] || "";
 
-  const cookieHeader = cleanToken
-    ? `better-auth.session_token=${cleanToken}; txparts_session=${cleanToken}`
-    : allCookies.join("; ");
+  const sessionCookie = signedCookieValue
+    ? `better-auth.session_token=${signedCookieValue}; txparts_session=${token}`
+    : `better-auth.session_token=${token}; txparts_session=${token}`;
+
+  const rawCookies = [
+    signedCookieValue ? `better-auth.session_token=${signedCookieValue}` : `better-auth.session_token=${token}`,
+    `txparts_session=${token}`,
+  ];
 
   return {
-    sessionCookie: cookieHeader,
-    rawCookies: [
-      `better-auth.session_token=${cleanToken}`,
-      `txparts_session=${cleanToken}`,
-      ...allCookies,
-    ],
+    sessionCookie,
+    rawCookies,
   };
 }
 
@@ -291,8 +350,10 @@ export async function authenticateContext(
   const { sessionCookie, rawCookies } = await loginViaApi(request, user);
 
   // Extract tokens
-  const cleanTokenMatch = sessionCookie.match(/better-auth\.session_token=([^;]+)/);
-  const tokenVal = cleanTokenMatch?.[1] || "";
+  const signedMatch = sessionCookie.match(/better-auth\.session_token=([^;\r\n]+)/);
+  const signedVal = signedMatch?.[1]?.trim() ?? "";
+  const txpartsMatch = sessionCookie.match(/txparts_session=([^;\r\n]+)/);
+  const tokenVal = txpartsMatch?.[1]?.trim() || signedVal.split(".")[0] || "";
 
   const cookiesToSet: Array<{
     name: string;
@@ -301,6 +362,7 @@ export async function authenticateContext(
     path: string;
     httpOnly: boolean;
     sameSite: "Lax" | "Strict" | "None";
+    secure: boolean;
   }> = [];
 
   if (tokenVal) {
@@ -308,18 +370,20 @@ export async function authenticateContext(
       {
         name: "better-auth.session_token",
         value: tokenVal,
-        domain: "localhost",
+        domain: cookieDomain,
         path: "/",
         httpOnly: true,
         sameSite: "Lax",
+        secure: isSecureCookie,
       },
       {
         name: "txparts_session",
         value: tokenVal,
-        domain: "localhost",
+        domain: cookieDomain,
         path: "/",
         httpOnly: true,
         sameSite: "Lax",
+        secure: isSecureCookie,
       }
     );
   }
@@ -339,10 +403,11 @@ export async function authenticateContext(
         cookiesToSet.push({
           name,
           value,
-          domain: "localhost",
+          domain: cookieDomain,
           path: "/",
           httpOnly: true,
           sameSite: "Lax",
+          secure: isSecureCookie,
         });
       }
     }

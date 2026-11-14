@@ -1,9 +1,8 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
-import { ROLES, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { ebayAccounts, rmaRecords, userEbayAccountAssignments } from "@/lib/db/schema";
 import { eq, inArray, sql, count, desc } from "drizzle-orm";
@@ -29,15 +28,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test environment
     }
@@ -57,9 +54,9 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 }
 
 const createAccountSchema = z.object({
-  accountName: z.string().min(2, "Account name is required"),
-  accountCode: z.string().min(2, "Account code is required"),
-  sellerUsername: z.string().min(2, "Seller username is required"),
+  accountName: z.string().min(2, "Enter an account name."),
+  accountCode: z.string().min(2, "Enter an account code."),
+  sellerUsername: z.string().min(2, "Enter the seller's username."),
   notes: z.string().optional().nullable(),
 });
 
@@ -67,7 +64,7 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW);
@@ -134,7 +131,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to fetch accounts" },
+      { error: error.message || "We couldn't load the eBay accounts. Please try again." },
       { status: 500 }
     );
   }
@@ -144,7 +141,7 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);
@@ -172,7 +169,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.errors }, { status: 400 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to create account" },
+      { error: error.message || "We couldn't add this eBay account. Check the details and try again." },
       { status: 500 }
     );
   }

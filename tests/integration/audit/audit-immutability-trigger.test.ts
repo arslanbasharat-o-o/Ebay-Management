@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
 import fs from "fs";
 import path from "path";
+import { getTestEnv } from "../../support/env";
 
 describe("F11 Adversarial Integration: PostgreSQL Audit Log Append-Only Immutability Guard", () => {
   let client: Client;
@@ -9,9 +10,7 @@ describe("F11 Adversarial Integration: PostgreSQL Audit Log Append-Only Immutabi
 
   beforeAll(async () => {
     client = new Client({
-      connectionString:
-        process.env.DATABASE_URL ||
-        "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db",
+      connectionString: getTestEnv("TEST_DATABASE_URL"),
     });
 
     await client.connect();

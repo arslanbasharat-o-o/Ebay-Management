@@ -2,7 +2,6 @@ services:
   # Caddy Reverse Proxy & Automated HTTPS
   caddy:
     image: caddy:2-alpine
-    container_name: txparts_caddy
     restart: unless-stopped
     ports:
       - "80:80"
@@ -11,6 +10,9 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN:?Set APP_DOMAIN}
+      - ACME_EMAIL=${ACME_EMAIL:?Set ACME_EMAIL}
     depends_on:
       web:
         condition: service_healthy
@@ -23,19 +25,22 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    container_name: txparts_web
     restart: unless-stopped
     environment:
       - NODE_ENV=production
-      - DATABASE_URL=postgresql://txparts_admin:txparts_secure_pass@db:5432/txparts_db
-      - REDIS_URL=redis://:redis_secure_pass@redis:6379/0
-      - BETTER_AUTH_SECRET=txparts_enterprise_production_auth_secret_key_32bytes_min
-      - BETTER_AUTH_URL=https://txparts.local
-      - NEXT_PUBLIC_APP_URL=https://txparts.local
-      - S3_ENDPOINT=http://minio:9000
-      - S3_ACCESS_KEY=minio_admin_user
-      - S3_SECRET_KEY=minio_admin_super_secret_key
-      - S3_BUCKET=txparts-storage
+      - DATABASE_URL=${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER}
+      - REDIS_URL=${REDIS_URL_DOCKER:?Set REDIS_URL_DOCKER}
+      - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+      - BETTER_AUTH_URL=${BETTER_AUTH_URL:?Set BETTER_AUTH_URL}
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:?Set NEXT_PUBLIC_APP_URL}
+      - S3_ENDPOINT=${S3_ENDPOINT_DOCKER:?Set S3_ENDPOINT_DOCKER}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+      - S3_BUCKET=${S3_BUCKET:?Set S3_BUCKET}
+      - S3_BUCKET_LABELS=${S3_BUCKET_LABELS:-}
+      - S3_BUCKET_PHOTOS=${S3_BUCKET_PHOTOS:-}
+      - S3_REGION=${S3_REGION:?Set S3_REGION}
+      - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-false}
     depends_on:
       db:
         condition: service_healthy
@@ -55,19 +60,18 @@ services:
   # PostgreSQL 18 Enterprise Relational Database (Strictly Private)
   db:
     image: postgres:18-alpine
-    container_name: txparts_db
     restart: unless-stopped
     ports:
       - "127.0.0.1:5432:5432"
     environment:
-      - POSTGRES_USER=txparts_admin
-      - POSTGRES_PASSWORD=txparts_secure_pass
-      - POSTGRES_DB=txparts_db
+      - POSTGRES_USER=${POSTGRES_USER:?Set POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB:?Set POSTGRES_DB}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/init-audit-trigger.sql:/docker-entrypoint-initdb.d/01-init-audit-trigger.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U txparts_admin -d txparts_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?Set POSTGRES_USER} -d ${POSTGRES_DB:?Set POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -77,15 +81,14 @@ services:
   # Redis 7 In-Memory Session Cache & Invalidation Pub/Sub (Strictly Private)
   redis:
     image: redis:7-alpine
-    container_name: txparts_redis
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "redis_secure_pass"]
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "redis_secure_pass", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -95,15 +98,14 @@ services:
   # MinIO Private Object Storage (Strictly Private)
   minio:
     image: minio/minio:latest
-    container_name: txparts_minio
     restart: unless-stopped
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
     command: server /data --console-address ":9001"
     environment:
-      - MINIO_ROOT_USER=minio_admin_user
-      - MINIO_ROOT_PASSWORD=minio_admin_super_secret_key
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
     volumes:
       - minio_data:/data
     healthcheck:

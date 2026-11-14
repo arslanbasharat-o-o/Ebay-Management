@@ -6,13 +6,13 @@
  * - Explicit physical receipt confirmation by authorized receiving personnel
  * - Package condition inspection (INTACT, DAMAGED, TORN, OPENED_TAPED, WATER_DAMAGE, OTHER)
  * - Line item discrepancy tracking (SHORT, OVER, EXACT, WRONG_ITEM, DAMAGED_IN_TRANSIT)
- * - Serialized unit intake with 15-digit IMEI Luhn mod-10 validation
+ * - Optional serial-number tracking for individual units
  * - Atomic placement of received units into QUARANTINE inventory state via executeInventoryMovement
  * - Concurrency control with row-level locks on RMA records and line items
  * - RMA lifecycle state progression to RECEIVED with append-only status history and audit logging
  */
 
-import { eq, and, inArray, sql } from "drizzle-orm";
+import { eq, and, inArray, notInArray, or, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -23,6 +23,8 @@ import {
   warehouseLocations,
   serializedUnits,
   attachments,
+  inspectionSessions,
+  dispositionApprovals,
 } from "@/lib/db/schema";
 import {
   executeInventoryMovement,
@@ -37,8 +39,14 @@ import {
 import {
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { validateLuhnChecksum } from "@/lib/scanner/barcode";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { assertValidTransition, canTransitionRmaStatus } from "@/lib/rma/lifecycle";
+import { type RmaStatus } from "@/lib/rma/intake";
+import {
+  isReceivingClosureEvent,
+  PHYSICAL_RECEIPT_SOURCE_STATUSES,
+  RECEIVING_CLOSED_REASON_PREFIX,
+} from "./states";
 
 // ==============================================================================
 // 1. TYPES & INTERFACES
@@ -63,8 +71,6 @@ export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 
 export interface SerializedUnitIntakeInput {
   serialNumber?: string;
-  imei1?: string;
-  imei2?: string;
   notes?: string;
 }
 
@@ -105,6 +111,305 @@ export interface CarrierDeliveryUpdateParams {
   trackingNumber?: string;
   carrier?: Carrier;
   notes?: string;
+}
+
+export interface SerializedIdentifierInput {
+  serialNumber?: string | null;
+}
+
+/**
+ * Checks serial number uniqueness under transaction-scoped advisory locks.
+ * All app paths that insert or edit serialized identifiers must use this
+ * helper so simultaneous receipts/inspection edits cannot pass the same check.
+ */
+export async function findSerialNumberConflict(
+  tx: DrizzleTransaction,
+  units: SerializedIdentifierInput[],
+  excludedUnitIds: string[] = []
+): Promise<"serial number" | null> {
+  const normalized = units.map((unit) => ({
+    serialNumber: unit.serialNumber?.trim().toUpperCase() || null,
+  }));
+  const serialNumbers = normalized.flatMap((unit) => unit.serialNumber ? [unit.serialNumber] : []);
+
+  if (new Set(serialNumbers).size !== serialNumbers.length) return "serial number";
+
+  for (const serialNumber of [...serialNumbers].sort()) {
+    const lockKey = `SERIAL:${serialNumber}`;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+  }
+
+  if (serialNumbers.length === 0) return null;
+
+  const conditions = [
+    inArray(sql<string>`UPPER(BTRIM(${serializedUnits.serialNumber}))`, serialNumbers),
+  ];
+  if (excludedUnitIds.length > 0) {
+    conditions.push(notInArray(serializedUnits.id, excludedUnitIds));
+  }
+  const existing = await tx
+    .select({ serialNumber: serializedUnits.serialNumber })
+    .from(serializedUnits)
+    .where(and(...conditions));
+
+  if (existing.some((unit) => unit.serialNumber && serialNumbers.includes(unit.serialNumber.trim().toUpperCase()))) {
+    return "serial number";
+  }
+  return null;
+}
+
+const PHYSICAL_RECEIPT_SOURCE_STATUS_SET = new Set<RmaStatus>(PHYSICAL_RECEIPT_SOURCE_STATUSES);
+
+function canRecordPhysicalReceipt(status: RmaStatus): boolean {
+  return (
+    status === "RECEIVED" ||
+    (PHYSICAL_RECEIPT_SOURCE_STATUS_SET.has(status) &&
+      canTransitionRmaStatus(status, "RECEIVED"))
+  );
+}
+
+export type LegacyReceivingRecoveryStatus = {
+  state: "NOT_LEGACY" | "CLOSED" | "REOPENABLE" | "ADMIN_REVIEW_REQUIRED";
+  reason?: string;
+};
+
+export async function hasReceivingClosure(
+  rmaId: string,
+  client: DrizzleTransaction | typeof db = db
+): Promise<boolean> {
+  const closureRows = await client
+    .select({ reason: rmaStatusHistory.reason, metadata: rmaStatusHistory.metadata })
+    .from(rmaStatusHistory)
+    .where(
+      and(
+        eq(rmaStatusHistory.rmaId, rmaId),
+        eq(rmaStatusHistory.oldStatus, "RECEIVED"),
+        eq(rmaStatusHistory.newStatus, "INSPECTION_IN_PROGRESS")
+      )
+    );
+  return closureRows.some(isReceivingClosureEvent);
+}
+
+export async function getLegacyReceivingRecoveryStatus(
+  rmaId: string,
+  client: DrizzleTransaction | typeof db = db
+): Promise<LegacyReceivingRecoveryStatus> {
+  const [rma] = await client
+    .select({ status: rmaRecords.status })
+    .from(rmaRecords)
+    .where(eq(rmaRecords.id, rmaId));
+  if (!rma || rma.status !== "INSPECTION_IN_PROGRESS") {
+    return { state: "NOT_LEGACY" };
+  }
+  if (await hasReceivingClosure(rmaId, client)) {
+    return { state: "CLOSED" };
+  }
+
+  const [[inspection], [disposition]] = await Promise.all([
+    client
+      .select({ id: inspectionSessions.id })
+      .from(inspectionSessions)
+      .innerJoin(rmaLineItems, eq(inspectionSessions.rmaLineItemId, rmaLineItems.id))
+      .where(eq(rmaLineItems.rmaId, rmaId))
+      .limit(1),
+    client
+      .select({ id: dispositionApprovals.id })
+      .from(dispositionApprovals)
+      .where(eq(dispositionApprovals.rmaId, rmaId))
+      .limit(1),
+  ]);
+  const activity = [
+    inspection ? "inspection session records exist" : null,
+    disposition ? "disposition approval records exist" : null,
+  ].filter(Boolean);
+
+  return activity.length > 0
+    ? { state: "ADMIN_REVIEW_REQUIRED", reason: activity.join(" and ") }
+    : { state: "REOPENABLE" };
+}
+
+export async function reopenLegacyPhysicalReceiving(params: {
+  rmaId: string;
+  actor: UserSessionContext;
+  reason: string;
+}): Promise<typeof rmaRecords.$inferSelect> {
+  assertPhysicalReceiptAuthorized({ actor: params.actor });
+  const reason = params.reason.trim();
+  if (!reason) {
+    throw new PhysicalReceivingError(
+      "Enter a reason to reopen this legacy receipt.",
+      400,
+      "LEGACY_RECEIVING_REASON_REQUIRED"
+    );
+  }
+
+  return db.transaction(async (tx) => {
+    const [rma] = await tx
+      .select()
+      .from(rmaRecords)
+      .where(eq(rmaRecords.id, params.rmaId))
+      .for("update");
+    if (!rma) {
+      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+    }
+
+    const recoveryStatus = await getLegacyReceivingRecoveryStatus(rma.id, tx);
+    if (recoveryStatus.state !== "REOPENABLE") {
+      throw new PhysicalReceivingError(
+        recoveryStatus.state === "ADMIN_REVIEW_REQUIRED"
+          ? "This older receipt needs an administrator's review before it can be reopened."
+          : "This receipt can't be reopened from its current status.",
+        recoveryStatus.state === "ADMIN_REVIEW_REQUIRED" ? 409 : 422,
+        recoveryStatus.state === "ADMIN_REVIEW_REQUIRED"
+          ? "LEGACY_RECEIVING_ADMIN_REVIEW_REQUIRED"
+          : "INVALID_LEGACY_RECEIVING_STATE"
+      );
+    }
+
+    assertValidTransition(rma.status as RmaStatus, "RECEIVED", rma.id, rma.rmaNumber);
+
+    const [updatedRma] = await tx
+      .update(rmaRecords)
+      .set({ status: "RECEIVED", updatedAt: new Date() })
+      .where(eq(rmaRecords.id, rma.id))
+      .returning();
+    await tx.insert(rmaStatusHistory).values({
+      rmaId: rma.id,
+      oldStatus: rma.status,
+      newStatus: "RECEIVED",
+      actorId: params.actor.userId,
+      reason: `Legacy receiving reopened: ${reason}`,
+      metadata: { legacyReceivingRecovery: true, reason },
+      createdAt: new Date(),
+    });
+    await recordAuditLog(
+      {
+        actorId: params.actor.userId,
+        actorEmail: params.actor.email,
+        actorRole: params.actor.role,
+        action: "LEGACY_RECEIVING_REOPENED",
+        entityType: "RMA_RECORD",
+        entityId: rma.id,
+        oldValues: { status: rma.status },
+        newValues: { status: "RECEIVED" },
+        metadata: { reason },
+      },
+      tx
+    );
+
+    return updatedRma!;
+  });
+}
+
+export async function closePhysicalReceiving(params: {
+  rmaId: string;
+  actor: UserSessionContext;
+  reason?: string;
+}): Promise<typeof rmaRecords.$inferSelect> {
+  assertPhysicalReceiptAuthorized({ actor: params.actor });
+  const reason = params.reason?.trim();
+
+  return db.transaction(async (tx) => {
+    const [rma] = await tx
+      .select()
+      .from(rmaRecords)
+      .where(eq(rmaRecords.id, params.rmaId))
+      .for("update");
+
+    if (!rma) {
+      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
+    }
+    if (rma.status !== "RECEIVED" || await hasReceivingClosure(rma.id, tx)) {
+      throw new InvalidRmaStateForReceivingError(rma.status);
+    }
+    assertValidTransition(rma.status as RmaStatus, "INSPECTION_IN_PROGRESS", rma.id, rma.rmaNumber);
+
+    const lineItems = await tx
+      .select()
+      .from(rmaLineItems)
+      .where(eq(rmaLineItems.rmaId, rma.id))
+      .for("update");
+    const receivingLocations = await tx
+      .select({
+        id: warehouseLocations.id,
+        locationType: warehouseLocations.locationType,
+      })
+      .from(physicalReceivingSessions)
+      .innerJoin(
+        warehouseLocations,
+        eq(physicalReceivingSessions.receivingLocationId, warehouseLocations.id)
+      )
+      .where(eq(physicalReceivingSessions.rmaId, rma.id));
+    if (receivingLocations.length === 0) {
+      throw new PhysicalReceivingError(
+        "Record the package and item details before closing receiving.",
+        409,
+        "RECEIVING_SESSION_REQUIRED"
+      );
+    }
+    for (const location of receivingLocations) {
+      assertLocationAccess(params.actor, location.id, location.locationType);
+    }
+
+    const totalReceivedQuantity = lineItems.reduce(
+      (sum, line) => sum + (line.receivedQuantity ?? 0),
+      0
+    );
+    if (totalReceivedQuantity <= 0) {
+      throw new PhysicalReceivingError(
+        "Receive at least one item before closing receiving for inspection.",
+        422,
+        "NO_RECEIVED_UNITS_TO_CLOSE"
+      );
+    }
+
+    const remainingQuantity = lineItems.reduce(
+      (sum, line) => sum + Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0)),
+      0
+    );
+    if (remainingQuantity > 0 && !reason) {
+      throw new PhysicalReceivingError(
+        "Add a reason for closing receiving before all expected items have arrived.",
+        400,
+        "RECEIVING_CLOSURE_REASON_REQUIRED"
+      );
+    }
+
+    const closureReason = reason || "All expected quantities were received.";
+    const newStatus = "INSPECTION_IN_PROGRESS";
+    const [updatedRma] = await tx
+      .update(rmaRecords)
+      .set({ status: newStatus, updatedAt: new Date() })
+      .where(eq(rmaRecords.id, rma.id))
+      .returning();
+
+    await tx.insert(rmaStatusHistory).values({
+      rmaId: rma.id,
+      oldStatus: rma.status,
+      newStatus,
+      actorId: params.actor.userId,
+      reason: `${RECEIVING_CLOSED_REASON_PREFIX} ${closureReason}`,
+      metadata: { receivingClosed: true, remainingQuantity, closureReason },
+      createdAt: new Date(),
+    });
+
+    await recordAuditLog(
+      {
+        actorId: params.actor.userId,
+        actorEmail: params.actor.email,
+        actorRole: params.actor.role,
+        action: "PHYSICAL_RECEIVING_CLOSED",
+        entityType: "RMA_RECORD",
+        entityId: rma.id,
+        oldValues: { status: rma.status },
+        newValues: { status: newStatus },
+        metadata: { remainingQuantity, reason: closureReason },
+      },
+      tx
+    );
+
+    return updatedRma!;
+  });
 }
 
 export interface PhysicalReceivingResult {
@@ -148,7 +453,9 @@ export class PhysicalReceivingError extends Error {
 export class InvalidRmaStateForReceivingError extends PhysicalReceivingError {
   constructor(status: string) {
     super(
-      `Cannot confirm physical receiving: RMA is in status '${status}'. Physical receiving is only permitted for RMAs awaiting receipt or in transit.`,
+      status === "RECEIVING_CLOSED"
+        ? "Receiving is closed for this return. Reopen it before adding more items."
+        : "You can't receive items while this return is in its current status.",
       422,
       "INVALID_RMA_STATE_FOR_RECEIVING"
     );
@@ -166,7 +473,7 @@ export class InvalidReceivingLocationError extends PhysicalReceivingError {
 export class LineItemNotFoundError extends PhysicalReceivingError {
   constructor(lineItemId: string, rmaId: string) {
     super(
-      `RMA line item '${lineItemId}' not found on RMA '${rmaId}'.`,
+      "We couldn't find this product on the return. Refresh the page and try again.",
       404,
       "LINE_ITEM_NOT_FOUND"
     );
@@ -191,7 +498,7 @@ export class SerializedIntakeMismatchError extends PhysicalReceivingError {
 export class DuplicateSerialIntakeError extends PhysicalReceivingError {
   constructor(identifier: string) {
     super(
-      `Duplicate serial number / IMEI '${identifier}' detected during receiving intake.`,
+      `This ${identifier} has already been received. Check the number and try again.`,
       409,
       "DUPLICATE_SERIAL_INTAKE"
     );
@@ -223,7 +530,7 @@ export async function handleCarrierDeliveryUpdate(
       .for("update");
 
     if (!rma) {
-      throw new PhysicalReceivingError(`RMA '${params.rmaId}' not found.`, 404, "RMA_NOT_FOUND");
+      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
     // If already delivered or received, return existing record
@@ -239,17 +546,12 @@ export async function handleCarrierDeliveryUpdate(
       return rma;
     }
 
-    // Only transition from in-transit or pre-transit states
-    if (
-      rma.status !== "IN_TRANSIT" &&
-      rma.status !== "AWAITING_SHIPMENT" &&
-      rma.status !== "ACCEPTED"
-    ) {
+    const newStatus = "DELIVERED_AWAITING_PHYSICAL_RECEIPT" as const;
+    if (!canTransitionRmaStatus(rma.status as RmaStatus, newStatus)) {
       throw new InvalidRmaStateForReceivingError(rma.status);
     }
 
     const previousStatus = rma.status;
-    const newStatus = "DELIVERED_AWAITING_PHYSICAL_RECEIPT";
     const actorId = params.actorId ?? rma.createdBy;
 
     // 2. Update RMA status
@@ -319,7 +621,7 @@ export async function handleCarrierDeliveryUpdate(
  * 3. Location Integrity: Receiving location must be active and in zone/type 'RECEIVING'.
  * 4. Concurrency Locking: Locks RMA and Line Items FOR UPDATE to prevent race collisions.
  * 5. Discrepancy Tracking: Calculates SHORT, OVER, EXACT, or WRONG_ITEM discrepancies.
- * 6. Serialized Tracking: Validates IMEI Luhn checksums and registers units into QUARANTINE.
+ * 6. Serialized Tracking: Validates serial numbers and registers units into QUARANTINE.
  * 7. Quarantine Ledger Invariant: Invokes executeInventoryMovement into destinationState QUARANTINE.
  *    Stock is NEVER placed into AVAILABLE stock.
  * 8. State Advancement: Transitions RMA to RECEIVED and records history and audit logs.
@@ -341,7 +643,7 @@ export async function confirmPhysicalReceiving(
   // ----------------------------------------------------------------------------
   if (!Number.isInteger(params.packageCount) || params.packageCount <= 0) {
     throw new PhysicalReceivingError(
-      `Package count must be a positive integer. Received: ${params.packageCount}`,
+      "Enter a package count of 1 or more.",
       400,
       "INVALID_PACKAGE_COUNT"
     );
@@ -357,7 +659,7 @@ export async function confirmPhysicalReceiving(
   ];
   if (!validConditions.includes(params.packageCondition)) {
     throw new PhysicalReceivingError(
-      `Invalid package condition: '${params.packageCondition}'. Allowed: ${validConditions.join(", ")}`,
+      "Choose a valid package condition.",
       400,
       "INVALID_PACKAGE_CONDITION"
     );
@@ -365,9 +667,17 @@ export async function confirmPhysicalReceiving(
 
   if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
     throw new PhysicalReceivingError(
-      "Receiving session must contain at least one line item.",
+      "Add at least one product to the receiving record.",
       400,
       "NO_ITEMS_PROVIDED"
+    );
+  }
+
+  if (new Set(params.items.map((item) => item.rmaLineItemId)).size !== params.items.length) {
+    throw new PhysicalReceivingError(
+      "Enter each product line only once per receiving session.",
+      400,
+      "DUPLICATE_RECEIVING_LINE_ITEM"
     );
   }
 
@@ -382,20 +692,20 @@ export async function confirmPhysicalReceiving(
 
     if (!location) {
       throw new InvalidReceivingLocationError(
-        `Warehouse location '${params.receivingLocationId}' does not exist.`
+        "We couldn't find that receiving location. Choose another location and try again."
       );
     }
 
     if (!location.isActive) {
       throw new InvalidReceivingLocationError(
-        `Warehouse location '${location.code}' is inactive.`
+        "That receiving location is inactive. Choose another location."
       );
     }
 
     // Enforce receiving zone constraint
     if (location.locationType !== "RECEIVING" && location.zone !== "RECEIVING") {
       throw new InvalidReceivingLocationError(
-        `Warehouse location '${location.code}' has type '${location.locationType}' and zone '${location.zone}'. Inbound intake is only permitted in RECEIVING zones.`
+        "Choose a location in a receiving area."
       );
     }
 
@@ -412,19 +722,15 @@ export async function confirmPhysicalReceiving(
       .for("update");
 
     if (!rma) {
-      throw new PhysicalReceivingError(`RMA '${params.rmaId}' not found.`, 404, "RMA_NOT_FOUND");
+      throw new PhysicalReceivingError("We couldn't find this return. Refresh the page and try again.", 404, "RMA_NOT_FOUND");
     }
 
-    // Eligible statuses for physical intake
-    const eligibleStatuses = [
-      "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-      "IN_TRANSIT",
-      "AWAITING_SHIPMENT",
-      "RECEIVED", // Permitted for multi-package subsequent partial receipts
-    ];
-
-    if (!eligibleStatuses.includes(rma.status)) {
+    // Additional intake sessions may occur while the RMA remains RECEIVED.
+    if (!canRecordPhysicalReceipt(rma.status as RmaStatus)) {
       throw new InvalidRmaStateForReceivingError(rma.status);
+    }
+    if (await hasReceivingClosure(rma.id, tx)) {
+      throw new InvalidRmaStateForReceivingError("RECEIVING_CLOSED");
     }
 
     // --------------------------------------------------------------------------
@@ -446,9 +752,15 @@ export async function confirmPhysicalReceiving(
       }
       if (!Number.isInteger(item.quantityReceived) || item.quantityReceived < 0) {
         throw new InvalidReceivedQuantityError(
-          `Received quantity for line item '${item.rmaLineItemId}' must be a non-negative integer. Received: ${item.quantityReceived}`
+          "Enter a whole-number quantity of 0 or more."
         );
       }
+    }
+
+    const incomingSerializedUnits = params.items.flatMap((item) => item.serializedUnits ?? []);
+    const identifierConflict = await findSerialNumberConflict(tx, incomingSerializedUnits);
+    if (identifierConflict) {
+      throw new DuplicateSerialIntakeError(identifierConflict);
     }
 
     // --------------------------------------------------------------------------
@@ -470,7 +782,7 @@ export async function confirmPhysicalReceiving(
       .returning();
 
     if (!session) {
-      throw new PhysicalReceivingError("Failed to persist receiving session.", 500);
+      throw new PhysicalReceivingError("We couldn't save the receiving session. Please try again.", 500);
     }
 
     // --------------------------------------------------------------------------
@@ -480,9 +792,6 @@ export async function confirmPhysicalReceiving(
     const createdMovements: InventoryMovementRecord[] = [];
     const allGeneratedSerializedUnitIds: string[] = [];
 
-    // Track scanned serials to prevent duplicate intake in this session
-    const seenSerialsInSession = new Set<string>();
-
     for (const itemInput of params.items) {
       const lineItem = lineItemMap.get(itemInput.rmaLineItemId)!;
       const expectedRemaining = Math.max(0, lineItem.expectedQuantity - lineItem.receivedQuantity);
@@ -490,80 +799,32 @@ export async function confirmPhysicalReceiving(
       const discrepancyQty = qtyReceived - expectedRemaining;
 
       // Determine discrepancy classification
-      let discrepancyType: DiscrepancyType = itemInput.discrepancyType ?? "NONE";
-      if (!itemInput.discrepancyType) {
-        if (discrepancyQty === 0) {
-          discrepancyType = "NONE";
-        } else if (discrepancyQty < 0) {
-          discrepancyType = "SHORT";
-        } else {
-          discrepancyType = "OVER";
-        }
-      }
+      const calculatedDiscrepancyType: DiscrepancyType =
+        discrepancyQty === 0 ? "NONE" : discrepancyQty < 0 ? "SHORT" : "OVER";
+      const discrepancyType: DiscrepancyType =
+        itemInput.discrepancyType && itemInput.discrepancyType !== "NONE"
+          ? itemInput.discrepancyType
+          : calculatedDiscrepancyType;
 
-      // 7a. Serialized Hardware Validation & Intake
+      // 7a. Serialized Unit Validation & Intake
       const lineSerializedUnitIds: string[] = [];
       if (lineItem.isSerialized || (itemInput.serializedUnits && itemInput.serializedUnits.length > 0)) {
         if (!itemInput.serializedUnits || itemInput.serializedUnits.length !== qtyReceived) {
           throw new SerializedIntakeMismatchError(
-            `Line #${lineItem.lineNumber} (${lineItem.sku}) is serialized. Expected ${qtyReceived} serialized unit entries, received ${itemInput.serializedUnits?.length ?? 0}.`
+            `Enter one serial number for each of the ${qtyReceived} units on line ${lineItem.lineNumber}.`
           );
         }
 
         for (const sUnit of itemInput.serializedUnits) {
           const serial = sUnit.serialNumber?.trim().toUpperCase();
-          const imei1 = sUnit.imei1?.trim();
-          const imei2 = sUnit.imei2?.trim();
 
-          if (!serial && !imei1) {
+          if (!serial) {
             throw new PhysicalReceivingError(
-              `Serialized unit on line #${lineItem.lineNumber} must provide either a serial number or an IMEI.`,
+              `Enter a serial number for each unit on line ${lineItem.lineNumber}.`,
               400,
-              "MISSING_SERIAL_OR_IMEI"
+              "MISSING_SERIAL_NUMBER"
             );
           }
-
-          // Validate IMEI Luhn checksum
-          if (imei1) {
-            if (!/^\d{15}$/.test(imei1)) {
-              throw new PhysicalReceivingError(
-                `IMEI1 '${imei1}' on line #${lineItem.lineNumber} must be exactly 15 digits.`,
-                400,
-                "INVALID_IMEI_FORMAT"
-              );
-            }
-            if (!validateLuhnChecksum(imei1)) {
-              throw new PhysicalReceivingError(
-                `IMEI1 '${imei1}' failed standard Luhn mod-10 checksum validation.`,
-                422,
-                "INVALID_IMEI_LUHN"
-              );
-            }
-          }
-
-          if (imei2) {
-            if (!/^\d{15}$/.test(imei2)) {
-              throw new PhysicalReceivingError(
-                `IMEI2 '${imei2}' on line #${lineItem.lineNumber} must be exactly 15 digits.`,
-                400,
-                "INVALID_IMEI_FORMAT"
-              );
-            }
-            if (!validateLuhnChecksum(imei2)) {
-              throw new PhysicalReceivingError(
-                `IMEI2 '${imei2}' failed standard Luhn mod-10 checksum validation.`,
-                422,
-                "INVALID_IMEI_LUHN"
-              );
-            }
-          }
-
-          // Session-level duplicate check
-          const dedupeKey = serial || imei1!;
-          if (seenSerialsInSession.has(dedupeKey)) {
-            throw new DuplicateSerialIntakeError(dedupeKey);
-          }
-          seenSerialsInSession.add(dedupeKey);
 
           // Insert serialized unit directly into QUARANTINE state
           const [createdUnit] = await tx
@@ -572,8 +833,6 @@ export async function confirmPhysicalReceiving(
               rmaLineItemId: lineItem.id,
               sku: lineItem.sku,
               serialNumber: serial ?? null,
-              imei1: imei1 ?? null,
-              imei2: imei2 ?? null,
               conditionGrade: "UNTESTED",
               functionalStatus: "UNTESTED",
               currentLocationId: params.receivingLocationId,
@@ -585,7 +844,7 @@ export async function confirmPhysicalReceiving(
             .returning();
 
           if (!createdUnit) {
-            throw new PhysicalReceivingError("Failed to register serialized unit in quarantine.", 500);
+            throw new PhysicalReceivingError("We couldn't register this item. Please try again.", 500);
           }
 
           lineSerializedUnitIds.push(createdUnit.id);
@@ -684,33 +943,31 @@ export async function confirmPhysicalReceiving(
     // --------------------------------------------------------------------------
     const previousStatus = rma.status;
     const newStatus = "RECEIVED";
-
-    await tx
-      .update(rmaRecords)
-      .set({
-        status: newStatus,
-        updatedAt: new Date(),
-      })
-      .where(eq(rmaRecords.id, rma.id));
-
-    // Record lifecycle status transition history
     const totalReceivedUnits = params.items.reduce((sum, item) => sum + item.quantityReceived, 0);
 
-    await tx.insert(rmaStatusHistory).values({
-      rmaId: rma.id,
-      oldStatus: previousStatus,
-      newStatus,
-      actorId: params.actor.userId,
-      reason: `Physical warehouse intake confirmed: ${totalReceivedUnits} unit(s) placed into QUARANTINE across ${params.items.length} line(s).`,
-      notes: params.receivingNotes ?? null,
-      metadata: {
-        receivingSessionId: session.id,
-        packageCount: params.packageCount,
-        packageCondition: params.packageCondition,
-        discrepancies: itemsResult.filter((i) => i.discrepancyType !== "NONE"),
-      },
-      createdAt: new Date(),
-    });
+    if (previousStatus !== newStatus) {
+      assertValidTransition(previousStatus as RmaStatus, newStatus, rma.id, rma.rmaNumber);
+      await tx
+        .update(rmaRecords)
+        .set({ status: newStatus, updatedAt: new Date() })
+        .where(eq(rmaRecords.id, rma.id));
+
+      await tx.insert(rmaStatusHistory).values({
+        rmaId: rma.id,
+        oldStatus: previousStatus,
+        newStatus,
+        actorId: params.actor.userId,
+        reason: `Physical warehouse intake confirmed: ${totalReceivedUnits} unit(s) placed into QUARANTINE across ${params.items.length} line(s).`,
+        notes: params.receivingNotes ?? null,
+        metadata: {
+          receivingSessionId: session.id,
+          packageCount: params.packageCount,
+          packageCondition: params.packageCondition,
+          discrepancies: itemsResult.filter((i) => i.discrepancyType !== "NONE"),
+        },
+        createdAt: new Date(),
+      });
+    }
 
     // --------------------------------------------------------------------------
     // STEP 10: AUDIT LOGGING

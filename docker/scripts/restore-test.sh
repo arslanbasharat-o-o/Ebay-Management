@@ -1,30 +1,34 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# TX Parts Enterprise System - Non-Destructive Restore Validation Script
+# eBay Management - Non-Destructive Restore Validation Script
 # Decrypts latest database backup, restores into an isolated temporary database,
 # validates row counts across core entities and negative stock invariants,
 # verifies MinIO archive integrity, and cleanly tears down.
 # ==============================================================================
 set -euo pipefail
 
-# Ensure standard execution paths for cron and container environments
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/sbin:${PATH:-}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
+COMPOSE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/txparts}"
-DB_CONTAINER="${DB_CONTAINER:-txparts_db}"
-DB_USER="${DB_USER:-txparts_admin}"
-DB_NAME="${DB_NAME:-txparts_db}"
-TEST_DB="${TEST_DB:-txparts_restore_test_temp}"
-ENCRYPTION_PASS="${BACKUP_ENCRYPTION_KEY:-TXParts_Secure_Backup_MasterKey_2026!}"
+compose() {
+    docker compose --project-directory "${PROJECT_ROOT}" -f "${COMPOSE_FILE}" "$@"
+}
+
+BACKUP_DIR="${BACKUP_DIR:?Set BACKUP_DIR}"
+TEST_DB="${TEST_DB:?Set TEST_DB to an isolated temporary database name}"
+: "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}"
+DB_NAME="$(compose exec -T db printenv POSTGRES_DB)"
+DB_USER="$(compose exec -T db printenv POSTGRES_USER)"
 
 # Safety guard: strictly prohibit using production database name as test target
-if [[ -z "${TEST_DB}" || "${TEST_DB}" == "${DB_NAME}" || "${TEST_DB}" == "postgres" || "${TEST_DB}" != *"test"* ]]; then
+if [[ ! "${TEST_DB}" =~ ^[A-Za-z0-9_]+$ || "${TEST_DB}" == "${DB_NAME}" || "${TEST_DB}" == "postgres" || "${TEST_DB}" != *"test"* ]]; then
     echo "CRITICAL ERROR: Refusing to run restore against invalid/production database name: '${TEST_DB}'" >&2
     exit 1
 fi
 
-TEMP_RESTORE_DUMP="/tmp/restore_validation_${RANDOM}.dump"
-TEMP_RESTORE_MINIO="/tmp/restore_minio_${RANDOM}.tar.gz"
+TEMP_RESTORE_DUMP="$(mktemp "${TMPDIR:-/tmp}/restore_validation.XXXXXX")"
+TEMP_RESTORE_MINIO="$(mktemp "${TMPDIR:-/tmp}/restore_minio.XXXXXX")"
 
 log() {
     echo "[$(date -u +'%Y-%m-%dT%H:%M:%SZ')] [RESTORE-TEST] $1"
@@ -46,7 +50,7 @@ sha256_verify_cmd() {
 cleanup() {
     log "Executing teardown and temporary file cleanup..."
     rm -f "${TEMP_RESTORE_DUMP}" "${TEMP_RESTORE_MINIO}"
-    docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE IF EXISTS ${TEST_DB};" >/dev/null 2>&1 || true
+    compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE IF EXISTS ${TEST_DB};" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
 
@@ -74,7 +78,7 @@ log "Decrypting database archive..."
 openssl enc -d -aes-256-cbc -pbkdf2 \
     -in "${LATEST_BACKUP}" \
     -out "${TEMP_RESTORE_DUMP}" \
-    -pass pass:"${ENCRYPTION_PASS}"
+    -pass env:BACKUP_ENCRYPTION_KEY
 
 if [[ ! -s "${TEMP_RESTORE_DUMP}" ]]; then
     echo "ERROR: Decrypted database dump is empty or decryption failed!" >&2
@@ -83,17 +87,17 @@ fi
 
 # 4. Provision Isolated Test Database
 log "Creating temporary validation database: ${TEST_DB}..."
-docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE IF EXISTS ${TEST_DB};"
-docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${DB_NAME}" -c "CREATE DATABASE ${TEST_DB};"
+compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE IF EXISTS ${TEST_DB};"
+compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "CREATE DATABASE ${TEST_DB};"
 
 # 5. Restore Database
 log "Restoring pg_dump into ${TEST_DB}..."
-cat "${TEMP_RESTORE_DUMP}" | docker exec -i "${DB_CONTAINER}" pg_restore -U "${DB_USER}" -d "${TEST_DB}" --no-owner --clean || true
+compose exec -T db pg_restore -U "${DB_USER}" -d "${TEST_DB}" --no-owner --clean --if-exists < "${TEMP_RESTORE_DUMP}"
 
 # 6. Execute Automated Verification Assertions
 log "Running integrity queries across core entities..."
 
-CORE_STATS=$(docker exec -t "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
+CORE_STATS=$(compose exec -T db psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
     SELECT 
         (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public') AS total_tables,
         (SELECT count(*) FROM users) AS users_count,
@@ -114,7 +118,7 @@ fi
 
 # 7. Invariant 1: Negative Inventory Balances Prohibition
 log "Validating negative inventory balance invariant..."
-NEGATIVE_BALANCES=$(docker exec -t "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
+NEGATIVE_BALANCES=$(compose exec -T db psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
     SELECT count(*) FROM inventory_balances WHERE quantity_on_hand < 0;
 ")
 NEGATIVE_BALANCES=$(echo "${NEGATIVE_BALANCES}" | tr -d '[:space:]')
@@ -127,7 +131,7 @@ log "Negative inventory check passed: 0 negative balances."
 
 # 8. Invariant 2: Audit Logs Immutability Triggers Exist
 log "Validating audit log immutability triggers..."
-TRIGGER_COUNT=$(docker exec -t "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
+TRIGGER_COUNT=$(compose exec -T db psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
     SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_audit_logs_immutable_update_delete', 'trg_audit_logs_immutable_truncate');
 " 2>/dev/null || echo "0")
 
@@ -148,7 +152,7 @@ if [[ -n "${LATEST_MINIO_BACKUP}" ]]; then
     openssl enc -d -aes-256-cbc -pbkdf2 \
         -in "${LATEST_MINIO_BACKUP}" \
         -out "${TEMP_RESTORE_MINIO}" \
-        -pass pass:"${ENCRYPTION_PASS}"
+        -pass env:BACKUP_ENCRYPTION_KEY
     
     tar -tzf "${TEMP_RESTORE_MINIO}" >/dev/null
     log "MinIO storage archive decryption and tar structure validated successfully."

@@ -35,7 +35,7 @@ describe("F08: Custom 8-Role RBAC Permissions Engine", () => {
     expect(hasPermission(ROLES.VIEWER_AUDITOR, PERMISSIONS.USER_MANAGE)).toBe(false);
   });
 
-  it("verifies INSPECTOR can execute checklists and recommend, but cannot approve dispositions", () => {
+  it("verifies INSPECTOR can execute inspections and recommend, but cannot approve dispositions", () => {
     expect(hasPermission(ROLES.INSPECTOR, PERMISSIONS.INSPECTION_EXECUTE)).toBe(true);
     expect(hasPermission(ROLES.INSPECTOR, PERMISSIONS.INSPECTION_RECOMMEND)).toBe(true);
     expect(hasPermission(ROLES.INSPECTOR, PERMISSIONS.DISPOSITION_APPROVE)).toBe(false);

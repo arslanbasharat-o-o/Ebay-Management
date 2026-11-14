@@ -4,14 +4,14 @@
  * Implements:
  * - F33: Outbound shipment creation with gapless SHIP-YYYY-XXXXXX sequential numbering
  *        and atomic stock reservation (AVAILABLE -> RESERVED_FOR_SHIPMENT).
- * - F34: Item-by-item barcode wedge picking with SKU and IMEI/serial verification.
+ * - F34: Item-by-item barcode wedge picking with SKU and serial-number verification.
  * - F35: Partial pick handling (PARTIALLY_PICKED) and strict packing blocking guard (HTTP 409).
  * - F36: Packing workflow with box types, package count, package weight, notes, and label attachments.
  * - F37: Idempotent dispatch confirmation with outbound ledger deduction (RESERVED_FOR_SHIPMENT -> SHIPPED).
  * - F38: Shipment cancellation releasing reserved stock back to AVAILABLE.
  */
 
-import { eq, and, sql, inArray, desc } from "drizzle-orm";
+import { eq, and, sql, inArray, notInArray, exists, notExists, desc } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   outboundShipments,
@@ -22,20 +22,31 @@ import {
   inventoryMovementSerializedItems,
   serializedUnits,
   warehouseLocations,
+  attachments,
 } from "@/lib/db/schema";
 import {
   executeInventoryMovement,
   type InventoryState,
 } from "@/lib/inventory/ledger";
 import { getNextShipmentNumber } from "@/lib/db/sequences";
-import { sanitizeBarcodeInput, validateLuhnChecksum } from "@/lib/scanner/barcode";
+import { sanitizeBarcodeInput } from "@/lib/scanner/barcode";
 import {
   assertPermission,
+  ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
-import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertAccountAccess, assertLocationAccess } from "@/lib/rbac/scoping";
 import { recordAuditLog } from "@/lib/audit/logger";
+import {
+  canPerformShipmentAction,
+  canTransitionShipment,
+  getShipmentStatusAfterPicking,
+  type ShipmentAction,
+  type ShipmentStatus,
+} from "./states";
+
+export type { ShipmentStatus } from "./states";
 
 // ==============================================================================
 // 1. ERROR CLASSES
@@ -55,7 +66,7 @@ export class ShippingError extends Error {
 
 export class ShipmentNotFoundError extends ShippingError {
   constructor(shipmentId: string) {
-    super(`Shipment order '${shipmentId}' not found.`, 404, "SHIPMENT_NOT_FOUND");
+    super("We couldn't find this shipment. Refresh the page and try again.", 404, "SHIPMENT_NOT_FOUND");
     this.name = "ShipmentNotFoundError";
   }
 }
@@ -77,7 +88,7 @@ export class PartialPickPackingBlockedError extends PackingBlockedIncompletePick
 export class SerializedScanRequiredError extends ShippingError {
   constructor(sku: string) {
     super(
-      `Line item SKU '${sku}' requires serialized tracking. Please scan the unique unit Serial Number or IMEI, not generic SKU barcode.`,
+      `Scan the serial number for each ${sku} unit. A SKU barcode won't work for serialized items.`,
       422,
       "SERIALIZED_SCAN_REQUIRED"
     );
@@ -93,7 +104,7 @@ export class ShipmentNotPackedError extends ShippingError {
 }
 
 export class CannotCancelDispatchedShipmentError extends ShippingError {
-  constructor(message = "Cannot cancel shipment that has already been DISPATCHED.") {
+  constructor(message = "This shipment has already been dispatched, so it can't be canceled.") {
     super(message, 409, "CANNOT_CANCEL_DISPATCHED_SHIPMENT");
     this.name = "CannotCancelDispatchedShipmentError";
   }
@@ -114,35 +125,35 @@ export class InvalidPickBarcodeError extends ShippingError {
 }
 
 export class DuplicatePickError extends ShippingError {
-  constructor(message = "Item or serialized unit has already been picked for this shipment.") {
+  constructor(message = "This item has already been picked for the shipment.") {
     super(message, 409, "DUPLICATE_PICK");
     this.name = "DuplicatePickError";
   }
 }
 
 export class PickQuantityExceededError extends ShippingError {
-  constructor(message = "Picked quantity exceeds requested quantity for line item.") {
+  constructor(message = "You have picked more units than this shipment needs.") {
     super(message, 400, "PICK_QUANTITY_EXCEEDED");
     this.name = "PickQuantityExceededError";
   }
 }
 
 export class InvalidPackageWeightError extends ShippingError {
-  constructor(message = "Package weight must be a positive number.") {
+  constructor(message = "Enter a package weight greater than 0.") {
     super(message, 400, "INVALID_PACKAGE_WEIGHT");
     this.name = "InvalidPackageWeightError";
   }
 }
 
 export class MissingTrackingNumberError extends ShippingError {
-  constructor(message = "Tracking number is required for dispatch confirmation.") {
+  constructor(message = "Enter a tracking number before dispatching.") {
     super(message, 400, "MISSING_TRACKING_NUMBER");
     this.name = "MissingTrackingNumberError";
   }
 }
 
 export class InvalidCarrierError extends ShippingError {
-  constructor(message = "Invalid shipping carrier.") {
+  constructor(message = "Choose a valid carrier.") {
     super(message, 400, "INVALID_CARRIER");
     this.name = "InvalidCarrierError";
   }
@@ -153,15 +164,6 @@ export class InvalidCarrierError extends ShippingError {
 // ==============================================================================
 
 export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
-
-export type ShipmentStatus =
-  | "DRAFT"
-  | "PENDING"
-  | "PICKING"
-  | "PARTIALLY_PICKED"
-  | "PACKED"
-  | "DISPATCHED"
-  | "CANCELLED";
 
 export interface ShippingAddress {
   name?: string | null;
@@ -293,6 +295,26 @@ export interface ShipmentWithItems {
   dispatchedByUser?: any;
 }
 
+function assertShipmentActionAllowed(
+  status: ShipmentStatus,
+  action: ShipmentAction,
+  message?: string
+): void {
+  if (!canPerformShipmentAction(status, action)) {
+    throw new InvalidShipmentStateError(
+      message ?? `You can't ${action.toLowerCase().replace("_", " ")} this shipment while it is in its current status.`
+    );
+  }
+}
+
+function assertShipmentTransition(currentStatus: ShipmentStatus, targetStatus: ShipmentStatus): void {
+  if (!canTransitionShipment(currentStatus, targetStatus)) {
+    throw new InvalidShipmentStateError(
+      "This shipment can't move to that status right now."
+    );
+  }
+}
+
 // ==============================================================================
 // 3. CORE SHIPMENT ORDER CREATION (F33)
 // ==============================================================================
@@ -326,7 +348,7 @@ export async function createShipmentOrder(
 
   // 2. Input Validation
   if (!params.customerName || !params.customerName.trim()) {
-    throw new ShippingError("Customer name is required.", 400, "MISSING_CUSTOMER_NAME");
+    throw new ShippingError("Enter the customer's name.", 400, "MISSING_CUSTOMER_NAME");
   }
 
   if (
@@ -338,23 +360,23 @@ export async function createShipmentOrder(
     !params.shippingAddress.country?.trim()
   ) {
     throw new ShippingError(
-      "Valid shipping address with street1, city, state, postalCode, and country is required.",
+      "Enter a complete shipping address, including street, city, state or province, postal code, and country.",
       400,
       "INVALID_SHIPPING_ADDRESS"
     );
   }
 
   if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
-    throw new ShippingError("Shipment must contain at least one line item.", 400, "EMPTY_LINE_ITEMS");
+    throw new ShippingError("Add at least one item to the shipment.", 400, "EMPTY_LINE_ITEMS");
   }
 
   for (const item of params.items) {
     if (!item.sku || !item.sku.trim()) {
-      throw new ShippingError("Each item must have a valid SKU.", 400, "INVALID_SKU");
+      throw new ShippingError("Enter a valid SKU for each item.", 400, "INVALID_SKU");
     }
     if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
       throw new ShippingError(
-        `Quantity for SKU '${item.sku}' must be a positive integer. Received: ${item.quantity}`,
+        `Enter a whole-number quantity greater than 0 for ${item.sku}.`,
         400,
         "INVALID_QUANTITY"
       );
@@ -362,7 +384,7 @@ export async function createShipmentOrder(
   }
 
   if (params.packageCount !== undefined && (!Number.isInteger(params.packageCount) || params.packageCount < 1)) {
-    throw new ShippingError("Package count must be a positive integer >= 1.", 400, "INVALID_PACKAGE_COUNT");
+    throw new ShippingError("Enter a package count of 1 or more.", 400, "INVALID_PACKAGE_COUNT");
   }
 
   // 3. Idempotency Check on existing shipment
@@ -391,6 +413,31 @@ export async function createShipmentOrder(
     }
 
     const resolvedItems: ResolvedItemReservation[] = [];
+    const plannedByBalance = new Map<string, number>();
+
+    // Reserve the planned stock for explicitly selected locations first so an
+    // earlier auto-allocated line cannot consume stock promised to a later line.
+    for (const item of params.items) {
+      const locationId = item.locationId?.trim();
+      if (!locationId) continue;
+
+      const [balance] = await tx
+        .select()
+        .from(inventoryBalances)
+        .where(
+          and(
+            eq(inventoryBalances.sku, item.sku.trim().toUpperCase()),
+            eq(inventoryBalances.locationId, locationId),
+            eq(inventoryBalances.state, "AVAILABLE")
+          )
+        );
+      if (balance) {
+        plannedByBalance.set(
+          balance.id,
+          (plannedByBalance.get(balance.id) ?? 0) + item.quantity
+        );
+      }
+    }
 
     for (const item of params.items) {
       const normSku = item.sku.trim().toUpperCase();
@@ -409,23 +456,24 @@ export async function createShipmentOrder(
           )
           .orderBy(desc(inventoryBalances.quantityOnHand));
 
-        const candidate = availableRows.find(
-          (row) => row.quantityOnHand - row.quantityAllocated >= item.quantity
-        );
+        const remainingForRow = (row: (typeof availableRows)[number]) =>
+          row.quantityOnHand - row.quantityAllocated - (plannedByBalance.get(row.id) ?? 0);
+        const candidate = availableRows.find((row) => remainingForRow(row) >= item.quantity);
 
         if (!candidate) {
-          const totalAvailable = availableRows.reduce(
-            (acc, r) => acc + (r.quantityOnHand - r.quantityAllocated),
-            0
-          );
+          const totalAvailable = Math.max(0, ...availableRows.map(remainingForRow));
           throw new ShippingError(
-            `Insufficient stock for SKU '${normSku}'. Available: ${totalAvailable}, Requested: ${item.quantity}`,
+            `There isn't enough ${normSku} stock at one location. ${totalAvailable} available there; ${item.quantity} requested.`,
             422,
             "INSUFFICIENT_STOCK"
           );
         }
 
         targetLocId = candidate.locationId;
+        plannedByBalance.set(
+          candidate.id,
+          (plannedByBalance.get(candidate.id) ?? 0) + item.quantity
+        );
       }
 
       resolvedItems.push({
@@ -455,7 +503,7 @@ export async function createShipmentOrder(
       .returning();
 
     if (!shipment) {
-      throw new ShippingError("Failed to insert shipment record.", 500);
+      throw new ShippingError("We couldn't create this shipment. Please try again.", 500);
     }
 
     // D. Create Line Items and Execute Inventory Reservations
@@ -479,7 +527,7 @@ export async function createShipmentOrder(
         .returning();
 
       if (!lineItem) {
-        throw new ShippingError("Failed to insert shipment item record.", 500);
+      throw new ShippingError("We couldn't add an item to this shipment. Please try again.", 500);
       }
 
       createdItems.push(lineItem);
@@ -542,7 +590,7 @@ export async function createShipmentOrder(
 
 /**
  * Item-by-item barcode scan verification during picking.
- * Supports scanning SKU or Serial Number / IMEI.
+ * Supports scanning SKU or serial number.
  * Updates picked quantities and transitions status to PARTIALLY_PICKED or PICKING.
  */
 export async function verifyPickItem(
@@ -557,70 +605,60 @@ export async function verifyPickItem(
   // 2. Barcode sanitization
   const rawBarcode = params.scannedBarcode;
   if (!rawBarcode || !rawBarcode.trim()) {
-    throw new InvalidPickBarcodeError("Scanned barcode cannot be empty.");
+    throw new InvalidPickBarcodeError("Scan or enter a barcode.");
   }
   const cleanBarcode = sanitizeBarcodeInput(rawBarcode);
   if (!cleanBarcode) {
-    throw new InvalidPickBarcodeError("Scanned barcode contains only non-printable characters.");
-  }
-
-  // 15-digit IMEI Luhn mod-10 verification
-  if (/^\d{15}$/.test(cleanBarcode)) {
-    if (!validateLuhnChecksum(cleanBarcode)) {
-      throw new InvalidPickBarcodeError(
-        `15-digit IMEI '${cleanBarcode}' failed Luhn mod-10 checksum validation.`
-      );
-    }
+    throw new InvalidPickBarcodeError("This barcode contains unreadable characters. Scan it again.");
   }
 
   const quantityToPick = params.quantity ?? 1;
   if (!Number.isInteger(quantityToPick) || quantityToPick <= 0) {
-    throw new ShippingError("Picked quantity must be a positive integer.", 400, "INVALID_PICK_QUANTITY");
+    throw new ShippingError("Enter a whole-number quantity greater than 0.", 400, "INVALID_PICK_QUANTITY");
   }
 
   const runner = async (tx: DrizzleTransaction): Promise<PickResult> => {
     // 3. Load shipment with items
-    const shipment = await tx.query.outboundShipments.findFirst({
+    const [lockedShipment] = await tx
+      .select()
+      .from(outboundShipments)
+      .where(eq(outboundShipments.id, params.shipmentId))
+      .for("update");
+    const shipment = lockedShipment ? await tx.query.outboundShipments.findFirst({
       where: eq(outboundShipments.id, params.shipmentId),
-      with: {
-        items: {
-          with: {
-            picks: true,
-          },
-        },
-      },
-    });
+      with: { items: { with: { picks: true } } },
+    }) : undefined;
 
     if (!shipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
     }
 
-    if (
-      shipment.status === "PACKED" ||
-      shipment.status === "DISPATCHED" ||
-      shipment.status === "CANCELLED"
-    ) {
-      throw new InvalidShipmentStateError(
-        `Cannot pick items for shipment in '${shipment.status}' status.`
-      );
-    }
+    assertShipmentActionAllowed(
+      shipment.status as ShipmentStatus,
+      "PICK",
+      "You can't pick items while this shipment is in its current status."
+    );
 
     // 4. Barcode classification & resolution
-    // A. Check if scanned barcode is a serialized unit (Serial or IMEI)
+    // A. Check if scanned barcode is a serialized unit (serial number or unit ID)
     const matchedSerialized = await tx
       .select()
       .from(serializedUnits)
       .where(
-        sql`UPPER(${serializedUnits.serialNumber}) = UPPER(${cleanBarcode}) OR UPPER(${serializedUnits.imei1}) = UPPER(${cleanBarcode}) OR UPPER(${serializedUnits.imei2}) = UPPER(${cleanBarcode}) OR ${serializedUnits.id}::text = ${cleanBarcode}`
+        sql`UPPER(${serializedUnits.serialNumber}) = UPPER(${cleanBarcode}) OR ${serializedUnits.id}::text = ${cleanBarcode}`
       )
       .for("update")
       .limit(1);
 
     let targetItem: (typeof shipment.items)[0] | undefined;
+    let targetReservation: (typeof inventoryMovements.$inferSelect) | undefined;
     let serializedUnitId: string | null = null;
     let isSerialized = false;
 
     if (matchedSerialized[0]) {
+      if (quantityToPick !== 1) {
+        throw new ShippingError("Scan each serialized item one at a time.", 400, "INVALID_PICK_QUANTITY");
+      }
       const sUnit = matchedSerialized[0];
       serializedUnitId = sUnit.id;
       isSerialized = true;
@@ -645,27 +683,67 @@ export async function verifyPickItem(
 
       if (activePick[0]) {
         throw new DuplicatePickError(
-          `Serialized unit '${sUnit.serialNumber || sUnit.imei1 || sUnit.id}' has already been picked for active shipment '${activePick[0].shipmentNumber}'.`
+          `This item has already been picked for shipment ${activePick[0].shipmentNumber}.`
         );
       }
 
       // 2. State eligibility guard: Must be AVAILABLE or RESERVED_FOR_SHIPMENT
       if (sUnit.currentState !== "AVAILABLE" && sUnit.currentState !== "RESERVED_FOR_SHIPMENT") {
         throw new InvalidPickBarcodeError(
-          `Serialized unit '${cleanBarcode}' is in '${sUnit.currentState}' state and is not eligible for outbound shipment.`
+          "This item isn't available to ship in its current state."
         );
       }
 
-      // Find line item matching the serialized unit's SKU
-      targetItem = shipment.items.find(
-        (i) =>
-          i.sku.toUpperCase() === sUnit.sku.toUpperCase() &&
-          i.pickedQuantity < i.requestedQuantity
+      // Match the scanned unit to a pending line reserved from its current
+      // location. This disambiguates duplicate SKU lines reserved in different bins.
+      const candidateItems = shipment.items.filter(
+        (item) =>
+          item.sku.toUpperCase() === sUnit.sku.toUpperCase() &&
+          item.pickedQuantity < item.requestedQuantity
       );
+      if (candidateItems.length > 0 && sUnit.currentLocationId) {
+        const reservations = await tx
+          .select()
+          .from(inventoryMovements)
+          .where(
+            and(
+              eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+              eq(inventoryMovements.sourceReferenceId, shipment.id),
+              eq(inventoryMovements.sku, sUnit.sku.toUpperCase()),
+              eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+            )
+          );
+
+        for (const candidateItem of candidateItems) {
+          const candidateReservation = reservations.find((movement) =>
+            movement.idempotencyKey.startsWith(
+              `SHIP_RES:${shipment.id}:${candidateItem.id}:`
+            )
+          );
+          const reservedLocationId =
+            candidateReservation?.destinationLocationId ||
+            candidateReservation?.sourceLocationId;
+          if (
+            reservedLocationId?.toLowerCase() ===
+            sUnit.currentLocationId.toLowerCase()
+          ) {
+            targetItem = candidateItem;
+            targetReservation = candidateReservation;
+            break;
+          }
+        }
+      }
 
       if (!targetItem) {
+        if (candidateItems.length > 0) {
+          throw new ShippingError(
+            "This item isn't in the reserved pick location. Check the location and try again.",
+            400,
+            "PICK_LOCATION_MISMATCH"
+          );
+        }
         throw new InvalidPickBarcodeError(
-          `Scanned serialized unit '${cleanBarcode}' has SKU '${sUnit.sku}' which is either not required or already fully picked.`
+          "This item isn't needed for this shipment or has already been picked."
         );
       }
 
@@ -694,11 +772,11 @@ export async function verifyPickItem(
         );
         if (skuExists) {
           throw new PickQuantityExceededError(
-            `All required units for SKU '${cleanBarcode.toUpperCase()}' have already been picked.`
+            `All units of ${cleanBarcode.toUpperCase()} have already been picked.`
           );
         }
         throw new InvalidPickBarcodeError(
-          `Scanned barcode '${cleanBarcode}' does not match any pending line item in shipment '${shipment.shipmentNumber}'.`
+          "This barcode doesn't match an item still needed for this shipment."
         );
       }
 
@@ -710,42 +788,61 @@ export async function verifyPickItem(
 
     if (targetItem.pickedQuantity + quantityToPick > targetItem.requestedQuantity) {
       throw new PickQuantityExceededError(
-        `Picking ${quantityToPick} units would exceed requested quantity of ${targetItem.requestedQuantity} for SKU '${targetItem.sku}'.`
+        `That would pick more ${targetItem.sku} units than this shipment needs (${targetItem.requestedQuantity} requested).`
       );
     }
 
     // 5. Determine picking location
-    let pickLocationId = params.locationId?.trim();
-    if (!pickLocationId && isSerialized && matchedSerialized[0]?.currentLocationId) {
-      pickLocationId = matchedSerialized[0].currentLocationId;
-    }
-    if (!pickLocationId) {
-      // Retrieve location from prior reservation movement or default warehouse location
-      const movements = await tx
+    let reservation = targetReservation;
+    if (!reservation) {
+      const reservations = await tx
         .select()
         .from(inventoryMovements)
         .where(
           and(
             eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
             eq(inventoryMovements.sourceReferenceId, shipment.id),
-            eq(inventoryMovements.sku, targetItem.sku)
+            eq(inventoryMovements.sku, targetItem.sku),
+            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
           )
-        )
-        .limit(1);
-
-      pickLocationId =
-        movements[0]?.destinationLocationId ||
-        movements[0]?.sourceLocationId ||
-        undefined;
-
-      if (!pickLocationId) {
-        const firstLoc = await tx.select().from(warehouseLocations).limit(1);
-        pickLocationId = firstLoc[0]?.id;
-      }
+        );
+      reservation = reservations.find((movement) =>
+        movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${targetItem.id}:`)
+      );
     }
-
-    if (!pickLocationId) {
-      throw new ShippingError("Could not resolve location for pick recording.", 400);
+    const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
+    if (!reservedLocationId) {
+      throw new ShippingError("We couldn't find the reserved pick location for this item. Refresh and try again.", 400);
+    }
+    const requestedLocationId = params.locationId?.trim();
+    if (
+      requestedLocationId &&
+      requestedLocationId.toLowerCase() !== reservedLocationId.toLowerCase()
+    ) {
+      throw new ShippingError(
+        "Choose the location reserved for this shipment line.",
+        400,
+        "PICK_LOCATION_MISMATCH"
+      );
+    }
+    const pickLocationId = reservedLocationId;
+    if (isSerialized && matchedSerialized[0]?.currentLocationId !== reservedLocationId) {
+      throw new ShippingError(
+        "This item isn't in the location reserved for this shipment line.",
+        400,
+        "PICK_LOCATION_MISMATCH"
+      );
+    }
+    if (params.userContext) {
+      const [location] = await tx
+        .select()
+        .from(warehouseLocations)
+        .where(eq(warehouseLocations.id, pickLocationId))
+        .limit(1);
+      if (!location) {
+        throw new ShippingError("We couldn't find the reserved pick location. Refresh and try again.", 404, "PICK_LOCATION_NOT_FOUND");
+      }
+      assertLocationAccess(params.userContext, pickLocationId, location.locationType);
     }
 
     // 6. Record Pick in shipment_picks
@@ -779,14 +876,8 @@ export async function verifyPickItem(
       totalPicked += qPick;
     }
 
-    let newStatus: ShipmentStatus;
-    if (totalPicked === totalRequested) {
-      newStatus = "PICKING"; // 100% picked, ready for packing
-    } else if (totalPicked > 0) {
-      newStatus = "PARTIALLY_PICKED";
-    } else {
-      newStatus = "PENDING";
-    }
+    const newStatus = getShipmentStatusAfterPicking(totalRequested, totalPicked);
+    assertShipmentTransition(shipment.status as ShipmentStatus, newStatus);
 
     await tx
       .update(outboundShipments)
@@ -860,43 +951,71 @@ export async function confirmPickLines(
   }
 
   const runner = async (tx: DrizzleTransaction): Promise<ShipmentWithItems> => {
-    const shipment = await tx.query.outboundShipments.findFirst({
-      where: eq(outboundShipments.id, params.shipmentId),
-      with: { items: true },
-    });
+    const [lockedShipment] = await tx
+      .select()
+      .from(outboundShipments)
+      .where(eq(outboundShipments.id, params.shipmentId))
+      .for("update");
+    const shipment = lockedShipment ? await tx.query.outboundShipments.findFirst({
+      where: eq(outboundShipments.id, params.shipmentId), with: { items: true },
+    }) : undefined;
 
     if (!shipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
     }
 
-    if (
-      shipment.status === "PACKED" ||
-      shipment.status === "DISPATCHED" ||
-      shipment.status === "CANCELLED"
-    ) {
-      throw new InvalidShipmentStateError(`Cannot pick items for shipment in '${shipment.status}' status.`);
-    }
-
-    const firstLoc = await tx.select().from(warehouseLocations).limit(1);
-    const defaultLocId = firstLoc[0]?.id;
-    if (!defaultLocId) {
-      throw new ShippingError("No warehouse location available for picking.", 400);
-    }
+    assertShipmentActionAllowed(
+      shipment.status as ShipmentStatus,
+      "PICK",
+      "You can't pick items while this shipment is in its current status."
+    );
 
     for (const pickInput of params.picks) {
       const item = shipment.items.find((i) => i.id === pickInput.itemId);
       if (!item) {
-        throw new ShippingError(`Item '${pickInput.itemId}' not found in shipment.`, 404);
+        throw new ShippingError("We couldn't find that item in this shipment. Refresh the page and try again.", 404);
       }
 
       if (pickInput.quantity <= 0) {
-        throw new ShippingError("Pick quantity must be positive.", 400);
+        throw new ShippingError("Enter a quantity greater than 0.", 400);
       }
+      if (item.isSerialized && (!pickInput.serializedUnitIds || pickInput.serializedUnitIds.length === 0)) {
+        throw new SerializedScanRequiredError(item.sku);
+      }
+
+      const reservations = await tx
+        .select()
+        .from(inventoryMovements)
+        .where(
+          and(
+            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+            eq(inventoryMovements.sourceReferenceId, shipment.id),
+            eq(inventoryMovements.sku, item.sku),
+            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+          )
+        );
+      const reservation = reservations.find((movement) =>
+        movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${item.id}:`)
+      );
+      const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
+      if (!reservedLocationId) {
+        throw new ShippingError(`We couldn't find the reserved pick location for ${item.sku}. Refresh and try again.`, 400);
+      }
+      const pickLocationId = pickInput.locationId || reservedLocationId;
+      const [location] = await tx
+        .select()
+        .from(warehouseLocations)
+        .where(eq(warehouseLocations.id, pickLocationId))
+        .limit(1);
+      if (!location) {
+        throw new ShippingError("We couldn't find the reserved pick location. Refresh and try again.", 404, "PICK_LOCATION_NOT_FOUND");
+      }
+      if (params.userContext) assertLocationAccess(params.userContext, pickLocationId, location.locationType);
 
       const newPicked = item.pickedQuantity + pickInput.quantity;
       if (newPicked > item.requestedQuantity) {
         throw new PickQuantityExceededError(
-          `Picked quantity (${newPicked}) exceeds requested (${item.requestedQuantity}) for SKU '${item.sku}'.`
+          `You have picked ${newPicked} ${item.sku} units, but this shipment needs ${item.requestedQuantity}.`
         );
       }
       item.pickedQuantity = newPicked;
@@ -912,7 +1031,7 @@ export async function confirmPickLines(
       if (pickInput.serializedUnitIds && pickInput.serializedUnitIds.length > 0) {
         if (pickInput.serializedUnitIds.length !== pickInput.quantity) {
           throw new ShippingError(
-            `Pick quantity (${pickInput.quantity}) does not match serialized unit count (${pickInput.serializedUnitIds.length}).`,
+            "Choose one serialized unit for each item you pick.",
             400
           );
         }
@@ -925,13 +1044,20 @@ export async function confirmPickLines(
             .for("update");
 
           if (!sUnit) {
-            throw new ShippingError(`Serialized unit '${sUnitId}' not found.`, 404);
+            throw new ShippingError("We couldn't find one of the selected items. Refresh the page and try again.", 404);
           }
 
           if (sUnit.sku.toUpperCase() !== item.sku.toUpperCase()) {
             throw new ShippingError(
-              `Serialized unit '${sUnit.id}' SKU '${sUnit.sku}' does not match line item SKU '${item.sku}'.`,
+              "This item doesn't match the product on this shipment line.",
               400
+            );
+          }
+          if (sUnit.currentLocationId !== reservedLocationId) {
+            throw new ShippingError(
+              "Serialized unit is not at the shipment line's reserved location.",
+              400,
+              "PICK_LOCATION_MISMATCH"
             );
           }
 
@@ -954,13 +1080,13 @@ export async function confirmPickLines(
 
           if (activePick[0]) {
             throw new DuplicatePickError(
-              `Serialized unit '${sUnit.serialNumber || sUnit.imei1 || sUnit.id}' is already picked for active shipment '${activePick[0].shipmentNumber}'.`
+              `This item has already been picked for shipment ${activePick[0].shipmentNumber}.`
             );
           }
 
           if (sUnit.currentState !== "AVAILABLE" && sUnit.currentState !== "RESERVED_FOR_SHIPMENT") {
             throw new InvalidPickBarcodeError(
-              `Serialized unit '${sUnit.id}' is in '${sUnit.currentState}' state and is not eligible for outbound shipment.`
+              "This item isn't available to ship in its current state."
             );
           }
 
@@ -974,7 +1100,7 @@ export async function confirmPickLines(
               .where(eq(serializedUnits.id, sUnit.id));
           }
 
-          const unitLocId = sUnit.currentLocationId || pickInput.locationId || defaultLocId;
+          const unitLocId = reservedLocationId;
 
           await tx.insert(shipmentPicks).values({
             shipmentItemId: item.id,
@@ -982,14 +1108,14 @@ export async function confirmPickLines(
             locationId: unitLocId,
             quantityPicked: 1,
             pickedBy: params.actorId,
-            barcodeScanned: sUnit.serialNumber || sUnit.imei1 || sUnit.id,
+            barcodeScanned: sUnit.serialNumber || sUnit.id,
           });
         }
       } else {
         await tx.insert(shipmentPicks).values({
           shipmentItemId: item.id,
           serializedUnitId: null,
-          locationId: pickInput.locationId || defaultLocId,
+          locationId: pickLocationId,
           quantityPicked: pickInput.quantity,
           pickedBy: params.actorId,
           barcodeScanned: pickInput.barcode || item.sku,
@@ -1006,8 +1132,8 @@ export async function confirmPickLines(
     const totalReq = updatedItems.reduce((acc, i) => acc + i.requestedQuantity, 0);
     const totalPick = updatedItems.reduce((acc, i) => acc + i.pickedQuantity, 0);
 
-    const newStatus: ShipmentStatus =
-      totalPick === totalReq ? "PICKING" : totalPick > 0 ? "PARTIALLY_PICKED" : "PENDING";
+    const newStatus = getShipmentStatusAfterPicking(totalReq, totalPick);
+    assertShipmentTransition(shipment.status as ShipmentStatus, newStatus);
 
     await tx
       .update(outboundShipments)
@@ -1045,29 +1171,54 @@ export async function confirmPacking(
 
   // 2. Validate package count and weight
   if (params.packageCount !== undefined && (!Number.isInteger(params.packageCount) || params.packageCount < 1)) {
-    throw new ShippingError("Package count must be a positive integer >= 1.", 400, "INVALID_PACKAGE_COUNT");
+    throw new ShippingError("Enter a package count of 1 or more.", 400, "INVALID_PACKAGE_COUNT");
   }
 
   if (params.packageWeight !== undefined) {
     const numWeight = Number(params.packageWeight);
     if (isNaN(numWeight) || numWeight <= 0) {
-      throw new InvalidPackageWeightError("Package weight must be a strictly positive number.");
+      throw new InvalidPackageWeightError("Enter a package weight greater than 0.");
     }
   }
 
   const runner = async (tx: DrizzleTransaction): Promise<ShipmentWithItems> => {
     // 3. Load shipment with items
-    const shipment = await tx.query.outboundShipments.findFirst({
-      where: eq(outboundShipments.id, params.shipmentId),
-      with: { items: true },
-    });
+    const [lockedShipment] = await tx
+      .select()
+      .from(outboundShipments)
+      .where(eq(outboundShipments.id, params.shipmentId))
+      .for("update");
+    const shipment = lockedShipment ? await tx.query.outboundShipments.findFirst({
+      where: eq(outboundShipments.id, params.shipmentId), with: { items: true },
+    }) : undefined;
 
     if (!shipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
     }
+    if (params.userContext) {
+      await assertShipmentLocationAccess(shipment.id, params.userContext, tx);
+    }
+
+    if (params.shippingLabelAttachmentId) {
+      const labelAttachment = await tx.query.attachments.findFirst({
+        where: and(
+          eq(attachments.id, params.shippingLabelAttachmentId),
+          eq(attachments.entityType, "SHIPMENT_ORDER"),
+          eq(attachments.entityId, shipment.id),
+          eq(attachments.category, "CARRIER_LABEL")
+        ),
+      });
+      if (!labelAttachment) {
+        throw new ShippingError(
+          "Choose a shipping label uploaded for this shipment.",
+          400,
+          "INVALID_SHIPPING_LABEL_ATTACHMENT"
+        );
+      }
+    }
 
     if (shipment.status === "DISPATCHED" || shipment.status === "CANCELLED") {
-      throw new InvalidShipmentStateError(`Cannot pack shipment in '${shipment.status}' status.`);
+      throw new InvalidShipmentStateError("You can't pack this shipment in its current status.");
     }
 
     // 4. BLOCKING CHECK: Strict guard against packing partially picked shipments (F35)
@@ -1084,23 +1235,36 @@ export async function confirmPacking(
 
     if (missingTotal > 0) {
       throw new PartialPickPackingBlockedError(
-        `Packing blocked: shipment '${shipment.shipmentNumber}' is partially picked. Total of ${missingTotal} items missing: ${missingLines.join(", ")}. 100% of line items must be picked before advancing to PACKED.`
+        `This shipment is missing ${missingTotal} items and can't be packed yet. Pick: ${missingLines.join(", ")}.`
       );
     }
 
+    assertShipmentActionAllowed(shipment.status as ShipmentStatus, "PACK");
+    assertShipmentTransition(shipment.status as ShipmentStatus, "PACKED");
+
     // 5. Update packed quantities
-    if (params.packedItems && params.packedItems.length > 0) {
+    if (params.packedItems !== undefined) {
+      if (
+        params.packedItems.length !== shipment.items.length ||
+        new Set(params.packedItems.map((item) => item.itemId)).size !== shipment.items.length
+      ) {
+        throw new ShippingError(
+          "Add each shipment line once with its packed quantity.",
+          400,
+          "INCOMPLETE_PACKED_ITEMS"
+        );
+      }
       for (const pItem of params.packedItems) {
         const item = shipment.items.find((i) => i.id === pItem.itemId);
         if (!item) {
-          throw new ShippingError(`Item '${pItem.itemId}' not found in shipment.`, 404);
+          throw new ShippingError("We couldn't find that item in this shipment. Refresh the page and try again.", 404);
         }
         if (!Number.isInteger(pItem.packedQuantity) || pItem.packedQuantity <= 0) {
-          throw new ShippingError(`Packed quantity for '${item.sku}' must be > 0.`, 400);
+          throw new ShippingError(`Enter a packed quantity greater than 0 for ${item.sku}.`, 400);
         }
-        if (pItem.packedQuantity > item.pickedQuantity) {
+        if (pItem.packedQuantity !== item.pickedQuantity) {
           throw new ShippingError(
-            `Packed quantity (${pItem.packedQuantity}) cannot exceed picked quantity (${item.pickedQuantity}) for SKU '${item.sku}'.`,
+            `The packed quantity for ${item.sku} must match the picked quantity (${item.pickedQuantity}).`,
             400
           );
         }
@@ -1197,7 +1361,7 @@ export async function confirmDispatch(
 
   const validCarriers: Carrier[] = ["USPS", "UPS", "FEDEX", "DHL", "OTHER"];
   if (!validCarriers.includes(params.carrier)) {
-    throw new InvalidCarrierError(`Invalid carrier '${params.carrier}'. Must be one of: ${validCarriers.join(", ")}`);
+    throw new InvalidCarrierError("Choose USPS, UPS, FedEx, DHL, or Other as the carrier.");
   }
 
   const cleanTracking = params.trackingNumber.trim();
@@ -1214,6 +1378,9 @@ export async function confirmDispatch(
     if (!lockedShipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
     }
+    if (params.userContext) {
+      await assertShipmentLocationAccess(lockedShipment.id, params.userContext, tx);
+    }
 
     // 4. IDEMPOTENCY GUARD: If already DISPATCHED, return existing shipment without double stock movement
     if (lockedShipment.status === "DISPATCHED") {
@@ -1221,15 +1388,17 @@ export async function confirmDispatch(
     }
 
     if (lockedShipment.status === "CANCELLED") {
-      throw new InvalidShipmentStateError("Cannot dispatch a cancelled shipment.");
+      throw new InvalidShipmentStateError("You can't dispatch a canceled shipment.");
     }
 
     // 5. Must be PACKED before dispatch
     if (lockedShipment.status !== "PACKED") {
       throw new ShipmentNotPackedError(
-        `Cannot dispatch shipment: current status is '${lockedShipment.status}'. Shipment must be PACKED before dispatch.`
+        "Pack this shipment before dispatching it."
       );
     }
+    assertShipmentActionAllowed(lockedShipment.status as ShipmentStatus, "DISPATCH");
+    assertShipmentTransition(lockedShipment.status as ShipmentStatus, "DISPATCHED");
 
     // Load shipment with items and picks
     const shipment = await tx.query.outboundShipments.findFirst({
@@ -1291,8 +1460,8 @@ export async function confirmDispatch(
           );
         }
       } else {
-        // Non-serialized line item: Match against reservation movements for this shipment and SKU
-        const resMovs = await tx
+        // Non-serialized line item: Match only this line's reservation movements.
+        const allReservationMovements = await tx
           .select()
           .from(inventoryMovements)
           .where(
@@ -1303,18 +1472,24 @@ export async function confirmDispatch(
               eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
             )
           );
+        const resMovs = allReservationMovements.filter((movement) =>
+          movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${item.id}:`)
+        );
 
-        if (resMovs.length > 0) {
-          let remaining = quantityToDeduct;
-          for (const resMov of resMovs) {
-            if (remaining <= 0) break;
-            const locId = resMov.destinationLocationId || resMov.sourceLocationId;
-            if (!locId) continue;
-            const toDeduct = Math.min(remaining, resMov.quantity);
-            remaining -= toDeduct;
+        const reservedQuantity = resMovs.reduce((sum, movement) => sum + movement.quantity, 0);
+        if (reservedQuantity < quantityToDeduct || resMovs.length === 0) {
+          throw new ShippingError(`We couldn't confirm enough reserved stock for ${item.sku}. Check the picks and try again.`, 409, "INSUFFICIENT_SHIPMENT_RESERVATION");
+        }
+        let remaining = quantityToDeduct;
+        for (const resMov of resMovs) {
+          if (remaining <= 0) break;
+          const locId = resMov.destinationLocationId || resMov.sourceLocationId;
+          if (!locId) throw new ShippingError(`We couldn't find the reserved location for ${item.sku}.`, 409, "INVALID_SHIPMENT_RESERVATION");
+          const toDeduct = Math.min(remaining, resMov.quantity);
+          remaining -= toDeduct;
 
-            await executeInventoryMovement(
-              {
+          await executeInventoryMovement(
+            {
                 sku: item.sku,
                 quantity: toDeduct,
                 sourceLocationId: locId,
@@ -1327,33 +1502,9 @@ export async function confirmDispatch(
                 actorId: params.actorId,
                 reason: `Outbound dispatch via ${params.carrier} tracking: ${cleanTracking}`,
                 idempotencyKey: `SHIP_DISP:${shipment.id}:${item.id}:${locId}:${resMov.id}`,
-              },
-              tx
-            );
-          }
-        } else {
-          // Fallback to primary warehouse location
-          const firstLoc = await tx.select().from(warehouseLocations).limit(1);
-          const locId = firstLoc[0]?.id;
-          if (locId) {
-            await executeInventoryMovement(
-              {
-                sku: item.sku,
-                quantity: quantityToDeduct,
-                sourceLocationId: locId,
-                sourceState: "RESERVED_FOR_SHIPMENT",
-                destinationLocationId: locId,
-                destinationState: "SHIPPED",
-                movementType: "SHIPMENT_DISPATCH",
-                sourceReferenceType: "SHIPMENT",
-                sourceReferenceId: shipment.id,
-                actorId: params.actorId,
-                reason: `Outbound dispatch via ${params.carrier} tracking: ${cleanTracking}`,
-                idempotencyKey: `SHIP_DISP:${shipment.id}:${item.id}:${locId}`,
-              },
-              tx
-            );
-          }
+            },
+            tx
+          );
         }
       }
     }
@@ -1421,7 +1572,7 @@ export async function cancelShipment(
 
   // 2. Validate reason
   if (!params.reason || !params.reason.trim()) {
-    throw new ShippingError("Cancellation reason is required.", 400, "MISSING_CANCELLATION_REASON");
+    throw new ShippingError("Add a reason for canceling this shipment.", 400, "MISSING_CANCELLATION_REASON");
   }
 
   const cleanReason = params.reason.trim();
@@ -1437,6 +1588,9 @@ export async function cancelShipment(
     if (!lockedShipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
     }
+    if (params.userContext) {
+      await assertShipmentLocationAccess(lockedShipment.id, params.userContext, tx);
+    }
 
     // 4. IDEMPOTENCY GUARD: Already cancelled returns immediately
     if (lockedShipment.status === "CANCELLED") {
@@ -1447,6 +1601,8 @@ export async function cancelShipment(
     if (lockedShipment.status === "DISPATCHED") {
       throw new CannotCancelDispatchedShipmentError();
     }
+    assertShipmentActionAllowed(lockedShipment.status as ShipmentStatus, "CANCEL");
+    assertShipmentTransition(lockedShipment.status as ShipmentStatus, "CANCELLED");
 
     // Load shipment with items
     const shipment = await tx.query.outboundShipments.findFirst({
@@ -1624,6 +1780,41 @@ export async function getShipmentById(
 }
 
 /**
+ * Restricts shipment detail reads to shipments whose reservations and picks
+ * are entirely within a shipping operator's assigned warehouse locations.
+ */
+export async function assertShipmentLocationAccess(
+  shipmentId: string,
+  user: UserSessionContext,
+  transaction?: DrizzleTransaction
+): Promise<void> {
+  if (user.role !== ROLES.SHIPPING_OPERATOR) return;
+  const assigned = user.assignedLocationIds || [];
+  if (assigned.length === 0) {
+    return;
+  }
+
+  const client = transaction ?? db;
+  const reservations = await client
+    .select({ locationId: inventoryMovements.sourceLocationId })
+    .from(inventoryMovements)
+    .where(and(
+      eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+      eq(inventoryMovements.sourceReferenceId, shipmentId),
+      eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+    ));
+  const picks = await client
+    .select({ locationId: shipmentPicks.locationId })
+    .from(shipmentPicks)
+    .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
+    .where(eq(outboundShipmentItems.shipmentId, shipmentId));
+  const locations = [...reservations, ...picks].map((row) => row.locationId);
+  if (locations.length === 0 || locations.some((locationId) => !locationId || !assigned.includes(locationId))) {
+    throw new ForbiddenError("You don't have access to this shipment's warehouse location.");
+  }
+}
+
+/**
  * Lists outbound shipments with filtering, search, and pagination.
  */
 export async function listShipments(
@@ -1654,6 +1845,39 @@ export async function listShipments(
           ? inArray(outboundShipments.ebayAccountId, assignedAccountIds)
           : sql`1 = 0`
       );
+    }
+    if (filters.userContext.role === ROLES.SHIPPING_OPERATOR) {
+      const assigned = filters.userContext.assignedLocationIds || [];
+      if (assigned.length === 0) {
+        conditions.push(sql`1 = 0`);
+      } else {
+        const reservations = db
+          .select({ id: inventoryMovements.id })
+          .from(inventoryMovements)
+          .where(and(
+            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+            eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+          ));
+        const outOfScopeReservations = db
+          .select({ id: inventoryMovements.id })
+          .from(inventoryMovements)
+          .where(and(
+            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+            eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION"),
+            notInArray(inventoryMovements.sourceLocationId, assigned)
+          ));
+        const outOfScopePicks = db
+          .select({ id: shipmentPicks.id })
+          .from(shipmentPicks)
+          .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
+          .where(and(
+            eq(outboundShipmentItems.shipmentId, outboundShipments.id),
+            notInArray(shipmentPicks.locationId, assigned)
+          ));
+        conditions.push(exists(reservations), notExists(outOfScopeReservations), notExists(outOfScopePicks));
+      }
     }
   }
 

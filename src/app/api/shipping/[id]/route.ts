@@ -3,17 +3,17 @@
  * GET /api/shipping/[id] - Get shipment details
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
-import {
-  getShipmentById,
-  ShipmentNotFoundError,
-  ShippingError,
-} from "@/lib/shipping/engine";
+import { assertShipmentLocationAccess, getShipmentById, ShipmentNotFoundError, ShippingError } from "@/lib/shipping/engine";
+import { db } from "@/lib/db";
+import { attachments } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
+import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 
 async function getSession(req: NextRequest) {
   const testUserId = req.headers.get("x-user-id");
@@ -31,15 +31,13 @@ async function getSession(req: NextRequest) {
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // In test runner outside request scope
     }
@@ -56,26 +54,54 @@ export async function GET(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_VIEW);
 
     const { id } = await context.params;
     if (!id) {
-      return NextResponse.json({ error: "Shipment ID is required" }, { status: 400 });
+      return NextResponse.json({ error: "Choose a shipment." }, { status: 400 });
     }
 
     const shipment = await getShipmentById(id);
+    await assertShipmentLocationAccess(id, session);
 
-    if (session.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+    if (session.role === "EBAY_ACCOUNT_OPERATOR") {
       if (!shipment.ebayAccountId) {
         throw new ForbiddenError("This shipment is not linked to an assigned eBay account.");
       }
       assertAccountAccess(session, shipment.ebayAccountId, "view this shipment");
     }
 
-    return NextResponse.json({ success: true, data: shipment });
+    let shippingLabelAttachment:
+      | (typeof attachments.$inferSelect & { viewUrl: string | null })
+      | null = null;
+    if (shipment.shippingLabelAttachmentId) {
+      const attachment = await db.query.attachments.findFirst({
+        where: and(
+          eq(attachments.id, shipment.shippingLabelAttachmentId),
+          eq(attachments.entityType, "SHIPMENT_ORDER"),
+          eq(attachments.entityId, shipment.id),
+          eq(attachments.category, "CARRIER_LABEL")
+        ),
+      });
+      if (attachment) {
+        try {
+          shippingLabelAttachment = {
+            ...attachment,
+            viewUrl: await generatePresignedViewUrl(resolveBucketName("labels"), attachment.fileKey),
+          };
+        } catch {
+          shippingLabelAttachment = { ...attachment, viewUrl: null };
+        }
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      data: { ...shipment, shippingLabelAttachment },
+    });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
@@ -96,7 +122,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to get shipment details" },
+      { error: error.message || "We couldn't load this shipment. Please try again." },
       { status: 500 }
     );
   }

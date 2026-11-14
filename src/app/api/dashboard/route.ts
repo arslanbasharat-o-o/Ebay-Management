@@ -1,10 +1,7 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
-import {
-  getManagementDashboardMetrics,
-  getRoleWorkQueues,
-} from "@/lib/dashboard/service";
+import { getManagementDashboardMetrics, getRoleWorkQueues } from "@/lib/dashboard/service";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import type { Role } from "@/lib/rbac/roles";
 
@@ -28,15 +25,13 @@ async function getSession(req: NextRequest): Promise<UserSessionContext | null> 
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // Test environment
     }
@@ -59,23 +54,25 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const { searchParams } = new URL(req.url);
     const view = searchParams.get("view") || "all";
 
+    if (view === "metrics") {
+      const metrics = await getManagementDashboardMetrics(session);
+      return NextResponse.json({ metrics });
+    }
+    if (view === "queues") {
+      const queues = await getRoleWorkQueues(session);
+      return NextResponse.json({ queues });
+    }
+
     const [metrics, queues] = await Promise.all([
       getManagementDashboardMetrics(session),
       getRoleWorkQueues(session),
     ]);
-
-    if (view === "metrics") {
-      return NextResponse.json({ metrics });
-    }
-    if (view === "queues") {
-      return NextResponse.json({ queues });
-    }
 
     return NextResponse.json({
       metrics,
@@ -84,7 +81,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("Dashboard API error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to load dashboard data" },
+      { error: error.message || "We couldn't load the dashboard. Please try again." },
       { status: 500 }
     );
   }

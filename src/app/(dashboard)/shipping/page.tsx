@@ -3,6 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { useUserRole } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -28,6 +30,8 @@ import {
   XCircle,
   Box,
 } from "lucide-react";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccountOption {
   id: string;
@@ -37,9 +41,12 @@ interface EbayAccountOption {
 }
 
 export default function ShippingListPage() {
+  const role = useUserRole();
+  const canCreateShipment = role ? hasPermission(role, PERMISSIONS.SHIPPING_CREATE_ORDER) : false;
   const [shipments, setShipments] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
+  const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
   const [showCreateModal, setShowCreateModal] = React.useState(false);
@@ -54,36 +61,45 @@ export default function ShippingListPage() {
   const [externalOrderId, setExternalOrderId] = React.useState("");
   const [ebayAccountId, setEbayAccountId] = React.useState("");
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
-  const [accountListAvailable, setAccountListAvailable] = React.useState(false);
-  const [accountsUnavailable, setAccountsUnavailable] = React.useState(false);
+  const [accountListState, setAccountListState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const accountListAvailable = accountListState.status === "ready";
+  const accountsUnavailable = accountListState.status === "unavailable" || accountListState.status === "restricted";
   const [itemSku, setItemSku] = React.useState("");
   const [itemQty, setItemQty] = React.useState(1);
   const [carrier, setCarrier] = React.useState<string>("USPS");
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
+  const requestId = React.useRef(0);
 
   const fetchShipments = React.useCallback(async () => {
+    const currentRequestId = ++requestId.current;
     try {
-      setLoading(true);
-      setLoadError(null);
+      setLoadState({ status: "loading" });
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (search.trim()) params.set("search", search.trim());
 
       const res = await fetch(`/api/shipping?${params.toString()}`);
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Could not load shipments.");
+      if (!res.ok) throw new Error(json.error || "We couldn't load shipments. Please try again.");
+      if (currentRequestId !== requestId.current) return;
       setShipments(json.data || []);
+      setLoadState({ status: "ready" });
     } catch (e) {
+      if (currentRequestId !== requestId.current) return;
       console.error("Failed to load shipments:", e);
-      setLoadError(e instanceof Error ? e.message : "Could not load shipments.");
-    } finally {
-      setLoading(false);
+      setLoadState({
+        status: "unavailable",
+        message: e instanceof Error ? e.message : "We couldn't load shipments. Please try again.",
+      });
     }
   }, [statusFilter, search]);
 
   React.useEffect(() => {
     fetchShipments();
+    return () => {
+      requestId.current += 1;
+    };
   }, [fetchShipments]);
 
   React.useEffect(() => {
@@ -91,17 +107,20 @@ export default function ShippingListPage() {
 
     void fetch("/api/accounts")
       .then((response) => {
-        if (response.status === 403) return null;
-        if (!response.ok) throw new Error("Could not load eBay accounts");
+        if (response.status === 403) {
+          if (mounted) setAccountListState({ status: "restricted" });
+          return null;
+        }
+        if (!response.ok) throw new Error("We couldn't load eBay accounts. Please try again.");
         return response.json();
       })
       .then((data: { accounts?: EbayAccountOption[] } | null) => {
         if (!mounted || !data) return;
-        setAccountListAvailable(true);
         setAccounts((data.accounts || []).filter((account) => account.isActive));
+          setAccountListState({ status: "ready" });
       })
       .catch(() => {
-        if (mounted) setAccountsUnavailable(true);
+        if (mounted) setAccountListState({ status: "unavailable" });
       });
 
     return () => {
@@ -141,7 +160,7 @@ export default function ShippingListPage() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Failed to create shipment");
+        throw new Error(data.error || "We couldn't create the shipment. Please try again.");
       }
 
       setShowCreateModal(false);
@@ -156,7 +175,7 @@ export default function ShippingListPage() {
       setItemQty(1);
       fetchShipments();
     } catch (err: any) {
-      setCreateError(err.message || "Failed to create shipment");
+      setCreateError(err.message || "We couldn't create the shipment. Please try again.");
     } finally {
       setCreating(false);
     }
@@ -165,17 +184,17 @@ export default function ShippingListPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "PENDING":
-        return <Badge variant="warning">PENDING (RESERVED)</Badge>;
+        return <Badge variant="outline" className="border-border bg-muted text-muted-foreground">Pending</Badge>;
       case "PICKING":
-        return <Badge variant="info">PICKING (100% PICKED)</Badge>;
+        return <Badge variant="info">Picking</Badge>;
       case "PARTIALLY_PICKED":
-        return <Badge variant="warning">PARTIALLY PICKED</Badge>;
+        return <Badge variant="warning">Partially picked</Badge>;
       case "PACKED":
-        return <Badge variant="default" className="bg-purple-600 text-white">PACKED</Badge>;
+        return <Badge variant="info">Packed</Badge>;
       case "DISPATCHED":
-        return <Badge variant="success">DISPATCHED</Badge>;
+        return <Badge variant="success">Dispatched</Badge>;
       case "CANCELLED":
-        return <Badge variant="destructive">CANCELLED</Badge>;
+        return <Badge variant="destructive">Cancelled</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
@@ -183,27 +202,25 @@ export default function ShippingListPage() {
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-              <Truck className="h-6 w-6 text-primary" />
+            <h1 className="flex items-center gap-2 text-3xl font-medium tracking-tight">
               Shipping
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Create shipments, pick and pack items, then record carrier and tracking details.
-            </p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={fetchShipments} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={fetchShipments} disabled={loading} aria-label="Refresh shipments">
               <RefreshCw className={`h-4 w-4 mr-1 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </Button>
-            <Button size="sm" onClick={() => setShowCreateModal(true)}>
-              <Plus className="h-4 w-4 mr-1" />
-              New Shipment
-            </Button>
+            {canCreateShipment && (
+              <Button size="sm" onClick={() => setShowCreateModal(true)}>
+                <Plus className="h-4 w-4 mr-1" />
+                New Shipment
+              </Button>
+            )}
           </div>
         </div>
 
@@ -213,7 +230,7 @@ export default function ShippingListPage() {
             <div className="relative w-full md:w-80">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search shipment, tracking, customer..."
+                placeholder="Search by shipment, tracking, or customer"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 h-9"
@@ -223,7 +240,7 @@ export default function ShippingListPage() {
               {[
                 { label: "All", val: "ALL" },
                 { label: "Pending", val: "PENDING" },
-                { label: "Partially Picked", val: "PARTIALLY_PICKED" },
+                { label: "Partially picked", val: "PARTIALLY_PICKED" },
                 { label: "Picking", val: "PICKING" },
                 { label: "Packed", val: "PACKED" },
                 { label: "Dispatched", val: "DISPATCHED" },
@@ -234,7 +251,8 @@ export default function ShippingListPage() {
                   variant={statusFilter === tab.val ? "default" : "outline"}
                   size="sm"
                   onClick={() => setStatusFilter(tab.val)}
-                  className="text-xs h-8"
+                  aria-pressed={statusFilter === tab.val}
+                  className="motion-tab h-9 text-sm"
                 >
                   {tab.label}
                 </Button>
@@ -259,11 +277,11 @@ export default function ShippingListPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Shipment Number</TableHead>
-                <TableHead>Customer & Destination</TableHead>
-                <TableHead>Line Items</TableHead>
+                <TableHead>Shipment number</TableHead>
+                <TableHead>Customer and destination</TableHead>
+                <TableHead>Line items</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Carrier & Tracking</TableHead>
+                <TableHead>Carrier and tracking</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
@@ -273,14 +291,14 @@ export default function ShippingListPage() {
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
                     <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2" />
-                    Loading shipments...
+                    Loading shipments…
                   </TableCell>
                 </TableRow>
               ) : shipments.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
                     <Box className="h-8 w-8 mx-auto mb-2 text-muted-foreground/50" />
-                    No shipments found matching the selected filter.
+                    No shipments match this filter.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -319,19 +337,19 @@ export default function ShippingListPage() {
                             {shp.trackingNumber ? (
                               <span className="font-mono">{shp.trackingNumber}</span>
                             ) : (
-                              <span className="text-muted-foreground">Awaiting tracking</span>
+                              <span className="text-muted-foreground">Tracking number not added</span>
                             )}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">Unassigned</span>
+                          <span className="text-xs text-muted-foreground">Not assigned</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
+                      <TableCell className="text-xs tabular-nums text-muted-foreground">
                         {new Date(shp.createdAt).toLocaleDateString()}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Link href={`/shipping/${shp.id}`}>
-                          <Button size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
+                        <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
+                          <Link href={`/shipping/${shp.id}`}>
                             {shp.status === "PENDING" || shp.status === "PARTIALLY_PICKED"
                               ? "Pick items"
                               : shp.status === "PICKING"
@@ -340,8 +358,8 @@ export default function ShippingListPage() {
                               ? "Dispatch"
                               : "View"}
                             <ArrowRight className="h-3.5 w-3.5 ml-1" />
-                          </Button>
-                        </Link>
+                          </Link>
+                        </Button>
                       </TableCell>
                     </TableRow>
                   );
@@ -353,8 +371,8 @@ export default function ShippingListPage() {
 
         {/* Modal: Create Shipment Order */}
         {showCreateModal && (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-              <Card className="w-full max-w-lg shadow-xl">
+          <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center">
+              <Card className="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto">
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
                   <Package className="h-5 w-5 text-primary" />
@@ -364,7 +382,7 @@ export default function ShippingListPage() {
               <form onSubmit={handleCreateShipment}>
                 <CardContent className="space-y-4">
                   {createError && (
-                    <div className="p-3 text-xs bg-destructive/15 text-destructive rounded-md flex items-center gap-2">
+                    <div className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
                       {createError}
                     </div>
@@ -372,16 +390,16 @@ export default function ShippingListPage() {
 
                   {accountListAvailable && (
                     <div>
-                      <label htmlFor="shipmentEbayAccount" className="text-xs font-semibold mb-1 block">
+                      <label htmlFor="shipmentEbayAccount" className="mb-1 block text-sm font-medium">
                         eBay seller account
                       </label>
                       <select
                         id="shipmentEbayAccount"
                         value={ebayAccountId}
                         onChange={(event) => setEbayAccountId(event.target.value)}
-                        className="w-full h-9 px-3 rounded-md border text-sm bg-background"
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <option value="">Not linked to an eBay account</option>
+                        <option value="">No eBay account linked</option>
                         {accounts.map((account) => (
                           <option key={account.id} value={account.id}>
                             {account.accountName} ({account.accountCode})
@@ -389,32 +407,31 @@ export default function ShippingListPage() {
                         ))}
                       </select>
                       {accounts.length === 0 && (
-                        <p className="mt-1 text-xs text-muted-foreground">No active eBay accounts are available.</p>
+                        <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>
                       )}
                     </div>
                   )}
                   {accountsUnavailable && (
-                    <p role="alert" className="text-xs text-destructive">
-                      Could not load eBay accounts. Refresh before creating an eBay-linked shipment.
+                    <p role="alert" className="text-sm text-destructive">
+                      We couldn't load eBay accounts. Refresh the page before creating a shipment linked to eBay.
                     </p>
                   )}
 
                   <div>
-                    <label htmlFor="externalOrderId" className="text-xs font-semibold mb-1 block">
+                    <label htmlFor="externalOrderId" className="mb-1 block text-sm font-medium">
                       eBay order ID
                     </label>
                     <Input
                       id="externalOrderId"
                       value={externalOrderId}
                       onChange={(event) => setExternalOrderId(event.target.value)}
-                      placeholder="Enter the order ID when applicable"
                     />
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold mb-1 block">Customer Name *</label>
+                      <label htmlFor="customer-name" className="mb-1 block text-sm font-medium">Customer name *</label>
                     <Input
-                      placeholder="Jane Doe"
+                      id="customer-name"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       required
@@ -423,73 +440,73 @@ export default function ShippingListPage() {
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="col-span-2">
-                      <label className="text-xs font-semibold mb-1 block">Street Address *</label>
+                      <label htmlFor="street-address" className="mb-1 block text-sm font-medium">Street address *</label>
                       <Input
-                        placeholder="123 Commerce Blvd"
+                        id="street-address"
                         value={street1}
                         onChange={(e) => setStreet1(e.target.value)}
                         required
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold mb-1 block">City *</label>
+                      <label htmlFor="city" className="mb-1 block text-sm font-medium">City *</label>
                       <Input
-                        placeholder="Austin"
+                        id="city"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
                         required
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold mb-1 block">State *</label>
+                      <label htmlFor="state" className="mb-1 block text-sm font-medium">State *</label>
                       <Input
-                        placeholder="TX"
+                        id="state"
                         value={state}
                         onChange={(e) => setState(e.target.value)}
                         required
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold mb-1 block">Postal Code *</label>
+                      <label htmlFor="postal-code" className="mb-1 block text-sm font-medium">Postal code *</label>
                       <Input
-                        placeholder="78701"
+                        id="postal-code"
                         value={postalCode}
                         onChange={(e) => setPostalCode(e.target.value)}
                         required
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-semibold mb-1 block">Carrier</label>
+                      <label className="mb-1 block text-sm font-medium">Carrier</label>
                       <select
                         value={carrier}
                         onChange={(e) => setCarrier(e.target.value)}
-                        className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <option value="USPS">USPS</option>
                         <option value="UPS">UPS</option>
-                        <option value="FEDEX">FEDEX</option>
+                        <option value="FEDEX">FedEx</option>
                         <option value="DHL">DHL</option>
-                        <option value="OTHER">OTHER</option>
+                        <option value="OTHER">Other</option>
                       </select>
                     </div>
                   </div>
 
-                  <div className="p-3 border rounded-md bg-muted/30 space-y-3">
-                    <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
+                    <div className="text-sm font-medium text-muted-foreground">
                       Item and quantity
                     </div>
                     <div className="grid grid-cols-3 gap-3">
                       <div className="col-span-2">
-                        <label className="text-xs font-semibold mb-1 block">Product SKU *</label>
+                        <label htmlFor="product-sku" className="mb-1 block text-sm font-medium">SKU *</label>
                         <Input
-                          placeholder="e.g. IPH-14P-OLED"
+                          id="product-sku"
                           value={itemSku}
                           onChange={(e) => setItemSku(e.target.value)}
                           required
                         />
                       </div>
                       <div>
-                        <label className="text-xs font-semibold mb-1 block">Quantity *</label>
+                        <label className="mb-1 block text-sm font-medium">Quantity *</label>
                         <Input
                           type="number"
                           min="1"
@@ -499,8 +516,8 @@ export default function ShippingListPage() {
                         />
                       </div>
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Creating the shipment reserves available stock. You must pick the requested units before packing.
+                    <p className="text-sm text-muted-foreground">
+                      Stock is reserved when the shipment is created. Pick all requested units before packing.
                     </p>
                   </div>
                 </CardContent>

@@ -12,6 +12,7 @@ import {
   check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { SHIPMENT_STATUSES } from "@/lib/shipping/states";
 
 // ==============================================================================
 // 1. POSTGRESQL NATIVE ENUMS (17 DOMAIN ENUMS)
@@ -46,22 +47,7 @@ export const rmaPriorityEnum = pgEnum("rma_priority_enum", [
 ]);
 
 /**
- * 9 Hardware Categories for Category-Specific Inspection Checklists
- */
-export const hardwareCategoryEnum = pgEnum("hardware_category_enum", [
-  "LCD_ASSEMBLY",
-  "BATTERY",
-  "CHARGING_PORT",
-  "CAMERA",
-  "SPEAKER",
-  "FLEX_CABLE",
-  "BACK_GLASS",
-  "SMALL_PARTS",
-  "COMPLETE_DEVICE",
-]);
-
-/**
- * Hardware Appearance & Cosmetic Condition Grading
+ * Product Appearance & Cosmetic Condition Grading
  */
 export const cosmeticGradeEnum = pgEnum("cosmetic_grade_enum", [
   "GRADE_A",
@@ -72,7 +58,7 @@ export const cosmeticGradeEnum = pgEnum("cosmetic_grade_enum", [
 ]);
 
 /**
- * Hardware Functional Triage Status
+ * Product Functional Status
  */
 export const functionalStatusEnum = pgEnum("functional_status_enum", [
   "PASS",
@@ -201,15 +187,7 @@ export const carrierEnum = pgEnum("carrier_enum", [
 /**
  * Outbound Warehouse Shipment Order Lifecycle Status
  */
-export const shipmentStatusEnum = pgEnum("shipment_status_enum", [
-  "DRAFT",
-  "PENDING",
-  "PICKING",
-  "PARTIALLY_PICKED",
-  "PACKED",
-  "DISPATCHED",
-  "CANCELLED",
-]);
+export const shipmentStatusEnum = pgEnum("shipment_status_enum", SHIPMENT_STATUSES);
 
 /**
  * Object Storage Attachment Categories (Private S3)
@@ -361,7 +339,7 @@ export const twoFactorTable = pgTable(
 // ==============================================================================
 
 /**
- * Multi-Account eBay Seller Accounts (10-15 accounts)
+ * eBay Seller Accounts
  */
 export const ebayAccounts = pgTable(
   "ebay_accounts",
@@ -451,7 +429,7 @@ export const userWarehouseLocationAssignments = pgTable(
 );
 
 /**
- * External Hardware Vendors Directory
+ * External Vendors Directory
  */
 export const externalVendors = pgTable(
   "external_vendors",
@@ -561,6 +539,9 @@ export const rmaRecords = pgTable(
     buyerEmail: text("buyer_email"),
     carrier: carrierEnum("carrier"),
     trackingNumber: text("tracking_number"),
+    inspectionLocationId: uuid("inspection_location_id").references(() => warehouseLocations.id, {
+      onDelete: "set null",
+    }),
     status: rmaStatusEnum("status").default("DRAFT").notNull(),
     priority: rmaPriorityEnum("priority").default("NORMAL").notNull(),
     reasonCategory: text("reason_category").notNull(),
@@ -584,6 +565,7 @@ export const rmaRecords = pgTable(
     index("idx_rma_order_id").on(table.orderId),
     index("idx_rma_return_request").on(table.returnRequestId),
     index("idx_rma_tracking").on(table.trackingNumber),
+    index("idx_rma_inspection_location_id").on(table.inspectionLocationId),
     index("idx_rma_status").on(table.status),
     index("idx_rma_buyer_user").on(table.buyerUsername),
     index("idx_rma_created_at").on(table.createdAt),
@@ -605,10 +587,6 @@ export const rmaLineItems = pgTable(
     sku: text("sku").notNull(),
     itemId: text("item_id"), // eBay Item ID
     title: text("title").notNull(),
-    category: hardwareCategoryEnum("category").notNull(),
-    deviceModel: text("device_model").notNull(),
-    modelNumber: text("model_number"),
-    variant: text("variant"),
     isSerialized: boolean("is_serialized").default(false).notNull(),
     expectedQuantity: integer("expected_quantity").notNull(),
     receivedQuantity: integer("received_quantity").default(0).notNull(),
@@ -727,7 +705,7 @@ export const physicalReceivingItems = pgTable(
 );
 
 /**
- * Multi-Criteria Hardware Inspection Sessions (9 Category Checklists)
+ * General Product Inspection Sessions
  */
 export const inspectionSessions = pgTable(
   "inspection_sessions",
@@ -739,16 +717,13 @@ export const inspectionSessions = pgTable(
     inspectorId: text("inspector_id")
       .notNull()
       .references(() => users.id),
-    category: hardwareCategoryEnum("category").notNull(),
     skuVerified: boolean("sku_verified").default(false).notNull(),
-    modelVerified: boolean("model_verified").default(false).notNull(),
-    serialImeiVerified: boolean("serial_imei_verified").default(false).notNull(),
+    itemIdVerified: boolean("item_id_verified").default(false).notNull(),
+    serialVerified: boolean("serial_verified").default(false).notNull(),
     appearanceGrade: cosmeticGradeEnum("appearance_grade").notNull(),
     functionalStatus: functionalStatusEnum("functional_status").notNull(),
     functionalTestPassed: boolean("functional_test_passed").default(false).notNull(),
-    missingAccessories: jsonb("missing_accessories").$type<string[]>().default([]).notNull(),
-    visibleDamage: jsonb("visible_damage").$type<string[]>().default([]).notNull(),
-    checklistDetails: jsonb("checklist_details").notNull(), // Hardware checklist questions payload
+    inspectionDetails: jsonb("inspection_details").$type<Record<string, unknown>>().default({}).notNull(),
     recommendedDisposition: dispositionChannelEnum("recommended_disposition").notNull(),
     inspectorNotes: text("inspector_notes"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
@@ -758,7 +733,6 @@ export const inspectionSessions = pgTable(
   (table) => [
     index("idx_insp_line_item").on(table.rmaLineItemId),
     index("idx_insp_inspector").on(table.inspectorId),
-    index("idx_insp_category").on(table.category),
     index("idx_insp_grade").on(table.appearanceGrade),
   ]
 );
@@ -912,7 +886,7 @@ export const inventoryMovements = pgTable(
 );
 
 /**
- * Serialized Unit & IMEI Tracking (Unique hardware piece lifecycle)
+ * Serialized Unit Tracking (Unique product unit lifecycle)
  */
 export const serializedUnits = pgTable(
   "serialized_units",
@@ -921,8 +895,6 @@ export const serializedUnits = pgTable(
     rmaLineItemId: uuid("rma_line_item_id").references(() => rmaLineItems.id),
     sku: text("sku").notNull(),
     serialNumber: text("serial_number"),
-    imei1: text("imei_1"),
-    imei2: text("imei_2"),
     conditionGrade: cosmeticGradeEnum("condition_grade").default("UNTESTED").notNull(),
     functionalStatus: functionalStatusEnum("functional_status").default("UNTESTED").notNull(),
     currentLocationId: uuid("current_location_id")
@@ -936,12 +908,41 @@ export const serializedUnits = pgTable(
   (table) => [
     index("idx_ser_sku").on(table.sku),
     index("idx_ser_serial").on(table.serialNumber),
-    index("idx_ser_imei1").on(table.imei1),
-    index("idx_ser_imei2").on(table.imei2),
     index("idx_ser_loc_state").on(table.currentLocationId, table.currentState),
     index("idx_ser_rma_line").on(table.rmaLineItemId),
   ]
 );
+
+/**
+ * Archived product metadata removed from active workflows. These tables retain
+ * historical records without exposing mobile-specific fields to the application.
+ */
+export const legacyRmaLineItemMetadata = pgTable("legacy_rma_line_item_metadata", {
+  rmaLineItemId: uuid("rma_line_item_id").primaryKey(),
+  category: text("category"),
+  deviceModel: text("device_model"),
+  modelNumber: text("model_number"),
+  variant: text("variant"),
+  archivedAt: timestamp("archived_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const legacyInspectionMetadata = pgTable("legacy_inspection_metadata", {
+  inspectionSessionId: uuid("inspection_session_id").primaryKey(),
+  category: text("category"),
+  modelVerified: boolean("model_verified"),
+  serialImeiVerified: boolean("serial_imei_verified"),
+  missingAccessories: jsonb("missing_accessories").$type<string[]>(),
+  visibleDamage: jsonb("visible_damage").$type<string[]>(),
+  checklistDetails: jsonb("checklist_details").$type<Record<string, unknown>>(),
+  archivedAt: timestamp("archived_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const legacySerializedUnitImeis = pgTable("legacy_serialized_unit_imeis", {
+  serializedUnitId: uuid("serialized_unit_id").primaryKey(),
+  imei1: text("imei_1"),
+  imei2: text("imei_2"),
+  archivedAt: timestamp("archived_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 /**
  * Junction Table Linking Inventory Movements to Serialized Units

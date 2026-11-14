@@ -18,25 +18,35 @@ import {
 } from "@/components/ui/table";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
 import { Barcode, Truck, ArrowRight, RefreshCw, CheckCircle } from "lucide-react";
+import { useUserRole } from "@/components/layout/RoleContext";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 
 export default function ReceivingQueuePage() {
   const router = useRouter();
+  const role = useUserRole();
+  const canConfirmReceiving = role ? hasPermission(role, PERMISSIONS.RECEIVING_CONFIRM) : false;
   const [queue, setQueue] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
+  const loadError = getResourceLoadError(loadState);
   const [manualBarcode, setManualBarcode] = React.useState("");
 
   const fetchQueue = async () => {
     try {
-      setLoading(true);
+      setLoadState({ status: "loading" });
       const res = await fetch("/api/receiving");
-      if (res.ok) {
-        const json = await res.json();
-        setQueue(json.data || []);
-      }
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "We couldn't load the receiving queue. Please try again.");
+      setQueue(Array.isArray(json?.data) ? json.data : []);
+      setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load receiving queue:", e);
-    } finally {
-      setLoading(false);
+      setLoadState({
+        status: "unavailable",
+        message: e instanceof Error ? e.message : "We couldn't load the receiving queue. Please try again.",
+      });
     }
   };
 
@@ -73,38 +83,32 @@ export default function ReceivingQueuePage() {
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Warehouse Physical Receiving Dock</h1>
-          <p className="text-sm text-muted-foreground">
-            Record returned packages and move received items to quarantine. Carrier status does not confirm physical receipt.
-          </p>
+          <h1 className="text-3xl font-medium tracking-tight">Receiving</h1>
         </div>
 
         {/* Scan Banner */}
-        <Card className="border-primary/40 bg-primary/5">
+        <Card className="border-primary/20 bg-primary/[0.03]">
           <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-full bg-primary/10 text-primary">
-                <Barcode className="h-6 w-6" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-primary">
+                <Barcode className="h-5 w-5" />
               </div>
               <div>
-                <div className="font-semibold text-sm">Scan or look up a package</div>
-                <div className="text-xs text-muted-foreground">
-                  Scan a shipping label or RMA barcode, or enter the tracking number.
-                </div>
+                <div className="text-sm font-medium">Find a package</div>
               </div>
             </div>
 
             <form onSubmit={handleManualSearch} className="flex gap-2 w-full md:w-auto">
               <Input
-                placeholder="Or type barcode / tracking..."
+                placeholder="RMA or tracking number"
                 value={manualBarcode}
                 onChange={(e) => setManualBarcode(e.target.value)}
                 className="w-full md:w-64"
               />
-              <Button type="submit" size="sm">
-                Lookup
+              <Button type="submit" size="sm" className="px-4">
+                Find package
               </Button>
             </form>
           </CardContent>
@@ -113,21 +117,21 @@ export default function ReceivingQueuePage() {
         {/* Inbound Parcels Queue */}
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Truck className="h-4 w-4" />
-              Inbound Packages Queue ({queue.length})
+            <CardTitle className="text-base font-medium flex items-center gap-2">
+              <Truck className="h-4 w-4 text-muted-foreground" />
+              Receiving queue ({queue.length})
             </CardTitle>
-            <Button variant="ghost" size="sm" onClick={fetchQueue}>
+            <Button variant="ghost" size="sm" onClick={fetchQueue} aria-label="Refresh receiving queue">
               <RefreshCw className="h-4 w-4" />
             </Button>
           </CardHeader>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>RMA Number</TableHead>
-                <TableHead>eBay Account</TableHead>
-                <TableHead>Carrier / Tracking</TableHead>
-                <TableHead>Expected Items</TableHead>
+                <TableHead>RMA number</TableHead>
+                <TableHead>eBay account</TableHead>
+                <TableHead>Carrier / tracking</TableHead>
+                <TableHead>Expected items</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
@@ -135,40 +139,73 @@ export default function ReceivingQueuePage() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    Loading receiving queue...
+                    <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                    Loading the receiving queue…
+                  </TableCell>
+                </TableRow>
+              ) : loadError ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-8 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <span role="alert" className="text-sm text-destructive">{loadError}</span>
+                      <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ) : queue.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                    <CheckCircle className="h-6 w-6 mx-auto mb-2 text-emerald-500" />
-                    No packages pending physical receipt. Receiving queue is clear.
+                    <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                    <CheckCircle className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
+                    No packages are waiting to be received.
                   </TableCell>
                 </TableRow>
               ) : (
-                queue.map((rma) => (
+                queue.map((rma) => {
+                  const hasOutstandingUnits = (rma.lineItems || []).some(
+                    (line: any) => (line.receivedQuantity ?? 0) < line.expectedQuantity
+                  );
+                  const isLegacyReceiving = rma.status === "INSPECTION_IN_PROGRESS" && !rma.receivingClosed;
+                  const legacyReopenable = rma.legacyRecovery?.state === "REOPENABLE";
+                  const openRmaDetails = rma.receivingClosed || (rma.status === "RECEIVED" && !hasOutstandingUnits);
+                  const actionHref = isLegacyReceiving
+                    ? `/receiving/${rma.id}`
+                    : openRmaDetails
+                      ? `/rma/${rma.id}`
+                      : `/receiving/${rma.id}`;
+                  return (
                   <TableRow key={rma.id} className="hover:bg-muted/50">
                     <TableCell className="font-semibold font-mono text-primary">{rma.rmaNumber}</TableCell>
                     <TableCell>{rma.ebayAccount?.accountName}</TableCell>
                     <TableCell>
-                      <div className="text-xs font-semibold">{rma.carrier}</div>
-                      <div className="text-xs font-mono text-muted-foreground">{rma.trackingNumber || "—"}</div>
+                      <div className="text-sm">{rma.carrier}</div>
+                      <div className="font-mono text-xs tabular-nums text-muted-foreground">{rma.trackingNumber || "—"}</div>
                     </TableCell>
                     <TableCell>{rma.lineItems?.length || 1} line item(s)</TableCell>
                     <TableCell>
                       <RmaStatusBadge status={rma.status} />
+                      {isLegacyReceiving && (
+                        <div className={`mt-1 text-xs ${legacyReopenable ? "text-amber-700 dark:text-amber-300" : "text-destructive"}`}>
+                          {legacyReopenable ? "Older receipt needs to be closed" : "An admin needs to review this receipt."}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Link href={`/receiving/${rma.id}`}>
-                        <Button size="sm" className="gap-1">
-                          Receive
+                      <Button asChild size="sm" className="gap-2">
+                        <Link href={actionHref}>
+                          {!canConfirmReceiving
+                            ? "View receipt"
+                            : rma.receivingClosed
+                            ? "View closed receipt"
+                            : isLegacyReceiving
+                              ? legacyReopenable ? "Review older receipt" : "An admin needs to review this receipt."
+                              : openRmaDetails ? "Finish receiving" : "Receive"}
                           <ArrowRight className="h-3 w-3" />
-                        </Button>
-                      </Link>
+                        </Link>
+                      </Button>
                     </TableCell>
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>

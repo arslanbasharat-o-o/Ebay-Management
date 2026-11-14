@@ -62,7 +62,7 @@ export async function recordAuditLog(
 
   const payload = {
     actorId: input.actorId ?? "SYSTEM",
-    actorEmail: input.actorEmail ?? "system@txparts.internal",
+    actorEmail: input.actorEmail ?? "SYSTEM",
     actorRole: input.actorRole ?? "SYSTEM",
     action: input.action,
     entityType: input.entityType,
@@ -71,8 +71,8 @@ export async function recordAuditLog(
     newValues: sanitizedNew,
     diff: diff,
     metadata: sanitizedMeta,
-    requestIp: input.requestIp ?? "127.0.0.1",
-    userAgent: input.userAgent ?? "TXParts-Internal/1.0",
+    requestIp: input.requestIp ?? "unknown",
+    userAgent: input.userAgent ?? "unknown",
   };
 
   const client = tx ?? db;

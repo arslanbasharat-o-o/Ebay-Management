@@ -1,7 +1,7 @@
 import { inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import { ForbiddenError, type UserSessionContext } from "./permissions";
-import { ROLES } from "./roles";
+import { assertPermission, ForbiddenError, type UserSessionContext } from "./permissions";
+import { PERMISSIONS, ROLES, type Role } from "./roles";
 
 /**
  * Asserts that the authenticated user is authorized to view or mutate records
@@ -28,14 +28,14 @@ export function assertAccountAccess(
   if (user.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
     if (!user.assignedAccountIds || !user.assignedAccountIds.includes(targetAccountId)) {
       throw new ForbiddenError(
-        `Access Denied: You are not assigned to eBay Account (${targetAccountId}). Cannot ${actionDescription}.`
+        `You don't have access to this eBay account, so you can't ${actionDescription}.`
       );
     }
     return;
   }
 
   throw new ForbiddenError(
-    `Access Denied: Role '${user.role}' is not authorized to access eBay account operations.`
+    "You don't have access to this eBay account."
   );
 }
 
@@ -69,6 +69,39 @@ export function buildAccountScopeFilter(
 }
 
 /**
+ * RMA records are visible to every role granted RMA_VIEW. Only eBay account
+ * operators are scoped to assigned seller accounts; other access is controlled
+ * by the role's RMA_VIEW permission.
+ */
+export function assertRmaReadAccess(
+  user: UserSessionContext,
+  targetAccountId: string,
+  actionDescription = "view this RMA"
+): void {
+  assertPermission(user, PERMISSIONS.RMA_VIEW);
+  if (user.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
+    assertAccountAccess(user, targetAccountId, actionDescription);
+  }
+}
+
+export function buildRmaReadScopeFilter(
+  user: UserSessionContext,
+  accountIdColumn: PgColumn
+): SQL | undefined {
+  return user.role === ROLES.EBAY_ACCOUNT_OPERATOR
+    ? buildAccountScopeFilter(user, accountIdColumn)
+    : undefined;
+}
+
+export function isLocationScopedOperationalRole(role: Role): boolean {
+  return (
+    role === ROLES.RECEIVING_OPERATOR ||
+    role === ROLES.INSPECTOR ||
+    role === ROLES.SHIPPING_OPERATOR
+  );
+}
+
+/**
  * Location-Level Scoping Guard for Warehouse Zones
  */
 export function assertLocationAccess(
@@ -88,7 +121,7 @@ export function assertLocationAccess(
   if (user.assignedLocationIds && user.assignedLocationIds.length > 0) {
     if (!user.assignedLocationIds.includes(targetLocationId)) {
       throw new ForbiddenError(
-        `Access Denied: You are not assigned to warehouse location (${targetLocationId}).`
+        "You don't have access to this warehouse location."
       );
     }
   }
@@ -96,13 +129,13 @@ export function assertLocationAccess(
   // Role-to-Location Type Integrity Constraints
   if (user.role === ROLES.RECEIVING_OPERATOR && targetLocationType && targetLocationType !== "RECEIVING") {
     throw new ForbiddenError(
-      `Access Denied: Receiving operators may only intake items into RECEIVING / Quarantine zones.`
+      "Receiving staff can only receive items in receiving or quarantine areas."
     );
   }
 
   if (user.role === ROLES.INSPECTOR && targetLocationType && targetLocationType !== "INSPECTION") {
     throw new ForbiddenError(
-      `Access Denied: Inspectors may only triage items within INSPECTION bays.`
+      "Inspectors can only work in inspection areas."
     );
   }
 
@@ -113,7 +146,7 @@ export function assertLocationAccess(
     targetLocationType !== "AVAILABLE_STOCK"
   ) {
     throw new ForbiddenError(
-      `Access Denied: Shipping operators are restricted to picking from AVAILABLE_STOCK and dispatching from SHIPPING_DISPATCH.`
+      "Shipping staff can only pick available stock and dispatch from shipping areas."
     );
   }
 }

@@ -3,9 +3,9 @@
  * GET /api/inspection/queue: Queue of physically received RMAs awaiting inspection
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getInspectionQueue } from "@/lib/inspection/engine";
@@ -21,16 +21,15 @@ export async function GET(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.INSPECTION_VIEW);
@@ -44,7 +43,7 @@ export async function GET(req: NextRequest) {
 
     if (!parsedQuery.success) {
       return NextResponse.json(
-        { error: "Invalid inspection queue filters", details: parsedQuery.error.flatten() },
+        { error: "Check the inspection filters and try again.", details: parsedQuery.error.flatten() },
         { status: 400 }
       );
     }
@@ -58,7 +57,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "Failed to load inspection queue" },
+      { error: error.message || "We couldn't load the inspection queue. Please try again." },
       { status: error.statusCode || 500 }
     );
   }

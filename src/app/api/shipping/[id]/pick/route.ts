@@ -3,9 +3,9 @@
  * POST /api/shipping/[id]/pick - Confirm item pick via barcode wedge scan or manual confirmation
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
@@ -19,10 +19,13 @@ import {
   InvalidShipmentStateError,
   ShippingError,
 } from "@/lib/shipping/engine";
+import { db } from "@/lib/db";
+import { userWarehouseLocationAssignments } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 const pickSingleSchema = z.object({
-  barcode: z.string().min(1, "Barcode is required"),
+  barcode: z.string().min(1, "Scan or enter a barcode."),
   quantity: z.number().int().positive().default(1),
   locationId: z.string().uuid().optional(),
 });
@@ -38,34 +41,42 @@ const pickBatchSchema = z.object({
         serializedUnitIds: z.array(z.string().uuid()).optional(),
       })
     )
-    .min(1, "At least one pick line is required"),
+    .min(1, "Add at least one item to pick."),
 });
 
 async function getSession(req: NextRequest) {
   const testUserId = req.headers.get("x-user-id");
   const testUserRole = req.headers.get("x-user-role");
   if (process.env.NODE_ENV === "test" && testUserId && testUserRole) {
+    let assignedLocationIds: string[] = [];
+    try {
+      const locRows = await db
+        .select({ locationId: userWarehouseLocationAssignments.warehouseLocationId })
+        .from(userWarehouseLocationAssignments)
+        .where(eq(userWarehouseLocationAssignments.userId, testUserId));
+      assignedLocationIds = locRows.map((r) => r.locationId);
+    } catch {
+      // fallback
+    }
     return {
       userId: testUserId,
       sessionId: "test-session",
       role: testUserRole as any,
       email: `${testUserId}@txparts.internal`,
       assignedAccountIds: [],
-      assignedLocationIds: [],
+      assignedLocationIds,
     };
   }
 
   let sessionToken =
     req.headers.get("x-session-token") ||
-    req.cookies.get("txparts_session")?.value ||
-    req.cookies.get("better-auth.session_token")?.value;
+    await getSessionTokenFromCookies(req.cookies);
 
   if (!sessionToken) {
     try {
       const cookieStore = await cookies();
       sessionToken =
-        cookieStore.get("txparts_session")?.value ||
-        cookieStore.get("better-auth.session_token")?.value;
+        await getSessionTokenFromCookies(cookieStore);
     } catch {
       // In test runner outside request scope
     }
@@ -82,19 +93,19 @@ export async function POST(
   try {
     const session = await getSession(req);
     if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.SHIPPING_PICK);
 
     const { id } = await context.params;
     if (!id) {
-      return NextResponse.json({ error: "Shipment ID is required" }, { status: 400 });
+      return NextResponse.json({ error: "Choose a shipment." }, { status: 400 });
     }
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
+      return NextResponse.json({ error: "We couldn't read the request. Check the details and try again." }, { status: 400 });
     }
 
     // Check if batch or single pick
@@ -102,7 +113,7 @@ export async function POST(
       const parsedBatch = pickBatchSchema.safeParse(body);
       if (!parsedBatch.success) {
         return NextResponse.json(
-          { error: "Validation failed", details: parsedBatch.error.flatten() },
+          { error: "Check the form and try again.", details: parsedBatch.error.flatten() },
           { status: 400 }
         );
       }
@@ -121,7 +132,7 @@ export async function POST(
     const parsedSingle = pickSingleSchema.safeParse(body);
     if (!parsedSingle.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parsedSingle.error.flatten() },
+        { error: "Check the form and try again.", details: parsedSingle.error.flatten() },
         { status: 400 }
       );
     }
@@ -170,7 +181,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to process item pick" },
+      { error: error.message || "We couldn't record this pick. Check the details and try again." },
       { status: 500 }
     );
   }

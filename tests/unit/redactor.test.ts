@@ -29,7 +29,7 @@ describe("F11: Recursive Secret Redaction Pipeline", () => {
 
   it("redacts nested objects and arrays recursively", () => {
     const nestedData = {
-      organization: "TX Parts LLC",
+      organization: "eBay Management",
       users: [
         {
           name: "Admin",
@@ -47,7 +47,7 @@ describe("F11: Recursive Secret Redaction Pipeline", () => {
 
     const redacted = redactSensitiveData(nestedData) as any;
 
-    expect(redacted.organization).toBe("TX Parts LLC");
+    expect(redacted.organization).toBe("eBay Management");
     expect(redacted.users[0].name).toBe("Admin");
     expect(redacted.users[0].auth.passwordHash).toBe("[REDACTED]");
     expect(redacted.users[0].auth.mfaCode).toBe("[REDACTED]");

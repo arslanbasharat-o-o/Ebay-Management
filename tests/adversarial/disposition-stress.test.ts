@@ -10,7 +10,7 @@
  * 6. Edge Case Generator: Negative, Non-Integer, Missing Metadata & Serial Mismatches
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
   createDispositionProposal,
@@ -272,16 +272,16 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaRcv5Id}', 'RMA-2026-900001', '${advAccountId}', 'RET-ADV-001', 'ORD-ADV-001', 'buyer_adv_1', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineRcv5Id}', '${rmaRcv5Id}', 1, '${skuRcv5}', 'Adv Battery Pack', 'BATTERY', 'Galaxy S23', false, 5, 5);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineRcv5Id}', '${rmaRcv5Id}', 1, '${skuRcv5}', 'Adv Battery Pack', false, 5, 5);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaRcv5Id}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineRcv5Id}', '${inspectorUser1.userId}', 'BATTERY', 'GRADE_B', 'PASS', '{}', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${lineRcv5Id}', '${inspectorUser1.userId}', 'GRADE_B', 'PASS', 'RESTOCK');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -295,16 +295,16 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaRcv1Id}', 'RMA-2026-900002', '${advAccountId}', 'RET-ADV-002', 'ORD-ADV-002', 'buyer_adv_2', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineRcv1Id}', '${rmaRcv1Id}', 1, '${skuRcv1}', 'Adv Screen Assembly', 'LCD_ASSEMBLY', 'iPhone 14', false, 1, 1);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineRcv1Id}', '${rmaRcv1Id}', 1, '${skuRcv1}', 'Adv Screen Assembly', false, 1, 1);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaRcv1Id}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineRcv1Id}', '${inspectorUser1.userId}', 'LCD_ASSEMBLY', 'GRADE_A', 'PASS', '{}', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${lineRcv1Id}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -318,20 +318,20 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaMultiLineId}', 'RMA-2026-900003', '${advAccountId}', 'RET-ADV-003', 'ORD-ADV-003', 'buyer_adv_3', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
         VALUES 
-          ('${lineMulti1Id}', '${rmaMultiLineId}', 1, '${skuMulti1}', 'Multi Part 1', 'BATTERY', 'Galaxy S23', false, 5, 5),
-          ('${lineMulti2Id}', '${rmaMultiLineId}', 2, '${skuMulti2}', 'Multi Part 2', 'LCD_ASSEMBLY', 'iPhone 14', false, 3, 3);
+          ('${lineMulti1Id}', '${rmaMultiLineId}', 1, '${skuMulti1}', 'Multi Part 1', false, 5, 5),
+          ('${lineMulti2Id}', '${rmaMultiLineId}', 2, '${skuMulti2}', 'Multi Part 2', false, 3, 3);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaMultiLineId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
         VALUES 
-          (gen_random_uuid(), '${lineMulti1Id}', '${inspectorUser1.userId}', 'BATTERY', 'GRADE_B', 'PASS', '{}', 'RESTOCK'),
-          (gen_random_uuid(), '${lineMulti2Id}', '${inspectorUser2.userId}', 'LCD_ASSEMBLY', 'GRADE_C', 'PARTIAL_FAIL', '{}', 'REPAIR');
+          (gen_random_uuid(), '${lineMulti1Id}', '${inspectorUser1.userId}', 'GRADE_B', 'PASS', 'RESTOCK'),
+          (gen_random_uuid(), '${lineMulti2Id}', '${inspectorUser2.userId}', 'GRADE_C', 'PARTIAL_FAIL', 'REPAIR');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -347,22 +347,22 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaSerializedId}', 'RMA-2026-900004', '${advAccountId}', 'RET-ADV-004', 'ORD-ADV-004', 'buyer_adv_4', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineSerializedId}', '${rmaSerializedId}', 1, '${skuSerialized}', 'Adv Serialized Phone', 'COMPLETE_DEVICE', 'iPhone 15 Pro', true, 2, 2);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineSerializedId}', '${rmaSerializedId}', 1, '${skuSerialized}', 'Adv Serialized Phone', true, 2, 2);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaSerializedId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO serialized_units (id, rma_line_item_id, sku, serial_number, imei_1, current_location_id, current_state, condition_grade, functional_status)
+        INSERT INTO serialized_units (id, rma_line_item_id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
         VALUES 
-          ('${serUnit1Id}', '${lineSerializedId}', '${skuSerialized}', 'SN-ADV-001', '359339071234567', '${dockLocId}', 'QUARANTINE', 'GRADE_A', 'PASS'),
-          ('${serUnit2Id}', '${lineSerializedId}', '${skuSerialized}', 'SN-ADV-002', '359339071234575', '${dockLocId}', 'QUARANTINE', 'GRADE_B', 'PASS');
+          ('${serUnit1Id}', '${lineSerializedId}', '${skuSerialized}', 'SN-ADV-001', '${dockLocId}', 'QUARANTINE', 'GRADE_A', 'PASS'),
+          ('${serUnit2Id}', '${lineSerializedId}', '${skuSerialized}', 'SN-ADV-002', '${dockLocId}', 'QUARANTINE', 'GRADE_B', 'PASS');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineSerializedId}', '${inspectorUser1.userId}', 'COMPLETE_DEVICE', 'GRADE_A', 'PASS', '{}', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${lineSerializedId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -376,8 +376,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaUnreceivedId}', 'RMA-2026-900005', '${advAccountId}', 'RET-ADV-005', 'ORD-ADV-005', 'buyer_adv_5', 'RECEIVED', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineUnreceivedId}', '${rmaUnreceivedId}', 1, '${skuUnreceived}', 'Adv Unreceived Item', 'SMALL_PARTS', 'Camera Lens', false, 5, 0);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineUnreceivedId}', '${rmaUnreceivedId}', 1, '${skuUnreceived}', 'Adv Unreceived Item', false, 5, 0);
       `);
 
       // Seed RMA 6: Relist Locking Stress (10 units received)
@@ -386,16 +386,16 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaRelistStressId}', 'RMA-2026-900006', '${advAccountId}', 'RET-ADV-006', 'ORD-ADV-006', 'buyer_adv_6', 'AWAITING_DISPOSITION_APPROVAL', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineRelistStressId}', '${rmaRelistStressId}', 1, '${skuRelistStress}', 'Adv Relist Stock SKU', 'BATTERY', 'Galaxy S23', false, 10, 10);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineRelistStressId}', '${rmaRelistStressId}', 1, '${skuRelistStress}', 'Adv Relist Stock SKU', false, 10, 10);
       `);
       await pool.query(`
         INSERT INTO physical_receiving_sessions (id, rma_id, received_by, package_count, package_condition, receiving_location_id)
         VALUES (gen_random_uuid(), '${rmaRelistStressId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${lineRelistStressId}', '${inspectorUser1.userId}', 'BATTERY', 'GRADE_A', 'PASS', '{}', 'RELIST');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${lineRelistStressId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RELIST');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -409,11 +409,24 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES ('${rmaDraftId}', 'RMA-2026-900007', '${advAccountId}', 'RET-ADV-007', 'ORD-ADV-007', 'buyer_adv_7', 'DRAFT', 'DEFECTIVE_ITEM', '${opsManagerUser.userId}');
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${lineDraftId}', '${rmaDraftId}', 1, 'SKU-DRAFT-ITEM', 'Adv Draft Item', 'SMALL_PARTS', 'Camera Lens', false, 5, 0);
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${lineDraftId}', '${rmaDraftId}', 1, 'SKU-DRAFT-ITEM', 'Adv Draft Item', false, 5, 0);
       `);
     } catch (err) {
       console.warn("PostgreSQL setup failed:", err);
+    }
+  });
+
+  beforeEach(async () => {
+    if (isDbConnected) {
+      await pool.query(
+        `DELETE FROM disposition_items WHERE disposition_approval_id IN (SELECT id FROM disposition_approvals WHERE rma_id = ANY($1::uuid[]) AND status = 'PENDING');`,
+        [allTestRmaIds]
+      );
+      await pool.query(
+        `DELETE FROM disposition_approvals WHERE rma_id = ANY($1::uuid[]) AND status = 'PENDING';`,
+        [allTestRmaIds]
+      );
     }
   });
 
@@ -1102,8 +1115,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         ON CONFLICT (id) DO NOTHING;
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
-        VALUES ('${concurLineId}', '${concurRmaId}', 1, '${concurSku}', 'Concur Battery', 'BATTERY', 'Galaxy S23', false, 10, 10)
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
+        VALUES ('${concurLineId}', '${concurRmaId}', 1, '${concurSku}', 'Concur Battery', false, 10, 10)
         ON CONFLICT (id) DO NOTHING;
       `);
       await pool.query(`
@@ -1111,8 +1124,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         VALUES (gen_random_uuid(), '${concurRmaId}', '${receivingOpUser.userId}', 1, 'INTACT', '${dockLocId}');
       `);
       await pool.query(`
-        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, category, appearance_grade, functional_status, checklist_details, recommended_disposition)
-        VALUES (gen_random_uuid(), '${concurLineId}', '${inspectorUser1.userId}', 'BATTERY', 'GRADE_A', 'PASS', '{}', 'RESTOCK');
+        INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition)
+        VALUES (gen_random_uuid(), '${concurLineId}', '${inspectorUser1.userId}', 'GRADE_A', 'PASS', 'RESTOCK');
       `);
       await pool.query(`
         INSERT INTO inventory_balances (id, sku, location_id, state, quantity_on_hand, quantity_allocated)
@@ -1192,10 +1205,10 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         ON CONFLICT (id) DO NOTHING;
       `);
       await pool.query(`
-        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, category, device_model, is_serialized, expected_quantity, received_quantity)
+        INSERT INTO rma_line_items (id, rma_id, line_number, sku, title, is_serialized, expected_quantity, received_quantity)
         VALUES 
-          ('${line1Id}', '${multiRmaId}', 1, '${sku1}', 'Multi Line 1', 'BATTERY', 'Galaxy S23', false, 5, 5),
-          ('${line2Id}', '${multiRmaId}', 2, '${sku2}', 'Multi Line 2', 'CHARGING_PORT', 'Galaxy S23', false, 4, 4)
+          ('${line1Id}', '${multiRmaId}', 1, '${sku1}', 'Multi Line 1', false, 5, 5),
+          ('${line2Id}', '${multiRmaId}', 2, '${sku2}', 'Multi Line 2', false, 4, 4)
         ON CONFLICT (id) DO NOTHING;
       `);
       await pool.query(`

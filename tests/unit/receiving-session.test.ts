@@ -145,7 +145,7 @@ describe("F24-F25: Physical Warehouse Receiving & Quarantine Placement Unit Test
     });
   });
 
-  describe("Rule 3: Serialized Intake & IMEI Luhn Mod-10 Checksum", () => {
+  describe("Rule 3: Serialized Intake & Serial Number Tracking", () => {
     it("rejects serialized intake when count of serialized units does not match received quantity", async () => {
       const lineItem = { isSerialized: true, lineNumber: 1, sku: "IP14P-OLED" };
       const qtyReceived = 2;

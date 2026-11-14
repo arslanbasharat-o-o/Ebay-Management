@@ -1,25 +1,39 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# TX Parts Enterprise System - Automated Daily Backup Script
+# eBay RMA System - Backup Script
 # Backs up PostgreSQL 18 database with AES-256-CBC encryption, MinIO data,
-# generates SHA256 checksums, and enforces 30-day retention.
+# generates SHA256 checksums, and applies the configured retention period.
 # ==============================================================================
 set -euo pipefail
 
-# Ensure standard execution paths for cron and container environments
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/sbin:${PATH:-}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
+COMPOSE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/txparts}"
+compose() {
+    docker compose --project-directory "${PROJECT_ROOT}" -f "${COMPOSE_FILE}" "$@"
+}
+
+BACKUP_DIR="${BACKUP_DIR:?Set BACKUP_DIR}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-DB_CONTAINER="${DB_CONTAINER:-txparts_db}"
-MINIO_CONTAINER="${MINIO_CONTAINER:-txparts_minio}"
-DB_NAME="${DB_NAME:-txparts_db}"
-DB_USER="${DB_USER:-txparts_admin}"
-RETENTION_DAYS=30
-ENCRYPTION_PASS="${BACKUP_ENCRYPTION_KEY:-TXParts_Secure_Backup_MasterKey_2026!}"
+RETENTION_DAYS="${BACKUP_RETENTION_DAYS:?Set BACKUP_RETENTION_DAYS}"
+: "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}"
+DB_NAME="$(compose exec -T db printenv POSTGRES_DB)"
+DB_USER="$(compose exec -T db printenv POSTGRES_USER)"
+MINIO_CONTAINER="$(compose ps -q minio)"
 
-TEMP_DB_DUMP="/tmp/db_${TIMESTAMP}.dump"
-TEMP_MINIO_TAR="/tmp/minio_${TIMESTAMP}.tar.gz"
+if [[ ! "${RETENTION_DAYS}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "ERROR: BACKUP_RETENTION_DAYS must be a positive integer." >&2
+    exit 1
+fi
+
+if [[ -z "${DB_NAME}" || -z "${DB_USER}" || -z "${MINIO_CONTAINER}" ]]; then
+    echo "ERROR: Database and MinIO Compose services must be running." >&2
+    exit 1
+fi
+
+TEMP_DB_DUMP="$(mktemp "${TMPDIR:-/tmp}/db_${TIMESTAMP}.XXXXXX")"
+TEMP_MINIO_TAR="$(mktemp "${TMPDIR:-/tmp}/minio_${TIMESTAMP}.XXXXXX")"
 
 cleanup() {
     rm -f "${TEMP_DB_DUMP}" "${TEMP_MINIO_TAR}"
@@ -46,8 +60,8 @@ log "Starting automated backup procedure..."
 # Note: Omitting -t flag prevents pseudo-TTY CRLF byte mutation in binary pg_dump stream
 FINAL_DB_ENC="${BACKUP_DIR}/db_backup_${TIMESTAMP}.dump.enc"
 
-log "Executing pg_dump from container ${DB_CONTAINER}..."
-docker exec "${DB_CONTAINER}" pg_dump -U "${DB_USER}" -d "${DB_NAME}" -Fc > "${TEMP_DB_DUMP}"
+log "Executing pg_dump from the database service..."
+compose exec -T db pg_dump -U "${DB_USER}" -d "${DB_NAME}" -Fc > "${TEMP_DB_DUMP}"
 
 if [[ ! -s "${TEMP_DB_DUMP}" ]]; then
     echo "ERROR: pg_dump produced an empty database dump!" >&2
@@ -58,7 +72,7 @@ log "Encrypting database backup with OpenSSL AES-256-CBC..."
 openssl enc -aes-256-cbc -salt -pbkdf2 \
     -in "${TEMP_DB_DUMP}" \
     -out "${FINAL_DB_ENC}" \
-    -pass pass:"${ENCRYPTION_PASS}"
+    -pass env:BACKUP_ENCRYPTION_KEY
 
 log "Generating SHA256 checksum for database backup..."
 (cd "${BACKUP_DIR}" && sha256_cmd "$(basename "${FINAL_DB_ENC}")" > "$(basename "${FINAL_DB_ENC}").sha256")
@@ -66,7 +80,7 @@ log "Generating SHA256 checksum for database backup..."
 # 2. MinIO Storage Volume Archive via docker cp stream
 FINAL_MINIO_ENC="${BACKUP_DIR}/minio_backup_${TIMESTAMP}.tar.gz.enc"
 
-log "Archiving MinIO storage files via container copy stream..."
+log "Archiving MinIO storage files..."
 docker cp "${MINIO_CONTAINER}:/data" - | gzip > "${TEMP_MINIO_TAR}"
 
 if [[ -s "${TEMP_MINIO_TAR}" ]]; then
@@ -74,13 +88,13 @@ if [[ -s "${TEMP_MINIO_TAR}" ]]; then
     openssl enc -aes-256-cbc -salt -pbkdf2 \
         -in "${TEMP_MINIO_TAR}" \
         -out "${FINAL_MINIO_ENC}" \
-        -pass pass:"${ENCRYPTION_PASS}"
+        -pass env:BACKUP_ENCRYPTION_KEY
     (cd "${BACKUP_DIR}" && sha256_cmd "$(basename "${FINAL_MINIO_ENC}")" > "$(basename "${FINAL_MINIO_ENC}").sha256")
 else
     log "Warning: MinIO data archive was empty; skipped storage backup."
 fi
 
-# 3. Enforce 30-Day Retention Policy
+# 3. Enforce the configured retention policy
 log "Applying ${RETENTION_DAYS}-day retention cleanup in ${BACKUP_DIR}..."
 find "${BACKUP_DIR}" -type f \( -name "db_backup_*" -o -name "minio_backup_*" \) -mtime "+${RETENTION_DAYS}" -exec rm -vf {} \;
 

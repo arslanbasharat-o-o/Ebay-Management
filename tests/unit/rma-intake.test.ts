@@ -78,8 +78,7 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
       {
         sku: "IP14P-OLED",
         title: "iPhone 14 Pro OLED Display Assembly",
-        category: "LCD_ASSEMBLY",
-        deviceModel: "iPhone 14 Pro",
+        itemId: "test-item-001",
         expectedQuantity: 2,
       },
     ],
@@ -140,8 +139,7 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
           {
             sku: "IP14P-OLED",
             title: "Screen",
-            category: "LCD_ASSEMBLY",
-            deviceModel: "iPhone 14 Pro",
+            itemId: "test-item-001",
             expectedQuantity: 0,
           },
         ],

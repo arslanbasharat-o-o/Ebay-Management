@@ -1,8 +1,9 @@
 /**
- * Database Verification & Seed Helpers for TX Parts E2E Tests.
+ * Database verification helpers for eBay Management E2E tests.
  * Provides direct state assertions against PostgreSQL 18 when available,
  * or falls back to API-level assertions.
  */
+import { getTestEnv } from "../../support/env";
 
 export interface DbBalanceRecord {
   sku: string;
@@ -27,9 +28,7 @@ export class DbHelper {
   private connectionString: string;
 
   constructor() {
-    this.connectionString =
-      process.env.DATABASE_URL ||
-      "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db";
+    this.connectionString = getTestEnv("TEST_DATABASE_URL");
   }
 
   /**
@@ -188,6 +187,38 @@ export class DbHelper {
       return res.rows;
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Arbitrary query execution against test database.
+   */
+  async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+    try {
+      const { Client } = await import("pg");
+      const client = new Client({ connectionString: this.connectionString });
+      await client.connect();
+      const res = await client.query(sql, params);
+      await client.end();
+      return res.rows;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Execute arbitrary statement against test database.
+   */
+  async execute(sql: string, params: any[] = []): Promise<number> {
+    try {
+      const { Client } = await import("pg");
+      const client = new Client({ connectionString: this.connectionString });
+      await client.connect();
+      const res = await client.query(sql, params);
+      await client.end();
+      return res.rowCount ?? 0;
+    } catch {
+      return 0;
     }
   }
 }

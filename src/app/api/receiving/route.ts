@@ -4,17 +4,19 @@
  * POST /api/receiving: Explicit physical receipt confirmation & quarantine placement
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { SoDViolationError } from "@/lib/rbac/sod";
 import { db } from "@/lib/db";
 import {
+  physicalReceivingSessions,
   rmaRecords,
   attachments,
 } from "@/lib/db/schema";
+import { isLocationScopedOperationalRole } from "@/lib/rbac/scoping";
 import {
   confirmPhysicalReceiving,
   PhysicalReceivingError,
@@ -26,9 +28,16 @@ import {
   DuplicateSerialIntakeError,
   type PackageCondition,
   type Carrier,
+  getLegacyReceivingRecoveryStatus,
 } from "@/lib/receiving/session";
-import { inArray, desc } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { verifyUploadedObject } from "@/lib/storage/s3";
 import { z } from "zod";
+import {
+  isReceivingClosureEvent,
+  PHYSICAL_RECEIPT_SOURCE_STATUSES,
+  RECEIVING_QUEUE_STATUSES,
+} from "@/lib/receiving/states";
 
 const receivingConfirmationSchema = z.object({
   rmaId: z.string().uuid(),
@@ -70,15 +79,13 @@ const receivingConfirmationSchema = z.object({
           .array(
             z.object({
               serialNumber: z.string().optional(),
-              imei1: z.string().optional(),
-              imei2: z.string().optional(),
               notes: z.string().optional(),
             })
           )
           .optional(),
       })
     )
-    .min(1, "Receiving session must verify at least one line item"),
+    .min(1, "Confirm at least one product line."),
 });
 
 // GET /api/receiving: Workstation queue of incoming packages
@@ -86,42 +93,82 @@ export async function GET(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
 
-    // Queue of RMAs physically arriving or awaiting dock intake
-    const receivableStatuses = [
-      "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-      "IN_TRANSIT",
-      "AWAITING_SHIPMENT",
-      "ACCEPTED",
-    ] as const;
+    // Queue open receipts and closed receipts that are ready for inspection.
+    let receivingStatusFilter = inArray(rmaRecords.status, RECEIVING_QUEUE_STATUSES as any);
+
+    if (isLocationScopedOperationalRole(session.role)) {
+      const assignedLocationIds = session.assignedLocationIds ?? [];
+      if (assignedLocationIds.length === 0) {
+        receivingStatusFilter = sql`1 = 0`;
+      } else {
+        const assignedReceivingSession = exists(
+          db
+            .select({ id: physicalReceivingSessions.id })
+            .from(physicalReceivingSessions)
+            .where(
+              and(
+                eq(physicalReceivingSessions.rmaId, rmaRecords.id),
+                inArray(
+                  physicalReceivingSessions.receivingLocationId,
+                  assignedLocationIds
+                )
+              )
+            )
+        );
+
+        receivingStatusFilter = or(
+          inArray(rmaRecords.status, PHYSICAL_RECEIPT_SOURCE_STATUSES as any),
+          and(
+            inArray(rmaRecords.status, ["RECEIVED", "INSPECTION_IN_PROGRESS"] as any),
+            assignedReceivingSession
+          )
+        )!;
+      }
+    }
 
     const incomingRmas = await db.query.rmaRecords.findMany({
-      where: inArray(rmaRecords.status, receivableStatuses as any),
+      where: receivingStatusFilter,
       orderBy: [desc(rmaRecords.updatedAt)],
       with: {
         ebayAccount: true,
         lineItems: true,
+        statusHistory: true,
       },
     });
+    const receivingQueueEntries = await Promise.all(incomingRmas.map(async (rma) => {
+      const receivingClosed = rma.statusHistory.some(isReceivingClosureEvent);
+      const openReceipt =
+        PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status as (typeof PHYSICAL_RECEIPT_SOURCE_STATUSES)[number]) ||
+        (rma.status === "RECEIVED" && !receivingClosed);
+      const closedAndReady = rma.status === "INSPECTION_IN_PROGRESS" && receivingClosed;
+      const legacyRecovery =
+        rma.status === "INSPECTION_IN_PROGRESS" && !receivingClosed
+          ? await getLegacyReceivingRecoveryStatus(rma.id)
+          : undefined;
+      return openReceipt || closedAndReady || legacyRecovery
+        ? { ...rma, receivingClosed, legacyRecovery }
+        : null;
+    }));
+    const receivingQueue = receivingQueueEntries.filter((entry) => entry !== null);
 
-    return NextResponse.json({ success: true, data: incomingRmas });
+    return NextResponse.json({ success: true, data: receivingQueue });
   } catch (error: any) {
     console.error("[GET /api/receiving] Error:", error);
     return NextResponse.json(
-      { error: error.message || "Failed to query receiving queue" },
+      { error: error.message || "We couldn't load the receiving queue. Please try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -132,30 +179,52 @@ export async function POST(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.RECEIVING_CONFIRM);
 
-    const body = await req.json();
+    const body = await req.json().catch(() => undefined);
     const parseResult = receivingConfirmationSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json(
-        { error: "Validation failed", details: parseResult.error.flatten() },
+        { error: "Check the form and try again.", details: parseResult.error.flatten() },
         { status: 400 }
       );
     }
 
     const data = parseResult.data;
+
+    if (data.photoAttachments?.length) {
+      const validUploads = await Promise.all(
+        data.photoAttachments.map((photo) =>
+          verifyUploadedObject({
+            bucketType: "photos",
+            category: "RECEIVING_PHOTO",
+            fileKey: photo.fileKey,
+            uploaderId: session.userId,
+            entityType: "RECEIVING_SESSION",
+            fileName: photo.fileName,
+            mimeType: photo.mimeType,
+            fileSizeBytes: photo.fileSizeBytes,
+          })
+        )
+      );
+      if (validUploads.some((valid) => !valid)) {
+        return NextResponse.json(
+          { error: "Upload all required receiving photos from your account." },
+          { status: 400 }
+        );
+      }
+    }
 
     // Execute core physical receiving engine
     const result = await confirmPhysicalReceiving({
@@ -241,7 +310,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to confirm physical receiving" },
+      { error: error.message || "We couldn't confirm receiving. Check the details and try again." },
       { status: error.statusCode || 500 }
     );
   }

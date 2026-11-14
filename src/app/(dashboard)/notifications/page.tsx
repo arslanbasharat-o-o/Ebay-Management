@@ -6,8 +6,10 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Bell, CheckCheck, Clock, ExternalLink, RotateCcw, ClipboardCheck, AlertTriangle, Truck } from "lucide-react";
+import { ArrowRight, Bell, CheckCheck, Clock, RotateCcw, ClipboardCheck, AlertTriangle, Truck } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { toast } from "sonner";
+import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 
 interface NotificationItem {
   id: string;
@@ -22,42 +24,65 @@ interface NotificationItem {
 function getTypeIcon(type: string) {
   switch (type) {
     case "RMA_RECEIVED":
-      return <RotateCcw className="h-4 w-4 text-blue-500" />;
+      return <RotateCcw className="h-4 w-4 text-muted-foreground" />;
     case "INSPECTION_COMPLETED":
-      return <ClipboardCheck className="h-4 w-4 text-emerald-500" />;
+      return <ClipboardCheck className="h-4 w-4 text-muted-foreground" />;
     case "SCRAP_PENDING_APPROVAL":
-      return <AlertTriangle className="h-4 w-4 text-amber-500" />;
+      return <AlertTriangle className="h-4 w-4 text-muted-foreground" />;
     case "DISPATCH_CONFIRMED":
-      return <Truck className="h-4 w-4 text-purple-500" />;
+      return <Truck className="h-4 w-4 text-muted-foreground" />;
     default:
       return <Bell className="h-4 w-4 text-muted-foreground" />;
   }
+}
+
+function formatNotificationType(type: string) {
+  const labels: Record<string, string> = {
+    RMA_RECEIVED: "Return received",
+    INSPECTION_COMPLETED: "Inspection completed",
+    SCRAP_PENDING_APPROVAL: "Disposal awaiting approval",
+    DISPATCH_CONFIRMED: "Shipment dispatched",
+  };
+  if (labels[type]) return labels[type];
+  const label = type.replace(/_/g, " ").toLowerCase();
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [activeTab, setActiveTab] = React.useState<"all" | "unread">("all");
-  const [loading, setLoading] = React.useState(true);
+  const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
+  const loading = loadState.status === "loading";
+  const loadError = getResourceLoadError(loadState);
+  const requestId = React.useRef(0);
 
   const fetchNotifications = React.useCallback(async () => {
+    const currentRequestId = ++requestId.current;
     try {
-      setLoading(true);
+      setLoadState({ status: "loading" });
       const res = await fetch(`/api/notifications?unread=${activeTab === "unread"}`);
-      if (res.ok) {
-        const data = await res.json();
-        setNotifications(data.notifications || []);
-        setUnreadCount(data.unreadCount || 0);
-      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "We couldn't load notifications. Please try again.");
+      if (currentRequestId !== requestId.current) return;
+      setNotifications(Array.isArray(data?.notifications) ? data.notifications : []);
+      setUnreadCount(data?.unreadCount || 0);
+      setLoadState({ status: "ready" });
     } catch (err) {
       console.error("Failed to load notifications:", err);
-    } finally {
-      setLoading(false);
+      if (currentRequestId !== requestId.current) return;
+      setLoadState({
+        status: "unavailable",
+        message: err instanceof Error ? err.message : "We couldn't load notifications. Please try again.",
+      });
     }
   }, [activeTab]);
 
   React.useEffect(() => {
     fetchNotifications();
+    return () => {
+      requestId.current += 1;
+    };
   }, [fetchNotifications]);
 
   const handleMarkAsRead = async (id: string) => {
@@ -67,14 +92,18 @@ export default function NotificationsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
-      if (res.ok) {
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n))
-        );
-        setUnreadCount((c) => Math.max(0, c - 1));
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.success !== true) {
+        throw new Error(data?.error || "We couldn't mark this notification as read. Please try again.");
       }
+      setNotifications((prev) => activeTab === "unread"
+        ? prev.filter((n) => n.id !== id)
+        : prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n))
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
     } catch (err) {
       console.error("Mark read error:", err);
+      toast.error(err instanceof Error ? err.message : "We couldn't mark this notification as read. Please try again.");
     }
   };
 
@@ -85,36 +114,37 @@ export default function NotificationsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ markAll: true }),
       });
-      if (res.ok) {
-        setNotifications((prev) =>
-          prev.map((n) => ({ ...n, readAt: new Date().toISOString() }))
-        );
-        setUnreadCount(0);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.success !== true) {
+        throw new Error(data?.error || "We couldn't mark notifications as read. Please try again.");
       }
+      setNotifications((prev) => activeTab === "unread"
+        ? []
+        : prev.map((n) => ({ ...n, readAt: new Date().toISOString() }))
+      );
+      setUnreadCount(0);
     } catch (err) {
-      console.error("Mark all read error:", err);
+      console.error("Mark all as read error:", err);
+      toast.error(err instanceof Error ? err.message : "We couldn't mark notifications as read. Please try again.");
     }
   };
 
   return (
     <AppShell>
-      <div className="flex flex-col gap-6 max-w-4xl mx-auto">
-        <div className="flex items-center justify-between">
+      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Updates on receiving, inspection, approvals, and shipping.
-            </p>
+            <h1 className="text-3xl font-medium tracking-tight">Notifications</h1>
           </div>
           {unreadCount > 0 && (
             <Button
               variant="outline"
               size="sm"
               onClick={handleMarkAllRead}
-              className="text-xs flex items-center gap-1.5"
+              className="flex items-center gap-2 text-sm"
             >
-              <CheckCheck className="h-3.5 w-3.5" />
-              <span>Mark All as Read</span>
+              <CheckCheck className="h-4 w-4" />
+              <span>Mark all as read</span>
             </Button>
           )}
         </div>
@@ -122,26 +152,30 @@ export default function NotificationsPage() {
         {/* Tab Filters */}
         <div className="flex items-center gap-2 border-b pb-2">
           <button
+            type="button"
+            aria-pressed={activeTab === "all"}
             onClick={() => setActiveTab("all")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+            className={`motion-tab rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
               activeTab === "all"
-                ? "bg-primary text-primary-foreground shadow-sm"
+                ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
                 : "text-muted-foreground hover:bg-muted"
             }`}
           >
-            All Notifications
+            All notifications
           </button>
           <button
+            type="button"
+            aria-pressed={activeTab === "unread"}
             onClick={() => setActiveTab("unread")}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
+            className={`motion-tab flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
               activeTab === "unread"
-                ? "bg-primary text-primary-foreground shadow-sm"
+                ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
                 : "text-muted-foreground hover:bg-muted"
             }`}
           >
             <span>Unread</span>
             {unreadCount > 0 && (
-              <Badge variant="secondary" className="text-[10px] py-0 px-1.5">
+              <Badge variant="secondary" className="text-xs tabular-nums">
                 {unreadCount}
               </Badge>
             )}
@@ -151,22 +185,24 @@ export default function NotificationsPage() {
         {/* Notifications List */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">
-              {activeTab === "unread" ? "Unread Notifications" : "All Recent Notifications"}
+            <CardTitle className="text-base font-medium">
+              {activeTab === "unread" ? "Unread notifications" : "Recent notifications"}
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
-                Loading notifications...
+                Loading notifications…
+              </div>
+            ) : loadError ? (
+              <div className="flex flex-col items-center gap-3 p-8 text-center">
+                <p role="alert" className="text-sm text-destructive">{loadError}</p>
+                <Button variant="outline" size="sm" onClick={fetchNotifications}>Try again</Button>
               </div>
             ) : notifications.length === 0 ? (
               <div className="p-12 text-center">
                 <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-40" />
-                <p className="font-medium text-sm">No notifications</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Updates will appear here as returns move through the warehouse.
-                </p>
+                <p className="font-medium text-sm">You're all caught up.</p>
               </div>
             ) : (
               <div className="divide-y">
@@ -175,27 +211,27 @@ export default function NotificationsPage() {
                   return (
                     <div
                       key={n.id}
-                      className={`p-4 flex items-start justify-between gap-4 transition-colors ${
-                        isUnread ? "bg-primary/5 dark:bg-primary/10" : "hover:bg-muted/40"
+                      className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-start sm:justify-between ${
+                        isUnread ? "bg-primary/5" : "hover:bg-muted/40"
                       }`}
                     >
                       <div className="flex items-start gap-3">
-                        <div className="mt-0.5 p-2 rounded-full bg-background border shadow-xs shrink-0">
+                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
                           {getTypeIcon(n.type)}
                         </div>
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center gap-2">
-                            <Badge variant="outline" className="text-[10px] font-mono">
-                              {n.type.replace(/_/g, " ")}
+                            <Badge variant="outline" className="text-xs font-normal">
+                              {formatNotificationType(n.type)}
                             </Badge>
-                            <span className="font-semibold text-sm">{n.title}</span>
+                            <span className="text-sm font-medium">{n.title}</span>
                             {isUnread && (
-                              <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
+                              <span role="img" aria-label="Unread" className="h-2 w-2 shrink-0 rounded-full bg-primary" />
                             )}
                           </div>
                           <p className="text-sm text-muted-foreground">{n.message}</p>
-                          <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1">
-                            <Clock className="h-3 w-3" />
+                          <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                            <Clock className="h-4 w-4" />
                             <span>
                               {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
                             </span>
@@ -203,24 +239,24 @@ export default function NotificationsPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex shrink-0 items-center gap-2 self-end sm:self-start">
                         {isUnread && (
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-xs h-8"
+                            className="h-9 text-sm"
                             onClick={() => handleMarkAsRead(n.id)}
                           >
-                            Mark Read
+                            Mark read
                           </Button>
                         )}
                         {n.linkUrl && (
-                          <Link href={n.linkUrl} onClick={() => isUnread && handleMarkAsRead(n.id)}>
-                            <Button variant="outline" size="sm" className="h-8 gap-1 text-xs">
-                              <span>View</span>
-                              <ExternalLink className="h-3 w-3" />
-                            </Button>
-                          </Link>
+                          <Button asChild variant="outline" size="sm" className="h-9 gap-2 text-sm">
+                            <Link href={n.linkUrl} onClick={() => isUnread && handleMarkAsRead(n.id)}>
+                              <span>Open</span>
+                              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                            </Link>
+                          </Button>
                         )}
                       </div>
                     </div>

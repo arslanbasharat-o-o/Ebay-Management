@@ -3,9 +3,9 @@
  * GET /api/disposition/[id]: Retrieves disposition details and items for an approval or RMA
  */
 
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { DISPOSITION_PROPOSER_ROLES, PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
@@ -29,16 +29,15 @@ export async function GET(
     const { id } = await params;
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
@@ -117,7 +116,7 @@ export async function GET(
 
       if (!rma) {
         return NextResponse.json(
-          { error: "Disposition or RMA not found" },
+          { error: "We couldn't find this disposition or return. Refresh the page and try again." },
           { status: 404 }
         );
       }
@@ -170,7 +169,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "Failed to retrieve disposition details" },
+      { error: error.message || "We couldn't load this disposition. Please try again." },
       { status: 500 }
     );
   }

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
+import { getTestEnv } from "../../support/env";
 import { db } from "@/lib/db";
 import {
   getNextRmaNumber,
@@ -20,9 +21,7 @@ describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {
 
   beforeAll(async () => {
     client = new Client({
-      connectionString:
-        process.env.DATABASE_URL ||
-        "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db",
+      connectionString: getTestEnv("TEST_DATABASE_URL"),
     });
     await client.connect();
     await client.query("DELETE FROM rma_sequences WHERE year = ANY($1::int[]);", [TEST_YEARS]);

@@ -1,6 +1,6 @@
+import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
@@ -12,26 +12,29 @@ export async function POST(req: NextRequest) {
   try {
     const cookieStore = await cookies();
     const sessionToken =
-      cookieStore.get("txparts_session")?.value ||
-      cookieStore.get("better-auth.session_token")?.value;
+      await getSessionTokenFromCookies(cookieStore);
 
     if (!sessionToken) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) {
-      return NextResponse.json({ error: "Invalid session" }, { status: 401 });
+      return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
     }
 
     // Explicit check for scrap approval authority
     assertPermission(session, PERMISSIONS.CAN_APPROVE_SCRAP);
 
-    return NextResponse.json({ success: true, message: "Scrap approved" });
+    return NextResponse.json({
+      success: true,
+      authorized: true,
+      message: "You can approve scrap items as part of a disposition proposal.",
+    });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "Scrap approval failed" }, { status: 500 });
+    return NextResponse.json({ error: error.message || "We couldn't approve these items for scrap. Please try again." }, { status: 500 });
   }
 }

@@ -6,7 +6,6 @@
  * 1. High-concurrency stock reservation races (over-allocation rejection & non-negative invariant)
  * 2. Multi-SKU atomic rollback under reservation race (zero stock leakage when partial allocation fails)
  * 3. Wedge scanner dirty input stress (CR, LF, TAB, GS, STX, ETX, spaces, case insensitivity)
- * 4. Exhaustive 15-digit IMEI Luhn mod-10 corruption testing
  * 5. Generic SKU bypass resistance on serialized line items (SerializedScanRequiredError)
  * 6. Cross-shipment serialized unit collision prevention (DuplicatePickError)
  */
@@ -21,7 +20,6 @@ import {
   cancelShipment,
   getShipmentById,
   SerializedScanRequiredError,
-  InvalidPickBarcodeError,
   DuplicatePickError,
   ShippingError,
 } from "@/lib/shipping/engine";
@@ -36,7 +34,6 @@ import {
 import { eq, and } from "drizzle-orm";
 import { ROLES } from "@/lib/rbac/roles";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
-import { calculateLuhnCheckDigit, validateLuhnChecksum } from "@/lib/scanner/barcode";
 import { randomUUID } from "crypto";
 
 describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => {
@@ -59,10 +56,6 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
   // Serialized unit attributes
   const unit1Id = randomUUID();
   const unit1Serial = `SN-CHAL-${RUN_ID}-01`.toUpperCase();
-  // Construct a mathematically valid 15-digit IMEI
-  const base14 = "35933907999812";
-  const checkDigit = calculateLuhnCheckDigit(base14);
-  const unit1Imei = `${base14}${checkDigit}`;
 
   // Operator personas
   const shippingOp: UserSessionContext = {
@@ -129,11 +122,11 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
 
       // 5. Serialized unit
       await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, imei_1, current_location_id, current_state, condition_grade, functional_status)
+        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
         VALUES 
-          ('${unit1Id}', '${skuSerialized}', '${unit1Serial}', '${unit1Imei}', '${locStorageId}', 'AVAILABLE', 'GRADE_A', 'PASS')
+          ('${unit1Id}', '${skuSerialized}', '${unit1Serial}', '${locStorageId}', 'AVAILABLE', 'GRADE_A', 'PASS')
         ON CONFLICT (id) 
-        DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, imei_1 = EXCLUDED.imei_1, current_state = EXCLUDED.current_state;
+        DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = EXCLUDED.current_state;
       `);
     } catch (e) {
       console.warn("DB setup error in challenger tests:", e);
@@ -405,60 +398,6 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
       expect(pick4.shipmentStatus).toBe("PICKING");
     });
 
-    it("exhaustively tests Luhn mod-10 IMEI checksum verification across all 9 corrupted check digits", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `IMEI Luhn Exhaustive ${RUN_ID}`,
-        shippingAddress: {
-          street1: "101 Luhn Blvd",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuSerialized, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // Our base 14 digits are base14, and valid check digit is checkDigit.
-      // Every digit d from 0 to 9 except checkDigit must be rejected with InvalidPickBarcodeError.
-      for (let d = 0; d <= 9; d++) {
-        if (d === checkDigit) continue;
-        const corruptedImei = `${base14}${d}`;
-        expect(validateLuhnChecksum(corruptedImei)).toBe(false);
-
-        await expect(
-          verifyPickItem({
-            shipmentId: order.id,
-            scannedBarcode: corruptedImei,
-            actorId: shippingOp.userId,
-            userContext: shippingOp,
-          })
-        ).rejects.toThrow(InvalidPickBarcodeError);
-      }
-
-      // Also test truncated 14-digit and extended 16-digit barcodes
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: base14, // 14 digits
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow();
-
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: `${base14}${checkDigit}9`, // 16 digits
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow();
-    });
-
     it("strictly rejects generic SKU scans for serialized items with SerializedScanRequiredError regardless of formatting", async () => {
       if (!isDbConnected) return;
 
@@ -506,11 +445,11 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
         })
       ).rejects.toThrow(SerializedScanRequiredError);
 
-      // 4. Successful pick using valid IMEI with wedge control characters
-      const dirtyValidImei = `\x02  ${unit1Imei}  \r\n\x03`;
+      // 4. Successful pick using valid serial number with wedge control characters
+      const dirtyValidSerial = `\x02  ${unit1Serial}  \r\n\x03`;
       const pickValid = await verifyPickItem({
         shipmentId: order.id,
-        scannedBarcode: dirtyValidImei,
+        scannedBarcode: dirtyValidSerial,
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
@@ -539,11 +478,11 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
       });
 
       // unit1Id was already picked in the previous test for 'order'.
-      // Attempting to pick the same IMEI for order2 MUST throw DuplicatePickError!
+      // Attempting to pick the same serial number for order2 MUST throw DuplicatePickError!
       await expect(
         verifyPickItem({
           shipmentId: order2.id,
-          scannedBarcode: unit1Imei,
+          scannedBarcode: unit1Serial,
           actorId: shippingOp.userId,
           userContext: shippingOp,
         })

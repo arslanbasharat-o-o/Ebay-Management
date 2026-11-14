@@ -8,6 +8,27 @@
       "when": 1794598490528,
       "tag": "0000_dark_tarantula",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1794666274974,
+      "tag": "0001_inspection_bay_assignment",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794666718259,
+      "tag": "0002_harsh_the_captain",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794670526144,
+      "tag": "0003_general_item_inspection",
+      "breakpoints": true
     }
   ]
 }

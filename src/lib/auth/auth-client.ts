@@ -1,11 +1,24 @@
 import { createAuthClient } from "better-auth/react";
 import { twoFactorClient } from "better-auth/client/plugins";
 
+function getBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    return window.location.origin;
+  }
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (!baseUrl) {
+    throw new Error("Missing required environment variable: NEXT_PUBLIC_APP_URL");
+  }
+  return baseUrl;
+}
+
+if (typeof document !== "undefined") {
+  document.cookie = "txparts_session=; Path=/; Max-Age=0; SameSite=Lax";
+}
+
 export const authClient = createAuthClient({
-  baseURL:
-    typeof window !== "undefined"
-      ? window.location.origin
-      : process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+  baseURL: getBaseUrl(),
   plugins: [
     twoFactorClient({
       onTwoFactorRedirect: () => {
@@ -15,21 +28,6 @@ export const authClient = createAuthClient({
       },
     }),
   ],
-  fetchOptions: {
-    onSuccess: (ctx) => {
-      if (
-        typeof window !== "undefined" &&
-        ctx?.data &&
-        typeof ctx.data === "object" &&
-        "token" in (ctx.data as Record<string, unknown>)
-      ) {
-        const token = (ctx.data as Record<string, unknown>).token;
-        if (typeof token === "string" && token) {
-          document.cookie = `txparts_session=${token}; path=/; SameSite=Lax`;
-        }
-      }
-    },
-  },
 });
 
 export const {

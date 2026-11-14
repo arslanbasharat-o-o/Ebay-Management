@@ -1,5 +1,5 @@
 /**
- * The 8 Canonical Operational Roles in TX Parts Enterprise System
+ * The 8 Canonical Operational Roles in the eBay Management system
  */
 export const ROLES = {
   SUPER_ADMIN: "SUPER_ADMIN",
@@ -39,7 +39,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   OPERATIONS_MANAGER: "Operational supervisor authority, scrap approvals, and complete reporting visibility.",
   EBAY_ACCOUNT_OPERATOR: "Manages RMA returns and outbound orders scoped strictly to assigned eBay seller accounts.",
   RECEIVING_OPERATOR: "Warehouse intake, physical receipt confirmation, discrepancy logging, and quarantine intake.",
-  INSPECTOR: "Hardware triage, category-specific inspection checklists, defect logging, and disposition recommendations.",
+  INSPECTOR: "Product verification, condition assessment, and disposition recommendations.",
   INVENTORY_CONTROLLER: "Materialized stock balance put-away, internal transfers, cycle count adjustments, and ledger audit.",
   SHIPPING_OPERATOR: "Item-by-item barcode wedge picking, packing, label attachment, and dispatch confirmation.",
   VIEWER_AUDITOR: "Strictly read-only access to records, inventory ledger, compliance audit logs, and reports.",
