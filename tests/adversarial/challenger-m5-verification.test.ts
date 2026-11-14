@@ -201,7 +201,7 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
       // Verify all failures threw INSUFFICIENT_STOCK
       for (const f of failed) {
         expect((f as any).error).toBeDefined();
-        expect((f as any).error.message).toMatch(/Insufficient stock/i);
+        expect((f as any).error.message).toMatch(/enough stock/i);
       }
 
       // Read PostgreSQL inventory_balances directly:

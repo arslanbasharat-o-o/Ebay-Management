@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
 import { getTestEnv } from "../../support/env";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   executeInventoryMovement,
   getInventoryBalance,
@@ -28,7 +28,7 @@ const CONNECTION_STRING = getTestEnv("TEST_DATABASE_URL");
 
 describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & Barcode Scanner", () => {
   let client: Client;
-  let db: ReturnType<typeof drizzle>;
+  let db: NodePgDatabase<typeof schema> & { $client: Client };
 
   const locAId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
   const locBId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";

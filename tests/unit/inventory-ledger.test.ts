@@ -153,7 +153,7 @@ describe("F15-F17: Authoritative Inventory Ledger Unit Tests", () => {
       ).not.toThrow();
       expect(() =>
         assertValidInventoryMovementReference("SHIPMENT_DISPATCH", "DISPOSITION")
-      ).toThrow(/can't reference/);
+      ).toThrow("Couldn't update stock. Try again.");
     });
   });
 
@@ -172,7 +172,7 @@ describe("F15-F17: Authoritative Inventory Ledger Unit Tests", () => {
       expect(err.code).toBe("INSUFFICIENT_STOCK");
       expect(err.details.availableQuantity).toBe(2);
       expect(err.details.requestedQuantity).toBe(5);
-      expect(err.message).toContain("Insufficient stock for SKU 'TEST-SKU'");
+      expect(err.message).toContain("There isn't enough stock for TEST-SKU.");
     });
 
     it("rejects non-positive quantities", async () => {

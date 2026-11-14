@@ -24,7 +24,7 @@ import { z } from "zod";
 
 const dispatchSchema = z.object({
   carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"], {
-    errorMap: () => ({ message: "Choose USPS, UPS, FedEx, DHL, or Other as the delivery company." }),
+    error: "Choose USPS, UPS, FedEx, DHL, or Other as the delivery company.",
   }),
   trackingNumber: z.string().min(1, "Enter the tracking number."),
   shippedDate: z.string().optional().nullable(),

@@ -202,7 +202,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
 
       for (const f of failures) {
         expect(f.error).toBeDefined();
-        expect((f.error as any).message).toMatch(/Insufficient stock/i);
+        expect((f.error as any).message).toMatch(/enough stock/i);
       }
 
       // Verify DB balances: AVAILABLE must be 0, RESERVED_FOR_SHIPMENT must be 5
