@@ -28,8 +28,8 @@ import {
   releaseRelistReservation,
 } from "@/lib/inventory/relist-lock";
 import { SoDViolationError } from "@/lib/rbac/sod";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES } from "@/lib/rbac/roles";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import {
   rmaRecords,
   rmaLineItems,
@@ -61,14 +61,14 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
   let isDbConnected = false;
 
   // Dedicated Test Fixture IDs
-  const testAccountId = "e000000e-0000-0000-0000-000000000001";
-  const dockLocId = "b000000e-0000-0000-0000-000000000001";
-  const availBinLocId = "b000000e-0000-0000-0000-000000000002";
-  const vendorStagingId = "b000000e-0000-0000-0000-000000000003";
-  const repairBenchId = "b000000e-0000-0000-0000-000000000004";
-  const scrapCageId = "b000000e-0000-0000-0000-000000000005";
-  const holdBayId = "b000000e-0000-0000-0000-000000000006";
-  const vendorId = "f000000e-0000-0000-0000-000000000001";
+  const testAccountId = "e000000e-0000-4000-8000-000000000001";
+  const dockLocId = "b000000e-0000-4000-8000-000000000001";
+  const availBinLocId = "b000000e-0000-4000-8000-000000000002";
+  const vendorStagingId = "b000000e-0000-4000-8000-000000000003";
+  const repairBenchId = "b000000e-0000-4000-8000-000000000004";
+  const scrapCageId = "b000000e-0000-4000-8000-000000000005";
+  const holdBayId = "b000000e-0000-4000-8000-000000000006";
+  const vendorId = "f000000e-0000-4000-8000-000000000001";
 
   // Personas
   const inspectorAlice: UserSessionContext = {
@@ -117,6 +117,9 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     email: "inv.frank@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
+    permissions: resolvePermissions(ROLES.MANAGER, [
+      { permission: PERMISSIONS.CAN_APPROVE_SCRAP, effect: "REVOKE" },
+    ]),
   };
 
   const ebayOpGrace: UserSessionContext = {
@@ -136,16 +139,16 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
   };
 
   // Test RMAs
-  const rmaSplit6Id = "c000000e-0000-0000-0000-000000000001"; // 12 units received for full 6-channel split
-  const lineSplit6Id = "d000000e-0000-0000-0000-000000000001";
+  const rmaSplit6Id = "c000000e-0000-4000-8000-000000000001"; // 12 units received for full 6-channel split
+  const lineSplit6Id = "d000000e-0000-4000-8000-000000000001";
   const skuSplit6 = "CHALLENGE-SPLIT-6";
 
-  const rmaConcurId = "c000000e-0000-0000-0000-000000000002"; // 10 units received for concurrent race stress
-  const lineConcurId = "d000000e-0000-0000-0000-000000000002";
+  const rmaConcurId = "c000000e-0000-4000-8000-000000000002"; // 10 units received for concurrent race stress
+  const lineConcurId = "d000000e-0000-4000-8000-000000000002";
   const skuConcur = "CHALLENGE-CONCUR-SKU";
 
-  const rmaDraftId = "c000000e-0000-0000-0000-000000000003"; // DRAFT status RMA
-  const lineDraftId = "d000000e-0000-0000-0000-000000000003";
+  const rmaDraftId = "c000000e-0000-4000-8000-000000000003"; // DRAFT status RMA
+  const lineDraftId = "d000000e-0000-4000-8000-000000000003";
   const skuDraft = "CHALLENGE-DRAFT-SKU";
 
   const allTestRmaIds = [rmaSplit6Id, rmaConcurId, rmaDraftId];
@@ -515,7 +518,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       const res = await createDispositionApiHandler(req);
       const json = await res.json();
 
-      expect(res.status).toBe(422);
+      expect(res.status, JSON.stringify(json)).toBe(422);
       expect(json.code).toBe("CONSERVATION_OF_QUANTITY_VIOLATION");
     });
 
@@ -545,7 +548,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       const res = await createDispositionApiHandler(req);
       const json = await res.json();
 
-      expect(res.status).toBe(422);
+      expect(res.status, JSON.stringify(json)).toBe(422);
       expect(json.code).toBe("INVALID_RMA_STATE_FOR_DISPOSITION");
     });
   });
@@ -655,7 +658,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       const json = await res.json();
 
       expect(res.status).toBe(409);
-      expect(json.error).toContain("Separation of Duties Violation");
+      expect(json.code).toBe("SOD_VIOLATION");
     });
   });
 

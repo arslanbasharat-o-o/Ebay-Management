@@ -1,4 +1,22 @@
-import { test, expect, TEST_USERS, E2E_BASE_URL, generateTotp, loginViaUI, loginViaApi, dbHelper } from "./fixtures";
+import {
+  test,
+  expect,
+  TEST_USERS,
+  E2E_BASE_URL,
+  generateTotp,
+  loginViaUI,
+  loginViaApi,
+  dbHelper,
+  nextE2eClientIp,
+  setE2eClientIp,
+} from "./fixtures";
+
+function authRequestHeaders(): Record<string, string> {
+  return {
+    origin: new URL(E2E_BASE_URL).origin,
+    "x-forwarded-for": nextE2eClientIp(),
+  };
+}
 
 /**
  * eBay Management Platform - E2E Test Suite
@@ -73,9 +91,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
         email: admin.email,
         password: admin.password,
       },
-      headers: {
-        origin: new URL(E2E_BASE_URL).origin,
-      },
+      headers: authRequestHeaders(),
     });
 
     expect(loginRes.status()).toBe(200);
@@ -92,16 +108,10 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     await loginViaUI(page, admin);
 
     // Trigger logout via UI
-    const logoutBtn = page
-      .locator('button:has-text("Logout"), button:has-text("Sign Out"), [data-testid="logout-button"], button:has-text("Log out")')
-      .first();
-
-    if (await logoutBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await logoutBtn.click();
-    } else {
-      await page.goto("/api/auth/sign-out").catch(() => {});
-      await page.goto("/login");
-    }
+    await page.getByRole("button", { name: "User menu" }).click();
+    const logoutBtn = page.getByTestId("logout-button").first();
+    await expect(logoutBtn).toBeVisible({ timeout: 5000 });
+    await logoutBtn.click();
 
     // Verify redirected back to login page
     await page.waitForURL(/(\/login|\/auth)/, { timeout: 10000 });
@@ -116,6 +126,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
     page,
   }) => {
     const user = TEST_USERS.EBAY_STAFF;
+    await setE2eClientIp(page);
     await page.goto("/login");
 
     await page.fill('input[name="email"], input[type="email"]', user.email);
@@ -220,7 +231,7 @@ test.describe("Tier 1: Features F08 & F09 - Five-role RBAC & Account Scoping", (
 
     // Verify assigned accounts appear on RMA creation form or account picker
     for (const acc of operator.assignedAccounts || []) {
-      const accountOption = page.locator("select#ebayAccountId option", { hasText: acc }).first();
+      const accountOption = page.locator(`select#ebayAccountId option[value="${acc}"]`);
       await expect(accountOption).toBeAttached({ timeout: 10000 });
     }
   });
@@ -286,6 +297,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
         email: TEST_USERS.ADMIN.email,
         password: "IncorrectPassword123!",
       },
+      headers: authRequestHeaders(),
     });
 
     expect(res.status()).toBe(401);
@@ -308,6 +320,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
         email: "nonexistent@example.invalid",
         password: "SomePassword123!",
       },
+      headers: authRequestHeaders(),
     });
 
     // Must return 401 (not 404) to prevent user enumeration
@@ -331,7 +344,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
           password: "RandomPassword!",
         },
         headers: {
-          origin: new URL(E2E_BASE_URL).origin,
+          ...authRequestHeaders(),
         },
       });
 
@@ -345,6 +358,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
   }) => {
     const xssPayload = '<script>window.__xss_detected=true;</script><img src="x" onerror="window.__xss_detected=true;">';
 
+    await setE2eClientIp(page);
     await page.goto("/login");
     await page.fill('input[name="email"], input[type="email"]', xssPayload);
     await page.fill('input[name="password"], input[type="password"]', "Password123!");
@@ -369,7 +383,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
       const res = await request.post("/api/auth/sign-in/email", {
         data: input,
         headers: {
-          origin: new URL(E2E_BASE_URL).origin,
+          ...authRequestHeaders(),
         },
       });
       expect([400, 401, 403, 422]).toContain(res.status());
@@ -390,6 +404,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
         },
         headers: {
           origin: new URL(E2E_BASE_URL).origin,
+          "x-forwarded-for": "203.0.113.254",
         },
       });
       responses.push(res.status());
@@ -398,6 +413,7 @@ test.describe("Tier 2: Boundary & Security - F04 Authentication Limits & Injecti
     // All attempts are safely rejected with 401, 400, or 429
     const allRejected = responses.every((s) => [400, 401, 429].includes(s));
     expect(allRejected).toBe(true);
+    expect(responses).toContain(429);
   });
 });
 
@@ -422,6 +438,7 @@ test.describe("Tier 2: Boundary & Security - F05 TOTP 2FA Edge Conditions", () =
     const malformedCodes = ["ABCDEF", "12345", "1234567", "!@#$%^"];
 
     for (const code of malformedCodes) {
+      await setE2eClientIp(page);
       await page.goto("/login");
       await page.fill('input[name="email"], input[type="email"]', TEST_USERS.MANAGER.email);
       await page.fill('input[name="password"], input[type="password"]', TEST_USERS.MANAGER.password);
@@ -616,6 +633,10 @@ test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instan
 
     // Login as target operator
     const { sessionCookie: targetSessionCookie } = await loginViaApi(userReq, TEST_USERS.WAREHOUSE_STAFF);
+    const targetSessionBefore = await userReq.get("/api/receiving", {
+      headers: { cookie: targetSessionCookie },
+    });
+    expect(targetSessionBefore.status()).toBe(200);
 
     // Admin executes user deactivation
     const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.ADMIN);
@@ -629,10 +650,19 @@ test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instan
     expect([200, 204]).toContain(deactivateRes.status());
 
     // Deactivated user's existing session MUST be rejected immediately on next call
-    const subsequentRes = await userReq.get("/api/receiving", {
-      headers: { cookie: targetSessionCookie },
-    });
-    expect([401, 403]).toContain(subsequentRes.status());
+    try {
+      const subsequentRes = await userReq.get("/api/receiving", {
+        headers: { cookie: targetSessionCookie },
+      });
+      expect([401, 403]).toContain(subsequentRes.status());
+    } finally {
+      // Keep this disposable persona usable by later suite cases.
+      const restored = await dbHelper.execute(
+        "UPDATE users SET status = 'ACTIVE', updated_at = NOW() WHERE email = $1",
+        [TEST_USERS.WAREHOUSE_STAFF.email]
+      );
+      expect(restored).toBe(1);
+    }
   });
 
   test("F07-T2-02: Resetting user MFA immediately revokes active user sessions", async ({
@@ -642,6 +672,10 @@ test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instan
     const adminReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
 
     const { sessionCookie: inspectorCookie } = await loginViaApi(inspectorReq, TEST_USERS.WAREHOUSE_STAFF);
+    const inspectorSessionBefore = await inspectorReq.get("/api/inspection", {
+      headers: { cookie: inspectorCookie },
+    });
+    expect(inspectorSessionBefore.status()).toBe(200);
 
     // Admin resets MFA for the inspector
     const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.ADMIN);

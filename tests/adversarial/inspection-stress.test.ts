@@ -35,11 +35,11 @@ import {
   InspectionEngineError,
 } from "@/lib/inspection/engine";
 import { createRma, type RmaStatus } from "@/lib/rma/intake";
-import { confirmPhysicalReceiving } from "@/lib/receiving/session";
+import { closePhysicalReceiving, confirmPhysicalReceiving } from "@/lib/receiving/session";
 import { transitionRmaStatus } from "@/lib/rma/lifecycle";
 import { assertInspectorCannotApprove, SoDViolationError } from "@/lib/rbac/sod";
-import { ROLES } from "@/lib/rbac/roles";
-import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
 import { eq, inArray, and } from "drizzle-orm";
 
 describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness", () => {
@@ -554,10 +554,17 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
         items: [{ rmaLineItemId: intake.lineItems[0]!.id, quantityReceived: 1 }],
       });
 
-      // Shipping operator blocked
+      const warehouseWithoutInspectionPermission: UserSessionContext = {
+        ...receivingUser,
+        userId: `u-no-inspection-${testSuffix}`,
+        permissions: resolvePermissions(ROLES.WAREHOUSE_STAFF, [
+          { permission: PERMISSIONS.INSPECTION_EXECUTE, effect: "REVOKE" },
+        ]),
+      };
+
+      // Warehouse staff with no inspection permission or work-area assignment are blocked.
       await expect(startInspectionSession(intake.rma.id, shippingUser)).rejects.toThrow(ForbiddenError);
-      // Receiving operator blocked
-      await expect(startInspectionSession(intake.rma.id, receivingUser)).rejects.toThrow(ForbiddenError);
+      await expect(startInspectionSession(intake.rma.id, warehouseWithoutInspectionPermission)).rejects.toThrow(ForbiddenError);
       // Auditor blocked
       await expect(startInspectionSession(intake.rma.id, auditorUser)).rejects.toThrow(ForbiddenError);
       // eBay operator blocked
@@ -773,6 +780,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           { rmaLineItemId: intake.lineItems[2]!.id, quantityReceived: 1 },
         ],
       });
+      await closePhysicalReceiving({ rmaId: intake.rma.id, actor: receivingUser });
 
       // 1. Inspect Line 1 -> RMA must remain INSPECTION_IN_PROGRESS
       const r1 = await submitInspectionChecklist({

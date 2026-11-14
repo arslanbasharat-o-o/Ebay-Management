@@ -37,7 +37,6 @@ import {
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertAccountAccess } from "@/lib/rbac/scoping";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { isInspectionLineItemComplete } from "./states";
@@ -232,11 +231,9 @@ function assertRmaAccountAccess(
   ebayAccountId: string,
   actionDescription = "open item checks"
 ): void {
-  if (hasPermission(actor, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(actor, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
-    assertAccountAccess(actor, ebayAccountId, actionDescription);
-    return;
-  }
-  if (actor.assignedAccountIds?.length && !actor.assignedAccountIds.includes(ebayAccountId)) {
+  if (hasPermission(actor, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) return;
+
+  if (!actor.assignedAccountIds?.includes(ebayAccountId)) {
     throw new ForbiddenError(`You don't have access to this eBay account, so you can't ${actionDescription}.`);
   }
 }

@@ -30,7 +30,7 @@ import {
   type Carrier,
   getLegacyReceivingRecoveryStatus,
 } from "@/lib/receiving/session";
-import { and, desc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { verifyUploadedObject } from "@/lib/storage/s3";
 import { z } from "zod";
 import {
@@ -115,26 +115,21 @@ export async function GET(req: NextRequest) {
       if (assignedLocationIds.length === 0) {
         receivingStatusFilter = sql`1 = 0`;
       } else {
-        const assignedReceivingSession = exists(
-          db
-            .select({ id: physicalReceivingSessions.id })
-            .from(physicalReceivingSessions)
-            .where(
-              and(
-                eq(physicalReceivingSessions.rmaId, rmaRecords.id),
-                inArray(
-                  physicalReceivingSessions.receivingLocationId,
-                  assignedLocationIds
-                )
-              )
+        const assignedReceivingRmaIds = db
+          .select({ rmaId: physicalReceivingSessions.rmaId })
+          .from(physicalReceivingSessions)
+          .where(
+            inArray(
+              physicalReceivingSessions.receivingLocationId,
+              assignedLocationIds
             )
-        );
+          );
 
         receivingStatusFilter = or(
           inArray(rmaRecords.status, PHYSICAL_RECEIPT_SOURCE_STATUSES as any),
           and(
             inArray(rmaRecords.status, RECEIVING_CLOSED_RMA_STATUSES as any),
-            assignedReceivingSession
+            inArray(rmaRecords.id, assignedReceivingRmaIds)
           )
         )!;
       }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { validateAndTouchSession } from "@/lib/auth/session-guard";
 import { redis } from "@/lib/redis";
+import { db } from "@/lib/db";
 
 vi.mock("@/lib/redis", () => {
   const store = new Map<string, Record<string, string>>();
@@ -20,7 +21,11 @@ vi.mock("@/lib/redis", () => {
 vi.mock("@/lib/db", () => ({
   db: {
     delete: vi.fn(() => ({ where: vi.fn(async () => ({ rowCount: 1 })) })),
-    update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => ({})) })) })),
+    update: vi.fn(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() => ({ returning: vi.fn(async () => [{ id: "session-2" }]) })),
+      })),
+    })),
     query: {
       sessions: {
         findFirst: vi.fn(async () => null),
@@ -53,6 +58,23 @@ describe("F06: 12-Hour Absolute Maximum Session Lifetime Guard", () => {
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
     });
+    vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce({
+      id: "session-2",
+      token,
+      userId: "user-test-2",
+      createdAt: new Date(elevenHoursAgo * 1000),
+      updatedAt: new Date(twoMinutesAgo * 1000),
+      user: {
+        id: "user-test-2",
+        email: "inv@txparts.internal",
+        role: "MANAGER",
+        status: "ACTIVE",
+        sessionVersion: 1,
+        ebayAccountAssignments: [],
+        locationAssignments: [],
+        permissionOverrides: [],
+      },
+    } as never);
 
     const session = await validateAndTouchSession(token);
     expect(session).not.toBeNull();
@@ -74,6 +96,23 @@ describe("F06: 12-Hour Absolute Maximum Session Lifetime Guard", () => {
       assignedAccountIds: "[]",
       assignedLocationIds: "[]",
     });
+    vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce({
+      id: "session-2",
+      token,
+      userId: "user-test-2",
+      createdAt: new Date(twelveHoursOneSecondAgo * 1000),
+      updatedAt: new Date(tenSecondsAgo * 1000),
+      user: {
+        id: "user-test-2",
+        email: "inv@txparts.internal",
+        role: "MANAGER",
+        status: "ACTIVE",
+        sessionVersion: 1,
+        ebayAccountAssignments: [],
+        locationAssignments: [],
+        permissionOverrides: [],
+      },
+    } as never);
 
     const session = await validateAndTouchSession(token);
 

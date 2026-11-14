@@ -367,7 +367,7 @@ export default function InventoryPage() {
                             <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50">
                               {item.imageUrl ? (
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img src={item.imageUrl} alt="" loading="lazy" className="h-full w-full object-cover" />
+                                <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" className="h-full w-full object-cover" />
                               ) : (
                                 <Package aria-hidden="true" className="size-5 text-muted-foreground" />
                               )}
@@ -493,7 +493,7 @@ export default function InventoryPage() {
                     <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-background">
                       {photoPreviewUrl || editing?.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={photoPreviewUrl || editing?.imageUrl || ""} alt="Preview of the selected item photo" className="h-full w-full object-cover" />
+                        <img src={photoPreviewUrl || editing?.imageUrl || ""} alt="Preview of the selected item photo" width={56} height={56} className="h-full w-full object-cover" />
                       ) : (
                         <ImagePlus aria-hidden="true" className="size-5 text-muted-foreground" />
                       )}

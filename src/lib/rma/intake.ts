@@ -425,7 +425,19 @@ export async function createRma(
       insertedRma = record;
     } catch (err: any) {
       // Catch race-condition DB unique constraint violation on (ebayAccountId, returnRequestId)
-      if (err.code === "23505" && err.constraint === "uq_account_return_request") {
+      let databaseError = err;
+      let isDuplicateReturnRequest = false;
+      for (let depth = 0; depth < 4 && databaseError; depth += 1) {
+        if (
+          databaseError.code === "23505" &&
+          databaseError.constraint === "uq_account_return_request"
+        ) {
+          isDuplicateReturnRequest = true;
+          break;
+        }
+        databaseError = databaseError.cause;
+      }
+      if (isDuplicateReturnRequest) {
         throw new DuplicateReturnRequestError(input.ebayAccountId, input.returnRequestId);
       }
       throw err;

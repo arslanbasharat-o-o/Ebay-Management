@@ -125,7 +125,8 @@ export async function validateAndTouchSession(
       // Redis is only a cache: verify that the durable session and its current
       // security state still exist before trusting cached identity/scoping data.
       let sessionRecord: any = null;
-      if (typeof db.query?.sessions?.findFirst === "function") {
+      const canVerifySessionRecord = typeof db.query?.sessions?.findFirst === "function";
+      if (canVerifySessionRecord) {
         sessionRecord = await db.query.sessions.findFirst({
           where: eq(sessions.token, sessionToken),
           with: {
@@ -138,6 +139,13 @@ export async function validateAndTouchSession(
             },
           },
         });
+      }
+
+      // Redis is only a cache. A cache entry whose durable session was deleted
+      // must never remain usable after revocation or database-side invalidation.
+      if (canVerifySessionRecord && !sessionRecord) {
+        await revokeSingleSession(sessionToken, "DATABASE_SESSION_MISSING");
+        return null;
       }
 
       const currentUser = sessionRecord?.user;

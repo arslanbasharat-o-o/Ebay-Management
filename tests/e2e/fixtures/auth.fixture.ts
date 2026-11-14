@@ -1,5 +1,6 @@
 import { test as base, expect, Page, APIRequestContext, BrowserContext } from "@playwright/test";
 import * as crypto from "crypto";
+import process from "node:process";
 import { z } from "zod";
 import { getTestEnv } from "../../support/env";
 
@@ -87,6 +88,20 @@ export const E2E_BASE_URL = getTestEnv("E2E_BASE_URL");
 const requestOrigin = new URL(E2E_BASE_URL).origin;
 const cookieDomain = new URL(E2E_BASE_URL).hostname;
 const isSecureCookie = new URL(E2E_BASE_URL).protocol === "https:";
+let clientIpSequence = 0;
+
+/** Supplies distinct documentation-range IPs so auth rate limits are isolated per test. */
+export function nextE2eClientIp(): string {
+  clientIpSequence += 1;
+  return `198.51.100.${((process.pid + clientIpSequence - 1) % 254) + 1}`;
+}
+
+export async function setE2eClientIp(page: Page): Promise<void> {
+  await page.context().setExtraHTTPHeaders({
+    "x-test-suite": "ebay-rma-e2e",
+    "x-forwarded-for": nextE2eClientIp(),
+  });
+}
 
 /**
  * Base32 decoding helper for RFC 6238 TOTP calculation.
@@ -171,6 +186,7 @@ export async function loginViaUI(
   user: TestUser,
   options: LoginOptions = {}
 ): Promise<void> {
+  await setE2eClientIp(page);
   await page.goto("/login");
   await page.waitForLoadState("domcontentloaded");
 
@@ -279,6 +295,8 @@ export async function loginViaApi(
   request: APIRequestContext,
   user: TestUser
 ): Promise<{ sessionCookie: string; rawCookies: string[] }> {
+  const clientIp = nextE2eClientIp();
+
   // Step 1: Sign in with email and password
   const loginRes = await request.post("/api/auth/sign-in/email", {
     data: {
@@ -287,13 +305,21 @@ export async function loginViaApi(
     },
     headers: {
       origin: requestOrigin,
+      "x-forwarded-for": clientIp,
     },
   });
+
+  if (!loginRes.ok()) {
+    throw new Error(`E2E password sign-in failed with HTTP ${loginRes.status()}`);
+  }
 
   const loginSetCookie = loginRes.headers()["set-cookie"];
   const loginCookieStr = Array.isArray(loginSetCookie) ? loginSetCookie.join("\n") : (loginSetCookie || "");
   const tfMatch = loginCookieStr.match(/better-auth\.two_factor=([^;\r\n]+)/);
   const twoFactorCookie = tfMatch ? tfMatch[0].trim() : "";
+  if (!twoFactorCookie) {
+    throw new Error("E2E password sign-in did not issue the expected two-factor challenge cookie");
+  }
 
   // Step 2: TOTP 2FA verification via verify-totp endpoint
   const totpCode = generateTotp(user.totpSecret);
@@ -304,28 +330,25 @@ export async function loginViaApi(
     headers: {
       cookie: twoFactorCookie,
       origin: requestOrigin,
+      "x-forwarded-for": clientIp,
     },
   });
 
+  if (!verifyRes.ok()) {
+    throw new Error(`E2E TOTP verification failed with HTTP ${verifyRes.status()}`);
+  }
+
   const verifySetCookie = verifyRes.headers()["set-cookie"];
   const verifyCookieStr = Array.isArray(verifySetCookie) ? verifySetCookie.join("\n") : (verifySetCookie || "");
-  const verifyData = (await verifyRes.json().catch(() => ({}))) as {
-    token?: string;
-    session?: { token?: string };
-  };
+  const signedMatch = verifyCookieStr.match(/((?:__Secure-)?better-auth\.session_token)=([^;\r\n]+)/);
+  const sessionCookieName = signedMatch?.[1];
+  const signedCookieValue = signedMatch?.[2]?.trim();
+  if (!sessionCookieName || !signedCookieValue) {
+    throw new Error("E2E TOTP verification did not issue a signed session cookie");
+  }
+  const sessionCookie = `${sessionCookieName}=${signedCookieValue}`;
 
-  const signedMatch = verifyCookieStr.match(/better-auth\.session_token=([^;\r\n]+)/);
-  const signedCookieValue = signedMatch?.[1]?.trim() ?? "";
-  const token = verifyData?.token || signedCookieValue.split(".")[0] || "";
-
-  const sessionCookie = signedCookieValue
-    ? `better-auth.session_token=${signedCookieValue}; txparts_session=${token}`
-    : `better-auth.session_token=${token}; txparts_session=${token}`;
-
-  const rawCookies = [
-    signedCookieValue ? `better-auth.session_token=${signedCookieValue}` : `better-auth.session_token=${token}`,
-    `txparts_session=${token}`,
-  ];
+  const rawCookies = [sessionCookie];
 
   return {
     sessionCookie,
@@ -343,11 +366,12 @@ export async function authenticateContext(
 ): Promise<void> {
   const { sessionCookie, rawCookies } = await loginViaApi(request, user);
 
-  // Extract tokens
-  const signedMatch = sessionCookie.match(/better-auth\.session_token=([^;\r\n]+)/);
-  const signedVal = signedMatch?.[1]?.trim() ?? "";
-  const txpartsMatch = sessionCookie.match(/txparts_session=([^;\r\n]+)/);
-  const tokenVal = txpartsMatch?.[1]?.trim() || signedVal.split(".")[0] || "";
+  const signedMatch = sessionCookie.match(/((?:__Secure-)?better-auth\.session_token)=([^;\r\n]+)/);
+  const sessionCookieName = signedMatch?.[1];
+  const signedCookieValue = signedMatch?.[2];
+  if (!sessionCookieName || !signedCookieValue) {
+    throw new Error("E2E session cookie was not a signed Better Auth cookie");
+  }
 
   const cookiesToSet: Array<{
     name: string;
@@ -359,28 +383,15 @@ export async function authenticateContext(
     secure: boolean;
   }> = [];
 
-  if (tokenVal) {
-    cookiesToSet.push(
-      {
-        name: "better-auth.session_token",
-        value: tokenVal,
-        domain: cookieDomain,
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-        secure: isSecureCookie,
-      },
-      {
-        name: "txparts_session",
-        value: tokenVal,
-        domain: cookieDomain,
-        path: "/",
-        httpOnly: true,
-        sameSite: "Lax",
-        secure: isSecureCookie,
-      }
-    );
-  }
+  cookiesToSet.push({
+    name: sessionCookieName,
+    value: signedCookieValue,
+    domain: cookieDomain,
+    path: "/",
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureCookie || sessionCookieName.startsWith("__Secure-"),
+  });
 
   for (const cookieStr of rawCookies) {
     if (!cookieStr) continue;
@@ -393,7 +404,12 @@ export async function authenticateContext(
       if (eqIdx === -1) continue;
       const name = nameVal.slice(0, eqIdx).trim();
       const value = nameVal.slice(eqIdx + 1).trim();
-      if (name && value && !cookiesToSet.some((c) => c.name === name)) {
+      if (
+        name &&
+        value &&
+        (name === "better-auth.session_token" || name === "__Secure-better-auth.session_token") &&
+        !cookiesToSet.some((c) => c.name === name)
+      ) {
         cookiesToSet.push({
           name,
           value,

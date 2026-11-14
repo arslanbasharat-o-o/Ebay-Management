@@ -64,6 +64,7 @@ The system uses private S3 storage for RMA return shipping labels and inspection
 | Variable | Description | Required | Example / Default |
 | :--- | :--- | :--- | :--- |
 | `S3_ENDPOINT` | HTTP(S) endpoint URL for S3 or MinIO service | Yes | `http://localhost:9000` or `https://s3.us-east-1.amazonaws.com` |
+| `S3_PUBLIC_ENDPOINT` | Browser-reachable endpoint used to sign uploads and image/download URLs; defaults to `S3_ENDPOINT` outside Compose | Required for browser uploads when the server endpoint is private | `http://localhost:9000` locally; Compose derives `https://S3_PUBLIC_DOMAIN` |
 | `S3_ACCESS_KEY` | IAM Access Key ID or MinIO access key | Yes | Set from the target environment |
 | `S3_SECRET_KEY` | IAM Secret Access Key or MinIO secret | Yes | Set from the target environment |
 | `S3_BUCKET` | Default fallback S3 bucket name | Yes | Set from the target environment |
@@ -95,7 +96,9 @@ Used exclusively inside `docker/docker-compose.yml` to configure internal contai
 
 | Variable | Description | Required for Docker |
 | :--- | :--- | :--- |
+| `COMPOSE_PROJECT_NAME` | Unique Compose project name; use a different value for every deployment on a shared host | Yes |
 | `APP_DOMAIN` | Domain name passed to Caddy for automatic HTTPS certificates | Yes |
+| `S3_PUBLIC_DOMAIN` | Dedicated DNS name routed by Caddy to the MinIO API and used for browser storage requests | Yes |
 | `ACME_EMAIL` | Contact email for Let's Encrypt SSL/TLS renewal notices | Yes |
 | `POSTGRES_USER` | Database superuser created inside PostgreSQL container | Yes |
 | `POSTGRES_PASSWORD` | Database superuser password inside PostgreSQL container | Yes |
@@ -118,7 +121,7 @@ Used by `docker/scripts/backup.sh` and `docker/scripts/restore-test.sh`:
 | `BACKUP_DIR` | Directory on host where encrypted database dumps are saved | Yes |
 | `BACKUP_ENCRYPTION_KEY` | AES-256-CBC master encryption pass-phrase | Yes |
 | `BACKUP_RETENTION_DAYS` | Number of days before aged backup archives are pruned | Yes (default: 30) |
-| `TEST_DB` | Isolated database name for restore verification; must include `test` and differ from the production database | Required by `restore-test.sh` |
+| `TEST_DB` | New, lowercase, isolated database name for restore verification; must include `test`, differ from production, and not already exist | Required by `restore-test.sh` |
 
 ---
 

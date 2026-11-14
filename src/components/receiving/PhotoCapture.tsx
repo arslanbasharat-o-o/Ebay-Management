@@ -119,6 +119,8 @@ export function PhotoCapture({
               <img
                 src={photo.previewUrl}
                 alt={photo.fileName}
+                width={48}
+                height={48}
                 loading="lazy"
                 decoding="async"
                 className="h-12 w-12 object-cover rounded-md"
@@ -136,10 +138,10 @@ export function PhotoCapture({
               type="button"
               disabled={disabled}
               onClick={() => handleRemove(idx)}
+              aria-label={`Remove ${photo.fileName}`}
               className="text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded p-1"
-              title="Remove photo"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
         ))}

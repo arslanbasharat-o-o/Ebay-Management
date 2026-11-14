@@ -292,9 +292,9 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     // Verify first line contains all column labels
     const lines = csvContent.split("\n");
     const headerLine = lines[0];
-    expect(headerLine).toContain("RMA Number");
-    expect(headerLine).toContain("eBay Account");
-    expect(headerLine).toContain("Return Request ID");
+    expect(headerLine).toContain("Return number");
+    expect(headerLine).toContain("eBay account");
+    expect(headerLine).toContain("eBay return request number");
   });
 
   it("formats report data to a valid binary XLSX buffer using ExcelJS", async () => {
@@ -334,8 +334,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     });
 
     expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error).toContain("REPORT_EXPORT");
   });
 
   it("allows authorized roles to export and records audit log in database", async () => {

@@ -18,7 +18,7 @@
         X-Frame-Options "DENY"
         Referrer-Policy "strict-origin-when-cross-origin"
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
-        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: http://minio:9000 https://{$APP_DOMAIN}; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
+        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://{$APP_DOMAIN} https://{$S3_PUBLIC_DOMAIN}; connect-src 'self' https://{$S3_PUBLIC_DOMAIN}; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:;"
     }
 
     # Compression
@@ -28,5 +28,28 @@
     log {
         output stdout
         format json
+    }
+}
+
+{$S3_PUBLIC_DOMAIN} {
+    @storage_preflight method OPTIONS
+    handle @storage_preflight {
+        header Access-Control-Allow-Origin "https://{$APP_DOMAIN}"
+        header Access-Control-Allow-Methods "GET, PUT, HEAD, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type"
+        header Access-Control-Max-Age "3600"
+        respond 204
+    }
+
+    @storage_methods method GET PUT HEAD
+    handle @storage_methods {
+        header Access-Control-Allow-Origin "https://{$APP_DOMAIN}"
+        header Access-Control-Expose-Headers "ETag"
+        header Vary "Origin"
+        reverse_proxy minio:9000
+    }
+
+    handle {
+        respond 405
     }
 }
