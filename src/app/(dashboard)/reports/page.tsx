@@ -71,8 +71,8 @@ const DEFAULT_REPORT_ITEMS: ReportItem[] = [
   { id: "vendor-credits", title: "Supplier credits", description: "Credits due for items returned to suppliers", category: "DISPOSITION", columns: [] },
   { id: "relisting-log", title: "Items listed again on eBay", description: "Items listed again for sale on eBay", category: "DISPOSITION", columns: [] },
   // Stock
-  { id: "movement-ledger", title: "Stock changes", description: "Items moved between warehouse areas", category: "INVENTORY", columns: [] },
-  { id: "current-balances", title: "Current stock", description: "Items on hand and available in each warehouse area", category: "INVENTORY", columns: [] },
+  { id: "movement-ledger", title: "Stock changes", description: "Items moved between work areas", category: "INVENTORY", columns: [] },
+  { id: "current-balances", title: "Current stock", description: "Items on hand and available in each work area", category: "INVENTORY", columns: [] },
   // Shipping
   { id: "dispatch-log", title: "Shipments sent", description: "Shipments, delivery companies, tracking numbers, and dates", category: "SHIPPING", columns: [] },
   { id: "shipment-history", title: "Shipment history", description: "Orders and replacement shipments over time", category: "SHIPPING", columns: [] },
@@ -260,7 +260,7 @@ export default function ReportsPage() {
                 data-testid="export-excel-button"
                 className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <FileSpreadsheet className="h-3.5 w-3.5 text-success" />
                 <span>Download Excel</span>
               </Button>
             )}
@@ -292,7 +292,7 @@ export default function ReportsPage() {
           <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 ring-1 ring-blue-500/20">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20">
                   <Filter className="h-3.5 w-3.5" />
                 </span>
                 <span>Choose a report</span>
@@ -425,7 +425,7 @@ export default function ReportsPage() {
                   onClick={() => handleRunReport()}
                   disabled={running}
                   data-testid="run-report-button"
-                  className="h-9 gap-2 rounded-lg bg-blue-600 px-4 text-xs font-medium text-white shadow-xs hover:bg-blue-700 active:scale-[0.98] disabled:opacity-50"
+              className="h-9 gap-2 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
                 >
                   <RefreshCw className={cn("h-3.5 w-3.5", running && "animate-spin")} />
                   <span>{running ? "Loading results…" : "Show report"}</span>
@@ -462,13 +462,13 @@ export default function ReportsPage() {
               </div>
             ) : (
               <Table caption="Report results">
-                  <TableHeader className="bg-muted/30">
+                  <TableHeader>
                     <TableRow>
                       {reportColumns.map((col) => (
                         <TableHead
                           key={col.key}
                           className={cn(
-                            "whitespace-nowrap px-4 py-3 text-xs font-semibold text-muted-foreground",
+                            "whitespace-nowrap",
                             typeof reportData[0]?.[col.key] === "number" && "text-right"
                           )}
                         >
@@ -479,7 +479,7 @@ export default function ReportsPage() {
                   </TableHeader>
                   <TableBody>
                     {reportData.map((row, idx) => (
-                      <TableRow key={idx} className="transition-colors hover:bg-muted/40">
+                      <TableRow key={idx}>
                         {reportColumns.map((col) => {
                           const val = row[col.key];
                           const displayVal =
@@ -497,7 +497,7 @@ export default function ReportsPage() {
                             <TableCell
                               key={col.key}
                               className={cn(
-                                "whitespace-nowrap px-4 py-3 text-sm",
+                                "whitespace-nowrap",
                                 typeof val === "number" && "text-right font-mono tabular-nums font-medium text-foreground"
                               )}
                             >

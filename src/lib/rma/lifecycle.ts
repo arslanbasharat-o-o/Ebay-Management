@@ -56,34 +56,34 @@ export {
 
 for (const sourceStatus of PHYSICAL_RECEIPT_SOURCE_STATUSES) {
   if (!VALID_RMA_TRANSITIONS[sourceStatus].includes("RECEIVED")) {
-    throw new Error(`RMA status ${sourceStatus} must allow physical receipt.`);
+    throw new Error(`Return status ${sourceStatus} must allow check-in.`);
   }
 }
 
 const RMA_STATUS_LABELS: Record<RmaStatus, string> = {
   DRAFT: "draft",
   ACCEPTED: "accepted",
-  AWAITING_SHIPMENT: "awaiting shipment",
-  IN_TRANSIT: "in transit",
-  DELIVERED_AWAITING_PHYSICAL_RECEIPT: "delivered, awaiting receipt",
-  RECEIVED: "received",
-  INSPECTION_IN_PROGRESS: "inspection in progress",
-  AWAITING_DISPOSITION_APPROVAL: "awaiting disposition approval",
-  APPROVED_FOR_PROCESSING: "approved for processing",
-  PROCESSING: "processing",
+  AWAITING_SHIPMENT: "waiting for shipment",
+  IN_TRANSIT: "on the way",
+  DELIVERED_AWAITING_PHYSICAL_RECEIPT: "ready to check in",
+  RECEIVED: "checked in",
+  INSPECTION_IN_PROGRESS: "being checked",
+  AWAITING_DISPOSITION_APPROVAL: "waiting for approval",
+  APPROVED_FOR_PROCESSING: "approved",
+  PROCESSING: "in progress",
   COMPLETED: "completed",
   CANCELLED: "cancelled",
 };
 
 const ROLE_LABELS: Record<string, string> = {
-  [ROLES.SUPER_ADMIN]: "Super Admin",
-  [ROLES.OPERATIONS_MANAGER]: "Operations Manager",
-  [ROLES.EBAY_ACCOUNT_OPERATOR]: "eBay Account Operator",
-  [ROLES.RECEIVING_OPERATOR]: "Receiving Operator",
-  [ROLES.INSPECTOR]: "Inspector",
-  [ROLES.INVENTORY_CONTROLLER]: "Inventory Controller",
-  [ROLES.SHIPPING_OPERATOR]: "Shipping Operator",
-  [ROLES.VIEWER_AUDITOR]: "Viewer / Auditor",
+  [ROLES.SUPER_ADMIN]: "Administrator",
+  [ROLES.OPERATIONS_MANAGER]: "Manager",
+  [ROLES.EBAY_ACCOUNT_OPERATOR]: "eBay account staff",
+  [ROLES.RECEIVING_OPERATOR]: "Check-in staff",
+  [ROLES.INSPECTOR]: "Item checker",
+  [ROLES.INVENTORY_CONTROLLER]: "Stock manager",
+  [ROLES.SHIPPING_OPERATOR]: "Shipping staff",
+  [ROLES.VIEWER_AUDITOR]: "View only",
 };
 
 function formatRmaStatus(status: RmaStatus): string {
@@ -185,11 +185,11 @@ export class InvalidRmaTransitionError extends Error {
     allowedStatuses: readonly RmaStatus[],
     rmaNumber?: string
   ) {
-    const ident = rmaNumber ? `RMA ${rmaNumber}` : "this return";
+    const ident = rmaNumber ? `return ${rmaNumber}` : "this return";
     const allowedMsg =
       allowedStatuses.length > 0
         ? `You can move it to: ${allowedStatuses.map(formatRmaStatus).join(", ")}.`
-        : `This RMA is ${formatRmaStatus(currentStatus)} and can't move to another status.`;
+        : `This return is ${formatRmaStatus(currentStatus)} and can't move to another step.`;
 
     super(
       `You can't move ${ident} from ${formatRmaStatus(currentStatus)} to ${formatRmaStatus(targetStatus)}. ${allowedMsg}`
@@ -241,14 +241,14 @@ export function assertTransitionRoleAuthorization(
   const rule = TRANSITION_ROLE_RULES[targetStatus];
   if (rule && !rule.allowedRoles.includes(user.role)) {
     throw new ForbiddenError(
-      `Your role doesn't allow you to move this return to ${formatRmaStatus(targetStatus)}. An authorized user can do this: ${rule.allowedRoles.map((role) => ROLE_LABELS[role] ?? role).join(", ")}.`
+      `Only ${rule.allowedRoles.map((role) => ROLE_LABELS[role] ?? role).join(", ")} can move this return to ${formatRmaStatus(targetStatus)}.`
     );
   }
 
   // Separation of duties: Inspector cannot approve disposition
   if (targetStatus === "APPROVED_FOR_PROCESSING" && user.role === ROLES.INSPECTOR) {
     throw new ForbiddenError(
-      "Inspectors can't approve disposition proposals. Ask an operations manager to review this proposal."
+      "You can't approve next steps for a return you checked. Ask another manager to review them."
     );
   }
 
@@ -261,7 +261,7 @@ export function assertTransitionRoleAuthorization(
   ) {
     if (user.role !== ROLES.OPERATIONS_MANAGER) {
       throw new ForbiddenError(
-        "Only an operations manager or super admin can cancel a return after items have been received."
+        "Only a manager or administrator can cancel a return after items have been checked in."
       );
     }
   }
@@ -301,7 +301,7 @@ async function executeTransition(
   } = params;
 
   if (!reason || reason.trim().length === 0) {
-    throw new RmaValidationError("Add a reason for this status change.");
+    throw new RmaValidationError("Add a reason before changing this return.");
   }
 
   // 1. Acquire exclusive row-level lock on the RMA record
@@ -328,7 +328,7 @@ async function executeTransition(
       actorUser.role !== ROLES.VIEWER_AUDITOR
     ) {
       if (actorUser.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
-        assertAccountAccess(actorUser, rma.ebayAccountId, "transition RMA status");
+        assertAccountAccess(actorUser, rma.ebayAccountId, "change this return's status");
       } else if (actorUser.assignedAccountIds && actorUser.assignedAccountIds.length > 0) {
         if (!actorUser.assignedAccountIds.includes(rma.ebayAccountId)) {
           throw new ForbiddenError(
@@ -363,7 +363,7 @@ async function executeTransition(
 
     if (!latestApproval || latestApproval.status !== "APPROVED") {
       throw new RmaValidationError(
-        "This return needs an approved disposition proposal before it can move forward."
+        "Get approval for the next steps before moving this return forward."
       );
     }
 
@@ -382,7 +382,7 @@ async function executeTransition(
 
       if (!executedMovement) {
         throw new RmaValidationError(
-          "Record the approved inventory movements before moving this return to processing."
+          "Finish the approved next steps before moving this return forward."
         );
       }
     }
@@ -446,7 +446,7 @@ async function executeTransition(
 
     if (pendingApproval || unfinishedItem || hasUndisposedReceivedUnits) {
       throw new RmaValidationError(
-        "Finish all disposition approvals and inventory movements for received items before closing this return."
+        "Finish the next steps for all checked-in items and get any needed approvals before closing this return."
       );
     }
   }
@@ -566,7 +566,7 @@ export async function getRmaStatusHistory(
       .limit(1);
 
     if (!rma) throw new RmaNotFoundError(rmaId);
-    assertAccountAccess(actorUser, rma.ebayAccountId, "view RMA status history");
+    assertAccountAccess(actorUser, rma.ebayAccountId, "view this return's updates");
   }
 
   return client

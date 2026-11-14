@@ -227,7 +227,7 @@ export default function TwoFactorEnrollPage() {
                 className="flex items-center gap-1 text-xs text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {copiedSecret ? (
-                  <Check aria-hidden="true" className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <Check aria-hidden="true" className="h-4 w-4 text-success" />
                 ) : (
                   <Copy aria-hidden="true" className="h-4 w-4" />
                 )}
@@ -286,7 +286,7 @@ export default function TwoFactorEnrollPage() {
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="rounded-lg border border-emerald-600/20 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
+          <div className="rounded-lg border border-success/20 bg-success/10 p-3 text-sm text-success">
             <span className="font-medium">Two-step sign-in is ready.</span> Save these codes somewhere safe. Use each code once if you can&apos;t access your sign-in app.
           </div>
 
@@ -310,7 +310,7 @@ export default function TwoFactorEnrollPage() {
               className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80"
             >
               {copiedBackupCodes ? (
-                <Check aria-hidden="true" className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <Check aria-hidden="true" className="h-4 w-4 text-success" />
               ) : (
                 <Copy aria-hidden="true" className="h-4 w-4" />
               )}

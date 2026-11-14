@@ -90,10 +90,10 @@ export function PackageConditionPicker({
               <Icon
                 className={`h-4 w-4 ${
                   cond.variant === "destructive"
-                    ? "text-rose-500"
+                    ? "text-destructive"
                     : cond.variant === "warning"
-                    ? "text-amber-500"
-                    : "text-emerald-500"
+                    ? "text-warning"
+                    : "text-success"
                 }`}
               />
               <span className="text-sm font-medium">{cond.label}</span>

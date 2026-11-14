@@ -331,7 +331,7 @@ export async function createRma(
 ): Promise<CreateRmaResult> {
   // 1. RBAC & Account Scoping Assertions
   assertPermission(actor, PERMISSIONS.RMA_CREATE);
-  assertAccountAccess(actor, input.ebayAccountId, "create RMA");
+  assertAccountAccess(actor, input.ebayAccountId, "create this return");
 
   // 2. Structural & Field Validations
   validateRmaIntakePayload(input);
@@ -378,7 +378,7 @@ export async function createRma(
       actor.role !== ROLES.OPERATIONS_MANAGER
     ) {
       throw new ForbiddenError(
-        "Only an operations manager or super admin can approve a duplicate tracking number."
+        "Only a manager or administrator can approve a duplicate tracking number."
       );
     }
 
@@ -567,7 +567,7 @@ export async function getRmaById(
   if (!rma) return null;
 
   if (actor) {
-    assertAccountAccess(actor, rma.rma.ebayAccountId, "view RMA");
+    assertAccountAccess(actor, rma.rma.ebayAccountId, "view this return");
   }
 
   const lineItems = await client
@@ -627,7 +627,7 @@ export async function listRmas(
   if (scopeCondition) conditions.push(scopeCondition);
 
   if (filters.ebayAccountId) {
-    assertAccountAccess(actor, filters.ebayAccountId, "query RMAs for account");
+    assertAccountAccess(actor, filters.ebayAccountId, "search returns for this account");
     conditions.push(eq(rmaRecords.ebayAccountId, filters.ebayAccountId));
   }
 

@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
 
     if (!parsedQuery.success) {
       return NextResponse.json(
-        { error: "Check the item check filters and try again.", details: parsedQuery.error.flatten() },
+        { error: "Check the filters and try again.", details: parsedQuery.error.flatten() },
         { status: 400 }
       );
     }
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "We couldn't load the inspection queue. Please try again." },
+      { error: error.message || "We couldn't load the item check list. Please try again." },
       { status: error.statusCode || 500 }
     );
   }
@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't save this inspection. Please try again." },
+      { error: error.message || "We couldn't save this item check. Please try again." },
       { status: 500 }
     );
   }

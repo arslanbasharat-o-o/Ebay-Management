@@ -124,12 +124,12 @@ export default function RmaListPage() {
 
         {/* RMA Data Table */}
         <Card>
-          <Table caption="Return records" className="min-w-[58rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+          <Table caption="Returns" className="min-w-[58rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
                 <TableHead>eBay account</TableHead>
-                <TableHead>Request / order number</TableHead>
+                <TableHead>eBay return / order number</TableHead>
                 <TableHead>Buyer eBay name</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Items</TableHead>
@@ -161,13 +161,13 @@ export default function RmaListPage() {
                 </TableRow>
               ) : (
                 rmas.map((rma) => (
-                  <TableRow key={rma.id} className="hover:bg-muted/50 cursor-pointer">
+                  <TableRow key={rma.id} className="cursor-pointer">
                     <TableCell className="font-medium text-primary">
                       <Link href={`/rma/${rma.id}`} className="hover:underline flex items-center gap-1">
                         {rma.rmaNumber}
                         {rma.duplicateWarningFlag && (
                           <span title="This tracking number is already linked to an active return.">
-                            <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                            <AlertTriangle className="h-3.5 w-3.5 text-warning" />
                           </span>
                         )}
                       </Link>

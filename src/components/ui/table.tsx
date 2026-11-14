@@ -2,28 +2,29 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 type TableProps = React.HTMLAttributes<HTMLTableElement> & {
-  caption?: string;
+  caption: string;
 };
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(
   ({ caption, children, className, ...props }, ref) => (
-  <div
-    data-table-viewport
-    role={caption ? "region" : undefined}
-    aria-label={caption ? `${caption} table` : undefined}
-    tabIndex={caption ? 0 : undefined}
-    className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-  >
-    <table
-      ref={ref}
-      className={cn("w-full min-w-[42rem] caption-bottom text-sm", className)}
-      {...props}
+    <div
+      data-table-viewport
+      role="region"
+      aria-label={`${caption} table`}
+      tabIndex={0}
+      className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
-      {caption && <caption className="sr-only">{caption}</caption>}
-      {children}
-    </table>
-  </div>
-));
+      <table
+        ref={ref}
+        className={cn("w-full min-w-[42rem] caption-bottom text-sm", className)}
+        {...props}
+      >
+        <caption className="sr-only">{caption}</caption>
+        {children}
+      </table>
+    </div>
+  )
+);
 Table.displayName = "Table";
 
 const TableHeader = React.forwardRef<
@@ -73,7 +74,7 @@ const TableHead = React.forwardRef<
     ref={ref}
     scope={scope}
     className={cn(
-      "h-11 px-4 text-left align-middle text-xs font-semibold text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+      "h-11 whitespace-nowrap px-4 text-left align-middle text-xs font-semibold text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
       className
     )}
     {...props}

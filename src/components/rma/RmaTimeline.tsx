@@ -4,6 +4,7 @@ import * as React from "react";
 import { format } from "date-fns";
 import { Clock, User, ArrowRight } from "lucide-react";
 import { RmaStatusBadge } from "./RmaStatusBadge";
+import { formatActivityReason } from "@/lib/ui/display-labels";
 
 export interface StatusHistoryItem {
   id: string;
@@ -42,13 +43,13 @@ export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
               </span>
             </div>
 
-            <div className="text-sm font-medium mt-1">{item.reason}</div>
+            <div className="text-sm font-medium mt-1">{formatActivityReason(item.reason)}</div>
 
             {item.notes && <div className="text-sm text-muted-foreground">{item.notes}</div>}
 
             <div className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
               <User className="h-3.5 w-3.5" />
-              <span>{item.actor?.name || "Automatic"}</span>
+              <span>{item.actor?.name || "Automatic update"}</span>
             </div>
           </div>
         </div>

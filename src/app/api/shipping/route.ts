@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "We couldn't read the request. Check the details and try again." }, { status: 400 });
+      return NextResponse.json({ error: "We couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
     const parsed = createShipmentSchema.safeParse(body);

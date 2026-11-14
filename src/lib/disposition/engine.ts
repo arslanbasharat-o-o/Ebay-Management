@@ -312,7 +312,7 @@ function assertDispositionApprovalTransition(
 export class InvalidRmaStateForDispositionError extends DispositionError {
   constructor(status: string, rmaNumber?: string) {
     super(
-      "You can't change the disposition for this return in its current status.",
+      "You can't choose next steps for this return right now.",
       422,
       "INVALID_RMA_STATE_FOR_DISPOSITION"
     );
@@ -330,7 +330,7 @@ export class SerializedDispositionMismatchError extends DispositionError {
 function assertRmaAccountAccess(
   actor: UserSessionContext,
   ebayAccountId: string,
-  actionDescription = "process RMA disposition"
+  actionDescription = "choose next steps"
 ): void {
   if (actor.role === ROLES.SUPER_ADMIN || actor.role === ROLES.OPERATIONS_MANAGER) {
     return;
@@ -373,7 +373,7 @@ async function validateOperationalDestination(
     }
 
     if (actor?.role === ROLES.EBAY_ACCOUNT_OPERATOR) {
-      assertAccountAccess(actor, account.id, "relist inventory on this eBay account");
+      assertAccountAccess(actor, account.id, "list these items again on this eBay account");
     }
   }
 
@@ -582,7 +582,7 @@ export async function createDispositionProposal(
     assertRole(requester, DISPOSITION_PROPOSER_ROLES);
 
     if (!items || !Array.isArray(items) || items.length === 0) {
-      throw new DispositionError("Add at least one item to the disposition.", 400, "EMPTY_DISPOSITION_ITEMS");
+      throw new DispositionError("Choose what happens to at least one item.", 400, "EMPTY_DISPOSITION_ITEMS");
     }
 
     // 1. Fetch and row-lock RMA record
@@ -596,7 +596,7 @@ export async function createDispositionProposal(
       throw new DispositionError(`We couldn't find this return. Refresh the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(requester, rma.ebayAccountId, "propose disposition");
+    assertRmaAccountAccess(requester, rma.ebayAccountId, "send next steps for approval");
 
     if (!DISPOSITION_ELIGIBLE_RMA_STATUSES.includes(rma.status)) {
       throw new InvalidRmaStateForDispositionError(rma.status, rma.rmaNumber);
@@ -869,7 +869,7 @@ export async function approveDisposition(
       throw new DispositionError(`We couldn't find this return. Refresh the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(approver, rma.ebayAccountId, "approve disposition");
+    assertRmaAccountAccess(approver, rma.ebayAccountId, "approve next steps");
 
     // --------------------------------------------------------------------------
     // B. SEPARATION OF DUTIES (SoD) VERIFICATION (F30)

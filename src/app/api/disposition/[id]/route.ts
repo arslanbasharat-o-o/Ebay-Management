@@ -116,7 +116,7 @@ export async function GET(
 
       if (!rma) {
         return NextResponse.json(
-          { error: "We couldn't find this disposition or return. Refresh the page and try again." },
+          { error: "We couldn't find this return or its next steps. Refresh the page and try again." },
           { status: 404 }
         );
       }
@@ -169,7 +169,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "We couldn't load this disposition. Please try again." },
+      { error: error.message || "We couldn't load these next steps. Please try again." },
       { status: 500 }
     );
   }

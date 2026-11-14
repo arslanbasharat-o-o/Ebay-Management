@@ -130,7 +130,7 @@ export default function ReceivingQueuePage() {
               <RefreshCw className="h-4 w-4" />
             </Button>
           </CardHeader>
-          <Table caption="Returns awaiting receiving" className="min-w-[52rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+          <Table caption="Returns to check in" className="min-w-[52rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
@@ -160,7 +160,7 @@ export default function ReceivingQueuePage() {
               ) : queue.length === 0 ? (
                 <TableRow>
                     <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                    <CheckCircle className="mx-auto mb-2 h-5 w-5 text-emerald-600" />
+                    <CheckCircle className="mx-auto mb-2 h-5 w-5 text-success" />
                     No returns are ready to check in.
                   </TableCell>
                 </TableRow>
@@ -178,7 +178,7 @@ export default function ReceivingQueuePage() {
                       ? `/rma/${rma.id}`
                       : `/receiving/${rma.id}`;
                   return (
-                  <TableRow key={rma.id} className="hover:bg-muted/50">
+                  <TableRow key={rma.id}>
                     <TableCell className="font-semibold font-mono text-primary">{rma.rmaNumber}</TableCell>
                     <TableCell>{rma.ebayAccount?.accountName}</TableCell>
                     <TableCell>
@@ -189,7 +189,7 @@ export default function ReceivingQueuePage() {
                     <TableCell>
                       <RmaStatusBadge status={rma.status} />
                       {isLegacyReceiving && (
-                        <div className={`mt-1 text-xs ${legacyReopenable ? "text-amber-700 dark:text-amber-300" : "text-destructive"}`}>
+                        <div className={`mt-1 text-xs ${legacyReopenable ? "text-warning" : "text-destructive"}`}>
                           {legacyReopenable ? "Earlier check-in needs to be closed" : "An administrator needs to review this return."}
                         </div>
                       )}

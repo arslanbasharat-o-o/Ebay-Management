@@ -140,7 +140,7 @@ export function DashboardOverview({
       label: "Active returns",
       value: displayCount(metrics?.totalActiveRmas),
       icon: RotateCcw,
-      accent: "var(--ops-chart-blue)",
+      accent: "var(--primary)",
       testId: "kpi-active-rmas",
       show: true,
     },
@@ -154,10 +154,10 @@ export function DashboardOverview({
       show: true,
     },
     {
-      label: "Decisions waiting for approval",
+      label: "Next steps waiting for approval",
       value: displayCount(metrics?.pendingDispositions),
       icon: ClipboardCheck,
-      accent: "var(--ops-chart-purple)",
+      accent: "var(--primary)",
       testId: "kpi-pending-disp",
       show: canViewDispositionMetrics,
     },
@@ -166,7 +166,7 @@ export function DashboardOverview({
       value: displayCount(metrics?.availableStockUnits),
       unit: "items",
       icon: Boxes,
-      accent: "var(--ops-chart-green)",
+      accent: "var(--success)",
       testId: "kpi-available-stock",
       show: true,
     },
@@ -174,7 +174,7 @@ export function DashboardOverview({
       label: "Returns created today",
       value: displayCount(metrics?.intakeToday),
       icon: Truck,
-      accent: "var(--ops-chart-cyan)",
+      accent: "var(--primary)",
       testId: "kpi-intake-today",
       show: true,
     },
@@ -182,7 +182,7 @@ export function DashboardOverview({
       label: "Shipped today",
       value: displayCount(metrics?.dispatchedToday),
       icon: Send,
-      accent: "var(--ops-chart-violet)",
+      accent: "var(--primary)",
       testId: "kpi-dispatched-today",
       show: canViewShippingMetrics,
     },
@@ -204,7 +204,7 @@ export function DashboardOverview({
 
   return (
     <div className="space-y-5">
-      <section aria-label="Operations metrics" className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <section aria-label="Return, stock, and shipping summary" className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {metricCards.filter((card) => card.show).map((card) => (
           <MetricCard
             key={card.testId}
@@ -271,7 +271,7 @@ export function DashboardOverview({
           <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold text-foreground">Next steps for items</h2>
-              <Link href="/disposition" className="rounded-md text-xs font-medium text-sky-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link href="/disposition" className="rounded-md text-xs font-medium text-primary hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 View next steps
               </Link>
             </div>
@@ -323,7 +323,7 @@ export function DashboardOverview({
           <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold text-foreground">Items to check</h2>
-              <Link href="/inspection" aria-label="Open item checks" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sky-400 transition-colors hover:bg-accent hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link href="/inspection" aria-label="Open item checks" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-accent hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </div>
@@ -335,8 +335,8 @@ export function DashboardOverview({
               <ul className="divide-y divide-border/80">
                 {inspectionQueue.slice(0, 5).map((item) => (
                   <li key={item.id}>
-                    <Link href={`/inspection/${item.id}`} className="flex min-w-0 items-center gap-3 py-3 transition-colors hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      <span className="h-7 w-1 shrink-0 rounded-full bg-sky-400" />
+                    <Link href={`/inspection/${item.id}`} className="flex min-w-0 items-center gap-3 py-3 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <span className="h-7 w-1 shrink-0 rounded-full bg-primary" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-semibold text-foreground">{item.rmaNumber}</span>
                         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{item.accountName || "eBay account"}</span>
@@ -354,7 +354,7 @@ export function DashboardOverview({
       <section className="dashboard-panel min-w-0 overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-border/80 px-4 py-3.5 sm:px-5">
           <h2 className="text-sm font-semibold text-foreground">Recent returns</h2>
-          <Button asChild variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-sky-400 hover:text-sky-300">
+          <Button asChild variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-primary hover:text-primary/80">
             <Link href="/rma">
               View all
               <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
@@ -377,7 +377,7 @@ export function DashboardOverview({
           ) : recentReturns.map((item) => (
             <article key={item.id} className="rounded-xl border border-border/80 bg-background/50 p-3">
               <div className="flex min-w-0 items-center justify-between gap-2">
-                <Link href={`/rma/${item.id}`} className="truncate text-xs font-semibold text-sky-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Link href={`/rma/${item.id}`} className="truncate text-xs font-semibold text-primary hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {item.rmaNumber}
                 </Link>
                 <RmaStatusBadge status={item.status} />
@@ -398,7 +398,7 @@ export function DashboardOverview({
         </div>
 
         <div className="hidden sm:block">
-          <Table caption="Recent returns" className="dashboard-table min-w-[48rem]">
+          <Table caption="Recent returns" className="min-w-[48rem]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Return number</TableHead>
@@ -427,7 +427,7 @@ export function DashboardOverview({
                 </TableRow>
               ) : recentReturns.map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell className="whitespace-nowrap font-mono text-xs font-semibold text-sky-400">{item.rmaNumber}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs font-semibold text-primary">{item.rmaNumber}</TableCell>
                   <TableCell className="max-w-48 truncate text-xs">{item.accountName || "Not available"}</TableCell>
                   <TableCell className="max-w-40 truncate text-xs">{item.buyerUsername}</TableCell>
                   <TableCell><RmaStatusBadge status={item.status} /></TableCell>

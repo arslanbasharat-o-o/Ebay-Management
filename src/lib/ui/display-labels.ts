@@ -4,7 +4,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   AWAITING_SHIPMENT: "Waiting for shipment",
   IN_TRANSIT: "On the way",
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: "Ready to check in",
-  RECEIVED: "Received",
+  RECEIVED: "Checked in",
   INSPECTION_IN_PROGRESS: "Being checked",
   AWAITING_DISPOSITION_APPROVAL: "Waiting for approval",
   APPROVED_FOR_PROCESSING: "Approved",
@@ -57,6 +57,13 @@ const DISPLAY_LABELS: Record<string, string> = {
   SHIPMENT_DISPATCH: "Shipped",
   SHIPMENT_CANCEL_RELEASE: "Available after cancellation",
   CYCLE_COUNT_ADJUSTMENT: "Stock count corrected",
+  ACTIVE: "Active",
+  INACTIVE: "Inactive",
+  RECEIVING: "Check-in",
+  INSPECTION: "Item checks",
+  SHIPPING: "Shipping",
+  VENDOR_RETURNS: "Supplier returns",
+  SHIPPING_DISPATCH: "Shipping",
   RMA_RECEIVING: "Return check-in",
   DISPOSITION: "Next step",
   SHIPMENT: "Shipment",
@@ -100,8 +107,60 @@ export function formatIdentifierLabel(value: string): string {
   return IDENTIFIER_LABELS[value] ?? formatDisplayValue(value);
 }
 
+export function formatActivityReason(reason: string): string {
+  if (reason === "Initial RMA intake creation") return "Return created.";
+  if (reason.startsWith("Carrier tracking update:")) {
+    return "The carrier marked this return as delivered. It is ready for check-in.";
+  }
+  if (reason.startsWith("Receiving closed: Inspection started by")) {
+    return "Check-in finished. Item checks started.";
+  }
+  if (reason.startsWith("Receiving closed:")) {
+    return `Check-in finished. ${reason.slice("Receiving closed:".length).trim()}`;
+  }
+  if (reason.startsWith("Physical receiving dock intake for RMA")) return "Items checked in.";
+
+  const checkInCount = reason.match(/^Physical warehouse intake confirmed: (\d+) unit/);
+  if (checkInCount) {
+    const count = Number(checkInCount[1]);
+    return `${count} item${count === 1 ? "" : "s"} checked in and set aside.`;
+  }
+  if (reason.startsWith("Legacy receiving reopened:")) {
+    return `Earlier check-in reopened: ${reason.slice("Legacy receiving reopened:".length).trim()}`;
+  }
+  if (reason.startsWith("Split disposition proposal submitted")) return "Next steps sent for approval.";
+  if (reason.startsWith("Split disposition approved by")) return "Next steps approved.";
+  if (reason.startsWith("All ") && reason.includes("Inspection recommendations submitted for supervisor disposition approval.")) {
+    const checkedCount = reason.match(/^All (\d+) received line item/);
+    const count = checkedCount ? Number(checkedCount[1]) : undefined;
+    return `${count === undefined ? "Items" : `${count} item${count === 1 ? "" : "s"}`} checked. Next steps sent for approval.`;
+  }
+  if (reason.startsWith("Disposition [")) return "Approved next steps applied to stock.";
+  if (reason === "Inventory ledger stock movements executed for split disposition") {
+    return "Stock updated for approved next steps.";
+  }
+
+  const shipmentReservation = reason.match(/^Outbound reservation for shipment (.+)$/);
+  if (shipmentReservation) return `Items set aside for shipment ${shipmentReservation[1]}.`;
+
+  const shipmentSent = reason.match(/^Outbound dispatch via (.+?) tracking: (.+)$/);
+  if (shipmentSent) return `Shipped by ${shipmentSent[1]}. Tracking number: ${shipmentSent[2]}.`;
+
+  if (reason.startsWith("Shipment cancellation stock release:")) {
+    return `Items made available after shipment cancellation. ${reason.slice("Shipment cancellation stock release:".length).trim()}`;
+  }
+  if (reason.startsWith("Locked for eBay relisting on account")) return "Items set aside to list again on eBay.";
+  if (reason === "Delisted from eBay: stock returned to available inventory") {
+    return "Removed from eBay and returned to stock.";
+  }
+
+  return reason;
+}
+
 export function formatReportValue(key: string, value: unknown): unknown {
   if (typeof value !== "string") return value;
+
+  if (key === "reason") return formatActivityReason(value);
 
   const displayKeys = new Set([
     "status",

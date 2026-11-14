@@ -168,12 +168,12 @@ export default function AccountsPage() {
                       <TableHead className="text-right">Active returns</TableHead>
                       <TableHead className="text-right">Completed</TableHead>
                       <TableHead className="text-right">Total returns</TableHead>
-                      <TableHead className="text-right">Assigned staff</TableHead>
+                      <TableHead className="text-right">Team members</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filtered.map((acc) => (
-                      <TableRow key={acc.id} className="hover:bg-muted/40">
+                      <TableRow key={acc.id}>
                         <TableCell className="text-sm font-medium">
                           <div className="flex items-center gap-2">
                             <Store aria-hidden="true" className="h-4 w-4 text-muted-foreground" />

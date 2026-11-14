@@ -168,7 +168,9 @@ export default function InspectionDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <div className="p-8 text-center text-sm text-muted-foreground">Loading item check…</div>
+        <div role="status" className="mx-auto flex max-w-lg items-center justify-center rounded-xl border bg-card px-6 py-10 text-center text-sm text-muted-foreground">
+          Loading item check…
+        </div>
       </AppShell>
     );
   }
@@ -176,15 +178,21 @@ export default function InspectionDetailPage() {
   if (loadError || !rma) {
     return (
       <AppShell>
-        <div className="mx-auto flex max-w-xl flex-col items-center gap-4 p-8 text-center">
-          <p role="alert" className="text-sm text-destructive">
-            {loadError || "Couldn't load this item check."}
-          </p>
-          <Button variant="outline" onClick={() => router.push("/inspection")}>
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back to item checks
-          </Button>
-        </div>
+        <Card className="mx-auto max-w-xl border-destructive/25">
+          <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
+            <AlertCircle aria-hidden="true" className="h-8 w-8 text-destructive" />
+            <div>
+              <h1 className="text-lg font-medium">Item check unavailable</h1>
+              <p role="alert" className="mt-1 text-sm text-muted-foreground">
+                {loadError || "Couldn't load this item check."}
+              </p>
+            </div>
+            <Button variant="outline" onClick={() => router.push("/inspection")}>
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Back to item checks
+            </Button>
+          </CardContent>
+        </Card>
       </AppShell>
     );
   }
@@ -192,13 +200,15 @@ export default function InspectionDetailPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={() => router.push("/inspection")}>
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <Button className="mt-0.5 shrink-0 sm:mt-0" variant="ghost" size="icon" aria-label="Back to item checks" onClick={() => router.push("/inspection")}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
-          <div>
-            <h1 className="text-3xl font-medium tracking-tight">Check return {rma.rmaNumber}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-medium tracking-tight sm:text-3xl">
+              Check return <span className="break-all font-mono">{rma.rmaNumber}</span>
+            </h1>
+            <p className="mt-1 break-all text-sm text-muted-foreground">
               {rma.ebayAccount?.accountName || "eBay account"} · {rma.carrier || "Delivery company not added"} · {rma.trackingNumber || "No tracking number"}
             </p>
           </div>
@@ -226,6 +236,7 @@ export default function InspectionDetailPage() {
                 key={line.id}
                 size="sm"
                 variant={selectedLineId === line.id ? "default" : "outline"}
+                className="h-auto min-w-0 whitespace-normal text-left"
                 onClick={() => {
                   setSelectedLineId(line.id);
                   resetLineAnswers();

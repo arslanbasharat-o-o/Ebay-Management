@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Please sign in again to continue." }, { status: 401 });
     }
     if (session.role !== ROLES.SUPER_ADMIN) {
-      return NextResponse.json({ error: "Only a Super Admin can do this." }, { status: 403 });
+      return NextResponse.json({ error: "Only an administrator can do this." }, { status: 403 });
     }
 
     const body = await req.json().catch(() => ({}));
@@ -43,8 +43,8 @@ export async function POST(req: NextRequest) {
 
     await resetUserMfa(targetUser.id, session.userId);
 
-    return NextResponse.json({ success: true, message: `MFA reset for user ${email} and sessions revoked` });
+    return NextResponse.json({ success: true, message: `Two-step sign-in reset for ${email}. They will need to sign in again.` });
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || "We couldn't reset this user's two-step verification. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "We couldn't reset this person's two-step sign-in. Please try again." }, { status: 500 });
   }
 }

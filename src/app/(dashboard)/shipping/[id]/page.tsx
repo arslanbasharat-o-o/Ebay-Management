@@ -479,7 +479,7 @@ export default function ShippingWorkstationDetailPage() {
 
         {/* Customer & Address Overview */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card className="col-span-2">
+          <Card className="col-span-1 md:col-span-2">
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2 text-base font-medium">
                 <Truck className="h-4 w-4 text-muted-foreground" />
@@ -572,7 +572,7 @@ export default function ShippingWorkstationDetailPage() {
                 <div
                   className={`flex items-center gap-2 rounded-md p-3 text-sm ${
                     pickMessage.type === "success"
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                      ? "bg-success/10 text-success"
                       : "bg-destructive/15 text-destructive"
                   }`}
                 >
@@ -610,7 +610,7 @@ export default function ShippingWorkstationDetailPage() {
                         <TableCell className="font-mono font-medium">{item.sku}</TableCell>
                         <TableCell className="text-sm">
                           {item.isSerialized ? (
-                            <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
+                            <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary">
                               Serial number
                             </Badge>
                           ) : (
@@ -698,7 +698,7 @@ export default function ShippingWorkstationDetailPage() {
             <CardContent className="p-4 space-y-4">
               {/* F35 BLOCKING GUARD: Strict packing block when items missing */}
               {(!isFullyPicked || !shipmentCanBePacked) && !isPacked && (
-                <div className="p-4 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300 space-y-2">
+                <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <AlertTriangle className="h-4 w-4" />
                     Gather all items before packing
@@ -711,7 +711,7 @@ export default function ShippingWorkstationDetailPage() {
 
               {shipment.status === "PACKED" || shipment.status === "DISPATCHED" ? (
                 <div className="space-y-2 rounded-md bg-muted/40 p-4 text-sm">
-                  <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                  <div className="flex items-center gap-1.5 font-medium text-success">
                     <CheckCircle2 className="h-4 w-4" />
                     Packing complete
                   </div>
@@ -785,7 +785,7 @@ export default function ShippingWorkstationDetailPage() {
                     />
                     {labelUploading && <p className="text-sm text-muted-foreground">Uploading shipping label…</p>}
                     {shippingLabelAttachmentId && (
-                      <p className="text-sm text-emerald-700 dark:text-emerald-300">
+                      <p className="text-sm text-success">
                         Shipping label will be added when you finish packing.
                       </p>
                     )}
@@ -840,7 +840,7 @@ export default function ShippingWorkstationDetailPage() {
 
             <CardContent className="p-4 space-y-4">
               {shipment.status === "DISPATCHED" ? (
-                <div className="space-y-2 rounded-md border border-emerald-500/20 bg-emerald-500/[0.03] p-4 text-emerald-900 dark:text-emerald-200">
+                <div className="space-y-2 rounded-md border border-success/20 bg-success/5 p-4 text-success">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <CheckCircle2 className="h-5 w-5" />
                     Shipment sent

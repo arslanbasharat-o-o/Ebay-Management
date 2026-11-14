@@ -147,7 +147,7 @@ export class UnauthorizedError extends Error {
   public readonly statusCode = 401;
   public readonly code = "UNAUTHORIZED";
 
-  constructor(message = "Your session has expired. Sign in again.") {
+  constructor(message = "Please sign in again to continue.") {
     super(message);
     this.name = "UnauthorizedError";
   }
@@ -189,7 +189,7 @@ export interface UserSessionContext {
 export function assertPermission(user: UserSessionContext, permission: Permission): void {
   if (!hasPermission(user.role, permission)) {
     throw new ForbiddenError(
-      `Access Denied: Role '${user.role}' lacks required permission '${permission}'. Ask an administrator if you need access.`
+      "You don't have permission to do that. Ask an administrator if you need access."
     );
   }
 }

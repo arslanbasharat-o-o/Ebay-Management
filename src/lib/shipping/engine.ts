@@ -106,7 +106,7 @@ export class ShipmentNotPackedError extends ShippingError {
 }
 
 export class CannotCancelDispatchedShipmentError extends ShippingError {
-  constructor(message = "This shipment has already been dispatched, so it can't be canceled.") {
+  constructor(message = "This shipment has already been shipped, so it can't be canceled.") {
     super(message, 409, "CANNOT_CANCEL_DISPATCHED_SHIPMENT");
     this.name = "CannotCancelDispatchedShipmentError";
   }
@@ -338,7 +338,7 @@ export async function createShipmentOrder(
       !params.ebayAccountId?.trim()
     ) {
       throw new ShippingError(
-        "Select an assigned eBay account before creating this shipment.",
+        "Choose an eBay account before creating this shipment.",
         400,
         "EBAY_ACCOUNT_REQUIRED"
       );
@@ -659,7 +659,7 @@ export async function verifyPickItem(
 
     if (matchedSerialized[0]) {
       if (quantityToPick !== 1) {
-        throw new ShippingError("Scan each serialized item one at a time.", 400, "INVALID_PICK_QUANTITY");
+        throw new ShippingError("Scan one item with a serial number at a time.", 400, "INVALID_PICK_QUANTITY");
       }
       const sUnit = matchedSerialized[0];
       serializedUnitId = sUnit.id;
@@ -1000,7 +1000,7 @@ export async function confirmPickLines(
       );
       const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
       if (!reservedLocationId) {
-        throw new ShippingError(`We couldn't find the reserved pick location for ${item.sku}. Refresh and try again.`, 400);
+        throw new ShippingError(`We couldn't find the work area for ${item.sku}. Refresh and try again.`, 400);
       }
       const pickLocationId = pickInput.locationId || reservedLocationId;
       const [location] = await tx
@@ -1032,7 +1032,7 @@ export async function confirmPickLines(
       if (pickInput.serializedUnitIds && pickInput.serializedUnitIds.length > 0) {
         if (pickInput.serializedUnitIds.length !== pickInput.quantity) {
           throw new ShippingError(
-            "Choose one serialized unit for each item you pick.",
+            "Choose one serial number for each item you gather.",
             400
           );
         }
@@ -1050,7 +1050,7 @@ export async function confirmPickLines(
 
           if (sUnit.sku.toUpperCase() !== item.sku.toUpperCase()) {
             throw new ShippingError(
-              "This item doesn't match the product on this shipment line.",
+              "This item doesn't match the shipment details.",
               400
             );
           }
@@ -1218,7 +1218,7 @@ export async function confirmPacking(
     }
 
     if (shipment.status === "DISPATCHED" || shipment.status === "CANCELLED") {
-      throw new InvalidShipmentStateError("You can't pack this shipment in its current status.");
+      throw new InvalidShipmentStateError("You can't pack this shipment right now.");
     }
 
     // 4. BLOCKING CHECK: Strict guard against packing partially picked shipments (F35)
@@ -1260,7 +1260,7 @@ export async function confirmPacking(
           throw new ShippingError("We couldn't find that item in this shipment. Refresh the page and try again.", 404);
         }
         if (!Number.isInteger(pItem.packedQuantity) || pItem.packedQuantity <= 0) {
-          throw new ShippingError(`Enter at least one packed item for ${item.sku}.`, 400);
+          throw new ShippingError(`Enter at least one item for ${item.sku}.`, 400);
         }
         if (pItem.packedQuantity !== item.pickedQuantity) {
           throw new ShippingError(
