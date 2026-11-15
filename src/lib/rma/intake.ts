@@ -33,6 +33,7 @@ import {
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { TERMINAL_RMA_STATUSES } from "./states";
 import type { RmaStatus } from "./states";
 
@@ -51,6 +52,7 @@ export interface CreateRmaLineItemInput {
   sku: string;
   itemId: string;
   title: string;
+  itemPriceCents?: number | null;
   isSerialized?: boolean;
   expectedQuantity: number;
   lineNotes?: string | null;
@@ -303,6 +305,9 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
     if (!line.title || line.title.trim().length === 0) {
       throw new RmaValidationError(`Item ${lineIdx}: Enter an item name.`);
     }
+    if (line.itemPriceCents != null && (!Number.isInteger(line.itemPriceCents) || line.itemPriceCents < 0)) {
+      throw new RmaValidationError(`Item ${lineIdx}: Enter a valid unit price.`);
+    }
     if (!line.itemId || line.itemId.trim().length === 0) {
       throw new RmaValidationError(`Item ${lineIdx}: Enter the eBay item number.`);
     }
@@ -450,6 +455,7 @@ export async function createRma(
       sku: line.sku.trim().toUpperCase(),
       itemId: line.itemId.trim(),
       title: line.title.trim(),
+      itemPriceCents: line.itemPriceCents ?? null,
       isSerialized: line.isSerialized ?? true,
       expectedQuantity: line.expectedQuantity,
       receivedQuantity: 0,
@@ -531,6 +537,15 @@ export async function createRma(
         activeTx
       );
     }
+
+    await publishWorkflowNotification({
+      category: "INTAKE",
+      type: "RMA_SUBMITTED",
+      title: "Return request needs review",
+      message: `${insertedRma.rmaNumber} was submitted and is waiting for acceptance.`,
+      linkUrl: `/rma/${insertedRma.id}`,
+      roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
+    }, activeTx);
 
     return {
       rma: insertedRma,

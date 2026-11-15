@@ -64,6 +64,34 @@
       "when": 1794702691000,
       "tag": "0008_audit_log_immutability",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794762000000,
+      "tag": "0009_persistent_notification_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794762001000,
+      "tag": "0010_archive_test_returns",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794762002000,
+      "tag": "0011_removed_inventory_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794762003000,
+      "tag": "0012_inventory_pricing_and_receipts",
+      "breakpoints": true
     }
   ]
 }

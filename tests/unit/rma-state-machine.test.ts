@@ -148,6 +148,23 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
       ).not.toThrow();
     });
 
+    it("allows MANAGER and WAREHOUSE_STAFF to accept submitted returns", () => {
+      for (const actor of [opsManagerUser, receivingUser]) {
+        expect(() => assertTransitionPermissionAuthorization("DRAFT", "ACCEPTED", actor)).not.toThrow();
+      }
+    });
+
+    it("does not let EBAY_STAFF accept submitted returns", () => {
+      const ebayStaff: UserSessionContext = {
+        userId: "u-ebay",
+        role: ROLES.EBAY_STAFF,
+        email: "ebay@txparts.internal",
+        assignedAccountIds: [],
+        assignedLocationIds: [],
+      };
+      expect(() => assertTransitionPermissionAuthorization("DRAFT", "ACCEPTED", ebayStaff)).toThrow(ForbiddenError);
+    });
+
     it("allows WAREHOUSE_STAFF to continue from check-in into inspection", () => {
       expect(() =>
         assertTransitionPermissionAuthorization(

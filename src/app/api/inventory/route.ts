@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -11,7 +11,7 @@ import {
 } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
 import { assertLocationAccess } from "@/lib/rbac/scoping";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 
@@ -19,6 +19,8 @@ const createProductSchema = z.object({
   sku: z.string().trim().min(1, "Enter a SKU.").max(120),
   name: z.string().trim().min(1, "Enter an item name.").max(200),
   description: z.string().trim().max(2000).optional().nullable(),
+  unitCostCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
+  ebayPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
 });
 
 export async function GET(req: NextRequest) {
@@ -41,7 +43,8 @@ export async function GET(req: NextRequest) {
           locationType: warehouseLocations.locationType,
         })
         .from(inventoryBalances)
-        .innerJoin(warehouseLocations, eq(inventoryBalances.locationId, warehouseLocations.id)),
+        .innerJoin(warehouseLocations, eq(inventoryBalances.locationId, warehouseLocations.id))
+        .where(and(gt(inventoryBalances.quantityOnHand, 0), ne(inventoryBalances.state, "REMOVED"))),
       db.select({ sku: rmaLineItems.sku, name: rmaLineItems.title })
         .from(rmaLineItems)
         .orderBy(desc(rmaLineItems.updatedAt)),
@@ -84,7 +87,9 @@ export async function GET(req: NextRequest) {
       allocated: number;
       available: number;
       stateTotals: Record<string, number>;
-      locations: Map<string, { locationId: string; code: string; name: string; state: string; quantity: number }>;
+      locations: Map<string, { locationId: string; code: string; name: string; locationType: string; state: string; quantity: number }>;
+      ebayPriceCents: number | null;
+      unitCostCents: number | null;
     };
     const bySku = new Map<string, ItemAggregate>();
     for (const product of products) {
@@ -93,6 +98,8 @@ export async function GET(req: NextRequest) {
         productId: product.id,
         name: product.name,
         description: product.description,
+        ebayPriceCents: product.ebayPriceCents,
+        unitCostCents: hasPermission(session, PERMISSIONS.INVENTORY_COST_VIEW) ? product.unitCostCents : null,
         imageUrl: null,
         onHand: 0,
         allocated: 0,
@@ -108,6 +115,8 @@ export async function GET(req: NextRequest) {
         productId: null,
         name: nameBySku.get(balance.sku) || balance.sku,
         description: null,
+        ebayPriceCents: null,
+        unitCostCents: null,
         imageUrl: null,
         onHand: 0,
         allocated: 0,
@@ -126,6 +135,7 @@ export async function GET(req: NextRequest) {
         locationId: balance.locationId,
         code: balance.locationCode,
         name: balance.locationName,
+        locationType: balance.locationType,
         state: balance.state,
         quantity: 0,
       };
@@ -167,16 +177,29 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || "Check the item details and try again." }, { status: 400 });
     }
+    if (
+      (parsed.data.unitCostCents !== undefined || parsed.data.ebayPriceCents !== undefined) &&
+      !hasPermission(session, PERMISSIONS.INVENTORY_PRICE_MANAGE)
+    ) {
+      return NextResponse.json({ error: "You don't have access to manage product prices." }, { status: 403 });
+    }
 
     const [product] = await db.insert(inventoryProducts).values({
-      sku: parsed.data.sku,
+      sku: parsed.data.sku.toUpperCase(),
       name: parsed.data.name,
       description: parsed.data.description || null,
+      unitCostCents: parsed.data.unitCostCents ?? null,
+      ebayPriceCents: parsed.data.ebayPriceCents ?? null,
       createdBy: session.userId,
     }).onConflictDoNothing({ target: inventoryProducts.sku }).returning();
 
     if (!product) return NextResponse.json({ error: "That SKU already has an inventory record." }, { status: 409 });
-    return NextResponse.json({ data: product }, { status: 201 });
+    return NextResponse.json({
+      data: {
+        ...product,
+        unitCostCents: hasPermission(session, PERMISSIONS.INVENTORY_COST_VIEW) ? product.unitCostCents : null,
+      },
+    }, { status: 201 });
   } catch (error) {
     if (error instanceof ForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
     console.error("Inventory product create error:", error);

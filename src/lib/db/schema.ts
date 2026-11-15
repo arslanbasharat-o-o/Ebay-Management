@@ -535,6 +535,7 @@ export const rmaRecords = pgTable(
     internalNotes: text("internal_notes"),
     duplicateWarningFlag: boolean("duplicate_warning_flag").default(false).notNull(),
     duplicateResolutionNotes: text("duplicate_resolution_notes"),
+    isArchived: boolean("is_archived").default(false).notNull(),
     labelAttachmentId: uuid("label_attachment_id"),
     createdBy: text("created_by")
       .notNull()
@@ -553,6 +554,7 @@ export const rmaRecords = pgTable(
     index("idx_rma_tracking").on(table.trackingNumber),
     index("idx_rma_inspection_location_id").on(table.inspectionLocationId),
     index("idx_rma_status").on(table.status),
+    index("idx_rma_archived").on(table.isArchived),
     index("idx_rma_buyer_user").on(table.buyerUsername),
     index("idx_rma_created_at").on(table.createdAt),
     check("chk_rma_number_format", sql`${table.rmaNumber} ~ '^RMA-[0-9]{4}-[0-9]{6,}$'`),
@@ -573,6 +575,7 @@ export const rmaLineItems = pgTable(
     sku: text("sku").notNull(),
     itemId: text("item_id"), // eBay Item ID
     title: text("title").notNull(),
+    itemPriceCents: integer("item_price_cents"),
     isSerialized: boolean("is_serialized").default(true).notNull(),
     expectedQuantity: integer("expected_quantity").notNull(),
     receivedQuantity: integer("received_quantity").default(0).notNull(),
@@ -593,6 +596,7 @@ export const rmaLineItems = pgTable(
     index("idx_rma_line_item_id").on(table.itemId),
     // Check constraints: Positive expected, non-negative quantities
     check("chk_line_expected_gt_zero", sql`${table.expectedQuantity} > 0`),
+    check("chk_line_item_price_non_negative", sql`${table.itemPriceCents} IS NULL OR ${table.itemPriceCents} >= 0`),
     check("chk_line_received_gte_zero", sql`${table.receivedQuantity} >= 0`),
     check("chk_line_restocked_gte_zero", sql`${table.restockedQuantity} >= 0`),
     check("chk_line_relisted_gte_zero", sql`${table.relistedQuantity} >= 0`),
@@ -845,10 +849,16 @@ export const inventoryProducts = pgTable(
     sku: text("sku").notNull().unique(),
     name: text("name").notNull(),
     description: text("description"),
+    unitCostCents: integer("unit_cost_cents"),
+    ebayPriceCents: integer("ebay_price_cents"),
     createdBy: text("created_by").notNull().references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-  }
+  },
+  (table) => [
+    check("chk_inventory_unit_cost_non_negative", sql`${table.unitCostCents} IS NULL OR ${table.unitCostCents} >= 0`),
+    check("chk_inventory_ebay_price_non_negative", sql`${table.ebayPriceCents} IS NULL OR ${table.ebayPriceCents} >= 0`),
+  ]
 );
 
 /**
@@ -1106,6 +1116,7 @@ export const notifications = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
     role: text("role"),
+    category: text("category").notNull().default("GENERAL"),
     type: text("type").notNull(),
     title: text("title").notNull(),
     message: text("message").notNull(),
@@ -1123,4 +1134,19 @@ export const notifications = pgTable(
 
 export type NotificationRecord = typeof notifications.$inferSelect;
 export type NewNotification = typeof notifications.$inferInsert;
+
+export const notificationPreferences = pgTable("notification_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  intake: boolean("intake").notNull().default(true),
+  discrepancy: boolean("discrepancy").notNull().default(true),
+  approvals: boolean("approvals").notNull().default(true),
+  shipping: boolean("shipping").notNull().default(true),
+  security: boolean("security").notNull().default(true),
+  inAppEnabled: boolean("in_app_enabled").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type NotificationPreferencesRecord = typeof notificationPreferences.$inferSelect;
 

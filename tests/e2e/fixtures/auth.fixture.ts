@@ -257,38 +257,6 @@ export async function loginViaUI(
 }
 
 /**
- * Parses Set-Cookie headers into a strict RFC-compliant Cookie request header.
- */
-export function parseCookieHeader(...headers: (string | string[] | undefined)[]): string {
-  const map = new Map<string, string>();
-  for (const h of headers) {
-    if (!h) continue;
-    const items = Array.isArray(h) ? h : [h];
-    for (const item of items) {
-      const lines = item.split(/\r?\n/);
-      for (const line of lines) {
-        const parts = line.split(";");
-        const first = parts[0]?.trim();
-        if (first && first.includes("=")) {
-          const eqIdx = first.indexOf("=");
-          const k = first.slice(0, eqIdx).trim();
-          const v = first.slice(eqIdx + 1).trim();
-          if (
-            k &&
-            !["path", "expires", "domain", "samesite", "httponly", "secure", "max-age"].includes(k.toLowerCase())
-          ) {
-            map.set(k, v);
-          }
-        }
-      }
-    }
-  }
-  return Array.from(map.entries())
-    .map(([k, v]) => `${k}=${v}`)
-    .join("; ");
-}
-
-/**
  * Performs fast API-based authentication and returns session cookies.
  */
 export async function loginViaApi(

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { formatDisplayValue, formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
 import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
@@ -799,7 +799,7 @@ export default function SplitDispositionReviewPage() {
                       <option value="">Choose a work area</option>
                       {targetLocations.map((location) => (
                         <option key={location.id} value={location.id}>
-                          {location.code} — {location.name}
+                          {formatWarehouseLocationLabel(location)}
                         </option>
                       ))}
                     </select>

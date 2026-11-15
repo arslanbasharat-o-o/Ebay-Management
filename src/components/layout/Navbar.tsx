@@ -72,10 +72,12 @@ export function Navbar({
     };
 
     void refreshUnreadCount();
+    const refreshInterval = window.setInterval(() => void refreshUnreadCount(), 30_000);
     window.addEventListener("focus", refreshUnreadCount);
     window.addEventListener("notifications:updated", refreshUnreadCount);
     return () => {
       active = false;
+      window.clearInterval(refreshInterval);
       window.removeEventListener("focus", refreshUnreadCount);
       window.removeEventListener("notifications:updated", refreshUnreadCount);
     };

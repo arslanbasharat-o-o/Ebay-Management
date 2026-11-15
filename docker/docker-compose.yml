@@ -33,6 +33,7 @@ services:
       args:
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:?Set NEXT_PUBLIC_APP_URL}
     restart: unless-stopped
+    mem_limit: 2g
     environment:
       - NODE_ENV=production
       - DATABASE_URL=${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER}
@@ -86,6 +87,7 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    mem_limit: 2g
     environment:
       - POSTGRES_USER=${POSTGRES_USER:?Set POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
@@ -105,6 +107,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    mem_limit: 512m
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
     volumes:
       - redis_data:/data
@@ -122,6 +125,7 @@ services:
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
+    mem_limit: 1g
     environment:
       - RUSTFS_VOLUMES=/data/rustfs0
       - RUSTFS_ADDRESS=0.0.0.0:9000

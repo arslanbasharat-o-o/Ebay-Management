@@ -32,6 +32,7 @@ import {
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
 import {
   canTransitionRmaStatus,
@@ -83,7 +84,7 @@ function formatRmaStatus(status: RmaStatus): string {
 
 /** The permission required to enter each workflow state. */
 export const TRANSITION_PERMISSION_RULES: Partial<Record<RmaStatus, Permission[]>> = {
-  ACCEPTED: [PERMISSIONS.RMA_TRANSITION],
+  ACCEPTED: [PERMISSIONS.RMA_ACCEPT],
   AWAITING_SHIPMENT: [PERMISSIONS.RMA_TRANSITION],
   IN_TRANSIT: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
@@ -393,6 +394,28 @@ async function executeTransition(
     },
     tx
   );
+
+  if (toStatus === "ACCEPTED") {
+    await publishWorkflowNotification({
+      category: "INTAKE",
+      type: "RMA_ACCEPTED",
+      title: "Return request accepted",
+      message: `${rma.rmaNumber} was accepted and can move to shipment and check-in.`,
+      linkUrl: `/rma/${rma.id}`,
+      userIds: [rma.createdBy],
+      excludeUserId: actorUser?.userId,
+    }, tx);
+  } else if (toStatus === "CANCELLED" && currentStatus === "DRAFT") {
+    await publishWorkflowNotification({
+      category: "INTAKE",
+      type: "RMA_REQUEST_CLOSED",
+      title: "Return request closed",
+      message: `${rma.rmaNumber} was closed before warehouse check-in.`,
+      linkUrl: `/rma/${rma.id}`,
+      userIds: [rma.createdBy],
+      excludeUserId: actorUser?.userId,
+    }, tx);
+  }
 
   return updatedRma;
 }

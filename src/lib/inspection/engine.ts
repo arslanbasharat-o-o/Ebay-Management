@@ -41,6 +41,8 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertLocationAccess } from "@/lib/rbac/scoping";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
+import { ROLES } from "@/lib/rbac/roles";
 import { isInspectionLineItemComplete } from "./states";
 import {
   type CosmeticGrade,
@@ -825,6 +827,15 @@ export async function submitInspectionChecklist(
         `All ${receivedItems.length} received line item(s) inspected by ${actor.email}. Inspection recommendations submitted for supervisor disposition approval.`
       );
       finalRmaStatus = "AWAITING_DISPOSITION_APPROVAL";
+      await publishWorkflowNotification({
+        category: "APPROVALS",
+        type: "INSPECTION_COMPLETED",
+        title: "Next steps need approval",
+        message: `${rma.rmaNumber} has completed item checks and is ready for manager review.`,
+        linkUrl: `/disposition/${rma.id}`,
+        roles: [ROLES.MANAGER, ROLES.ADMIN],
+        excludeUserId: actor.userId,
+      }, tx);
     }
 
     return {

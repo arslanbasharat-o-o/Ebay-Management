@@ -14,7 +14,15 @@ interface LineItemForm {
   sku: string;
   itemId: string;
   title: string;
+  unitPriceUsd: string;
   expectedQuantity: number;
+}
+
+interface CatalogItemOption {
+  sku: string;
+  name: string;
+  description: string | null;
+  ebayPriceCents: number | null;
 }
 
 interface EbayAccountOption {
@@ -29,6 +37,7 @@ export default function NewRmaPage() {
   const [loading, setLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
+  const [catalog, setCatalog] = React.useState<CatalogItemOption[]>([]);
   const [accountsLoadState, setAccountsLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const accountsLoading = accountsLoadState.status === "loading";
   const accountsUnavailable = accountsLoadState.status === "unavailable" || accountsLoadState.status === "restricted";
@@ -65,6 +74,7 @@ export default function NewRmaPage() {
       sku: "",
       itemId: "",
       title: "",
+      unitPriceUsd: "",
       expectedQuantity: 1,
     },
   ]);
@@ -92,6 +102,20 @@ export default function NewRmaPage() {
     };
   }, []);
 
+  React.useEffect(() => {
+    let mounted = true;
+    void fetch("/api/inventory/catalog")
+      .then(async (response) => {
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.error || "Couldn't load the item catalog.");
+        if (mounted) setCatalog(Array.isArray(data?.data) ? data.data : []);
+      })
+      .catch(() => {
+        if (mounted) setCatalog([]);
+      });
+    return () => { mounted = false; };
+  }, []);
+
   const addLine = () => {
     setLines((prev) => [
       ...prev,
@@ -100,6 +124,7 @@ export default function NewRmaPage() {
         sku: "",
         itemId: "",
         title: "",
+        unitPriceUsd: "",
         expectedQuantity: 1,
       },
     ]);
@@ -194,7 +219,10 @@ export default function NewRmaPage() {
         overrideDuplicateTracking: overrideDuplicate,
         duplicateResolutionNotes: overrideNotes || undefined,
         labelAttachment: labelAttachment || undefined,
-        lineItems: lines,
+        lineItems: lines.map(({ unitPriceUsd, ...line }) => ({
+          ...line,
+          itemPriceCents: unitPriceUsd.trim() === "" ? null : Math.round(Number(unitPriceUsd) * 100),
+        })),
       };
 
       const res = await fetch("/api/rma", {
@@ -400,14 +428,28 @@ export default function NewRmaPage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
+            <datalist id="inventory-catalog-skus">
+              {catalog.map((item) => <option key={item.sku} value={item.sku}>{item.name}</option>)}
+            </datalist>
             {lines.map((line, idx) => (
-              <div key={idx} className="grid grid-cols-1 items-end gap-3 rounded-md border bg-muted/10 p-3 sm:grid-cols-2 xl:grid-cols-6">
+              <div key={idx} className="grid grid-cols-1 items-end gap-3 rounded-md border bg-muted/10 p-3 sm:grid-cols-2 xl:grid-cols-7">
                 <div className="xl:col-span-1">
                   <label htmlFor={`sku-${idx}`} className="text-sm font-medium">Item code</label>
                   <Input
                     id={`sku-${idx}`}
+                    list="inventory-catalog-skus"
                     value={line.sku}
-                    onChange={(e) => updateLine(idx, { sku: e.target.value.toUpperCase() })}
+                    onChange={(e) => {
+                      const sku = e.target.value.trim().toUpperCase();
+                      const match = catalog.find((item) => item.sku.toUpperCase() === sku);
+                      updateLine(idx, {
+                        sku,
+                        ...(match ? {
+                          title: match.name,
+                          unitPriceUsd: match.ebayPriceCents == null ? "" : (match.ebayPriceCents / 100).toFixed(2),
+                        } : {}),
+                      });
+                    }}
                     required
                     className="font-mono text-sm uppercase"
                   />
@@ -444,6 +486,20 @@ export default function NewRmaPage() {
                     value={line.expectedQuantity}
                     onChange={(e) => updateLine(idx, { expectedQuantity: parseInt(e.target.value, 10) || 1 })}
                     required
+                    className="text-sm"
+                  />
+                </div>
+
+                <div className="xl:col-span-1">
+                  <label htmlFor={`item-price-${idx}`} className="text-sm font-medium">Unit price (USD)</label>
+                  <Input
+                    id={`item-price-${idx}`}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={line.unitPriceUsd}
+                    onChange={(e) => updateLine(idx, { unitPriceUsd: e.target.value })}
                     className="text-sm"
                   />
                 </div>

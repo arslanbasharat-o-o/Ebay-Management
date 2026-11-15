@@ -1,0 +1,1 @@
+ALTER TYPE "inventory_state_enum" ADD VALUE IF NOT EXISTS 'REMOVED';

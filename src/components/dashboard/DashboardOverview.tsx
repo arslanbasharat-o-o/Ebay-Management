@@ -97,6 +97,7 @@ function MetricCard({
   icon: Icon,
   accent,
   testId,
+  href,
   loading = false,
 }: {
   label: string;
@@ -105,11 +106,12 @@ function MetricCard({
   icon: typeof RotateCcw;
   accent: string;
   testId: string;
+  href?: string;
   loading?: boolean;
 }) {
-  return (
+  const card = (
     <article
-      className="dashboard-panel dashboard-metric min-w-0 rounded-xl border p-3.5 sm:p-4"
+      className={`dashboard-panel dashboard-metric min-w-0 rounded-xl border p-3.5 sm:p-4 ${href ? "transition-colors hover:border-primary/40 hover:bg-accent/30" : ""}`}
       style={{ "--metric-accent": accent } as React.CSSProperties}
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
@@ -130,6 +132,11 @@ function MetricCard({
       </div>
     </article>
   );
+  return href ? (
+    <Link href={href} aria-label={`${label}: ${loading ? "loading" : value}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+      {card}
+    </Link>
+  ) : card;
 }
 
 export function DashboardOverview({
@@ -151,6 +158,7 @@ export function DashboardOverview({
       icon: RotateCcw,
       accent: "var(--primary)",
       testId: "kpi-active-rmas",
+      href: "/rma",
       show: true,
     },
     {
@@ -160,6 +168,7 @@ export function DashboardOverview({
       icon: ShieldAlert,
       accent: "var(--ops-chart-amber)",
       testId: "kpi-quarantine",
+      href: "/inventory",
       show: true,
     },
     {
@@ -168,6 +177,7 @@ export function DashboardOverview({
       icon: ClipboardCheck,
       accent: "var(--primary)",
       testId: "kpi-pending-disp",
+      href: "/disposition",
       show: canViewDispositionMetrics,
     },
     {
@@ -177,6 +187,7 @@ export function DashboardOverview({
       icon: Boxes,
       accent: "var(--success)",
       testId: "kpi-available-stock",
+      href: "/inventory",
       show: true,
     },
     {
@@ -185,6 +196,7 @@ export function DashboardOverview({
       icon: Truck,
       accent: "var(--primary)",
       testId: "kpi-intake-today",
+      href: "/rma",
       show: true,
     },
     {
@@ -193,6 +205,7 @@ export function DashboardOverview({
       icon: Send,
       accent: "var(--primary)",
       testId: "kpi-dispatched-today",
+      href: "/shipping",
       show: canViewShippingMetrics,
     },
   ].filter((card) => card.show);
@@ -223,6 +236,7 @@ export function DashboardOverview({
             icon={card.icon}
             accent={card.accent}
             testId={card.testId}
+            href={card.href}
             loading={loading}
           />
         ))}

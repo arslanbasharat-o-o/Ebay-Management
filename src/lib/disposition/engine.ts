@@ -53,6 +53,7 @@ import { transitionRmaStatus } from "@/lib/rma/lifecycle";
 import { canTransitionRmaStatus } from "@/lib/rma/states";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
 import {
   canTransitionDispositionApproval,
   DISPOSITION_ELIGIBLE_RMA_STATUSES,
@@ -799,6 +800,16 @@ export async function createDispositionProposal(
       tx
     );
 
+    await publishWorkflowNotification({
+      category: "APPROVALS",
+      type: "DISPOSITION_SUBMITTED",
+      title: "Next steps submitted for approval",
+      message: `${rma.rmaNumber} has ${items.length} item decision(s) waiting for manager review.`,
+      linkUrl: `/disposition/${rma.id}`,
+      roles: [ROLES.MANAGER, ROLES.ADMIN],
+      excludeUserId: requester.userId,
+    }, tx);
+
     return {
       dispositionApprovalId: approval.id,
       rmaId: rma.id,
@@ -1027,6 +1038,16 @@ export async function approveDisposition(
         },
         tx
       );
+
+      await publishWorkflowNotification({
+        category: "APPROVALS",
+        type: "DISPOSITION_REJECTED",
+        title: "Next steps were rejected",
+        message: `${rma.rmaNumber} was returned for changes: ${rejectionReason.trim()}`,
+        linkUrl: `/disposition/${rma.id}`,
+        userIds: [rma.createdBy],
+        excludeUserId: approver.userId,
+      }, tx);
 
       return {
         dispositionApprovalId: approval.id,
@@ -1274,6 +1295,16 @@ export async function approveDisposition(
       },
       tx
     );
+
+    await publishWorkflowNotification({
+      category: "APPROVALS",
+      type: "DISPOSITION_APPROVED",
+      title: "Next steps approved",
+      message: `${rma.rmaNumber} was approved. The approved item actions are now recorded in inventory.`,
+      linkUrl: `/rma/${rma.id}`,
+      userIds: [rma.createdBy],
+      excludeUserId: approver.userId,
+    }, tx);
 
     // --------------------------------------------------------------------------
     // H. COMPOSE SUMMARY RESULT

@@ -33,6 +33,7 @@ import {
   ExternalLink,
   AlertCircle,
   AlertTriangle,
+  Archive,
   Clock,
   ShieldCheck,
   Pencil,
@@ -48,6 +49,7 @@ import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
+import { formatCurrency } from "@/lib/utils";
 
 type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 type EditablePriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
@@ -78,7 +80,7 @@ const RMA_PROGRESS_ACTIONS: Partial<
       toStatus: "ACCEPTED",
       label: "Accept return request",
       reason: "Return request reviewed and accepted.",
-      permissions: [PERMISSIONS.RMA_TRANSITION],
+      permissions: [PERMISSIONS.RMA_ACCEPT],
     },
   ],
   ACCEPTED: [
@@ -148,6 +150,11 @@ export default function RmaDetailPage() {
   const [editForm, setEditForm] = React.useState<RmaEditForm>(EMPTY_RMA_EDIT_FORM);
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
+  const [archiveConfirmation, setArchiveConfirmation] = React.useState("");
+  const [archiveReason, setArchiveReason] = React.useState("");
+  const [archiving, setArchiving] = React.useState(false);
+  const [archiveError, setArchiveError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
 
   const fetchRma = React.useCallback(async () => {
@@ -221,6 +228,34 @@ export default function RmaDetailPage() {
       setEditError(error instanceof Error ? error.message : "Couldn't save this return. Try again.");
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleArchiveRma = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!rma?.id || archiveConfirmation.trim() !== rma.rmaNumber || archiveReason.trim().length < 5) return;
+
+    try {
+      setArchiving(true);
+      setArchiveError(null);
+      const response = await fetch(`/api/rma/${rma.id}/archive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirmationNumber: archiveConfirmation.trim(),
+          reason: archiveReason.trim(),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || "Couldn't archive this return. Try again.");
+
+      setArchiveOpen(false);
+      router.push("/rma");
+      router.refresh();
+    } catch (error) {
+      setArchiveError(error instanceof Error ? error.message : "Couldn't archive this return. Try again.");
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -329,6 +364,21 @@ export default function RmaDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {authorization?.role === "ADMIN" && !rma.isArchived && (rma.status === "COMPLETED" || rma.status === "CANCELLED") && (
+                <Button
+                  variant="outline"
+                  className="gap-2"
+                  onClick={() => {
+                    setArchiveConfirmation("");
+                    setArchiveReason("");
+                    setArchiveError(null);
+                    setArchiveOpen(true);
+                  }}
+                >
+                  <Archive className="h-4 w-4" />
+                  Archive return
+                </Button>
+              )}
               {canUpdateRma && (
                 <Button variant="outline" className="gap-2" onClick={openEditDialog}>
                   <Pencil className="h-4 w-4" />
@@ -467,13 +517,14 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle>Expected items ({rma.lineItems?.length || 0})</CardTitle>
               </CardHeader>
-              <Table caption="Items in this return" className="min-w-[42rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+              <Table caption="Items in this return" className="min-w-[48rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-12 text-right">#</TableHead>
                     <TableHead>Item code</TableHead>
                     <TableHead>eBay item number</TableHead>
                 <TableHead>Item name</TableHead>
+                    <TableHead className="text-right">Unit price (USD)</TableHead>
                     <TableHead className="text-right">Expected</TableHead>
                     <TableHead className="text-right">Checked in</TableHead>
                   </TableRow>
@@ -485,6 +536,7 @@ export default function RmaDetailPage() {
                       <TableCell className="font-mono text-sm font-medium">{line.sku}</TableCell>
                       <TableCell className="font-mono text-sm">{line.itemId || "—"}</TableCell>
                       <TableCell className="text-sm">{line.title}</TableCell>
+                      <TableCell className="text-right tabular-nums">{line.itemPriceCents == null ? "—" : formatCurrency(line.itemPriceCents / 100)}</TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">{line.expectedQuantity}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         <span
@@ -691,6 +743,63 @@ export default function RmaDetailPage() {
               </Button>
               <Button type="submit" loading={savingEdit} loadingText="Saving…">
                 Save changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={archiveOpen}
+        onOpenChange={(open) => {
+          if (!archiving) setArchiveOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Archive completed return?</DialogTitle>
+            <DialogDescription>
+              This hides the return from normal work lists. Any linked relisting stock moves to Removed through the inventory ledger, and the audit history stays available.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleArchiveRma} className="space-y-4">
+            {archiveError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                {archiveError}
+              </p>
+            )}
+            <label className="block space-y-1.5 text-sm font-medium">
+              Type <span className="font-mono">{rma.rmaNumber}</span> to confirm
+              <Input
+                aria-label="Type return number to confirm"
+                value={archiveConfirmation}
+                onChange={(event) => setArchiveConfirmation(event.target.value)}
+                autoComplete="off"
+              />
+            </label>
+            <label className="block space-y-1.5 text-sm font-medium">
+              Cleanup reason
+              <textarea
+                aria-label="Cleanup reason"
+                value={archiveReason}
+                onChange={(event) => setArchiveReason(event.target.value)}
+                rows={3}
+                maxLength={500}
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setArchiveOpen(false)} disabled={archiving}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                loading={archiving}
+                loadingText="Archiving…"
+                disabled={archiveConfirmation.trim() !== rma.rmaNumber || archiveReason.trim().length < 5}
+              >
+                Archive return and remove reserved stock
               </Button>
             </DialogFooter>
           </form>

@@ -8,6 +8,7 @@ export const INVENTORY_STATES = [
   "SCRAP_PENDING",
   "SCRAPPED",
   "SHIPPED",
+  "REMOVED",
 ] as const;
 
 export type InventoryState = (typeof INVENTORY_STATES)[number];
@@ -25,6 +26,7 @@ export const MOVEMENT_TYPES = [
   "SHIPMENT_PICK",
   "SHIPMENT_DISPATCH",
   "SHIPMENT_CANCEL_RELEASE",
+  "MANUAL_RECEIPT",
   "CYCLE_COUNT_ADJUSTMENT",
 ] as const;
 
@@ -36,6 +38,7 @@ export const MOVEMENT_REFERENCE_TYPES = [
   "SHIPMENT",
   "CYCLE_COUNT_ADJUSTMENT",
   "VENDOR_RETURN",
+  "MANUAL_STOCK_RECEIPT",
 ] as const;
 
 export type SourceReferenceType = (typeof MOVEMENT_REFERENCE_TYPES)[number];
@@ -47,7 +50,9 @@ export type InventoryStateTransition = {
 
 /**
  * State changes each ledger movement type is allowed to make. CYCLE_COUNT_ADJUSTMENT
- * preserves the inventory state and may only relocate a balance between locations.
+ * normally preserves the inventory state and may relocate a balance. A
+ * controlled admin cleanup may move test stock to REMOVED so it leaves active
+ * balances while keeping the correction in the immutable ledger.
  */
 export const INVENTORY_MOVEMENT_TRANSITIONS: Record<
   MovementType,
@@ -92,9 +97,13 @@ export const INVENTORY_MOVEMENT_TRANSITIONS: Record<
   SHIPMENT_CANCEL_RELEASE: [
     { from: "RESERVED_FOR_SHIPMENT", to: "AVAILABLE" },
   ],
+  MANUAL_RECEIPT: [{ from: null, to: "AVAILABLE" }],
   CYCLE_COUNT_ADJUSTMENT: INVENTORY_STATES.filter(
-    (state) => state !== "SCRAPPED" && state !== "SHIPPED"
-  ).map((state) => ({ from: state, to: state })),
+    (state) => state !== "SCRAPPED" && state !== "SHIPPED" && state !== "REMOVED"
+  ).flatMap((state) => [
+    { from: state, to: state },
+    { from: state, to: "REMOVED" as const },
+  ]),
 };
 
 /**
@@ -135,6 +144,7 @@ export const INVENTORY_MOVEMENT_REFERENCE_TYPES: Record<
   SHIPMENT_PICK: ["SHIPMENT"],
   SHIPMENT_DISPATCH: ["SHIPMENT"],
   SHIPMENT_CANCEL_RELEASE: ["SHIPMENT"],
+  MANUAL_RECEIPT: ["MANUAL_STOCK_RECEIPT"],
   CYCLE_COUNT_ADJUSTMENT: ["CYCLE_COUNT_ADJUSTMENT"],
 };
 
