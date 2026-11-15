@@ -84,7 +84,7 @@ type AccountOption = { id: string; accountName: string; accountCode: string; isA
 
 type AvailableArea = { id: string; code: string; name: string; locationType: string };
 
-type ViewFilter = "ALL" | "AVAILABLE" | "HELD" | "OUT";
+type ViewFilter = "ALL" | "AVAILABLE" | "HELD" | "SUPPLIER_RETURN" | "DISPOSAL" | "OUT";
 
 const stateLabels: Record<string, string> = {
   AVAILABLE: "Available stock",
@@ -192,6 +192,14 @@ export default function InventoryPage() {
   const totalOnHand = items.reduce((total, item) => total + item.onHand, 0);
   const totalAvailable = items.reduce((total, item) => total + item.available, 0);
   const heldItems = items.filter((item) => item.onHand > item.available).length;
+  const supplierReturnCount = items.filter((item) => {
+    const status = getInventoryStockStatus(item);
+    return status === "RETURN_TO_SUPPLIER" || status === "RETURNED_TO_SUPPLIER";
+  }).length;
+  const disposalCount = items.filter((item) => {
+    const status = getInventoryStockStatus(item);
+    return status === "PENDING_DISPOSAL" || status === "SCRAPPED";
+  }).length;
 
   const filteredItems = items.filter((item) => {
     const query = search.trim().toLowerCase();
@@ -200,10 +208,13 @@ export default function InventoryPage() {
       item.sku.toLowerCase().includes(query) ||
       item.description?.toLowerCase().includes(query) ||
       item.locations.some((location) => location.name.toLowerCase().includes(query) || location.code.toLowerCase().includes(query));
+    const status = getInventoryStockStatus(item);
     const matchesView =
       viewFilter === "ALL" ||
       (viewFilter === "AVAILABLE" && item.available > 0) ||
       (viewFilter === "HELD" && item.onHand > item.available) ||
+      (viewFilter === "SUPPLIER_RETURN" && (status === "RETURN_TO_SUPPLIER" || status === "RETURNED_TO_SUPPLIER")) ||
+      (viewFilter === "DISPOSAL" && (status === "PENDING_DISPOSAL" || status === "SCRAPPED")) ||
       (viewFilter === "OUT" && item.onHand === 0);
     return matchesSearch && matchesView;
   });
@@ -613,6 +624,8 @@ export default function InventoryPage() {
               ["ALL", `All (${items.length})`],
               ["AVAILABLE", `Available (${items.filter((item) => item.available > 0).length})`],
               ["HELD", `Held (${heldItems})`],
+              ["SUPPLIER_RETURN", `Supplier return (${supplierReturnCount})`],
+              ["DISPOSAL", `Disposal (${disposalCount})`],
               ["OUT", `Out of stock (${items.filter((item) => item.onHand === 0).length})`],
             ] as [ViewFilter, string][]).map(([filter, label]) => (
               <Button

@@ -117,7 +117,7 @@ export function Navbar({
   const formattedRole = userRole ? formatDisplayValue(userRole) : "User";
 
   const userInitial = (
-    userEmail ? userEmail.charAt(0) : userRole ? userRole.charAt(0) : "U"
+    userName ? userName.charAt(0) : userEmail ? userEmail.charAt(0) : userRole ? userRole.charAt(0) : "U"
   ).toUpperCase();
 
   return (
@@ -191,7 +191,7 @@ export function Navbar({
           <GlobalSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
           <ThemeToggle />
 
-          {(userRole || userEmail) ? (
+          {(userRole || userEmail || userName) ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -205,12 +205,12 @@ export function Navbar({
                     {userInitial}
                   </div>
                   <div className="hidden flex-col items-start leading-tight sm:flex" data-testid="user-info">
-                    <span className="text-xs font-semibold text-foreground">{formattedRole}</span>
-                    {(userName || userEmail) && (
-                      <span data-testid="user-name" className="max-w-[10rem] truncate text-xs text-muted-foreground">
-                        {userName || userEmail}
-                      </span>
-                    )}
+                    <span data-testid="user-name" className="max-w-[11rem] truncate text-xs font-semibold text-foreground">
+                      {userName || formattedRole}
+                    </span>
+                    <span className="max-w-[11rem] truncate text-[11px] text-muted-foreground">
+                      {userName ? formattedRole : userEmail}
+                    </span>
                   </div>
                   <ChevronDown className="h-3.5 w-3.5 text-muted-foreground opacity-60" aria-hidden="true" />
                 </Button>
@@ -218,7 +218,10 @@ export function Navbar({
               <DropdownMenuContent align="end" className="w-56 p-1.5">
                 <DropdownMenuLabel className="font-normal">
                   <div className="flex flex-col space-y-1">
-                    <p className="text-xs font-semibold leading-none text-foreground">{formattedRole}</p>
+                    <p className="text-xs font-semibold leading-none text-foreground">{userName || formattedRole}</p>
+                    {userName && (
+                      <p className="text-xs text-muted-foreground">{formattedRole}</p>
+                    )}
                     {userEmail && (
                       <p className="truncate text-xs text-muted-foreground">{userEmail}</p>
                     )}

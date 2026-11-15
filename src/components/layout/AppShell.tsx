@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
-import { useUserRole } from "./RoleContext";
+import { useUserAuthorization } from "./RoleContext";
 import { SidebarContext, SidebarProvider } from "./SidebarContext";
 import { ROLES, type Role } from "@/lib/rbac/roles";
 import type { Permission } from "@/lib/rbac/roles";
@@ -28,22 +28,26 @@ function AppShellInner({
   assignedAccountsCount,
   onLogout,
 }: AppShellProps) {
-  const contextRole = useUserRole();
+  const auth = useUserAuthorization();
+  const contextRole = auth?.role;
   const propRole = Object.values(ROLES).includes(userRole as Role) ? (userRole as Role) : undefined;
   const effectiveRole: Role | undefined = contextRole ?? propRole;
+  const effectiveEmail = userEmail ?? auth?.userEmail;
+  const effectiveName = userName ?? auth?.userName;
+  const effectivePermissions = userPermissions ?? auth?.permissions;
 
   return (
     <div className="operations-shell flex min-h-screen flex-col bg-background">
       <Navbar
         userRole={effectiveRole ?? userRole}
-        userEmail={userEmail}
-        userName={userName}
-        userPermissions={userPermissions}
+        userEmail={effectiveEmail}
+        userName={effectiveName}
+        userPermissions={effectivePermissions}
         assignedAccountsCount={assignedAccountsCount}
         onLogout={onLogout}
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <Sidebar role={effectiveRole} permissions={userPermissions} />
+        <Sidebar role={effectiveRole} permissions={effectivePermissions} />
         <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-6 lg:px-7 lg:py-7">
           <PageTransition className="min-w-0">{children}</PageTransition>
         </main>

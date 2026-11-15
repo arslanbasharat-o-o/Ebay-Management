@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.8 — 2026-11-16
+
+### Fixed
+
+- Propagate user name and email through dashboard layout authorization context so the topbar cleanly displays user identity across all dashboard routes instead of defaulting to generic role labels.
+- Include items with RMA supplier-return and scrap history in the inventory feed when on-hand balances reach zero.
+- Add dedicated Supplier Return and Disposal filter views to the inventory management screen.
+- Standardized native dropdown styling and replaced the return form's browser validation popup with inline errors and highlighted invalid fields.
+
 ## 1.2.7 — 2026-11-16
 
 - Replaced fixed-height dashboard plots with compact, translucent account bars and a next-step breakdown. Exact counts remain visible on mobile, and the charts respect reduced-motion preferences.
