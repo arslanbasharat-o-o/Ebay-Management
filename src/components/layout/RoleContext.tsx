@@ -8,6 +8,8 @@ import { hasPermission, resolvePermissions } from "@/lib/rbac/permissions";
 export interface UserAuthorization {
   role: Role;
   permissions: readonly Permission[];
+  userName?: string;
+  userEmail?: string;
 }
 
 const RoleContext = React.createContext<UserAuthorization | undefined>(undefined);
@@ -15,13 +17,28 @@ const RoleContext = React.createContext<UserAuthorization | undefined>(undefined
 export function RoleProvider({
   role,
   permissions,
+  userName,
+  userEmail,
   children,
 }: {
   role: Role;
   permissions?: readonly Permission[];
+  userName?: string;
+  userEmail?: string;
   children: React.ReactNode;
 }) {
-  return <RoleContext.Provider value={{ role, permissions: permissions ?? resolvePermissions(role) }}>{children}</RoleContext.Provider>;
+  return (
+    <RoleContext.Provider
+      value={{
+        role,
+        permissions: permissions ?? resolvePermissions(role),
+        userName,
+        userEmail,
+      }}
+    >
+      {children}
+    </RoleContext.Provider>
+  );
 }
 
 export function useUserRole() {
@@ -30,6 +47,15 @@ export function useUserRole() {
 
 export function useUserAuthorization() {
   return React.useContext(RoleContext);
+}
+
+export function useCurrentUser() {
+  const auth = React.useContext(RoleContext);
+  return {
+    role: auth?.role,
+    userName: auth?.userName,
+    userEmail: auth?.userEmail,
+  };
 }
 
 export function useUserPermission(permission: Permission) {

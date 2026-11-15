@@ -67,6 +67,7 @@ export default function NewRmaPage() {
   const router = useRouter();
   const [loading, setLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [validationAttempted, setValidationAttempted] = React.useState(false);
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
   const [catalog, setCatalog] = React.useState<CatalogItemOption[]>([]);
   const [catalogLoadState, setCatalogLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -226,13 +227,23 @@ export default function NewRmaPage() {
   // Submit Intake Handler
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const form = e.currentTarget;
+    setValidationAttempted(true);
     setErrorMessage(null);
     if (!ebayAccountId) {
       setErrorMessage("Choose an eBay account before creating the return.");
+      form.querySelector<HTMLSelectElement>("#ebayAccountId")?.focus();
       return;
     }
     if (lines.some((line) => line.mode === "catalog" && !line.inventoryProductId)) {
       setErrorMessage("Select a catalog item or switch the line to a custom item.");
+      form.querySelector<HTMLSelectElement>('select[id^="catalog-"]:invalid')?.focus();
+      return;
+    }
+    const invalidField = form.querySelector<HTMLElement>(":invalid");
+    if (invalidField) {
+      setErrorMessage("Complete all required fields before creating the return.");
+      invalidField.focus();
       return;
     }
     setLoading(true);
@@ -289,13 +300,24 @@ export default function NewRmaPage() {
 
   return (
     <AppShell>
-      <form onSubmit={handleSubmit} className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-12">
+      <form
+        noValidate
+        data-validation-attempted={validationAttempted || undefined}
+        onSubmit={handleSubmit}
+        onChange={(event) => {
+          if (!event.currentTarget.querySelector(":invalid")) {
+            setValidationAttempted(false);
+            setErrorMessage(null);
+          }
+        }}
+        className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-12"
+      >
         <div>
           <h1 className="type-page-title">Create a return</h1>
         </div>
 
         {errorMessage && (
-          <div className="p-4 rounded-md bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center gap-2">
+          <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             <AlertCircle className="h-4 w-4" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>

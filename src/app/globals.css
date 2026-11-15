@@ -221,12 +221,23 @@
     background-color: hsl(var(--muted-foreground) / 0.45);
   }
 
-  /* Enhanced Native Select Dropdowns */
-  select {
+  select:not([multiple]) {
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     min-height: 2.5rem;
     padding-right: 2.5rem;
     cursor: pointer;
     transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+    background-image:
+      linear-gradient(45deg, transparent 50%, hsl(var(--muted-foreground)) 50%),
+      linear-gradient(135deg, hsl(var(--muted-foreground)) 50%, transparent 50%);
+    background-position:
+      calc(100% - 1rem) 50%,
+      calc(100% - 0.7rem) 50%;
+    background-repeat: no-repeat;
+    background-size: 0.35rem 0.35rem;
   }
 
   select:focus-visible {
@@ -241,6 +252,10 @@
     background-color: hsl(var(--popover));
     color: hsl(var(--popover-foreground));
     padding: 0.5rem;
+  }
+
+  select:disabled {
+    cursor: not-allowed;
   }
 
   /* Native date/time fields: one height, a visible affordance, and a dark-safe icon. */
@@ -430,7 +445,19 @@
 
   .dropdown-content {
     max-height: var(--radix-dropdown-menu-content-available-height, calc(100vh - 4rem));
+    max-width: var(--radix-dropdown-menu-content-available-width, calc(100vw - 1rem));
     overscroll-behavior: contain;
+  }
+
+  .select-content {
+    width: var(--radix-select-trigger-width, 100%);
+    max-height: var(--radix-select-content-available-height, calc(100vh - 2rem));
+    max-width: var(--radix-select-content-available-width, calc(100vw - 1rem));
+  }
+
+  .select-content [role="option"] {
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .dark .dropdown-content,
@@ -695,6 +722,12 @@ textarea,
 select {
   font-size: var(--type-ui-size);
   line-height: var(--type-ui-leading);
+}
+
+:is(input, select, textarea)[aria-invalid="true"],
+form[data-validation-attempted="true"] :is(input, select, textarea):invalid {
+  border-color: hsl(var(--destructive));
+  box-shadow: 0 0 0 1px hsl(var(--destructive) / 0.2);
 }
 
 /* Pointer focus stays quiet; keyboard focus keeps the visible ring on each field. */

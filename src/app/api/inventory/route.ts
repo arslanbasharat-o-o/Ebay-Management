@@ -199,6 +199,28 @@ export async function GET(req: NextRequest) {
       bySku.set(balance.sku, item);
     }
 
+    for (const disp of dispositionTotals) {
+      const returned = Number(disp.returned) || 0;
+      const scrapped = Number(disp.scrapped) || 0;
+      if ((returned > 0 || scrapped > 0) && !bySku.has(disp.sku)) {
+        bySku.set(disp.sku, {
+          sku: disp.sku,
+          productId: null,
+          name: nameBySku.get(disp.sku) || disp.sku,
+          description: null,
+          ebayPriceCents: null,
+          unitCostCents: null,
+          listings: [],
+          imageUrl: null,
+          onHand: 0,
+          allocated: 0,
+          available: 0,
+          stateTotals: {},
+          locations: new Map(),
+        });
+      }
+    }
+
     const inventory = await Promise.all(Array.from(bySku.values()).map(async (item) => {
       const image = item.productId ? imagesByProduct.get(item.productId) : undefined;
       if (image) {
