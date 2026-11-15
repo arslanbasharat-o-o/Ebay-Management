@@ -89,4 +89,4 @@ For deep technical details, architecture specifications, API references, and dat
 - [Environment](docs/ENVIRONMENT.md) — Environment variable reference.
 - [API](docs/API.md) — API endpoints and request/response formats.
 - [Database](docs/DATABASE.md) — Schema groups and migration workflow.
-- [Changelog](docs/CHANGELOG.md) — Unreleased changes.
+- [Changelog](docs/CHANGELOG.md) — Version history and release notes.

@@ -10,14 +10,13 @@ The application uses Next.js 15, React 19, TypeScript, PostgreSQL through Drizzl
 | --- | --- |
 | `src/app/` | Next.js pages, layouts, and API route handlers |
 | `src/components/` | Reusable interface components and application layouts |
-| `src/hooks/` | Reusable React hooks for UI interaction and state |
-| `src/types/` | Centralized domain and workflow TypeScript type definitions |
 | `src/lib/<domain>/` | Domain operations and state contracts |
 | `src/lib/db/` | Drizzle schema, relations, and database connection |
 | `scripts/` | Database migration and administrator provisioning scripts |
 | `drizzle/` | PostgreSQL migration SQL and snapshots |
 | `tests/` | Unit, integration, adversarial, and browser tests |
 | `docs/` | Architecture, operations, environment, API, and user documentation |
+| `.opencode/` | Project skills, commands, and plugins for OpenCode agents |
 
 ## State Contracts
 
