@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Store, Search } from "lucide-react";
+import { Plus, Store, Search, Pencil } from "lucide-react";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccount {
@@ -36,7 +36,6 @@ interface EbayAccount {
 }
 
 export default function AccountsPage() {
-  const role = useUserRole();
   const canManageAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_MANAGE);
   const [accounts, setAccounts] = React.useState<EbayAccount[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -46,6 +45,7 @@ export default function AccountsPage() {
   const [openModal, setOpenModal] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
+  const [editingAccount, setEditingAccount] = React.useState<EbayAccount | null>(null);
 
   // New account form state
   const [form, setForm] = React.useState({
@@ -53,6 +53,7 @@ export default function AccountsPage() {
     accountCode: "",
     sellerUsername: "",
     notes: "",
+    isActive: true,
   });
 
   const fetchAccounts = React.useCallback(async () => {
@@ -76,21 +77,42 @@ export default function AccountsPage() {
     fetchAccounts();
   }, [fetchAccounts]);
 
+  const openCreateDialog = () => {
+    setEditingAccount(null);
+    setForm({ accountName: "", accountCode: "", sellerUsername: "", notes: "", isActive: true });
+    setCreateError(null);
+    setOpenModal(true);
+  };
+
+  const openEditDialog = (account: EbayAccount) => {
+    setEditingAccount(account);
+    setForm({
+      accountName: account.accountName,
+      accountCode: account.accountCode,
+      sellerUsername: account.sellerUsername,
+      notes: account.notes || "",
+      isActive: account.isActive,
+    });
+    setCreateError(null);
+    setOpenModal(true);
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError(null);
     setSubmitting(true);
     try {
-      const res = await fetch("/api/accounts", {
-        method: "POST",
+      const res = await fetch(editingAccount ? `/api/accounts/${editingAccount.id}` : "/api/accounts", {
+        method: editingAccount ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Couldn't add the eBay account. Try again.");
       setOpenModal(false);
-      setForm({ accountName: "", accountCode: "", sellerUsername: "", notes: "" });
-      fetchAccounts();
+      setEditingAccount(null);
+      setForm({ accountName: "", accountCode: "", sellerUsername: "", notes: "", isActive: true });
+      await fetchAccounts();
     } catch (e) {
       console.error("Failed to create account:", e);
       setCreateError(e instanceof Error ? e.message : "Couldn't add the eBay account. Try again.");
@@ -114,7 +136,7 @@ export default function AccountsPage() {
             <h1 className="type-page-title">eBay accounts</h1>
           </div>
           {canManageAccounts && (
-            <Button onClick={() => setOpenModal(true)} className="flex items-center gap-2">
+            <Button onClick={openCreateDialog} className="flex items-center gap-2">
               <Plus className="h-4 w-4" />
               <span>Add eBay account</span>
             </Button>
@@ -129,7 +151,7 @@ export default function AccountsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search eBay accounts"
-              placeholder="Search by account name, code, or eBay username"
+              placeholder="Account name, code, or username"
               className="pl-9 h-9"
             />
           </div>
@@ -167,6 +189,7 @@ export default function AccountsPage() {
                       <TableHead className="text-right">Completed</TableHead>
                       <TableHead className="text-right">Total returns</TableHead>
                       <TableHead className="text-right">Team members</TableHead>
+                      {canManageAccounts && <TableHead className="text-right">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -213,6 +236,20 @@ export default function AccountsPage() {
                         <TableCell className="text-right">
                           <span className="text-sm tabular-nums text-muted-foreground">{acc.operatorCount}</span>
                         </TableCell>
+                        {canManageAccounts && (
+                          <TableCell className="text-right">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="gap-1.5"
+                              onClick={() => openEditDialog(acc)}
+                              aria-label={`Edit ${acc.accountName}`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </Button>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -222,10 +259,10 @@ export default function AccountsPage() {
         </Card>
 
         {/* Add Account Modal */}
-        <Dialog open={openModal} onOpenChange={setOpenModal}>
+        <Dialog open={openModal} onOpenChange={(open) => { if (!submitting) setOpenModal(open); }}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
-              <DialogTitle>Add an eBay account</DialogTitle>
+              <DialogTitle>{editingAccount ? "Edit eBay account" : "Add an eBay account"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleCreate} className="space-y-4">
               {createError && <p role="alert" className="rounded border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{createError}</p>}
@@ -264,12 +301,23 @@ export default function AccountsPage() {
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 />
               </div>
+              {editingAccount && (
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))}
+                    className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  Account is active
+                </label>
+              )}
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpenModal(false)}>
                   Cancel
                 </Button>
                 <Button type="submit" loading={submitting}>
-                  {submitting ? "Creating…" : "Create account"}
+                  {submitting ? "Saving…" : editingAccount ? "Save changes" : "Create account"}
                 </Button>
               </DialogFooter>
             </form>

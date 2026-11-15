@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # eBay RMA System - Backup Script
-# Backs up PostgreSQL 18 database with AES-256-CBC encryption, MinIO data,
+# Backs up PostgreSQL 18 database with AES-256-CBC encryption, RustFS data,
 # generates SHA256 checksums, and applies the configured retention period.
 # ==============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
-COMPOSE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
+COMPOSE_BASE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
 
 if [[ -f "${PROJECT_ROOT}/.env" ]]; then
     set -a
@@ -17,8 +17,13 @@ if [[ -f "${PROJECT_ROOT}/.env" ]]; then
     set +a
 fi
 
+COMPOSE_FILE_ARGS=(-f "${COMPOSE_BASE_FILE}")
+if [[ -n "${COMPOSE_OVERRIDE_FILE:-}" ]]; then
+    COMPOSE_FILE_ARGS+=(-f "${COMPOSE_OVERRIDE_FILE}")
+fi
+
 compose() {
-    docker compose --project-directory "${PROJECT_ROOT}" -f "${COMPOSE_FILE}" "$@"
+    docker compose --project-directory "${PROJECT_ROOT}" "${COMPOSE_FILE_ARGS[@]}" "$@"
 }
 
 BACKUP_DIR="${BACKUP_DIR:?Set BACKUP_DIR}"
@@ -27,23 +32,23 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:?Set BACKUP_RETENTION_DAYS}"
 : "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}"
 DB_NAME="$(compose exec -T db printenv POSTGRES_DB)"
 DB_USER="$(compose exec -T db printenv POSTGRES_USER)"
-MINIO_CONTAINER="$(compose ps -q minio)"
+RUSTFS_CONTAINER="$(compose ps -q rustfs)"
 
 if [[ ! "${RETENTION_DAYS}" =~ ^[1-9][0-9]*$ ]]; then
     echo "ERROR: BACKUP_RETENTION_DAYS must be a positive integer." >&2
     exit 1
 fi
 
-if [[ -z "${DB_NAME}" || -z "${DB_USER}" || -z "${MINIO_CONTAINER}" ]]; then
-    echo "ERROR: Database and MinIO Compose services must be running." >&2
+if [[ -z "${DB_NAME}" || -z "${DB_USER}" || -z "${RUSTFS_CONTAINER}" ]]; then
+    echo "ERROR: Database and RustFS Compose services must be running." >&2
     exit 1
 fi
 
 TEMP_DB_DUMP="$(mktemp "${TMPDIR:-/tmp}/db_${TIMESTAMP}.XXXXXX")"
-TEMP_MINIO_TAR="$(mktemp "${TMPDIR:-/tmp}/minio_${TIMESTAMP}.XXXXXX")"
+TEMP_RUSTFS_TAR="$(mktemp "${TMPDIR:-/tmp}/rustfs_${TIMESTAMP}.XXXXXX")"
 
 cleanup() {
-    rm -f "${TEMP_DB_DUMP}" "${TEMP_MINIO_TAR}"
+    rm -f "${TEMP_DB_DUMP}" "${TEMP_RUSTFS_TAR}"
 }
 trap cleanup EXIT INT TERM
 
@@ -84,26 +89,26 @@ openssl enc -aes-256-cbc -salt -pbkdf2 \
 log "Generating SHA256 checksum for database backup..."
 (cd "${BACKUP_DIR}" && sha256_cmd "$(basename "${FINAL_DB_ENC}")" > "$(basename "${FINAL_DB_ENC}").sha256")
 
-# 2. MinIO Storage Volume Archive via docker cp stream
-FINAL_MINIO_ENC="${BACKUP_DIR}/minio_backup_${TIMESTAMP}.tar.gz.enc"
+# 2. RustFS storage volume archive via docker cp stream
+FINAL_RUSTFS_ENC="${BACKUP_DIR}/rustfs_backup_${TIMESTAMP}.tar.gz.enc"
 
-log "Archiving MinIO storage files..."
-docker cp "${MINIO_CONTAINER}:/data" - | gzip > "${TEMP_MINIO_TAR}"
+log "Archiving RustFS storage files..."
+docker cp "${RUSTFS_CONTAINER}:/data" - | gzip > "${TEMP_RUSTFS_TAR}"
 
-if [[ -s "${TEMP_MINIO_TAR}" ]]; then
-    log "Encrypting MinIO archive with AES-256-CBC..."
+if [[ -s "${TEMP_RUSTFS_TAR}" ]]; then
+    log "Encrypting RustFS archive with AES-256-CBC..."
     openssl enc -aes-256-cbc -salt -pbkdf2 \
-        -in "${TEMP_MINIO_TAR}" \
-        -out "${FINAL_MINIO_ENC}" \
+        -in "${TEMP_RUSTFS_TAR}" \
+        -out "${FINAL_RUSTFS_ENC}" \
         -pass env:BACKUP_ENCRYPTION_KEY
-    (cd "${BACKUP_DIR}" && sha256_cmd "$(basename "${FINAL_MINIO_ENC}")" > "$(basename "${FINAL_MINIO_ENC}").sha256")
+    (cd "${BACKUP_DIR}" && sha256_cmd "$(basename "${FINAL_RUSTFS_ENC}")" > "$(basename "${FINAL_RUSTFS_ENC}").sha256")
 else
-    log "Warning: MinIO data archive was empty; skipped storage backup."
+    log "Warning: RustFS data archive was empty; skipped storage backup."
 fi
 
 # 3. Enforce the configured retention policy
 log "Applying ${RETENTION_DAYS}-day retention cleanup in ${BACKUP_DIR}..."
-find "${BACKUP_DIR}" -type f \( -name "db_backup_*" -o -name "minio_backup_*" \) -mtime "+${RETENTION_DAYS}" -exec rm -vf {} \;
+find "${BACKUP_DIR}" -type f \( -name "db_backup_*" -o -name "rustfs_backup_*" \) -mtime "+${RETENTION_DAYS}" -exec rm -vf {} \;
 
 log "SUCCESS: Backup completed successfully."
 log "Database Archive: ${FINAL_DB_ENC}"

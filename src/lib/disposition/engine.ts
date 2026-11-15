@@ -48,7 +48,7 @@ import {
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { transitionRmaStatus } from "@/lib/rma/lifecycle";
 import { canTransitionRmaStatus } from "@/lib/rma/states";
 import { hasReceivingClosure } from "@/lib/receiving/session";
@@ -863,7 +863,19 @@ export async function approveDisposition(
       .innerJoin(rmaLineItems, eq(inspectionSessions.rmaLineItemId, rmaLineItems.id))
       .where(eq(rmaLineItems.rmaId, rma.id));
 
+    // Admin may self-approve after inspection or proposal. This exception is
+    // limited to SoD-01/02; permission, account scope, readiness, and scrap
+    // authorization checks continue to apply.
+    const isAdminApproval = approver.role === ROLES.ADMIN && !rejectionReason?.trim();
+    const approverId = approver.userId.trim().toLowerCase();
+    const overriddenSoDRules = new Set<string>();
+
     for (const insp of inspectionList) {
+      const isSelfInspection = insp.inspectorId.trim().toLowerCase() === approverId;
+      if (isSelfInspection && isAdminApproval) {
+        overriddenSoDRules.add("SOD-01");
+        continue;
+      }
       assertInspectorCannotApprove({
         inspectorId: insp.inspectorId,
         approverId: approver.userId,
@@ -873,11 +885,14 @@ export async function approveDisposition(
 
     assertPermission(approver, PERMISSIONS.DISPOSITION_APPROVE);
 
-    // B.2 Prohibit disposition proposal requester self-approval
-    if (
+    // B.2 Prohibit disposition proposal requester self-approval for non-admins.
+    const isSelfProposed = Boolean(
       approval.requestedBy &&
-      approval.requestedBy.trim().toLowerCase() === approver.userId.trim().toLowerCase()
-    ) {
+      approval.requestedBy.trim().toLowerCase() === approverId
+    );
+    if (isSelfProposed && isAdminApproval) {
+      overriddenSoDRules.add("SOD-02");
+    } else if (isSelfProposed) {
       throw new SoDViolationError(
         `You can't approve choices you submitted. Ask another manager to review return ${rma.rmaNumber}.`
       );
@@ -1253,6 +1268,9 @@ export async function approveDisposition(
           hasScrap,
           totalScrapQty,
         },
+        metadata: overriddenSoDRules.size > 0
+          ? { rmaId: rma.id, rmaNumber: rma.rmaNumber, adminSoDOverrides: [...overriddenSoDRules] }
+          : undefined,
       },
       tx
     );

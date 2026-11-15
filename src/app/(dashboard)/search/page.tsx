@@ -177,7 +177,7 @@ function SearchContent() {
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Return, eBay item, order, item code, tracking, or serial number"
+              placeholder="Return, order, item, tracking, or serial"
               className="pl-9 h-11 text-base"
               autoFocus
             />

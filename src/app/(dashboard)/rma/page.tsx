@@ -95,7 +95,7 @@ export default function RmaListPage() {
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 aria-label="Search returns"
-                placeholder="Return number, eBay request, order, or tracking number"
+                placeholder="Return, order, eBay request, or tracking"
                 className="pl-9"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

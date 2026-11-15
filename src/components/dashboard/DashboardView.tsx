@@ -11,8 +11,6 @@ import { DashboardOverviewSkeleton } from "@/components/ui/skeleton";
 import {
   AlertCircle,
   Plus,
-  Play,
-  Layers,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { ManagementDashboardMetrics, WorkQueuesData } from "@/lib/dashboard/service";
@@ -50,8 +48,6 @@ export function DashboardView({
   const canViewShippingMetrics = hasPermission(access, PERMISSIONS.SHIPPING_VIEW);
   const canViewInspectionQueue = hasPermission(access, PERMISSIONS.INSPECTION_VIEW);
   const canCreateRma = hasPermission(access, PERMISSIONS.RMA_CREATE);
-  const canStartInspection = hasPermission(access, PERMISSIONS.INSPECTION_EXECUTE);
-  const canProposeDisposition = hasPermission(access, PERMISSIONS.DISPOSITION_PROPOSE);
 
   const fetchDashboardData = React.useCallback(async () => {
     if (requestInFlight.current) return;
@@ -104,16 +100,6 @@ export function DashboardView({
             {canCreateRma && (
               <Button asChild size="sm" className="h-9 gap-2 rounded-lg px-3 text-xs sm:text-sm">
                 <Link href="/rma/new"><Plus aria-hidden="true" className="h-4 w-4" /><span>Create return</span></Link>
-              </Button>
-            )}
-            {canStartInspection && (
-              <Button asChild variant="outline" size="sm" className="h-9 gap-2 rounded-lg px-3 text-xs sm:text-sm">
-                <Link href="/inspection"><Play aria-hidden="true" className="h-4 w-4" /><span>Check items</span></Link>
-              </Button>
-            )}
-            {canProposeDisposition && (
-              <Button asChild variant="outline" size="sm" className="h-9 gap-2 rounded-lg px-3 text-xs sm:text-sm">
-                <Link href="/disposition"><Layers aria-hidden="true" className="h-4 w-4" /><span>Choose next steps</span></Link>
               </Button>
             )}
           </div>

@@ -4,6 +4,7 @@ services:
   # Caddy Reverse Proxy & Automated HTTPS
   caddy:
     image: caddy:2-alpine
+    profiles: ["edge"]
     restart: unless-stopped
     ports:
       - "80:80"
@@ -53,10 +54,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
+      rustfs:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -85,14 +86,12 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:5432:5432"
     environment:
       - POSTGRES_USER=${POSTGRES_USER:?Set POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB:?Set POSTGRES_DB}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
       - ./postgres/init-audit-trigger.sql:/docker-entrypoint-initdb.d/01-init-audit-trigger.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?Set POSTGRES_USER} -d ${POSTGRES_DB:?Set POSTGRES_DB}"]
@@ -106,8 +105,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
     volumes:
       - redis_data:/data
@@ -119,26 +116,41 @@ services:
     networks:
       - internal_net
 
-  # MinIO Private Object Storage (Strictly Private)
-  minio:
-    image: minio/minio:latest
+  # RustFS private S3-compatible object storage.
+  rustfs:
+    image: rustfs/rustfs:1.0.5
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
-    command: server /data --console-address ":9001"
     environment:
-      - MINIO_ROOT_USER=${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
-      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      - RUSTFS_VOLUMES=/data/rustfs0
+      - RUSTFS_ADDRESS=0.0.0.0:9000
+      - RUSTFS_CONSOLE_ENABLE=false
+      - RUSTFS_ACCESS_KEY=${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY}
+      - RUSTFS_SECRET_KEY=${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY}
+      - RUSTFS_OBS_LOGGER_LEVEL=info
+    depends_on:
+      rustfs-init:
+        condition: service_completed_successfully
     volumes:
-      - minio_data:/data
+      - rustfs_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - internal_net
+
+  # The official RustFS image runs as UID 10001. Initialize the new named
+  # volume once so that user can create its data directory.
+  rustfs-init:
+    image: busybox:1.36
+    command: ["sh", "-ec", "mkdir -p /data/rustfs0 && chown 10001:10001 /data/rustfs0"]
+    network_mode: none
+    restart: "no"
+    volumes:
+      - rustfs_data:/data
 
 networks:
   public_net:
@@ -150,6 +162,6 @@ networks:
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  rustfs_data:
   caddy_data:
   caddy_config:

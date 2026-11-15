@@ -181,6 +181,9 @@ export async function PATCH(
         carrier: rma.carrier,
         trackingNumber: rma.trackingNumber,
         priority: rma.priority,
+        buyerName: rma.buyerName,
+        buyerEmail: rma.buyerEmail,
+        internalNotes: rma.internalNotes,
       },
       newValues: updates,
     });

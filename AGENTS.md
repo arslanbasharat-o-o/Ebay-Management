@@ -1,5 +1,11 @@
 # Agent Guidelines for eBay RMA System
 
+## Versioning for Shipped Updates
+
+- Every shipped application update must increment the semantic version in `package.json` and add a dated entry for that version in `docs/CHANGELOG.md`.
+- Use patch versions for fixes and UI changes, minor versions for backward-compatible features, and major versions for breaking changes.
+- KVM4 Docker image tags must include the matching app version. The Settings page reads the displayed version from `package.json`; verify it after deployment.
+
 ## Strict UI Guidelines: No AI Helper / Placeholder / Testing Copy
 
 All agents working on this codebase MUST strictly follow these rules:

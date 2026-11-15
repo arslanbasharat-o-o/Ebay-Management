@@ -60,6 +60,7 @@ import {
   MapPin,
   Users,
   Plus,
+  Pencil,
   Search,
   Check,
   AlertCircle,
@@ -215,6 +216,7 @@ export default function SettingsPage() {
   const [openAddLocation, setOpenAddLocation] = React.useState(false);
   const [creatingLocation, setCreatingLocation] = React.useState(false);
   const [locationCreateError, setLocationCreateError] = React.useState<string | null>(null);
+  const [editingLocation, setEditingLocation] = React.useState<WarehouseLocationItem | null>(null);
   const [newLocCode, setNewLocCode] = React.useState("");
   const [newLocName, setNewLocName] = React.useState("");
   const [newLocPurpose, setNewLocPurpose] = React.useState<WorkAreaPurpose>("RECEIVING");
@@ -463,16 +465,22 @@ export default function SettingsPage() {
     const purpose = WORK_AREA_PURPOSES[newLocPurpose];
 
     try {
-      const res = await fetch("/api/locations", {
-        method: "POST",
+      const res = await fetch(editingLocation ? `/api/locations/${editingLocation.id}` : "/api/locations", {
+        method: editingLocation ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: newLocCode.trim(),
-          name: newLocName.trim(),
-          zone: purpose.zone,
-          locationType: purpose.locationType,
-          barcode: newLocBarcode.trim() || undefined,
-        }),
+        body: JSON.stringify(editingLocation
+          ? {
+              code: newLocCode.trim(),
+              name: newLocName.trim(),
+              barcode: newLocBarcode.trim() || `LOC-${newLocCode.trim()}`,
+            }
+          : {
+              code: newLocCode.trim(),
+              name: newLocName.trim(),
+              zone: purpose.zone,
+              locationType: purpose.locationType,
+              barcode: newLocBarcode.trim() || undefined,
+            }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -480,10 +488,11 @@ export default function SettingsPage() {
       }
 
       setOpenAddLocation(false);
+      setEditingLocation(null);
       setNewLocCode("");
       setNewLocName("");
       setNewLocBarcode("");
-      fetchLocations();
+      await fetchLocations();
     } catch (err: unknown) {
       setLocationCreateError(err instanceof Error ? err.message : "Couldn't save this work area.");
     } finally {
@@ -1244,7 +1253,15 @@ export default function SettingsPage() {
                   </CardTitle>
                 </div>
                 {canManageLocations && (
-                  <Button size="sm" onClick={() => setOpenAddLocation(true)} className="gap-1.5 shrink-0">
+                  <Button size="sm" onClick={() => {
+                    setEditingLocation(null);
+                    setLocationCreateError(null);
+                    setNewLocCode("");
+                    setNewLocName("");
+                    setNewLocPurpose("RECEIVING");
+                    setNewLocBarcode("");
+                    setOpenAddLocation(true);
+                  }} className="gap-1.5 shrink-0">
                     <Plus className="h-4 w-4" />
                     Add work area
                   </Button>
@@ -1257,7 +1274,7 @@ export default function SettingsPage() {
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
                       aria-label="Search work areas"
-                      placeholder="Search by code, name, or barcode"
+                      placeholder="Code, name, or barcode"
                       value={locationSearch}
                       onChange={(e) => setLocationSearch(e.target.value)}
                       className="pl-9 h-9"
@@ -1291,13 +1308,14 @@ export default function SettingsPage() {
                         <TableHead>Purpose</TableHead>
                         <TableHead>Barcode</TableHead>
                         <TableHead>Status</TableHead>
+                        {canManageLocations && <TableHead className="text-right">Actions</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {loadingLocations ? (
-                        <TableSkeletonRows columns={5} label="Loading work areas" />
+                          <TableSkeletonRows columns={canManageLocations ? 6 : 5} label="Loading work areas" />
                       ) : filteredLocations.length === 0 ? (
-                        <TableStateRow colSpan={5} className="text-sm text-muted-foreground">
+                        <TableStateRow colSpan={canManageLocations ? 6 : 5} className="text-sm text-muted-foreground">
                           No work areas found.
                         </TableStateRow>
                       ) : (
@@ -1320,6 +1338,27 @@ export default function SettingsPage() {
                                 Active
                               </Badge>
                             </TableCell>
+                            {canManageLocations && (
+                              <TableCell className="text-right">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="gap-1.5"
+                                  onClick={() => {
+                                    setEditingLocation(loc);
+                                    setLocationCreateError(null);
+                                    setNewLocCode(loc.code);
+                                    setNewLocName(loc.name);
+                                    setNewLocBarcode(loc.barcode);
+                                    setOpenAddLocation(true);
+                                  }}
+                                  aria-label={`Edit ${loc.name}`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Edit
+                                </Button>
+                              </TableCell>
+                            )}
                           </TableRow>
                         ))
                       )}
@@ -1330,12 +1369,12 @@ export default function SettingsPage() {
             </Card>
 
             {/* Modal: Add Location Dialog */}
-            <Dialog open={openAddLocation} onOpenChange={setOpenAddLocation}>
+            <Dialog open={openAddLocation} onOpenChange={(open) => { if (!creatingLocation) setOpenAddLocation(open); }}>
               <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
                     <Building2 className="h-4 w-4 text-primary" />
-                    Add work area
+                    {editingLocation ? "Edit work area" : "Add work area"}
                   </DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleAddLocation} className="space-y-4">
@@ -1368,22 +1407,32 @@ export default function SettingsPage() {
                     />
                   </div>
 
-                  <div className="grid gap-1.5">
-                    <label htmlFor="location-purpose" className="text-sm font-medium text-foreground">Purpose</label>
-                    <Select
-                      value={newLocPurpose}
-                      onValueChange={(value) => setNewLocPurpose(value as WorkAreaPurpose)}
-                    >
-                      <SelectTrigger id="location-purpose">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(WORK_AREA_PURPOSES).map(([value, purpose]) => (
-                          <SelectItem key={value} value={value}>{purpose.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {editingLocation ? (
+                    <div className="grid gap-1.5">
+                      <span className="text-sm font-medium text-foreground">Purpose</span>
+                      <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+                        {WORK_AREA_PURPOSES[editingLocation.zone as WorkAreaPurpose]?.label || formatDisplayValue(editingLocation.zone)}
+                        <span className="mt-1 block text-xs">Purpose stays fixed so existing stock and workflow history keep their meaning.</span>
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid gap-1.5">
+                      <label htmlFor="location-purpose" className="text-sm font-medium text-foreground">Purpose</label>
+                      <Select
+                        value={newLocPurpose}
+                        onValueChange={(value) => setNewLocPurpose(value as WorkAreaPurpose)}
+                      >
+                        <SelectTrigger id="location-purpose">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(WORK_AREA_PURPOSES).map(([value, purpose]) => (
+                            <SelectItem key={value} value={value}>{purpose.label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   <div className="grid gap-1.5">
                     <label htmlFor="location-barcode" className="text-sm font-medium text-foreground">
@@ -1408,7 +1457,7 @@ export default function SettingsPage() {
                       Cancel
                     </Button>
                     <Button type="submit" size="sm" loading={creatingLocation}>
-                      {creatingLocation ? "Saving..." : "Save work area"}
+                      {creatingLocation ? "Saving..." : editingLocation ? "Save changes" : "Save work area"}
                     </Button>
                   </DialogFooter>
                 </form>

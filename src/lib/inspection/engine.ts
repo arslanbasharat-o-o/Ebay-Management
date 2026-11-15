@@ -24,6 +24,7 @@ import {
   physicalReceivingItems,
   ebayAccounts,
   users,
+  warehouseLocations,
   rmaStatusHistory,
 } from "@/lib/db/schema";
 import {
@@ -37,6 +38,7 @@ import {
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { assertLocationAccess } from "@/lib/rbac/scoping";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { isInspectionLineItemComplete } from "./states";
@@ -94,6 +96,7 @@ export interface InspectionSubmissionResult {
 export interface InspectionQueueItem {
   rmaId: string;
   rmaNumber: string;
+  inspectionLocationId: string | null;
   ebayAccountId: string;
   ebayAccountName: string;
   buyerUsername: string;
@@ -406,6 +409,7 @@ export async function getInspectionQueue(
     queueItems.push({
       rmaId: rma.id,
       rmaNumber: rma.rmaNumber,
+      inspectionLocationId: rma.inspectionLocationId ?? null,
       ebayAccountId: account.id,
       ebayAccountName: account.accountName,
       buyerUsername: rma.buyerUsername,
@@ -909,10 +913,117 @@ export async function getInspectionSessionById(
 export async function assignInspectionLocation(params: {
   rmaId: string;
   locationId: string;
-  actor: any;
+  actor: UserSessionContext;
 }) {
-  return {
-    rmaId: params.rmaId,
-    locationId: params.locationId,
-  };
+  assertPermission(params.actor, PERMISSIONS.INSPECTION_EXECUTE);
+  assertInspectorHasAssignedLocation(params.actor);
+
+  return db.transaction(async (tx) => {
+    const [rma] = await tx
+      .select()
+      .from(rmaRecords)
+      .where(eq(rmaRecords.id, params.rmaId))
+      .for("update")
+      .limit(1);
+
+    if (!rma) {
+      throw new InspectionEngineError("Couldn't find this return. Reload and try again.", 404, "RMA_NOT_FOUND");
+    }
+    assertRmaAccountAccess(params.actor, rma.ebayAccountId, "assign a work area");
+
+    const [location] = await tx
+      .select({
+        id: warehouseLocations.id,
+        code: warehouseLocations.code,
+        name: warehouseLocations.name,
+        locationType: warehouseLocations.locationType,
+        isActive: warehouseLocations.isActive,
+      })
+      .from(warehouseLocations)
+      .where(eq(warehouseLocations.id, params.locationId))
+      .limit(1);
+
+    if (!location || !location.isActive || location.locationType !== "INSPECTION") {
+      throw new InspectionEngineError(
+        "Choose an active inspection work area.",
+        422,
+        "INSPECTION_LOCATION_INVALID"
+      );
+    }
+    assertLocationAccess(params.actor, location.id, location.locationType);
+
+    if (rma.inspectionLocationId) {
+      if (rma.inspectionLocationId === location.id) {
+        return {
+          rmaId: rma.id,
+          locationId: location.id,
+          locationCode: location.code,
+          locationName: location.name,
+        };
+      }
+      throw new InspectionEngineError(
+        "This return already has an assigned work area.",
+        409,
+        "INSPECTION_LOCATION_ALREADY_ASSIGNED"
+      );
+    }
+
+    if (rma.status === "RECEIVED") {
+      const lineItems = await tx
+        .select({
+          expectedQuantity: rmaLineItems.expectedQuantity,
+          receivedQuantity: rmaLineItems.receivedQuantity,
+        })
+        .from(rmaLineItems)
+        .where(eq(rmaLineItems.rmaId, rma.id));
+      const hasReceivedItems = lineItems.some((line) => line.receivedQuantity > 0);
+      const hasUnreceivedItems = lineItems.some((line) => line.receivedQuantity < line.expectedQuantity);
+
+      if (!hasReceivedItems || hasUnreceivedItems) {
+        throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
+      }
+    } else if (rma.status === "INSPECTION_IN_PROGRESS") {
+      if (!(await hasReceivingClosure(rma.id, tx))) {
+        throw new RmaNotReadyForInspectionError(rma.status, rma.rmaNumber);
+      }
+    } else {
+      throw new InspectionEngineError(
+        "This return is no longer waiting for an item check.",
+        409,
+        "RMA_NOT_READY_FOR_INSPECTION"
+      );
+    }
+
+    const [updatedRma] = await tx
+      .update(rmaRecords)
+      .set({ inspectionLocationId: location.id, updatedAt: new Date() })
+      .where(eq(rmaRecords.id, rma.id))
+      .returning({ id: rmaRecords.id, inspectionLocationId: rmaRecords.inspectionLocationId });
+
+    await recordAuditLog(
+      {
+        actorId: params.actor.userId,
+        actorEmail: params.actor.email,
+        actorRole: params.actor.role,
+        action: "INSPECTION_LOCATION_ASSIGNED",
+        entityType: "RMA",
+        entityId: rma.id,
+        oldValues: { inspectionLocationId: rma.inspectionLocationId },
+        newValues: { inspectionLocationId: updatedRma?.inspectionLocationId },
+        metadata: {
+          rmaNumber: rma.rmaNumber,
+          locationCode: location.code,
+          locationName: location.name,
+        },
+      },
+      tx
+    );
+
+    return {
+      rmaId: rma.id,
+      locationId: location.id,
+      locationCode: location.code,
+      locationName: location.name,
+    };
+  });
 }
