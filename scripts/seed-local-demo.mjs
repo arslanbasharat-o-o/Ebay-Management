@@ -1,8 +1,15 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { randomUUID } from "node:crypto";
 import process from "node:process";
 import { Pool } from "pg";
 
-const connectionString = process.env.DATABASE_URL || "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db";
+const envPath = path.resolve(process.cwd(), ".env");
+if (existsSync(envPath) && typeof process.loadEnvFile === "function") {
+  process.loadEnvFile(envPath);
+}
+
+const connectionString = process.env.DATABASE_URL_DOCKER || process.env.DATABASE_URL || "postgresql://txparts_admin:txparts_secure_pass@localhost:5432/txparts_db";
 const pool = new Pool({ connectionString });
 const client = await pool.connect();
 
