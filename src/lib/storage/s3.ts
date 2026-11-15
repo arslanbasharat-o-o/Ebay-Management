@@ -1,8 +1,8 @@
 /**
- * Private S3 / MinIO Object Storage Service Client
+ * Private S3/MinIO storage client.
  *
- * Implements F23: Private pre-signed PUT and GET URL generation for return labels
- * and inspection/receiving photos with short-lived expiration and MIME type restrictions.
+ * Issues short-lived pre-signed PUT and GET URLs for return labels and
+ * inspection or receiving photos, with MIME type and size limits.
  */
 
 import {
@@ -100,6 +100,9 @@ function createS3Client(endpoint: string): S3Client {
       secretAccessKey,
     },
     forcePathStyle,
+    // Presigned PUT URLs carry no body at signing time; the default checksum
+    // would sign an empty payload and the upload would fail with BadDigest.
+    requestChecksumCalculation: "WHEN_REQUIRED",
   });
 }
 

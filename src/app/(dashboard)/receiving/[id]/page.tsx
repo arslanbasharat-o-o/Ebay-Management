@@ -165,13 +165,15 @@ export default function ReceivingWorkstationPage() {
     if (isSerialized) {
       setSerialsMap((prev) => {
         const currentList = prev[lineId] || [];
-        if (currentList.length < validQty) {
-          const added = Array.from({ length: validQty - currentList.length }, () => ({
-            serialNumber: "",
-          }));
-          return { ...prev, [lineId]: [...currentList, ...added] };
+        if (currentList.length >= validQty) {
+          // Keep extra entries so lowering then raising the quantity doesn't
+          // wipe serial numbers the user already typed.
+          return prev;
         }
-        return { ...prev, [lineId]: currentList.slice(0, validQty) };
+        const added = Array.from({ length: validQty - currentList.length }, () => ({
+          serialNumber: "",
+        }));
+        return { ...prev, [lineId]: [...currentList, ...added] };
       });
     }
   };
@@ -219,7 +221,7 @@ export default function ReceivingWorkstationPage() {
       if (!line.isSerialized) return false;
       const quantityReceived = receivedQtys[line.id] ?? 0;
       if (quantityReceived === 0) return false;
-      const serials = serialsMap[line.id] ?? [];
+      const serials = (serialsMap[line.id] ?? []).slice(0, quantityReceived);
       return serials.length !== quantityReceived || serials.some((entry) => !entry.serialNumber?.trim());
     });
     if (lineWithMissingSerial) {
@@ -233,7 +235,9 @@ export default function ReceivingWorkstationPage() {
       const itemsPayload = rma.lineItems.map((line: any) => {
         const qtyReceived = receivedQtys[line.id] ?? 0;
         const expectedRemaining = Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0));
-        const serializedUnits = line.isSerialized ? serialsMap[line.id] : undefined;
+        const serializedUnits = line.isSerialized
+          ? (serialsMap[line.id] ?? []).slice(0, qtyReceived)
+          : undefined;
 
         return {
           rmaLineItemId: line.id,
@@ -389,8 +393,8 @@ export default function ReceivingWorkstationPage() {
                 onChange={(event) => setLegacyReopenReason(event.target.value)}
                 maxLength={1000}
               />
-              <Button onClick={handleReopenLegacyReceiving} loading={legacyReopening}>
-                {legacyReopening ? "Reopening check-in…" : "Reopen check-in"}
+              <Button onClick={handleReopenLegacyReceiving} isPending={legacyReopening} loadingText="Reopening check-in…">
+                Reopen check-in
               </Button>
             </>
           ) : (
@@ -416,19 +420,20 @@ export default function ReceivingWorkstationPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
         <div className="flex min-w-0 flex-col items-start gap-3">
           <PageBackLink href="/receiving" label="Back to check-in list" />
           <div className="min-w-0">
             <h1 className="type-page-title">
-              {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} — <span className="break-all font-mono">{rma.rmaNumber}</span>
+              {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} —{" "}
+              <span className="break-all font-mono">{rma.rmaNumber}</span>
             </h1>
           </div>
         </div>
 
         {errorMessage && (
           <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4" />
+            <AlertCircle className="h-4 w-4" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
@@ -440,18 +445,18 @@ export default function ReceivingWorkstationPage() {
         )}
 
         <fieldset disabled={!canConfirmReceiving} className="contents">
-        {/* Step 1: Package Intake & Condition */}
+        {/* Package intake */}
         <Card>
           <CardHeader>
             <CardTitle>Package details</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="receivingLocationId" className="text-sm font-medium">Work area</label>
+          <CardContent className="space-y-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="receivingLocationId" className="block text-sm font-medium">Work area</label>
                 <select
                   id="receivingLocationId"
-                  className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   value={receivingLocationId}
                   onChange={(e) => setReceivingLocationId(e.target.value)}
                   disabled={locationsLoading || locationsUnavailable || receivingLocations.length === 0}
@@ -464,64 +469,66 @@ export default function ReceivingWorkstationPage() {
                     </option>
                   ))}
                 </select>
-                {locationsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load work areas. Reload the page to try again.</p>}
-                {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No work areas are available.</p>}
+                {locationsUnavailable && <p role="alert" className="text-sm text-destructive">Couldn&apos;t load work areas. Reload the page to try again.</p>}
+                {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="text-sm text-muted-foreground">No work areas are available.</p>}
               </div>
 
-              <div>
-                <label htmlFor="packageCount" className="text-sm font-medium">Number of packages</label>
+              <div className="space-y-1.5">
+                <label htmlFor="packageCount" className="block text-sm font-medium">Number of packages</label>
                 <Input
                   id="packageCount"
                   type="number"
                   min="1"
                   value={packageCount}
                   onChange={(e) => setPackageCount(e.target.value === "" ? "" : Number(e.target.value))}
-                  className="mt-1"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium">Package condition</label>
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium">Package condition</span>
               <PackageConditionPicker value={packageCondition} onChange={setPackageCondition} />
             </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium">Package condition photos</label>
+            <div className="space-y-1.5">
+              <span className="block text-sm font-medium">Package condition photos</span>
               <PhotoCapture photos={photos} onChange={setPhotos} />
             </div>
 
-            <div>
-              <label htmlFor="receiving-notes" className="text-sm font-medium">Notes about this delivery</label>
+            <div className="space-y-1.5">
+              <label htmlFor="receiving-notes" className="block text-sm font-medium">
+                Notes about this delivery <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
               <Input
                 id="receiving-notes"
                 value={receivingNotes}
                 onChange={(e) => setReceivingNotes(e.target.value)}
-                className="mt-1"
+                placeholder="Anything the next person should know"
               />
             </div>
           </CardContent>
         </Card>
 
-        {/* Step 2: Line Verification & Discrepancies */}
+        {/* Line verification */}
         <Card>
-          <CardHeader>
+          <CardHeader className="pb-4">
             <CardTitle>Check the items</CardTitle>
+            <p className="text-sm text-muted-foreground">Count only the units physically in the package.</p>
           </CardHeader>
-          <Table caption="Items checked in for this return" className="table-fixed min-w-[64rem]">
+          <Table caption="Items checked in for this return" className="table-fixed min-w-[60rem]">
             <colgroup>
-              <col className="w-[5%]" />
-              <col className="w-[14%]" />
-              <col className="w-[16%]" />
-              <col className="w-[27%]" />
-              <col className="w-[12%]" />
-              <col className="w-[12%]" />
-              <col className="w-[14%]" />
+              <col className="w-14" />
+              <col className="w-44" />
+              <col className="w-44" />
+              <col />
+              <col className="w-28" />
+              <col className="w-32" />
+              <col className="w-72" />
             </colgroup>
             <TableHeader>
               <TableRow>
                 <TableHead className="text-right">#</TableHead>
-                <TableHead>Item code</TableHead>
+                <TableHead>Item ID</TableHead>
                 <TableHead>eBay item number</TableHead>
                 <TableHead>Item name</TableHead>
                 <TableHead className="text-right">Still expected</TableHead>
@@ -538,43 +545,57 @@ export default function ReceivingWorkstationPage() {
                 return (
                   <React.Fragment key={line.id}>
                     <TableRow>
-                      <TableCell className="text-right font-mono tabular-nums">{line.lineNumber}</TableCell>
-                      <TableCell className="font-mono text-sm font-medium">{line.sku}</TableCell>
-                      <TableCell className="font-mono text-sm">{line.itemId || "—"}</TableCell>
-                      <TableCell className="text-sm">{line.title}</TableCell>
+                      <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{line.lineNumber}</TableCell>
+                      <TableCell className="font-mono text-sm font-medium">
+                        <span className="block truncate" title={line.sku}>{line.sku}</span>
+                      </TableCell>
+                      <TableCell className="font-mono text-sm">
+                        <span className="block truncate" title={line.itemId || undefined}>{line.itemId || "—"}</span>
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        <span className="block break-words" title={line.title}>{line.title}</span>
+                      </TableCell>
                       <TableCell className="text-right font-medium tabular-nums">{expectedRemaining}</TableCell>
                       <TableCell className="text-center tabular-nums">
                         <Input
                           type="number"
                           min="0"
-                          className="mx-auto h-9 w-20 text-center text-sm font-medium tabular-nums"
+                          inputMode="numeric"
+                          aria-label={`Units checked in for item ${line.lineNumber}`}
+                          className="mx-auto h-10 w-24 text-center text-sm font-medium tabular-nums"
                           value={received}
                           onChange={(e) =>
                             updateReceivedQty(line.id, parseInt(e.target.value, 10) || 0, isSerialized)
                           }
                         />
                       </TableCell>
-                      <TableCell>
-                        {diff === 0 ? (
-                          <span className="text-sm text-success">Counts match</span>
-                        ) : diff < 0 ? (
-                          <span className="text-sm text-warning">Missing {Math.abs(diff)}</span>
-                        ) : (
-                          <span className="text-sm text-destructive">Extra (+{diff})</span>
-                        )}
-                        {diff !== 0 && (
-                          <Input
-                            aria-label={`Why the item count differs for item ${line.lineNumber}`}
-                            value={discrepancyReasons[line.id] || ""}
-                            onChange={(event) =>
-                              setDiscrepancyReasons((current) => ({
-                                ...current,
-                                [line.id]: event.target.value,
-                              }))
-                            }
-                            className="mt-2 h-9 max-w-64 text-sm"
-                          />
-                        )}
+                      <TableCell className="py-3 align-top">
+                        <div className="flex flex-col gap-2 pt-2.5">
+                          {diff === 0 ? (
+                            <span className="inline-flex items-center gap-1.5 text-sm text-success">
+                              <Check aria-hidden="true" className="size-3.5" />
+                              Counts match
+                            </span>
+                          ) : diff < 0 ? (
+                            <span className="text-sm font-medium text-warning">Missing {Math.abs(diff)}</span>
+                          ) : (
+                            <span className="text-sm font-medium text-destructive">Extra +{diff}</span>
+                          )}
+                          {diff !== 0 && (
+                            <Input
+                              aria-label={`Why the item count differs for item ${line.lineNumber}`}
+                              value={discrepancyReasons[line.id] || ""}
+                              placeholder="Reason for difference"
+                              onChange={(event) =>
+                                setDiscrepancyReasons((current) => ({
+                                  ...current,
+                                  [line.id]: event.target.value,
+                                }))
+                              }
+                              className="h-10 w-full text-sm"
+                            />
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
 
@@ -584,7 +605,7 @@ export default function ReceivingWorkstationPage() {
                           <div className="mb-2 text-sm font-medium">
                             Serial numbers · {received} needed
                           </div>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             {Array.from({ length: received }).map((_, idx) => {
                               const entry = serialsMap[line.id]?.[idx] || { serialNumber: "" };
 
@@ -617,7 +638,7 @@ export default function ReceivingWorkstationPage() {
 
         {/* Items stay aside until checked */}
         <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/[0.03] p-4 text-sm">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
           <div>
             <div className="font-medium">Items will be set aside until their item check is complete.</div>
           </div>
@@ -625,12 +646,12 @@ export default function ReceivingWorkstationPage() {
 
         </fieldset>
 
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={() => router.back()}>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={() => router.back()} className="sm:w-auto">
             Cancel
           </Button>
-          {canConfirmReceiving && <Button onClick={handleConfirmReceiving} loading={submitting} loadingText="Saving check-in…" className="gap-2 px-6">
-            <Check className="h-4 w-4" />
+          {canConfirmReceiving && <Button onClick={handleConfirmReceiving} isPending={submitting} loadingText="Saving check-in…" className="gap-2 px-6 sm:w-auto">
+            <Check className="h-4 w-4" aria-hidden="true" />
             Confirm check-in
           </Button>}
         </div>
@@ -646,14 +667,18 @@ export default function ReceivingWorkstationPage() {
                   ? `${remainingQuantity} expected ${remainingQuantity === 1 ? "item is" : "items are"} missing. Finishing check-in will record this and send the return for an item check.`
                   : "Count all packages before finishing check-in."}
               </p>
-              <Input
-                aria-label="Why is this check-in ending?"
-                value={closureReason}
-                onChange={(event) => setClosureReason(event.target.value)}
-                maxLength={1000}
-              />
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium">Reason for finishing</span>
+                <Input
+                  aria-label="Why is this check-in ending?"
+                  value={closureReason}
+                  onChange={(event) => setClosureReason(event.target.value)}
+                  placeholder="For example: remaining units never arrived"
+                  maxLength={1000}
+                />
+              </label>
               <div className="flex justify-end">
-                <Button onClick={handleCloseReceiving} loading={submitting} loadingText="Finishing check-in…">
+                <Button onClick={handleCloseReceiving} isPending={submitting} loadingText="Finishing check-in…">
                   Finish check-in and start item check
                 </Button>
               </div>

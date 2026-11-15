@@ -23,6 +23,7 @@ export default async function DashboardRoutePage() {
     <DashboardView
       userRole={session.role}
       userEmail={session.email}
+      userName={session.name}
       assignedAccountsCount={session.assignedAccountIds?.length || 0}
       userPermissions={session.permissions}
     />

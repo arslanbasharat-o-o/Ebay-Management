@@ -88,7 +88,6 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE, PERMISSIONS.INSPECTION_RECOMMEND,
       PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE,
       PERMISSIONS.SHIPPING_VIEW, PERMISSIONS.SHIPPING_PICK, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_DISPATCH,
-      PERMISSIONS.VENDOR_VIEW,
       PERMISSIONS.INVENTORY_VIEW_STOCK,
     ]),
   };
@@ -128,7 +127,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
     permissions: revoke(ROLES.WAREHOUSE_STAFF, [
       PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.RECEIVING_LOG_DISCREPANCY,
       PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE, PERMISSIONS.INSPECTION_RECOMMEND,
-      PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE, PERMISSIONS.VENDOR_VIEW,
+      PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE,
     ]),
   };
 
@@ -140,9 +139,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
     assignedLocationIds: [],
   };
 
-  // ============================================================================
   // SUITE 1: ACCOUNT-LEVEL & LOCATION-LEVEL SCOPING ADVERSARIAL CHALLENGES
-  // ============================================================================
   describe("Suite 1: Adversarial Account & Location Scoping", () => {
     it("CHALLENGE 1.1: EBAY_STAFF cannot access unassigned account Gamma", () => {
       expect(() =>
@@ -248,9 +245,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
     });
   });
 
-  // ============================================================================
   // SUITE 2: PRIVILEGE ESCALATION & EXHAUSTIVE ROLE PERMISSIONS MATRIX
-  // ============================================================================
   describe("Suite 2: Adversarial Privilege Escalation & Role Matrix", () => {
     it("CHALLENGE 2.1: VIEW_ONLY has ZERO write/mutation permissions across all 34 tokens", () => {
       const writePermissions: Permission[] = [
@@ -274,7 +269,6 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
         PERMISSIONS.SHIPPING_DISPATCH,
         PERMISSIONS.SHIPPING_CANCEL,
         PERMISSIONS.EBAY_ACCOUNT_MANAGE,
-        PERMISSIONS.VENDOR_MANAGE,
         PERMISSIONS.LOCATION_MANAGE,
         PERMISSIONS.USER_MANAGE,
       ];
@@ -360,9 +354,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
     });
   });
 
-  // ============================================================================
   // SUITE 3: SEPARATION OF DUTIES (SoD) ADVERSARIAL CHALLENGES
-  // ============================================================================
   describe("Suite 3: Adversarial Separation of Duties (SoD)", () => {
     describe("Rule 1: Inspector Recommendation Cannot Self-Approve Disposition", () => {
       it("CHALLENGE 3.1: Rejects self-approval when inspectorId === approverId (HTTP 409 SoDViolationError)", () => {
@@ -660,9 +652,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
     });
   });
 
-  // ============================================================================
   // SUITE 4: AUDIT SECRET REDACTION & HOSTILE PAYLOAD SANITIZATION
-  // ============================================================================
   describe("Suite 4: Adversarial Audit Secret Redaction Pipeline", () => {
     it("CHALLENGE 4.1: Recursively redacts 10+ layers of nested sensitive keys", () => {
       const deeplyNested = {

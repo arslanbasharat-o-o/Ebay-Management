@@ -1,21 +1,16 @@
 /**
- * Gapless Sequential RMA Number Generator
+ * Gapless sequential number generators for RMAs and shipments.
  *
- * Implements F14: Year-partitioned row-level locked sequence generator.
- * Formats numbers as RMA-YYYY-XXXXXX (e.g. RMA-2026-000001) with:
- * - Zero gaps under transaction rollback
- * - Zero race collisions under high concurrency
- * - Clean calendar year rollover
- * - Database check and foreign key constraints
+ * Numbers use RMA-YYYY-XXXXXX and SHIP-YYYY-XXXXXX formats. They are allocated
+ * under a row lock so they stay gapless under rollback and unique under
+ * concurrency.
  */
 
 import { sql, eq } from "drizzle-orm";
 import type { DrizzleDb, DrizzleTransaction } from "./index";
 import { rmaSequences, shipmentSequences } from "./schema";
 
-// ==============================================================================
-// CUSTOM ERROR CLASSES
-// ==============================================================================
+// Errors
 
 export class InvalidYearError extends Error {
   constructor(message: string) {
@@ -52,9 +47,7 @@ export class SequenceOverflowError extends Error {
   }
 }
 
-// ==============================================================================
-// UTILITY & FORMATTING FUNCTIONS
-// ==============================================================================
+// Formatting
 
 /**
  * Validates whether the given year is a valid 4-digit calendar year integer.
@@ -133,9 +126,7 @@ export function isValidRmaNumber(rmaNumber: string): boolean {
   }
 }
 
-// ==============================================================================
-// CORE SEQUENTIAL RMA NUMBER GENERATOR (ROW-LEVEL LOCKED)
-// ==============================================================================
+// RMA numbers
 
 /**
  * Allocates the next gapless sequential RMA number for the given calendar year
@@ -274,9 +265,7 @@ export async function peekNextRmaNumber(
   return formatRmaNumber(targetYear, current + 1);
 }
 
-// ==============================================================================
-// GAPLESS SEQUENTIAL SHIPMENT NUMBER GENERATOR (SHIP-YYYY-XXXXXX)
-// ==============================================================================
+// Shipment numbers
 
 export class InvalidShipmentFormatError extends Error {
   constructor(message: string) {
@@ -416,4 +405,3 @@ export async function peekNextShipmentNumber(
   const current = await getCurrentShipmentSequence(dbOrTx, targetYear);
   return formatShipmentNumber(targetYear, current + 1);
 }
-

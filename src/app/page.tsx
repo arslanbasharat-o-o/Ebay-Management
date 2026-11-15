@@ -25,6 +25,7 @@ export default async function DashboardPage() {
     <DashboardView
       userRole={session.role}
       userEmail={session.email}
+      userName={session.name}
       assignedAccountsCount={session.assignedAccountIds.length}
       userPermissions={session.permissions}
     />

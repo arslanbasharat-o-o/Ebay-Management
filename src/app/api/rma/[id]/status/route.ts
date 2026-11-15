@@ -6,7 +6,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertEbayAccountAccess } from "@/lib/rbac/scoping";
+import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
@@ -62,7 +62,7 @@ export async function POST(
       return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
     }
 
-    assertEbayAccountAccess(session, rma.ebayAccountId, "change this return's status");
+    assertRmaReadAccess(session, rma.ebayAccountId, "change this return's status");
 
     const body = await req.json().catch(() => undefined);
     const parseResult = transitionSchema.safeParse(body);

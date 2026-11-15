@@ -61,7 +61,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("q") || "";
     const rawType = (searchParams.get("type") || "ALL").toUpperCase();
-    const entityTypes = ["ALL", "RMA", "SHIPMENT", "INVENTORY", "VENDOR"] as const;
+    const entityTypes = ["ALL", "RMA", "SHIPMENT", "INVENTORY"] as const;
     if (!entityTypes.includes(rawType as (typeof entityTypes)[number])) {
       return NextResponse.json({ error: "Choose a valid search type." }, { status: 400 });
     }

@@ -1,20 +1,8 @@
 /**
- * Integration Test Suite: 19 Operational Reports & Streaming CSV/XLSX Export (F44)
+ * Integration tests for the operational reports and their CSV/XLSX exports.
  *
- * Verifies:
- * 1. Complete implementation and execution of all 19 operational reports:
- *    (R1) RMA Master, (R2) Account Summary, (R3) Monthly Trend, (R4) SKU Returns,
- *    (R5) Return Reasons, (R6) Category Performance, (R7) Disposition Summary,
- *    (R8) Restock Log, (R9) Scrap Log, (R10) Vendor Returns, (R11) Vendor Credits,
- *    (R12) Relisting Log, (R13) Movement Ledger, (R14) Current Balances,
- *    (R15) Aging Report, (R16) Workload Report, (R17) Dispatch Log,
- *    (R18) Discrepancies, (R19) Shipment History.
- * 2. Date range and scope filtering across reports.
- * 3. Account-level RBAC scoping (EBAY_STAFF restricted to assigned accounts).
- * 4. Streaming CSV generation via fast-csv and XLSX buffer generation via ExcelJS.
- * 5. Server-side RBAC checks on report export (VIEW_ONLY blocked with 403 Forbidden).
- * 6. Audit logging of report data exfiltration into audit_logs.
- * 7. HTTP API Route Handlers GET /api/reports, /api/reports/[reportId], /api/reports/[reportId]/export.
+ * Covers every report builder, date-range and account filtering, export RBAC,
+ * audit logging, and the report API routes.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -177,10 +165,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     }
   });
 
-  // ==========================================================================
-  // SECTION 1: ALL 19 REPORTS REGISTERED & EXECUTABLE
-  // ==========================================================================
-
   it("registers all 19 distinct operational reports in catalog", () => {
     const catalog = listReports();
     expect(catalog.length).toBe(19);
@@ -227,10 +211,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     }
   });
 
-  // ==========================================================================
-  // SECTION 2: DATE RANGE & SCOPE FILTERING
-  // ==========================================================================
-
   it("filters RMA Master report by date range", async () => {
     // Current date range should include newly created test RMA
     const now = new Date();
@@ -258,10 +238,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     expect(notFound).toBeUndefined();
   });
 
-  // ==========================================================================
-  // SECTION 3: RBAC ACCOUNT-LEVEL SCOPING FOR OPERATORS
-  // ==========================================================================
-
   it("enforces account scoping on reports: operator only sees assigned accounts", async () => {
     const res = await runReport("rma-master", {}, operatorAccount1Context);
     // All rows returned must be from Account 1
@@ -277,10 +253,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
       runReport("rma-master", { accountId: account2Id }, operatorAccount1Context)
     ).rejects.toThrow(ForbiddenError);
   });
-
-  // ==========================================================================
-  // SECTION 4: STREAMING CSV & BINARY XLSX EXPORTS
-  // ==========================================================================
 
   it("formats report data to valid CSV with headers using fast-csv", async () => {
     const { definition, data } = await runReport("rma-master", {}, adminContext);
@@ -313,10 +285,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
     expect(workbook.worksheets.length).toBeGreaterThan(0);
     expect(workbook.worksheets[0]?.name).toBe(definition.title.replace(/[\\/?*[\]]/g, "_").slice(0, 31));
   });
-
-  // ==========================================================================
-  // SECTION 5: RBAC EXPORT SECURITY & AUDIT TRAIL LOGGING
-  // ==========================================================================
 
   it("blocks VIEW_ONLY from exporting report data (403 Forbidden)", async () => {
     const req = new NextRequest(
@@ -392,10 +360,6 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
       "attachment; filename=\"item-performance-"
     );
   });
-
-  // ==========================================================================
-  // SECTION 6: HTTP PREVIEW ROUTES (/api/reports & /api/reports/[reportId])
-  // ==========================================================================
 
   it("HTTP GET /api/reports returns list of reports", async () => {
     const req = new NextRequest("http://localhost:3000/api/reports", {

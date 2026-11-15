@@ -1,13 +1,9 @@
 /**
- * Challenger M5-1 Empirical Stress & Concurrency Hardening Verification Suite
- * Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch (F33–F38)
+ * Adversarial tests for outbound shipping under concurrency.
  *
- * Scope:
- * 1. High-concurrency stock reservation races (over-allocation rejection & non-negative invariant)
- * 2. Multi-SKU atomic rollback under reservation race (zero stock leakage when partial allocation fails)
- * 3. Wedge scanner dirty input stress (CR, LF, TAB, GS, STX, ETX, spaces, case insensitivity)
- * 5. Generic SKU bypass resistance on serialized line items (SerializedScanRequiredError)
- * 6. Cross-shipment serialized unit collision prevention (DuplicatePickError)
+ * Covers reservation races, rollback when a partial allocation fails, scanner
+ * input sanitization, generic-SKU bypass on serialized lines, and
+ * cross-shipment duplicate picks.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -154,9 +150,6 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
     }
   });
 
-  // ==============================================================================
-  // 1. EMPIRICAL CONCURRENT STOCK RESERVATION (F33)
-  // ==============================================================================
   describe("1. Empirical Concurrent Stock Reservation Under Race Conditions", () => {
     it("safely handles 15 parallel requests for 7 units: over-allocation is rejected and balance is strictly 0", async () => {
       if (!isDbConnected) return;
@@ -323,9 +316,6 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
     });
   });
 
-  // ==============================================================================
-  // 2. STRESS TEST ITEM-BY-ITEM WEDGE PICKING (F34)
-  // ==============================================================================
   describe("2. Item-by-Item Barcode Wedge Picking Stress Tests", () => {
     it("handles leading/trailing whitespace, control characters (CR, LF, TAB, GS, STX, ETX), and case variations", async () => {
       if (!isDbConnected) return;

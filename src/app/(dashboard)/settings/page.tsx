@@ -78,6 +78,7 @@ import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLES, type Role } from "@/lib/rbac/rol
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
+import { useStickyState } from "@/lib/ui/use-sticky-state";
 
 interface UserProfileData {
   id: string;
@@ -167,7 +168,7 @@ export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
 
   // Active Tab
-  const [activeTab, setActiveTab] = React.useState("profile");
+  const [activeTab, setActiveTab] = useStickyState("settings.tab", "profile");
 
   // User Profile state
   const [profile, setProfile] = React.useState<UserProfileData | null>(null);
@@ -240,6 +241,15 @@ export default function SettingsPage() {
     5: "lg:grid-cols-5",
     6: "lg:grid-cols-6",
   }[settingsTabCount as 3 | 4 | 5 | 6];
+
+  // A remembered tab can outlive a permission change; fall back to Profile.
+  React.useEffect(() => {
+    const allowed = ["profile", "preferences", "notifications"];
+    if (canViewLocations) allowed.push("locations");
+    if (canViewOperations) allowed.push("system");
+    if (canManageUsers) allowed.push("users");
+    if (!allowed.includes(activeTab)) setActiveTab("profile");
+  }, [activeTab, canViewLocations, canViewOperations, canManageUsers, setActiveTab]);
 
   // 1. Fetch Profile
   const fetchProfile = React.useCallback(async () => {
@@ -567,8 +577,8 @@ export default function SettingsPage() {
   const loadError = getResourceLoadError(profileState);
 
   return (
-    <AppShell userRole={effectiveRole} userEmail={profile?.email}>
-      <div className="mx-auto max-w-7xl space-y-6">
+    <AppShell userRole={effectiveRole} userEmail={profile?.email} userName={profile?.name}>
+      <div className="mx-auto max-w-[1680px] space-y-6">
         {/* Header */}
         <div className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-center sm:justify-between">
           <h1 className="type-page-title">Settings</h1>
@@ -586,7 +596,7 @@ export default function SettingsPage() {
 
         {loadError && (
           <div role="alert" className="flex items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
-            <AlertCircle className="h-5 w-5 shrink-0" />
+            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
             <p>{loadError}</p>
           </div>
         )}
@@ -598,35 +608,35 @@ export default function SettingsPage() {
               value="profile"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
-              <User className="h-4 w-4" />
+              <User className="h-4 w-4" aria-hidden="true" />
               <span>Profile</span>
             </TabsTrigger>
             <TabsTrigger
               value="preferences"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
-              <Sliders className="h-4 w-4" />
+              <Sliders className="h-4 w-4" aria-hidden="true" />
               <span>Preferences</span>
             </TabsTrigger>
             <TabsTrigger
               value="notifications"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4" aria-hidden="true" />
               <span>Notifications</span>
             </TabsTrigger>
             {canViewLocations && <TabsTrigger
               value="locations"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
-              <MapPin className="h-4 w-4" />
+              <MapPin className="h-4 w-4" aria-hidden="true" />
               <span>Work areas</span>
             </TabsTrigger>}
             {canViewOperations && <TabsTrigger
               value="system"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
             >
-              <Server className="h-4 w-4" />
+              <Server className="h-4 w-4" aria-hidden="true" />
               <span>App status</span>
             </TabsTrigger>}
             {canManageUsers && (
@@ -634,7 +644,7 @@ export default function SettingsPage() {
                 value="users"
                 className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
               >
-                <Users className="h-4 w-4" />
+                <Users className="h-4 w-4" aria-hidden="true" />
                 <span>Users</span>
               </TabsTrigger>
             )}
@@ -647,7 +657,7 @@ export default function SettingsPage() {
               <Card className="md:col-span-1">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <User className="h-4 w-4 text-primary" />
+                    <User className="h-4 w-4 text-primary" aria-hidden="true" />
                     Your account
                   </CardTitle>
                 </CardHeader>
@@ -727,13 +737,13 @@ export default function SettingsPage() {
                     <CardContent className="space-y-4">
                       {nameSuccess && (
                         <div role="status" className="flex items-center gap-2 rounded-lg border border-success/20 bg-success/10 p-3 text-xs text-success">
-                          <Check className="h-4 w-4" />
+                          <Check className="h-4 w-4" aria-hidden="true" />
                           <span>Name saved.</span>
                         </div>
                       )}
                       {nameError && (
                         <div role="alert" className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive border border-destructive/20">
-                          <AlertCircle className="h-4 w-4" />
+                          <AlertCircle className="h-4 w-4" aria-hidden="true" />
                           <span>{nameError}</span>
                         </div>
                       )}
@@ -765,8 +775,8 @@ export default function SettingsPage() {
                       </div>
                     </CardContent>
                     <CardFooter className="border-t pt-4">
-                      <Button type="submit" size="sm" loading={savingName}>
-                        {savingName ? "Saving..." : "Save name"}
+                      <Button type="submit" size="sm" isPending={savingName} loadingText="Saving…">
+                        Save name
                       </Button>
                     </CardFooter>
                   </form>
@@ -776,7 +786,7 @@ export default function SettingsPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
-                      <KeyRound className="h-4 w-4 text-primary" />
+                      <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
                       Change password
                     </CardTitle>
                   </CardHeader>
@@ -784,13 +794,13 @@ export default function SettingsPage() {
                     <CardContent className="space-y-3.5">
                       {passwordSuccess && (
                         <div role="status" className="flex items-center gap-2 rounded-lg border border-success/20 bg-success/10 p-3 text-xs text-success">
-                          <Check className="h-4 w-4" />
+                          <Check className="h-4 w-4" aria-hidden="true" />
                           <span>{passwordSuccess}</span>
                         </div>
                       )}
                       {passwordError && (
                         <div role="alert" className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive border border-destructive/20">
-                          <AlertCircle className="h-4 w-4" />
+                          <AlertCircle className="h-4 w-4" aria-hidden="true" />
                           <span>{passwordError}</span>
                         </div>
                       )}
@@ -808,14 +818,16 @@ export default function SettingsPage() {
                             placeholder="Enter current password"
                             className="pr-9"
                           />
-                          <button
+                          <Button
                             type="button"
                             onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            variant="icon"
+                            size="icon"
+                            className="absolute right-1 top-1/2 size-8 -translate-y-1/2 rounded-md text-muted-foreground hover:text-foreground"
                             aria-label={showCurrentPassword ? "Hide password" : "Show password"}
                           >
-                            {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
+                            {showCurrentPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                          </Button>
                         </div>
                       </div>
 
@@ -832,14 +844,16 @@ export default function SettingsPage() {
                             placeholder="Minimum 8 characters"
                             className="pr-9"
                           />
-                          <button
+                          <Button
                             type="button"
                             onClick={() => setShowNewPassword(!showNewPassword)}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            variant="icon"
+                            size="icon"
+                            className="absolute right-1 top-1/2 size-8 -translate-y-1/2 rounded-md text-muted-foreground hover:text-foreground"
                             aria-label={showNewPassword ? "Hide password" : "Show password"}
                           >
-                            {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
+                            {showNewPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                          </Button>
                         </div>
                       </div>
 
@@ -857,8 +871,8 @@ export default function SettingsPage() {
                       </div>
                     </CardContent>
                     <CardFooter className="border-t pt-4">
-                      <Button type="submit" size="sm" loading={updatingPassword}>
-                        {updatingPassword ? "Saving..." : "Save password"}
+                      <Button type="submit" size="sm" isPending={updatingPassword} loadingText="Saving…">
+                        Save password
                       </Button>
                     </CardFooter>
                   </form>
@@ -868,7 +882,7 @@ export default function SettingsPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
-                      <Shield className="h-4 w-4 text-primary" />
+                      <Shield className="h-4 w-4 text-primary" aria-hidden="true" />
                       Two-step sign-in
                     </CardTitle>
                   </CardHeader>
@@ -883,9 +897,9 @@ export default function SettingsPage() {
                           }`}
                         >
                           {profile?.twoFactorEnabled ? (
-                            <ShieldCheck className="h-5 w-5" />
+                            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                           ) : (
-                            <ShieldAlert className="h-5 w-5" />
+                            <ShieldAlert className="h-5 w-5" aria-hidden="true" />
                           )}
                         </div>
                         <div>
@@ -931,7 +945,7 @@ export default function SettingsPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <ScanLine className="h-4 w-4 text-primary" />
+                    <ScanLine className="h-4 w-4 text-primary" aria-hidden="true" />
                     Barcode scanner
                   </CardTitle>
                 </CardHeader>
@@ -940,7 +954,7 @@ export default function SettingsPage() {
                   <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
                     <div className="min-w-0 space-y-1">
                       <label htmlFor="sound-toggle" className="flex items-center gap-2 text-sm font-medium text-foreground">
-                        <Volume2 className="h-4 w-4 text-muted-foreground" />
+                        <Volume2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                         Sound when scanning
                       </label>
                       <p className="text-xs text-muted-foreground">
@@ -957,7 +971,7 @@ export default function SettingsPage() {
                         title="Test scan sound"
                         aria-label="Test scan sound"
                       >
-                        <Volume2 className="h-3.5 w-3.5" />
+                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Test
                       </Button>
                       <input
@@ -1011,7 +1025,7 @@ export default function SettingsPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <Laptop className="h-4 w-4 text-primary" />
+                    <Laptop className="h-4 w-4 text-primary" aria-hidden="true" />
                     Display
                   </CardTitle>
                 </CardHeader>
@@ -1020,45 +1034,48 @@ export default function SettingsPage() {
                   <div className="space-y-2">
                     <label id="theme-label" className="text-sm font-medium text-foreground">Color theme</label>
                     <div role="group" aria-labelledby="theme-label" className="grid grid-cols-3 gap-2">
-                      <button
+                      <Button
                         type="button"
                         aria-pressed={theme === "light"}
                         onClick={() => setTheme("light")}
-                        className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-lg border p-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                        variant="outline"
+                        className={`min-h-16 h-auto w-full flex-col gap-1.5 rounded-lg p-3 text-sm font-medium ${
                           theme === "light"
                             ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
-                        <Sun className="h-4 w-4" />
+                        <Sun className="h-4 w-4" aria-hidden="true" />
                         <span>Light</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         aria-pressed={theme === "dark"}
                         onClick={() => setTheme("dark")}
-                        className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-lg border p-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                        variant="outline"
+                        className={`min-h-16 h-auto w-full flex-col gap-1.5 rounded-lg p-3 text-sm font-medium ${
                           theme === "dark"
                             ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
-                        <Moon className="h-4 w-4" />
+                        <Moon className="h-4 w-4" aria-hidden="true" />
                         <span>Dark</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         aria-pressed={theme === "system"}
                         onClick={() => setTheme("system")}
-                        className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-lg border p-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                        variant="outline"
+                        className={`min-h-16 h-auto w-full flex-col gap-1.5 rounded-lg p-3 text-sm font-medium ${
                           theme === "system"
                             ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
-                        <Laptop className="h-4 w-4" />
+                        <Laptop className="h-4 w-4" aria-hidden="true" />
                         <span>System</span>
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -1066,30 +1083,32 @@ export default function SettingsPage() {
                   <div className="space-y-2">
                     <label id="density-label" className="text-sm font-medium text-foreground">List spacing</label>
                     <div role="group" aria-labelledby="density-label" className="grid grid-cols-2 gap-2">
-                      <button
+                      <Button
                         type="button"
                         aria-pressed={tableDensity === "comfortable"}
                         onClick={() => setTableDensity("comfortable")}
-                        className={`min-h-11 rounded-lg border p-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                        variant="outline"
+                        className={`min-h-11 h-auto w-full rounded-lg border p-2.5 text-sm font-medium ${
                           tableDensity === "comfortable"
                             ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
                         <span>Roomy</span>
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
                         aria-pressed={tableDensity === "compact"}
                         onClick={() => setTableDensity("compact")}
-                        className={`min-h-11 rounded-lg border p-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                        variant="outline"
+                        className={`min-h-11 h-auto w-full rounded-lg border p-2.5 text-sm font-medium ${
                           tableDensity === "compact"
                             ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
                         <span>Compact</span>
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -1137,7 +1156,7 @@ export default function SettingsPage() {
               <div>
                 {preferencesSaved && (
                   <span role="status" className="flex items-center gap-1 text-sm text-success">
-                    <Check className="h-4 w-4" />
+                    <Check className="h-4 w-4" aria-hidden="true" />
                     Saved
                   </span>
                 )}
@@ -1158,14 +1177,14 @@ export default function SettingsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <Bell className="h-4 w-4 text-primary" />
+                  <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
                   Notifications
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 {notifSaved && (
                   <div role="status" className="flex items-center gap-2 rounded-lg border border-success/20 bg-success/10 p-3 text-xs text-success">
-                    <Check className="h-4 w-4" />
+                    <Check className="h-4 w-4" aria-hidden="true" />
                     <span>Notification settings saved.</span>
                   </div>
                 )}
@@ -1284,8 +1303,8 @@ export default function SettingsPage() {
                 </div>
               </CardContent>
               <CardFooter className="border-t pt-4">
-                <Button size="sm" onClick={handleSaveNotifications} loading={notifSaving} disabled={notifSaving}>
-                  {notifSaving ? "Saving…" : "Save notification settings"}
+                <Button size="sm" onClick={handleSaveNotifications} isPending={notifSaving} loadingText="Saving…" isSuccess={notifSaved} successText="Saved">
+                  Save notification settings
                 </Button>
               </CardFooter>
             </Card>
@@ -1297,7 +1316,7 @@ export default function SettingsPage() {
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                   <CardTitle className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-primary" />
+                    <MapPin className="h-4 w-4 text-primary" aria-hidden="true" />
                     Work areas
                   </CardTitle>
                 </div>
@@ -1311,7 +1330,7 @@ export default function SettingsPage() {
                     setNewLocBarcode("");
                     setOpenAddLocation(true);
                   }} className="gap-1.5 shrink-0">
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-4 w-4" aria-hidden="true" />
                     Add work area
                   </Button>
                 )}
@@ -1320,7 +1339,7 @@ export default function SettingsPage() {
                 {/* Search & Filter */}
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <div className="relative flex-1">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <Input
                       aria-label="Search work areas"
                       placeholder="Code, name, or barcode"
@@ -1410,7 +1429,7 @@ export default function SettingsPage() {
                                       }}
                                       aria-label={`Edit ${group.name} ${WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}`}
                                     >
-                                      <Pencil className="h-3.5 w-3.5" />
+                                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                                       {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
                                     </Button>
                                   ))}
@@ -1431,14 +1450,14 @@ export default function SettingsPage() {
               <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-primary" />
+                    <Building2 className="h-4 w-4 text-primary" aria-hidden="true" />
                     {editingLocation ? "Edit work area" : "Add work area"}
                   </DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleAddLocation} className="space-y-4">
                   {locationCreateError && (
                     <div role="alert" className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive">
-                      <AlertCircle className="h-4 w-4" />
+                      <AlertCircle className="h-4 w-4" aria-hidden="true" />
                       <span>{locationCreateError}</span>
                     </div>
                   )}
@@ -1514,8 +1533,8 @@ export default function SettingsPage() {
                     >
                       Cancel
                     </Button>
-                    <Button type="submit" size="sm" loading={creatingLocation}>
-                      {creatingLocation ? "Saving..." : editingLocation ? "Save changes" : "Save work area"}
+                    <Button type="submit" size="sm" isPending={creatingLocation} loadingText="Saving…">
+                      {editingLocation ? "Save changes" : "Save work area"}
                     </Button>
                   </DialogFooter>
                 </form>
@@ -1548,7 +1567,7 @@ export default function SettingsPage() {
                           : "Checking…"}
                     </p>
                   </div>
-                  <Database className="h-6 w-6 text-muted-foreground opacity-70" />
+                  <Database className="h-6 w-6 text-muted-foreground opacity-70" aria-hidden="true" />
                 </CardContent>
               </Card>
 
@@ -1573,7 +1592,7 @@ export default function SettingsPage() {
                           : "Checking…"}
                     </p>
                   </div>
-                  <Activity className="h-6 w-6 text-muted-foreground opacity-70" />
+                  <Activity className="h-6 w-6 text-muted-foreground opacity-70" aria-hidden="true" />
                 </CardContent>
               </Card>
 
@@ -1587,7 +1606,7 @@ export default function SettingsPage() {
                         : "Checking…"}
                     </p>
                   </div>
-                  <Server className="h-6 w-6 text-muted-foreground opacity-70" />
+                  <Server className="h-6 w-6 text-muted-foreground opacity-70" aria-hidden="true" />
                 </CardContent>
               </Card>
 
@@ -1646,7 +1665,7 @@ export default function SettingsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileCheck2 className="h-4 w-4 text-primary" />
+                  <FileCheck2 className="h-4 w-4 text-primary" aria-hidden="true" />
                   Approval rules
                 </CardTitle>
               </CardHeader>

@@ -4,6 +4,10 @@ import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getLegacyReceivingRecoveryStatus } from "@/lib/receiving/session";
+import { assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { db } from "@/lib/db";
+import { rmaRecords } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 export async function GET(
@@ -29,6 +33,15 @@ export async function GET(
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
+
+    const [legacyRma] = await db
+      .select({ ebayAccountId: rmaRecords.ebayAccountId })
+      .from(rmaRecords)
+      .where(eq(rmaRecords.id, id));
+    if (!legacyRma) {
+      return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
+    }
+    assertRmaReadAccess(session, legacyRma.ebayAccountId, "check this check-in status");
 
     return NextResponse.json({
       success: true,

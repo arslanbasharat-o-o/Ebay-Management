@@ -1,20 +1,14 @@
 /**
- * Authoritative Immutable Inventory Ledger Engine
+ * Inventory movement ledger.
  *
- * Implements:
- * - Append-only immutable inventory movement ledger (inventory_movements)
- * - Deterministic row-level locking (SELECT ... FOR UPDATE) ordered canonically by (sku, location, state)
- * - Absolute non-negative balance enforcement (InsufficientStockError + DB check constraint)
- * - Universally unique idempotency key protection against duplicate movements
- * - Serialized unit lifecycle tracking and single-location constraints
- * - Materialized inventory balance cache (inventory_balances)
- * - Strict normalization (whitespace stripping, lowercase location UUIDs, uppercase SKUs and states)
- * - Rejection of identical source and destination location AND state (prevents no-op self-transfers and balance inflation)
- * - Full support for intra-location state changes (e.g. Quarantine -> Available within same physical location)
- * - Transactional composability: works standalone or within an existing outer Drizzle transaction
+ * Every stock change is an append-only movement that updates the materialized
+ * balance cache in the same transaction. Balances are locked in canonical key
+ * order to avoid deadlocks, can never go negative, and movements are idempotent
+ * by key.
  */
 
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { eq, and, sql, inArray, count } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   inventoryBalances,
@@ -36,10 +30,6 @@ import {
 } from "./states";
 
 export type { InventoryState, MovementType, SourceReferenceType } from "./states";
-
-// ==============================================================================
-// 1. TYPES & ENUMS
-// ==============================================================================
 
 export interface ExecuteMovementParams {
   sku: string;
@@ -106,10 +96,6 @@ export interface ReconciliationReport {
     internalTransfersCount: number;
   };
 }
-
-// ==============================================================================
-// 2. TYPED ERROR HIERARCHY
-// ==============================================================================
 
 export class LedgerError extends Error {
   public readonly statusCode: number;
@@ -277,14 +263,9 @@ export class InvalidSkuError extends LedgerError {
   }
 }
 
-// ==============================================================================
-// 3. DETERMINISTIC ROW-LOCKING HELPER
-// ==============================================================================
-
 /**
- * Returns a globally deterministic canonical string key for row locking.
- * Ordering lexicographically guarantees that all concurrent transactions
- * acquire locks in the exact same sequence, eliminating 40P01 deadlocks.
+ * Canonical key for deterministic row locking. Sorting keys guarantees that
+ * concurrent transactions take locks in the same order, preventing deadlocks.
  */
 export function getCanonicalBalanceKey(
   sku: string,
@@ -293,10 +274,6 @@ export function getCanonicalBalanceKey(
 ): string {
   return `${sku.trim().toUpperCase()}:::${locationId.trim().toLowerCase()}:::${state.trim().toUpperCase()}`;
 }
-
-// ==============================================================================
-// 4. SERIALIZED STATE MACHINE VALIDATOR
-// ==============================================================================
 
 export function assertValidSerializedTransition(
   fromState: InventoryState | string | null | undefined,
@@ -483,39 +460,27 @@ export async function transitionSerializedUnitState(params: {
   }
 }
 
-// ==============================================================================
-// 5. AUTHORITATIVE MOVEMENT ENGINE
-// ==============================================================================
-
 /**
- * Generates sequential human-readable movement number (e.g. MOV-20261113-ABC123)
+ * Generates a human-readable movement number (e.g. MOV-20261113-1A2B3C4D).
+ * The suffix comes from the row's own UUID so two movements can never collide
+ * on the movement_number unique constraint.
  */
-function generateMovementNumber(): string {
+function generateMovementNumber(id: string): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const randomSuffix = Math.random().toString(36).substring(2, 8).toUpperCase();
-  return `MOV-${dateStr}-${randomSuffix}`;
+  return `MOV-${dateStr}-${id.replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 }
 
 /**
- * Executes an authoritative, immutable inventory movement.
+ * Records one inventory movement and applies it to the balance cache.
  *
- * Guarantees:
- * 1. Idempotency: Duplicate calls with identical idempotencyKey return existing movement without double-adjusting balances.
- * 2. Deterministic Row Locking: Rows in inventory_balances are locked in strict canonical key order, guaranteeing deadlock freedom.
- * 3. Non-Negative Balance: Aborts with InsufficientStockError if source balance < requested quantity.
- * 4. Serialized Invariants: Updates serialized_units atomically with single-location single-state guarantee.
- * 5. Append-Only Ledger: Appends record to inventory_movements and triggers immutable audit logging.
- * 6. Normalization & Edge-Case Guards: Trims whitespace, canonicalizes UUIDs (lowercase) and states/SKUs (uppercase),
- *    strictly blocks identical source & destination transfers, and fully supports intra-location state changes.
+ * Repeated calls with the same idempotency key return the existing movement
+ * instead of applying it twice. The source balance must cover the quantity.
  */
 export async function executeInventoryMovement(
   params: ExecuteMovementParams,
   externalTx?: DrizzleTransaction
 ): Promise<InventoryMovementRecord> {
   const runner = async (tx: DrizzleTransaction): Promise<InventoryMovementRecord> => {
-    // --------------------------------------------------------------------------
-    // A. VALIDATION & NORMALIZATION
-    // --------------------------------------------------------------------------
     // 1. SKU validation
     if (!params.sku || typeof params.sku !== "string" || !params.sku.trim()) {
       throw new InvalidSkuError("Enter an item code.");
@@ -661,9 +626,6 @@ export async function executeInventoryMovement(
       );
     }
 
-    // --------------------------------------------------------------------------
-    // B. IDEMPOTENCY PRE-CHECK
-    // --------------------------------------------------------------------------
     // Serialize retries by idempotency key before checking or mutating balances.
     // Hash collisions only cause unrelated keys to wait; they cannot merge movements.
     if (typeof (tx as any).execute === "function") {
@@ -713,9 +675,6 @@ export async function executeInventoryMovement(
       return existingMovement as InventoryMovementRecord;
     }
 
-    // --------------------------------------------------------------------------
-    // C. DETERMINISTIC CANONICAL ROW LOCKING
-    // --------------------------------------------------------------------------
     interface LockTarget {
       role: "SOURCE" | "DESTINATION";
       sku: string;
@@ -783,9 +742,6 @@ export async function executeInventoryMovement(
       }
     }
 
-    // --------------------------------------------------------------------------
-    // D. BALANCE VERIFICATION & MUTATION
-    // --------------------------------------------------------------------------
     if (hasSource) {
       const sourceRow = lockedBalances.get(sourceKey!);
       const availableQty = sourceRow ? sourceRow.quantityOnHand : 0;
@@ -798,6 +754,33 @@ export async function executeInventoryMovement(
           availableQuantity: availableQty,
           requestedQuantity: params.quantity,
         });
+      }
+
+      if (
+        params.movementType === "CYCLE_COUNT_ADJUSTMENT" &&
+        normSourceState === "AVAILABLE" &&
+        !normSerializedIds?.length
+      ) {
+        // The balance lock also serializes ledger movements of individual units.
+        const [tracked] = await tx
+          .select({ quantity: count() })
+          .from(serializedUnits)
+          .where(and(
+            eq(serializedUnits.sku, normSku),
+            eq(serializedUnits.currentLocationId, normSourceLoc!),
+            eq(serializedUnits.currentState, normSourceState),
+          ));
+        const bulkAvailable = Math.max(
+          0,
+          availableQty - sourceRow!.quantityAllocated - (tracked?.quantity ?? 0)
+        );
+        if (params.quantity > bulkAvailable) {
+          throw new LedgerError(
+            `Only ${bulkAvailable} unallocated bulk units are available here. Serialized units require a serial-specific workflow.`,
+            422,
+            "INSUFFICIENT_BULK_STOCK"
+          );
+        }
       }
 
       const updatedSourceQty = availableQty - params.quantity;
@@ -824,9 +807,6 @@ export async function executeInventoryMovement(
         .where(eq(inventoryBalances.id, destRow!.id));
     }
 
-    // --------------------------------------------------------------------------
-    // E. SERIALIZED UNITS ATOMIC STATE TRANSITION
-    // --------------------------------------------------------------------------
     if (normSerializedIds && normSerializedIds.length > 0) {
       // Sort IDs canonically to eliminate lock inversion deadlocks on serialized units
       const sortedIds = [...normSerializedIds].sort();
@@ -898,15 +878,13 @@ export async function executeInventoryMovement(
       }
     }
 
-    // --------------------------------------------------------------------------
-    // F. APPEND-ONLY MOVEMENT RECORD CREATION
-    // --------------------------------------------------------------------------
-    const movementNumber = generateMovementNumber();
+    const movementId = randomUUID();
 
     const [createdMovement] = await tx
       .insert(inventoryMovements)
       .values({
-        movementNumber,
+        id: movementId,
+        movementNumber: generateMovementNumber(movementId),
         sku: normSku,
         quantity: params.quantity,
         sourceLocationId: normSourceLoc,
@@ -939,9 +917,6 @@ export async function executeInventoryMovement(
       await tx.insert(inventoryMovementSerializedItems).values(junctionValues);
     }
 
-    // --------------------------------------------------------------------------
-    // G. AUDIT TRAIL LOGGING
-    // --------------------------------------------------------------------------
     await recordAuditLog(
       {
         actorId: normActorId,
@@ -983,13 +958,8 @@ export async function executeInventoryMovement(
   }
 }
 
-// ==============================================================================
-// 6. BALANCE INQUIRIES, RECONCILIATION & HELPERS
-// ==============================================================================
-
 /**
- * Returns the exact materialized quantity on hand for a SKU at a given location and state.
- * Normalizes inputs to ensure robust lookup.
+ * Returns the cached quantity on hand for a SKU at a location and state.
  */
 export async function getInventoryBalance(
   sku: string,

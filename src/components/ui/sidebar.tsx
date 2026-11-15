@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { Menu } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { MOTION_TOKENS } from "@/lib/ui/motion";
 import {
   Dialog,
@@ -12,6 +13,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+
+// Pages can remount the shell. Keep the last selected link so the new rail
+// can measure where its highlight should start in its own layout.
+let previousDesktopHref: string | null = null;
 
 interface SidebarContextValue {
   open: boolean;
@@ -75,14 +80,69 @@ export function DesktopSidebar({
   onMouseEnter,
   onMouseLeave,
   ...props
-}: React.ComponentProps<typeof motion.aside>) {
+}: Omit<React.ComponentPropsWithoutRef<typeof motion.aside>, "children"> & {
+  children?: React.ReactNode;
+}) {
   const { open, setOpen, animate } = useSidebar();
+  const reduceMotion = useReducedMotion();
+  const railRef = React.useRef<HTMLElement>(null);
+  const highlightRef = React.useRef<HTMLSpanElement>(null);
+  const slideRef = React.useRef<Animation | null>(null);
+
+  React.useLayoutEffect(() => {
+    const rail = railRef.current;
+    const highlight = highlightRef.current;
+    if (!rail || !highlight || !rail.clientWidth) return;
+
+    const active = rail.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+    if (!active) {
+      slideRef.current?.cancel();
+      highlight.hidden = true;
+      delete rail.dataset.activeHighlight;
+      return;
+    }
+
+    const railTop = rail.getBoundingClientRect().top;
+    const getTop = (element: Element) =>
+      element.getBoundingClientRect().top - railTop + rail.scrollTop;
+    const previous = Array.from(rail.querySelectorAll("a")).find(
+      (link) => link.getAttribute("href") === previousDesktopHref
+    );
+    const changingLink = previous !== active && !!previous;
+    const from = !highlight.hidden && slideRef.current?.playState === "running"
+      ? getTop(highlight)
+      : previous ? getTop(previous) : getTop(active);
+    const to = getTop(active);
+    const targetTransform = `translateY(${to}px)`;
+    if (previous === active && !highlight.hidden && highlight.style.transform === targetTransform) return;
+
+    slideRef.current?.cancel();
+    highlight.style.transform = targetTransform;
+    highlight.hidden = false;
+    rail.dataset.activeHighlight = "true";
+    previousDesktopHref = active.getAttribute("href");
+
+    if (changingLink && from !== to && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      slideRef.current = highlight.animate?.(
+        [{ transform: `translateY(${from}px)` }, { transform: targetTransform }],
+        {
+          duration: MOTION_TOKENS.duration.deliberate * 1000,
+          easing: `cubic-bezier(${MOTION_TOKENS.ease.join(", ")})`,
+        }
+      ) ?? null;
+    }
+  }, [children, open]);
 
   return (
     <motion.aside
+      ref={railRef}
+      data-sidebar-open={open}
       initial={false}
       animate={{ width: animate ? (open ? 256 : 64) : 256 }}
-      transition={{ duration: MOTION_TOKENS.duration.standard, ease: MOTION_TOKENS.ease }}
+      transition={{
+        duration: reduceMotion ? 0 : MOTION_TOKENS.duration.standard,
+        ease: MOTION_TOKENS.ease,
+      }}
       onMouseEnter={(event) => {
         if (animate) setOpen(true);
         onMouseEnter?.(event);
@@ -93,11 +153,12 @@ export function DesktopSidebar({
       }}
       aria-label="Primary navigation"
       className={cn(
-        "sticky top-14 hidden h-[calc(100dvh-3.5rem)] min-h-0 shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-border/70 bg-background px-2 py-3 md:flex",
+        "sticky top-14 hidden h-[calc(100dvh-3.5rem)] min-h-0 shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-border/70 bg-card px-2 py-3 md:flex",
         className
       )}
       {...props}
     >
+      <span ref={highlightRef} className="sidebar-active-highlight" aria-hidden="true" hidden />
       {children}
     </motion.aside>
   );
@@ -127,14 +188,16 @@ export function MobileSidebar({
     >
       <Dialog open={mobileOpen} onOpenChange={handleOpenChange}>
         <DialogTrigger asChild>
-          <button
+          <Button
             type="button"
             aria-label={mobileOpen ? "Close navigation" : "Open navigation"}
             aria-expanded={mobileOpen}
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            variant="icon"
+            size="icon"
+            className="shrink-0 text-muted-foreground"
           >
             <Menu aria-hidden="true" className="size-4" />
-          </button>
+          </Button>
         </DialogTrigger>
         <DialogContent className="drawer-content !left-0 !top-0 !h-dvh !w-screen !max-w-none !translate-x-0 !translate-y-0 flex flex-col gap-5 overflow-y-auto rounded-none border-0 p-5 sm:p-8">
           <DialogTitle className="sr-only">Navigation</DialogTitle>
@@ -199,6 +262,7 @@ export function SidebarLink({
   ...props
 }: SidebarLinkProps) {
   const { open, animate } = useSidebar();
+  const reduceMotion = useReducedMotion();
 
   return (
     <Link
@@ -206,7 +270,7 @@ export function SidebarLink({
       aria-label={!open ? link.label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group/sidebar flex items-center overflow-hidden rounded-md border-l-2 text-sm font-normal transition-colors duration-[var(--motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "group/sidebar relative flex items-center overflow-hidden rounded-md border-l-2 text-sm font-normal transition-colors duration-[var(--motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         open
           ? "h-9 w-full justify-start gap-2.5 px-2.5"
           : "mx-auto h-9 w-9 justify-center border-transparent px-0",
@@ -228,7 +292,7 @@ export function SidebarLink({
           width: animate && !open ? 0 : "auto",
           opacity: animate && !open ? 0 : 1,
         }}
-        transition={{ duration: 0.14, ease: "easeOut" }}
+        transition={{ duration: reduceMotion ? 0 : MOTION_TOKENS.duration.fast, ease: MOTION_TOKENS.ease }}
         aria-hidden={!open}
         className="min-w-0 overflow-hidden whitespace-nowrap text-sm"
       >

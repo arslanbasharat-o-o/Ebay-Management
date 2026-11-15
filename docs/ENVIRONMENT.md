@@ -1,6 +1,6 @@
 # Environment Variables & Configuration: eBay RMA System
 
-This document provides a comprehensive reference for all environment variables used across development, testing, staging, and production environments.
+Reference for the environment variables used in development, testing, staging, and production.
 
 ---
 

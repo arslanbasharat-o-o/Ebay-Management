@@ -1,16 +1,19 @@
-import { and, desc, eq, gt, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
   attachments,
+  ebayAccounts,
   inventoryBalances,
+  inventoryListings,
   inventoryProducts,
   rmaLineItems,
+  rmaRecords,
   warehouseLocations,
 } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
-import { assertLocationAccess } from "@/lib/rbac/scoping";
+import { assertLocationAccess, buildAccountScopeFilter, buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
@@ -29,7 +32,7 @@ export async function GET(req: NextRequest) {
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
 
-    const [products, balanceRows, itemNames] = await Promise.all([
+    const [products, balanceRows, itemNames, dispositionTotals] = await Promise.all([
       db.select().from(inventoryProducts).orderBy(inventoryProducts.name),
       db
         .select({
@@ -48,6 +51,19 @@ export async function GET(req: NextRequest) {
       db.select({ sku: rmaLineItems.sku, name: rmaLineItems.title })
         .from(rmaLineItems)
         .orderBy(desc(rmaLineItems.updatedAt)),
+      db
+        .select({
+          sku: rmaLineItems.sku,
+          returned: sql<number>`sum(${rmaLineItems.returnedQuantity})`,
+          scrapped: sql<number>`sum(${rmaLineItems.scrappedQuantity})`,
+        })
+        .from(rmaLineItems)
+        .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
+        .where(and(
+          eq(rmaRecords.isArchived, false),
+          buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId),
+        ))
+        .groupBy(rmaLineItems.sku),
     ]);
 
     const visibleBalances = balanceRows.filter((row) => {
@@ -72,10 +88,46 @@ export async function GET(req: NextRequest) {
       if (!imagesByProduct.has(image.entityId)) imagesByProduct.set(image.entityId, image);
     }
 
+    const listingScope = buildAccountScopeFilter(session, inventoryListings.ebayAccountId);
+    const listingRows = productIds.length
+      ? await db
+          .select({
+            id: inventoryListings.id,
+            inventoryProductId: inventoryListings.inventoryProductId,
+            ebayAccountId: inventoryListings.ebayAccountId,
+            accountName: ebayAccounts.accountName,
+            accountCode: ebayAccounts.accountCode,
+            ebayItemId: inventoryListings.ebayItemId,
+            listedPriceCents: inventoryListings.listedPriceCents,
+            isActive: inventoryListings.isActive,
+          })
+          .from(inventoryListings)
+          .innerJoin(ebayAccounts, eq(inventoryListings.ebayAccountId, ebayAccounts.id))
+          .where(
+            listingScope
+              ? and(inArray(inventoryListings.inventoryProductId, productIds), listingScope)
+              : inArray(inventoryListings.inventoryProductId, productIds)
+          )
+          .orderBy(ebayAccounts.accountName)
+      : [];
+    const listingsByProduct = new Map<string, typeof listingRows>();
+    for (const listing of listingRows) {
+      const existing = listingsByProduct.get(listing.inventoryProductId) ?? [];
+      existing.push(listing);
+      listingsByProduct.set(listing.inventoryProductId, existing);
+    }
+
     const nameBySku = new Map<string, string>();
     for (const item of itemNames) {
       if (!nameBySku.has(item.sku)) nameBySku.set(item.sku, item.name);
     }
+
+    const dispositionBySku = new Map(
+      dispositionTotals.map((row) => [
+        row.sku,
+        { returned: Number(row.returned) || 0, scrapped: Number(row.scrapped) || 0 },
+      ])
+    );
 
     type ItemAggregate = {
       sku: string;
@@ -90,6 +142,7 @@ export async function GET(req: NextRequest) {
       locations: Map<string, { locationId: string; code: string; name: string; locationType: string; state: string; quantity: number }>;
       ebayPriceCents: number | null;
       unitCostCents: number | null;
+      listings: typeof listingRows;
     };
     const bySku = new Map<string, ItemAggregate>();
     for (const product of products) {
@@ -100,6 +153,7 @@ export async function GET(req: NextRequest) {
         description: product.description,
         ebayPriceCents: product.ebayPriceCents,
         unitCostCents: hasPermission(session, PERMISSIONS.INVENTORY_COST_VIEW) ? product.unitCostCents : null,
+        listings: listingsByProduct.get(product.id) ?? [],
         imageUrl: null,
         onHand: 0,
         allocated: 0,
@@ -117,6 +171,7 @@ export async function GET(req: NextRequest) {
         description: null,
         ebayPriceCents: null,
         unitCostCents: null,
+        listings: [],
         imageUrl: null,
         onHand: 0,
         allocated: 0,
@@ -153,8 +208,11 @@ export async function GET(req: NextRequest) {
           item.imageUrl = null;
         }
       }
+      const disposition = dispositionBySku.get(item.sku);
       return {
         ...item,
+        returnedQuantity: disposition?.returned ?? 0,
+        scrappedQuantity: disposition?.scrapped ?? 0,
         locations: Array.from(item.locations.values()).sort((a, b) => a.name.localeCompare(b.name)),
       };
     }));

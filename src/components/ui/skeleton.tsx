@@ -137,7 +137,7 @@ export function PageSkeleton({
   const panelClass = "rounded-xl border bg-card p-4 sm:p-5";
 
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group mx-auto w-full max-w-7xl space-y-5">
+    <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group mx-auto w-full max-w-[1680px] space-y-5">
       <span className="sr-only">{label}</span>
       <div aria-hidden="true" className="flex min-h-10 items-center justify-between gap-4">
         <Skeleton className="h-7 w-44 sm:w-56" />

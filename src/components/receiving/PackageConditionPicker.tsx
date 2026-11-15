@@ -3,6 +3,7 @@
 import * as React from "react";
 import { type PackageCondition } from "@/lib/receiving/session";
 import { CheckCircle2, AlertTriangle, Droplets, Package, ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 interface PackageConditionPickerProps {
   value: PackageCondition | "";
@@ -73,18 +74,19 @@ export function PackageConditionPicker({
         const Icon = cond.icon;
 
         return (
-          <button
+          <Button
             key={cond.value}
             type="button"
             disabled={disabled}
             aria-pressed={isSelected}
             aria-label={`${cond.label}: ${cond.description}`}
             onClick={() => onChange(cond.value)}
-            className={`flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            variant="outline"
+            className={`h-auto min-h-24 w-full flex-col items-start gap-2 whitespace-normal rounded-lg p-4 text-left ${
               isSelected
                 ? "border-primary bg-primary/5"
                 : "border-border bg-card hover:bg-muted/50"
-            } ${disabled ? "opacity-70 cursor-not-allowed" : "cursor-pointer"}`}
+            }`}
           >
             <div className="flex items-center gap-2">
               <Icon
@@ -101,7 +103,7 @@ export function PackageConditionPicker({
             <span className="text-xs text-muted-foreground line-clamp-2">
               {cond.description}
             </span>
-          </button>
+          </Button>
         );
       })}
     </div>

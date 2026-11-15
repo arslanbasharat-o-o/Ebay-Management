@@ -1,5 +1,96 @@
 # Changelog
 
+## 1.2.6 — 2026-11-16
+
+### Fixed
+
+- Return intake validates that a selected catalog product matches the submitted item ID and accepts the full supported catalog ID length. Manual lines remain available, and catalog failures show an error when selecting an existing product.
+- Return disposition and reports now apply account and work-area scope to the affected queries.
+- Marking all notifications as read affects only the signed-in user.
+- Listing edits preserve an existing price when the field is blank, respect price permissions, and ignore stale responses when switching products. Malformed listing IDs return a validation error.
+- Inventory adjustments prevent the generic move and remove workflow from leaving serialized units behind.
+- Saved filters survive navigation but are cleared at sign-in and sign-out to avoid carrying selections across accounts on shared workstations.
+
+### Changed
+
+- Removed local UI captures and temporary build artifacts from the checkout. Added ignore rules to keep them out of Git and deployment images.
+- Updated the deployment runbook to apply migrations from the release image before replacing the running app.
+- KVM4's first-admin bootstrap uses the same versioned image as the web service.
+
+## 1.2.5 — 2026-11-15
+
+### Changed
+
+- New shipment: pick items from inventory, with available stock shown, instead of typing an item ID, and add several items to one shipment.
+
+## 1.2.4 — 2026-11-15
+
+### Fixed
+
+- Presigned storage uploads: stopped signing an empty-body checksum that made every browser upload fail.
+- Duplicate tracking numbers: exact-match lookup (a `%` or `_` could enumerate every return) capped at 10 results, and the warning only lists returns the requesting user may see.
+- Listings: saving an existing listing no longer erases its eBay item number or price, and an explicit price still requires the price permission.
+- Return status changes: users with all-account access are no longer blocked by account assignments, and moving to processing or completed always requires the approved, executed next steps.
+- Disposition: rejection no longer requires scrap authority, the scrap check now runs only on approval, and stock-ledger errors return their real status instead of 500.
+- Supplier-return recommendations no longer preselect a channel the screen can't submit.
+- Admin deactivate and two-step reset now match emails case-insensitively.
+- Accounts and work areas report duplicate names, codes, and barcodes as 409 instead of 500.
+- Shipments and dispositions surface inventory-ledger errors as their real status code.
+- Dispatching a shipment no longer overwrites its creation idempotency key.
+- Aging report measures time in the current status from the status history instead of any edit, and only lists open returns.
+- Team activity applies the selected date range and account scope, and counts only dispatched shipments.
+- Account summary keeps accounts with no returns in the selected range.
+- Return-reasons ordering matches its distinct return count; restock and scrap exports no longer overwrite a column with duplicate "Completed" headers.
+- Report date presets use the local date instead of UTC.
+- Disposition: each non-serialized line's stock now leaves the dock that actually received it, and a line can no longer claim another return's serialized units.
+- Notifications: read state is tracked per user, so one manager reading a shared notification no longer hides it from everyone else.
+- Search: later result pages no longer come back empty, and a page past the end shows the last page instead of "nothing matched".
+- Account profile: changing your own display name no longer revokes your session on the next check.
+- Reports: shipment history and dispatch log now respect the selected eBay account, and CSV exports keep every column when two columns share a label.
+- Quantity fields can be cleared before typing a new number, and lowering a received quantity no longer discards serial numbers already entered.
+- The shipment screen no longer replaces itself with a loading skeleton after every scan, pick, pack, or dispatch.
+- Check-in search now says when a scanned or typed number isn't in the current queue instead of doing nothing.
+- The add-user dialog opens blank, and approve and reject show their own progress labels.
+- Inventory movement numbers are derived from the movement's ID, so two movements can no longer collide.
+- Password changes now require the same 12-character minimum as account creation and are written to the audit log.
+- An administrator editing only a user's name no longer signs that user out, and renaming an account or work area into a duplicate reports a conflict instead of a server error.
+- Global search no longer shows supplier-return matches from work areas the user isn't assigned to.
+
+## 1.2.3 — 2026-11-15
+
+### Changed
+
+- Removed the blue focus highlight on text fields across the app; focused fields keep a plain neutral border.
+- Renamed the inventory catalog identifier from "SKU"/"Item code" to "Item ID" throughout the interface.
+
+## 1.2.2 — 2026-11-15
+
+### Added
+
+- Added a shared timestamp formatter so invalid dates render a fallback instead of crashing return lists, return details, timelines, and notifications.
+
+### Changed
+
+- Replaced blocking alert dialogs on the shipment screen with inline error messages.
+- Removed fixed column widths from the return, receiving, and report tables so long values wrap instead of forcing horizontal scroll.
+- Matched the sticky first-column shading to the zebra row background.
+
+### Fixed
+
+- Returned the inspection engine's real status code for inspection failures instead of always 400.
+- Allowed warehouse staff to accept returns without requiring eBay account view permission.
+- Validated account creation input with the shared schema and read the current Zod error shape.
+- Ran return-status transitions through permission and scope checks in the disposition and inspection engines.
+- Revoked all other sessions when a password is changed while keeping the current session signed in.
+- Validated work-area type and zone against the allowed values.
+- Restricted storage presign attachments to the shipment's assigned locations and corrected the account-scope check.
+- Enforced return read scope on the legacy receiving route and its reopen path.
+- Created a return, its label attachment, and the label link in a single transaction.
+- Limited report account filtering to users without all-account access; users with no assignments now see no rows.
+- Scoped the inspection queue to accounts the user can read.
+- Scoped the active-return count on the system status endpoint.
+- Stopped the inventory receipt area from showing "no available stock area" while still loading.
+
 ## 1.2.1 — 2026-11-15
 
 ### Added

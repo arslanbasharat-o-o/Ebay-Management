@@ -168,15 +168,27 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       await pool.query(`DELETE FROM physical_receiving_sessions WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM inventory_movements WHERE sku = ANY($1::text[]);`, [allTestSkus]);
       await pool.query(`DELETE FROM inventory_balances WHERE sku = ANY($1::text[]);`, [allTestSkus]);
+      await pool.query(`DELETE FROM inventory_listings WHERE inventory_product_id IN (SELECT id FROM inventory_products WHERE sku = ANY($1::text[]));`, [allTestSkus]);
+      await pool.query(`DELETE FROM inventory_products WHERE sku = ANY($1::text[]);`, [allTestSkus]);
       await pool.query(`DELETE FROM rma_status_history WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM rma_line_items WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM rma_records WHERE id = ANY($1::uuid[]);`, [allTestRmaIds]);
 
       // Seed Account
+      // Remove any stale fixture row left by an earlier run with a different id.
+      await pool.query(`DELETE FROM ebay_accounts WHERE account_name = 'CHALLENGER-ACC' AND id <> $1;`, [testAccountId]);
+      await pool.query(
+        `DELETE FROM warehouse_locations WHERE code = ANY($1::text[]) AND NOT (id = ANY($2::uuid[]));`,
+        [
+          ["RCV-DOCK-CHAL", "BIN-CHAL-01", "VND-CHAL-01", "RPR-CHAL-01", "SCRAP-CHAL-01", "HOLD-CHAL-01"],
+          [dockLocId, availBinLocId, vendorStagingId, repairBenchId, scrapCageId, holdBayId],
+        ]
+      );
+      await pool.query(`DELETE FROM external_vendors WHERE vendor_code = 'VND-CHAL-001' AND id <> $1;`, [vendorId]);
       await pool.query(`
         INSERT INTO ebay_accounts (id, account_name, account_code, seller_username, is_active)
         VALUES ('${testAccountId}', 'CHALLENGER-ACC', 'CHALLENGE-01', 'challenger_seller', true)
-        ON CONFLICT (id) DO NOTHING;
+        ON CONFLICT DO NOTHING;
       `);
 
       // Seed Locations
@@ -288,6 +300,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       await pool.query(`DELETE FROM physical_receiving_sessions WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM inventory_movements WHERE sku = ANY($1::text[]);`, [allTestSkus]);
       await pool.query(`DELETE FROM inventory_balances WHERE sku = ANY($1::text[]);`, [allTestSkus]);
+      await pool.query(`DELETE FROM inventory_listings WHERE inventory_product_id IN (SELECT id FROM inventory_products WHERE sku = ANY($1::text[]));`, [allTestSkus]);
+      await pool.query(`DELETE FROM inventory_products WHERE sku = ANY($1::text[]);`, [allTestSkus]);
       await pool.query(`DELETE FROM rma_status_history WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM rma_line_items WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM rma_records WHERE id = ANY($1::uuid[]);`, [allTestRmaIds]);
@@ -296,9 +310,6 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     }
   });
 
-  // ============================================================================
-  // 1. EMPIRICALLY VERIFY SPLIT DISPOSITION MATRIX ACROSS ALL 6 CHANNELS
-  // ============================================================================
   describe("1. Split Disposition Matrix Across All 6 Channels Simultaneously", () => {
     it("executes full split: 2 RESTOCK + 2 RELIST + 2 VENDOR_RETURN + 2 REPAIR + 2 SCRAP + 2 HOLD = 12 units", async () => {
       if (!isDbConnected) return;
@@ -422,9 +433,6 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     });
   });
 
-  // ============================================================================
-  // 2. CONSERVATION OF QUANTITY UNDER CONCURRENT ATTEMPTS (HTTP 422)
-  // ============================================================================
   describe("2. Conservation of Quantity Under Concurrent Split Attempts", () => {
     it("rejects over-allocation under concurrent approvals: 2 concurrent proposals of 6 on 10 received -> exactly 1 succeeds, 1 throws ConservationOfQuantityViolationError", async () => {
       if (!isDbConnected) return;
@@ -553,9 +561,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     });
   });
 
-  // ============================================================================
   // 3. SEPARATION OF DUTIES (SoD): WAREHOUSE_STAFF CANNOT SELF-APPROVE (HTTP 409)
-  // ============================================================================
   describe("3. Separation of Duties: Inspector Cannot Self-Approve", () => {
     it("rejects inspector self-approval attempt: inspectorAlice who graded lineSplit6Id cannot approve proposal", async () => {
       if (!isDbConnected) return;
@@ -662,9 +668,6 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     });
   });
 
-  // ============================================================================
-  // 4. SCRAP APPROVAL AUTHORIZATION (HTTP 403)
-  // ============================================================================
   describe("4. Scrap Approval Authorization", () => {
     it("blocks non-authorized users (Receiving, Shipping, eBay Op, Inventory Ctrl, Viewer) from approving Scrap channel", async () => {
       if (!isDbConnected) return;
@@ -767,9 +770,6 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     });
   });
 
-  // ============================================================================
-  // 5. RELIST DOUBLE-SELLING PREVENTION & RESERVED_FOR_LISTING ISOLATION
-  // ============================================================================
   describe("5. Relist Double-Selling Prevention", () => {
     it("locks relisted stock into RESERVED_FOR_LISTING and strictly excludes from available inventory", async () => {
       if (!isDbConnected) return;

@@ -39,10 +39,7 @@ export class SoDViolationError extends Error {
 }
 
 /**
- * RULE 1: Inspector Recommendation Cannot Self-Approve Disposition
- *
- * Invariant: The user who performed and submitted the inspection checklist (inspectorId)
- * CANNOT be the user who approves the split disposition (approverId).
+ * An inspector cannot approve a disposition they inspected.
  */
 export function assertInspectorCannotApprove(params: {
   inspectorId: string;
@@ -60,13 +57,8 @@ export function assertInspectorCannotApprove(params: {
 }
 
 /**
- * RULE 2: Dedicated Authorized Approver for Scrap Disposition
- *
- * Invariant: Any disposition channel allocating units to SCRAP must be explicitly
- * approved by a user with the CAN_APPROVE_SCRAP permission (Operations Manager or Super Admin).
- *
- * Hardened to reject negative quantities (scrapQuantity < 0 or NaN) and enforce that
- * unauthorized roles cannot approve scrap when scrap items are present.
+ * Scrap allocations require CAN_APPROVE_SCRAP. Negative and NaN quantities are
+ * rejected.
  */
 export function assertScrapApprovalAuthorized(params: {
   approver: UserSessionContext;
@@ -97,10 +89,8 @@ export function assertScrapApprovalAuthorized(params: {
 }
 
 /**
- * RULE 3: Warehouse Physical Receipt Decoupling from Carrier Updates
- *
- * Invariant: Carrier tracking updates (e.g. UPS "DELIVERED") must NEVER confirm physical receipt.
- * Physical receipt requires an authorized Receiving Operator physically present at the dock.
+ * Carrier tracking updates never confirm physical receipt; that requires an
+ * authorized operator at the dock.
  */
 export function assertPhysicalReceiptAuthorized(params: {
   actor: UserSessionContext;
@@ -116,10 +106,8 @@ export function assertPhysicalReceiptAuthorized(params: {
 }
 
 /**
- * RULE 4: Outbound Dispatch Confirmation Idempotency & Stock Lock Guard
- *
- * Invariant: Dispatch confirmation must only occur when a shipment order is fully packed.
- * Repeated calls with the same idempotency key must not execute duplicate stock deductions.
+ * Dispatch requires a fully packed shipment, and repeated calls must not deduct
+ * stock twice.
  */
 export interface DispatchCheckParams {
   shipmentStatus: "PENDING" | "PICKING" | "PACKED" | "DISPATCHED" | "CANCELLED";

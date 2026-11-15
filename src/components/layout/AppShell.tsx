@@ -13,6 +13,7 @@ interface AppShellProps {
   children: React.ReactNode;
   userRole?: string;
   userEmail?: string;
+  userName?: string;
   userPermissions?: readonly Permission[];
   assignedAccountsCount?: number;
   onLogout?: () => void;
@@ -22,6 +23,7 @@ function AppShellInner({
   children,
   userRole,
   userEmail,
+  userName,
   userPermissions,
   assignedAccountsCount,
   onLogout,
@@ -35,6 +37,7 @@ function AppShellInner({
       <Navbar
         userRole={effectiveRole ?? userRole}
         userEmail={userEmail}
+        userName={userName}
         userPermissions={userPermissions}
         assignedAccountsCount={assignedAccountsCount}
         onLogout={onLogout}

@@ -38,6 +38,7 @@ export default function ReceivingQueuePage() {
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const [manualBarcode, setManualBarcode] = React.useState("");
+  const [searchMessage, setSearchMessage] = React.useState<string | null>(null);
 
   const fetchQueue = async () => {
     try {
@@ -68,6 +69,8 @@ export default function ReceivingQueuePage() {
         const match = queue.find((r) => r.rmaNumber === classified.cleanedValue);
         if (match) {
           router.push(`/receiving/${match.id}`);
+        } else {
+          setSearchMessage(`${classified.cleanedValue} isn't in the check-in queue. Type the number to search manually.`);
         }
       }
     },
@@ -83,39 +86,56 @@ export default function ReceivingQueuePage() {
         r.returnRequestId?.toUpperCase() === query
     );
     if (match) {
+      setSearchMessage(null);
       router.push(`/receiving/${match.id}`);
+      return;
     }
+    setSearchMessage(
+      query
+        ? `No return in the check-in queue matches "${manualBarcode.trim()}". It may already be checked in.`
+        : "Enter a return or tracking number."
+    );
   };
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div>
           <h1 className="type-page-title">Check in returns</h1>
         </div>
 
         {/* Scan Banner */}
         <Card className="border-primary/20 bg-primary/[0.03]">
-          <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
+          <CardContent className="flex flex-col items-stretch justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-primary">
-                <Barcode className="h-5 w-5" />
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
+                <Barcode aria-hidden="true" className="size-5" />
               </div>
               <div>
-                <div className="text-sm font-medium">Find a return</div>
+                <p className="text-sm font-medium">Find a return</p>
+                <p className="text-xs text-muted-foreground">Scan a barcode or type the return number.</p>
               </div>
             </div>
 
-            <form onSubmit={handleManualSearch} className="flex gap-2 w-full md:w-auto">
-              <Input
-                placeholder="Return number or tracking number"
-                value={manualBarcode}
-                onChange={(e) => setManualBarcode(e.target.value)}
-                className="w-full md:w-64"
-              />
-              <Button type="submit" size="sm" className="px-4">
-                Find return
-              </Button>
+            <form onSubmit={handleManualSearch} className="flex w-full flex-col gap-2 sm:w-auto">
+              <div className="flex w-full gap-2">
+                <Input
+                  aria-label="Find a return by number or tracking number"
+                  placeholder="Return or tracking number"
+                  value={manualBarcode}
+                  onChange={(e) => {
+                    setManualBarcode(e.target.value);
+                    setSearchMessage(null);
+                  }}
+                  className="w-full sm:w-64"
+                />
+                <Button type="submit" className="shrink-0 px-4">
+                  Find return
+                </Button>
+              </div>
+              {searchMessage && (
+                <p role="status" className="text-xs text-destructive">{searchMessage}</p>
+              )}
             </form>
           </CardContent>
         </Card>
@@ -124,11 +144,11 @@ export default function ReceivingQueuePage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Truck className="h-4 w-4 text-muted-foreground" />
+              <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Returns to check in ({queue.length})
             </CardTitle>
           </CardHeader>
-          <Table caption="Returns to check in" className="min-w-[52rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+          <Table caption="Returns to check in" className="min-w-[52rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
@@ -194,7 +214,7 @@ export default function ReceivingQueuePage() {
                             : isLegacyReceiving
                               ? legacyReopenable ? "Review earlier check-in" : "An administrator needs to review this return."
                               : openRmaDetails ? "View return" : "Check in return"}
-                          <ArrowRight className="h-3 w-3" />
+                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
                         </Link>
                       </Button>
                     </TableCell>

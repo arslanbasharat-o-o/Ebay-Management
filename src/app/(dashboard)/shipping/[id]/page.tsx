@@ -69,6 +69,7 @@ export default function ShippingWorkstationDetailPage() {
   const [packageWeight, setPackageWeight] = React.useState("1.5");
   const [packingNotes, setPackingNotes] = React.useState("");
   const [packingLoading, setPackingLoading] = React.useState(false);
+  const [packingError, setPackingError] = React.useState<string | null>(null);
   const [shippingLabelAttachmentId, setShippingLabelAttachmentId] = React.useState<string | null>(null);
   const [labelUploading, setLabelUploading] = React.useState(false);
   const [labelUploadError, setLabelUploadError] = React.useState<string | null>(null);
@@ -78,11 +79,13 @@ export default function ShippingWorkstationDetailPage() {
   const [trackingNumber, setTrackingNumber] = React.useState("");
   const [dispatchNotes, setDispatchNotes] = React.useState("");
   const [dispatchLoading, setDispatchLoading] = React.useState(false);
+  const [dispatchError, setDispatchError] = React.useState<string | null>(null);
 
   // Cancellation State
   const [showCancelModal, setShowCancelModal] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState("");
   const [cancelLoading, setCancelLoading] = React.useState(false);
+  const [cancelError, setCancelError] = React.useState<string | null>(null);
 
   const fetchShipment = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;
@@ -203,7 +206,7 @@ export default function ShippingWorkstationDetailPage() {
         }
 
         setPickMessage({
-          text: `✓ Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
+          text: `Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
           type: "success",
         });
         setScannedBarcode("");
@@ -238,7 +241,7 @@ export default function ShippingWorkstationDetailPage() {
       }
 
       setPickMessage({
-        text: `✓ Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
+        text: `Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
         type: "success",
       });
       setScannedBarcode("");
@@ -255,6 +258,7 @@ export default function ShippingWorkstationDetailPage() {
   const handlePackingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPackingLoading(true);
+    setPackingError(null);
     try {
       const res = await fetch(`/api/shipping/${id}/pack`, {
         method: "POST",
@@ -275,7 +279,7 @@ export default function ShippingWorkstationDetailPage() {
 
       fetchShipment();
     } catch (err: any) {
-      alert(`Couldn't confirm packing: ${err.message}`);
+      setPackingError(`Couldn't confirm packing: ${err.message}`);
     } finally {
       setPackingLoading(false);
     }
@@ -285,6 +289,7 @@ export default function ShippingWorkstationDetailPage() {
   const handleDispatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setDispatchLoading(true);
+    setDispatchError(null);
     try {
       const res = await fetch(`/api/shipping/${id}/dispatch`, {
         method: "POST",
@@ -303,7 +308,7 @@ export default function ShippingWorkstationDetailPage() {
 
       fetchShipment();
     } catch (err: any) {
-      alert(`Couldn't mark this shipment as shipped: ${err.message}`);
+      setDispatchError(`Couldn't mark this shipment as shipped: ${err.message}`);
     } finally {
       setDispatchLoading(false);
     }
@@ -315,6 +320,7 @@ export default function ShippingWorkstationDetailPage() {
     if (!cancelReason.trim()) return;
 
     setCancelLoading(true);
+    setCancelError(null);
     try {
       const res = await fetch(`/api/shipping/${id}/cancel`, {
         method: "POST",
@@ -331,13 +337,13 @@ export default function ShippingWorkstationDetailPage() {
       setCancelReason("");
       fetchShipment();
     } catch (err: any) {
-      alert(`Couldn't cancel the shipment: ${err.message}`);
+      setCancelError(`Couldn't cancel the shipment: ${err.message}`);
     } finally {
       setCancelLoading(false);
     }
   };
 
-  if (loading) {
+  if (loading && !shipment) {
     return (
       <AppShell>
         <PageSkeleton label="Loading shipment" variant="detail" />
@@ -345,7 +351,7 @@ export default function ShippingWorkstationDetailPage() {
     );
   }
 
-  if (error || !shipment) {
+  if (!shipment) {
     return (
       <AppShell>
         <PageErrorState
@@ -392,7 +398,12 @@ export default function ShippingWorkstationDetailPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
+        {error && (
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            {error} Showing the last loaded version.
+          </p>
+        )}
         {/* Navigation & Header */}
         <div className="flex flex-col gap-3">
           <PageBackLink href="/shipping" label="Back to shipments" />
@@ -430,7 +441,7 @@ export default function ShippingWorkstationDetailPage() {
                 className="text-destructive hover:bg-destructive/5"
                 onClick={() => setShowCancelModal(true)}
               >
-                <Ban className="h-4 w-4 mr-1" />
+                <Ban className="h-4 w-4 mr-1" aria-hidden="true" />
                 Cancel shipment
               </Button>
             )}
@@ -471,7 +482,7 @@ export default function ShippingWorkstationDetailPage() {
           <Card className="col-span-1 md:col-span-2">
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
-                <Truck className="h-4 w-4 text-muted-foreground" />
+                <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 Customer and order
               </CardTitle>
             </CardHeader>
@@ -496,7 +507,7 @@ export default function ShippingWorkstationDetailPage() {
           <Card>
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
-                <Box className="h-4 w-4 text-muted-foreground" />
+                <Box className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 Delivery details
               </CardTitle>
             </CardHeader>
@@ -520,13 +531,13 @@ export default function ShippingWorkstationDetailPage() {
           </Card>
         </div>
 
-        {/* STAGE 1: BARCODE WEDGE PICKING RUNNER (F34) */}
+        {/* Picking */}
         {shipment.status !== "CANCELLED" && (
           <Card className="border-primary/20">
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Barcode className="h-5 w-5 text-primary" />
+                  <Barcode className="h-5 w-5 text-primary" aria-hidden="true" />
                   Scan items
                 </div>
                 <div className="font-mono text-xs font-medium tabular-nums text-muted-foreground">
@@ -540,7 +551,7 @@ export default function ShippingWorkstationDetailPage() {
               {canPick && shipmentCanBePicked && (
                 <form onSubmit={handleBarcodeSubmit} className="flex gap-2">
                   <div className="relative flex-1">
-                    <Barcode className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Barcode className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <Input
                       ref={scanInputRef}
                       aria-label="Scan or enter an item code or serial number"
@@ -550,7 +561,7 @@ export default function ShippingWorkstationDetailPage() {
                       className="pl-9 font-mono"
                     />
                   </div>
-                  <Button type="submit" disabled={!shipmentCanBePicked || isFullyPicked || !scannedBarcode.trim()} loading={pickLoading}>
+                  <Button type="submit" disabled={!shipmentCanBePicked || isFullyPicked || !scannedBarcode.trim()} isPending={pickLoading}>
                     Add item
                   </Button>
                 </form>
@@ -566,9 +577,9 @@ export default function ShippingWorkstationDetailPage() {
                   }`}
                 >
                   {pickMessage.type === "success" ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                   )}
                   {pickMessage.text}
                 </div>
@@ -578,7 +589,7 @@ export default function ShippingWorkstationDetailPage() {
               <Table caption="Items in this shipment">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Item code</TableHead>
+                    <TableHead>Item ID</TableHead>
                     <TableHead>Item type</TableHead>
                     <TableHead className="text-right">Needed</TableHead>
                     <TableHead className="text-right">Gathered</TableHead>
@@ -604,7 +615,7 @@ export default function ShippingWorkstationDetailPage() {
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="text-muted-foreground">
-                              Item code
+                              Item ID
                             </Badge>
                           )}
                         </TableCell>
@@ -616,11 +627,11 @@ export default function ShippingWorkstationDetailPage() {
                         <TableCell>
                           {isItemFull ? (
                             <Badge variant="success" className="gap-1">
-                              <Check className="h-3 w-3" /> All items gathered
+                              <Check className="h-3 w-3" aria-hidden="true" /> All items gathered
                             </Badge>
                           ) : isItemPart ? (
                             <Badge variant="warning" className="gap-1">
-                              <Clock className="h-3 w-3" /> Some items gathered
+                              <Clock className="h-3 w-3" aria-hidden="true" /> Some items gathered
                             </Badge>
                           ) : (
                             <Badge variant="outline">Not gathered yet</Badge>
@@ -665,13 +676,13 @@ export default function ShippingWorkstationDetailPage() {
           </Card>
         )}
 
-        {/* STAGE 2: PACKING WORKFLOW & BLOCKING GUARD (F35, F36) */}
+        {/* Packing */}
         {shipment.status !== "CANCELLED" && (
           <Card className={(!isFullyPicked || !shipmentCanBePacked) && !isPacked ? "opacity-75 border-border" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Box className="h-5 w-5 text-muted-foreground" />
+                  <Box className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   Packing details
                 </div>
                 {shipment.status === "PACKED" || shipment.status === "DISPATCHED" ? (
@@ -685,11 +696,11 @@ export default function ShippingWorkstationDetailPage() {
             </CardHeader>
 
             <CardContent className="p-4 space-y-4">
-              {/* F35 BLOCKING GUARD: Strict packing block when items missing */}
+              {/* Block packing until every item is picked */}
               {(!isFullyPicked || !shipmentCanBePacked) && !isPacked && (
                 <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
                   <div className="flex items-center gap-2 text-sm font-medium">
-                    <AlertTriangle className="h-4 w-4" />
+                    <AlertTriangle className="h-4 w-4" aria-hidden="true" />
                     Gather all items before packing
                   </div>
                   <p className="text-sm">
@@ -701,7 +712,7 @@ export default function ShippingWorkstationDetailPage() {
               {shipment.status === "PACKED" || shipment.status === "DISPATCHED" ? (
                 <div className="space-y-2 rounded-md bg-muted/40 p-4 text-sm">
                   <div className="flex items-center gap-1.5 font-medium text-success">
-                    <CheckCircle2 className="h-4 w-4" />
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     Packing complete
                   </div>
                   <div>Packages: {shipment.packageCount || 1}</div>
@@ -709,6 +720,7 @@ export default function ShippingWorkstationDetailPage() {
                 </div>
               ) : canPack ? (
                 <form onSubmit={handlePackingSubmit} className="space-y-4">
+                  {packingError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{packingError}</p>}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="mb-1 block text-sm font-medium">Package type *</label>
@@ -716,7 +728,7 @@ export default function ShippingWorkstationDetailPage() {
                         value={boxType}
                         onChange={(e) => setBoxType(e.target.value)}
                         disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                        className="h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <option value="Small Box">Small Box (8x6x4 in)</option>
                         <option value="Medium Box">Medium Box (12x9x6 in)</option>
@@ -732,7 +744,7 @@ export default function ShippingWorkstationDetailPage() {
                         type="number"
                         min="1"
                         value={packageCount}
-                        onChange={(e) => setPackageCount(parseInt(e.target.value, 10) || 1)}
+                        onChange={(e) => setPackageCount(parseInt(e.target.value, 10) || 0)}
                         disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
                       />
                     </div>
@@ -762,7 +774,7 @@ export default function ShippingWorkstationDetailPage() {
 
                   <div className="space-y-2">
                     <label htmlFor="carrier-label" className="flex items-center gap-1.5 text-sm font-medium">
-                      <Upload className="h-4 w-4" />
+                      <Upload className="h-4 w-4" aria-hidden="true" />
                       Shipping label (optional)
                     </label>
                     <Input
@@ -785,11 +797,11 @@ export default function ShippingWorkstationDetailPage() {
                     <Button
                       type="submit"
                       disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                      loading={packingLoading}
+                      isPending={packingLoading}
                       loadingText="Saving package details…"
                       className={!isFullyPicked ? "cursor-not-allowed opacity-70" : ""}
                     >
-                      <Check className="h-4 w-4 mr-1" />
+                      <Check className="h-4 w-4 mr-1" aria-hidden="true" />
                       Finish packing
                     </Button>
                   </div>
@@ -801,13 +813,13 @@ export default function ShippingWorkstationDetailPage() {
           </Card>
         )}
 
-        {/* STAGE 3: CARRIER DISPATCH CONFIRMATION (F37) */}
+        {/* Dispatch */}
         {shipment.status !== "CANCELLED" && (
           <Card className={!shipmentCanBeDispatched && !isDispatched ? "opacity-75" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Send className="h-5 w-5 text-muted-foreground" />
+                  <Send className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   Shipping details
                 </div>
                 {shipment.status === "DISPATCHED" ? (
@@ -824,7 +836,7 @@ export default function ShippingWorkstationDetailPage() {
               {shipment.status === "DISPATCHED" ? (
                 <div className="space-y-2 rounded-md border border-success/20 bg-success/5 p-4 text-success">
                   <div className="flex items-center gap-2 text-sm font-medium">
-                    <CheckCircle2 className="h-5 w-5" />
+                    <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                     Shipment sent
                   </div>
                   <div className="space-y-1 text-sm">
@@ -839,6 +851,7 @@ export default function ShippingWorkstationDetailPage() {
                 </div>
               ) : canDispatch ? (
                 <form onSubmit={handleDispatchSubmit} className="space-y-4">
+                  {dispatchError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{dispatchError}</p>}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="mb-1 block text-sm font-medium">Delivery company *</label>
@@ -846,7 +859,7 @@ export default function ShippingWorkstationDetailPage() {
                         value={carrier}
                         onChange={(e) => setCarrier(e.target.value)}
                         disabled={!shipmentCanBeDispatched || dispatchLoading}
-                        className="h-10 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <option value="USPS">USPS</option>
                         <option value="UPS">UPS</option>
@@ -883,10 +896,10 @@ export default function ShippingWorkstationDetailPage() {
                     <Button
                       type="submit"
                       disabled={!shipmentCanBeDispatched || dispatchLoading || !trackingNumber.trim()}
-                      loading={dispatchLoading}
+                      isPending={dispatchLoading}
                       loadingText="Saving tracking details…"
                     >
-                      <Truck className="h-4 w-4 mr-1" />
+                      <Truck className="h-4 w-4 mr-1" aria-hidden="true" />
                       Mark as shipped
                     </Button>
                   </div>
@@ -903,12 +916,9 @@ export default function ShippingWorkstationDetailPage() {
           <Card className="border-destructive/30 bg-destructive/5">
             <CardContent className="p-6 space-y-2">
                 <div className="flex items-center gap-2 font-medium text-destructive">
-                <Ban className="h-5 w-5" />
+                <Ban className="h-5 w-5" aria-hidden="true" />
                   This shipment has been cancelled
               </div>
-              <p className="text-sm text-muted-foreground">
-                Items set aside for this shipment are available again.
-              </p>
               {shipment.cancellationReason && (
                 <div className="text-xs pt-1">
                   <span className="font-medium">Reason:</span> {shipment.cancellationReason}
@@ -929,7 +939,7 @@ export default function ShippingWorkstationDetailPage() {
             <DialogContent className="sm:max-w-md border-destructive/30">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2 text-destructive">
-                  <Ban className="h-5 w-5" />
+                  <Ban className="h-5 w-5" aria-hidden="true" />
                   Cancel shipment
                 </DialogTitle>
                 <DialogDescription>
@@ -948,6 +958,7 @@ export default function ShippingWorkstationDetailPage() {
                     />
                   </div>
                 </div>
+                {cancelError && <p role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{cancelError}</p>}
                 <DialogFooter className="mt-4 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
                   <Button
                     type="button"
@@ -961,7 +972,7 @@ export default function ShippingWorkstationDetailPage() {
                     type="submit"
                     variant="destructive"
                     disabled={cancelLoading || !cancelReason.trim()}
-                    loading={cancelLoading}
+                    isPending={cancelLoading}
                     loadingText="Making items available…"
                   >
                     Cancel shipment

@@ -19,7 +19,7 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 
-export type SearchEntityType = "RMA" | "SHIPMENT" | "INVENTORY_UNIT" | "VENDOR" | "DISPOSITION";
+export type SearchEntityType = "RMA" | "SHIPMENT" | "INVENTORY_UNIT" | "DISPOSITION";
 
 export type SearchIdentifierType =
   | "RMA_NUMBER"
@@ -31,8 +31,7 @@ export type SearchIdentifierType =
   | "OUTBOUND_TRACKING"
   | "SERIAL"
   | "SHIPMENT_NUMBER"
-  | "VENDOR_RMA"
-  | "VENDOR_NAME";
+  | "VENDOR_RMA";
 
 export interface SearchHit {
   id: string;
@@ -52,7 +51,7 @@ export interface SearchHit {
 export interface SearchOptions {
   query: string;
   user: UserSessionContext;
-  entityType?: "ALL" | "RMA" | "SHIPMENT" | "INVENTORY" | "VENDOR";
+  entityType?: "ALL" | "RMA" | "SHIPMENT" | "INVENTORY";
   page?: number;
   limit?: number;
 }
@@ -67,18 +66,11 @@ export interface SearchResult {
 }
 
 /**
- * Global Search Service Across All 9 Identifiers:
- * (1) RMA number
- * (2) eBay Return Request ID
- * (3) eBay Order ID
- * (4) eBay Item ID
- * (5) SKU
- * (6) Inbound & Outbound Tracking numbers
- * (7) Serial number
- * (8) Shipment number
- * (9) Vendor RMA / Vendor Name
+ * Searches RMA numbers, eBay return request and order IDs, eBay item IDs, SKUs,
+ * inbound and outbound tracking numbers, serial numbers, shipment numbers, and
+ * vendor return numbers.
  *
- * Enforces RBAC account-level scopes (EBAY_STAFF only sees records for assigned eBay accounts).
+ * Results are limited to the accounts the user can access.
  */
 export async function executeGlobalSearch(options: SearchOptions): Promise<SearchResult> {
   const { query, user, entityType = "ALL", page = 1, limit = 20 } = options;
@@ -88,7 +80,6 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     RMA: PERMISSIONS.RMA_VIEW,
     SHIPMENT: PERMISSIONS.SHIPPING_VIEW,
     INVENTORY: PERMISSIONS.INVENTORY_VIEW,
-    VENDOR: PERMISSIONS.VENDOR_VIEW,
   } as const;
   if (entityType !== "ALL") {
     assertPermission(user, requestedPermission[entityType]);
@@ -98,7 +89,6 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
   const canSearchShipping = hasPermission(user, PERMISSIONS.SHIPPING_VIEW);
   const canSearchInventory = hasPermission(user, PERMISSIONS.INVENTORY_VIEW);
   const canSearchDisposition = hasPermission(user, PERMISSIONS.DISPOSITION_VIEW);
-  const canSearchVendors = hasPermission(user, PERMISSIONS.VENDOR_VIEW);
 
   if (!cleanQuery) {
     return {
@@ -136,10 +126,12 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
 
   const term = `%${cleanQuery}%`;
   const hits: SearchHit[] = [];
+  // Fetch at least a full page window so later pages aren't empty just because
+  // each per-type query used to stop at 50 rows.
+  // shortcut: ranking pages past 500 hits per type are truncated.
+  const fetchLimit = Math.min(500, Math.max(50, page * limit));
 
-  // --------------------------------------------------------------------------
   // 1, 2, 3, 6(Inbound): RMA Records Search (RMA #, Return ID, Order ID, Inbound Tracking)
-  // --------------------------------------------------------------------------
   if (canSearchRma && (entityType === "ALL" || entityType === "RMA")) {
     const rmaConditions = [
       ilike(rmaRecords.rmaNumber, term),
@@ -185,7 +177,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       .from(rmaRecords)
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
       .where(whereClause)
-      .limit(50);
+      .limit(fetchLimit);
 
     for (const r of rmaMatches) {
       let identifierType: SearchIdentifierType = "RMA_NUMBER";
@@ -219,9 +211,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     }
   }
 
-  // --------------------------------------------------------------------------
   // 4, 5: RMA Line Items (Item ID, SKU)
-  // --------------------------------------------------------------------------
   const canSearchRmaLines =
     canSearchRma && (entityType === "ALL" || entityType === "RMA" || entityType === "INVENTORY");
   if (canSearchRmaLines) {
@@ -268,7 +258,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
       .where(lineWhere)
-      .limit(50);
+      .limit(fetchLimit);
 
     for (const l of lineMatches) {
       const qLower = cleanQuery.toLowerCase();
@@ -300,9 +290,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     }
   }
 
-  // --------------------------------------------------------------------------
   // 6(Outbound), 8: Outbound Shipments (Shipment #, Outbound Tracking)
-  // --------------------------------------------------------------------------
   if (canSearchShipping && (entityType === "ALL" || entityType === "SHIPMENT")) {
     const shpConditions = [
       ilike(outboundShipments.shipmentNumber, term),
@@ -371,7 +359,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       .from(outboundShipments)
       .leftJoin(ebayAccounts, eq(outboundShipments.ebayAccountId, ebayAccounts.id))
       .where(shpWhere)
-      .limit(50);
+      .limit(fetchLimit);
 
     for (const s of shpMatches) {
       const qLower = cleanQuery.toLowerCase();
@@ -402,9 +390,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     }
   }
 
-  // --------------------------------------------------------------------------
   // 7: Serialized Units (Serial Number in Inventory Units)
-  // --------------------------------------------------------------------------
   if (canSearchInventory && (entityType === "ALL" || entityType === "INVENTORY")) {
     const serConditions = [
       ilike(serializedUnits.serialNumber, term),
@@ -438,7 +424,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       .leftJoin(rmaLineItems, eq(serializedUnits.rmaLineItemId, rmaLineItems.id))
       .leftJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
       .where(serWhere)
-      .limit(30);
+      .limit(fetchLimit);
 
     for (const su of serMatches) {
       const qLower = cleanQuery.toLowerCase();
@@ -470,89 +456,68 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 9: Vendor RMA & External Vendors (Vendor RMA #, Vendor Name, Vendor Code)
-  // --------------------------------------------------------------------------
-  if (
-    (entityType === "ALL" || entityType === "VENDOR") &&
-    (canSearchDisposition || canSearchVendors)
-  ) {
-    // 9a. Disposition items with Vendor RMA number
-    if (canSearchDisposition) {
-      let dispositionWhere: SQL<unknown> | undefined = and(
-        eq(rmaRecords.isArchived, false),
-        ilike(dispositionItems.vendorRmaNumber, term),
-      );
-      if (isOperator) {
-        dispositionWhere = assignedAccounts.length > 0
-          ? and(dispositionWhere, inArray(rmaRecords.ebayAccountId, assignedAccounts))
-          : sql`1 = 0`;
-      }
-
-      const dispVendorMatches = await db
-        .select({
-          id: dispositionItems.id,
-          vendorRmaNumber: dispositionItems.vendorRmaNumber,
-          dispositionApprovalId: dispositionItems.dispositionApprovalId,
-          dispositionChannel: dispositionItems.dispositionChannel,
-          quantity: dispositionItems.quantity,
-          vendorId: dispositionItems.vendorId,
-          vendorName: externalVendors.vendorName,
-          createdAt: dispositionItems.createdAt,
-        })
-        .from(dispositionItems)
-        .innerJoin(
-          dispositionApprovals,
-          eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id)
+  // 9: Legacy vendor return numbers on historical disposition items
+  if (entityType === "ALL" && canSearchDisposition) {
+    let dispositionWhere: SQL<unknown> | undefined = and(
+      eq(rmaRecords.isArchived, false),
+      ilike(dispositionItems.vendorRmaNumber, term),
+    );
+    if (isOperator) {
+      dispositionWhere = assignedAccounts.length > 0
+        ? and(dispositionWhere, inArray(rmaRecords.ebayAccountId, assignedAccounts))
+        : sql`1 = 0`;
+    }
+    // Same dock scope the disposition queue uses.
+    if (locationScopedRole) {
+      dispositionWhere = and(
+        dispositionWhere,
+        exists(
+          db
+            .select({ id: physicalReceivingSessions.id })
+            .from(physicalReceivingSessions)
+            .where(
+              and(
+                eq(physicalReceivingSessions.rmaId, rmaRecords.id),
+                inArray(physicalReceivingSessions.receivingLocationId, assignedLocations)
+              )
+            )
         )
-        .innerJoin(rmaRecords, eq(dispositionApprovals.rmaId, rmaRecords.id))
-        .leftJoin(externalVendors, eq(dispositionItems.vendorId, externalVendors.id))
-        .where(dispositionWhere)
-        .limit(30);
-
-      for (const d of dispVendorMatches) {
-        if (d.vendorRmaNumber) {
-          hits.push({
-            id: d.id,
-            entityType: "DISPOSITION",
-            identifierType: "VENDOR_RMA",
-            matchedValue: d.vendorRmaNumber,
-            title: `Supplier return: ${d.vendorRmaNumber}`,
-            subtitle: `Supplier: ${d.vendorName || "Unknown"} · Items: ${d.quantity} · Next step: ${formatDisplayValue(d.dispositionChannel)}`,
-            status: "VENDOR_RETURN",
-            url: `/disposition/${d.dispositionApprovalId}`,
-            createdAt: d.createdAt,
-          });
-        }
-      }
+      );
     }
 
-    // 9b. External Vendors by Name or Code
-    if (canSearchVendors) {
-      const vendorMatches = await db
-        .select({
-          id: externalVendors.id,
-          vendorName: externalVendors.vendorName,
-          vendorCode: externalVendors.vendorCode,
-          contactPerson: externalVendors.contactPerson,
-          contactEmail: externalVendors.contactEmail,
-          createdAt: externalVendors.createdAt,
-        })
-        .from(externalVendors)
-        .where(or(ilike(externalVendors.vendorName, term), ilike(externalVendors.vendorCode, term)))
-        .limit(20);
+    const dispVendorMatches = await db
+      .select({
+        id: dispositionItems.id,
+        vendorRmaNumber: dispositionItems.vendorRmaNumber,
+        dispositionApprovalId: dispositionItems.dispositionApprovalId,
+        dispositionChannel: dispositionItems.dispositionChannel,
+        quantity: dispositionItems.quantity,
+        vendorId: dispositionItems.vendorId,
+        vendorName: externalVendors.vendorName,
+        createdAt: dispositionItems.createdAt,
+      })
+      .from(dispositionItems)
+      .innerJoin(
+        dispositionApprovals,
+        eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id)
+      )
+      .innerJoin(rmaRecords, eq(dispositionApprovals.rmaId, rmaRecords.id))
+      .leftJoin(externalVendors, eq(dispositionItems.vendorId, externalVendors.id))
+      .where(dispositionWhere)
+      .limit(fetchLimit);
 
-      for (const v of vendorMatches) {
+    for (const d of dispVendorMatches) {
+      if (d.vendorRmaNumber) {
         hits.push({
-          id: v.id,
-          entityType: "VENDOR",
-          identifierType: "VENDOR_NAME",
-          matchedValue: v.vendorName,
-          title: `${v.vendorName} (${v.vendorCode})`,
-          subtitle: `Contact: ${v.contactPerson || "Not provided"} · Email: ${v.contactEmail || "Not provided"}`,
-          status: "ACTIVE",
-          url: `/vendors`,
-          createdAt: v.createdAt,
+          id: d.id,
+          entityType: "DISPOSITION",
+          identifierType: "VENDOR_RMA",
+          matchedValue: d.vendorRmaNumber,
+          title: `Supplier return: ${d.vendorRmaNumber}`,
+          subtitle: `Supplier: ${d.vendorName || "Unknown"} · Items: ${d.quantity} · Next step: ${formatDisplayValue(d.dispositionChannel)}`,
+          status: "VENDOR_RETURN",
+          url: `/disposition/${d.dispositionApprovalId}`,
+          createdAt: d.createdAt,
         });
       }
     }
@@ -582,13 +547,16 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
 
   const totalHits = uniqueHits.length;
   const totalPages = Math.ceil(totalHits / limit) || 1;
-  const startIndex = (page - 1) * limit;
+  // A page past the end (hand-edited URL, stale link) shows the last page
+  // instead of an empty result set that reads as "nothing matched".
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * limit;
   const paginatedHits = uniqueHits.slice(startIndex, startIndex + limit);
 
   return {
     hits: paginatedHits,
     totalHits,
-    page,
+    page: safePage,
     limit,
     totalPages,
     query: cleanQuery,

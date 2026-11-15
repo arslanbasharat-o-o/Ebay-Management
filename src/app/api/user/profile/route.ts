@@ -123,7 +123,8 @@ export async function PATCH(req: NextRequest) {
       .update(users)
       .set({
         name: updatedName,
-        updatedAt: new Date(),
+        // A display-name change isn't a security event: bumping updatedAt here
+        // would revoke the user's own session on the next cache miss.
       })
       .where(eq(users.id, session.userId));
 

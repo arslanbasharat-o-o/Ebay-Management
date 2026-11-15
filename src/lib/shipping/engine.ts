@@ -1,14 +1,8 @@
 /**
- * Outbound Warehouse Shipping, Picking, Packing & Dispatch Engine
+ * Outbound shipping: order creation, picking, packing, dispatch, and cancellation.
  *
- * Implements:
- * - F33: Outbound shipment creation with gapless SHIP-YYYY-XXXXXX sequential numbering
- *        and atomic stock reservation (AVAILABLE -> RESERVED_FOR_SHIPMENT).
- * - F34: Item-by-item barcode wedge picking with SKU and serial-number verification.
- * - F35: Partial pick handling (PARTIALLY_PICKED) and strict packing blocking guard (HTTP 409).
- * - F36: Packing workflow with box types, package count, package weight, notes, and label attachments.
- * - F37: Idempotent dispatch confirmation with outbound ledger deduction (RESERVED_FOR_SHIPMENT -> SHIPPED).
- * - F38: Shipment cancellation releasing reserved stock back to AVAILABLE.
+ * Shipment numbers are gapless (SHIP-YYYY-XXXXXX). Creating an order reserves
+ * stock, dispatch deducts it, and cancellation releases it.
  */
 
 import { eq, and, sql, inArray, notInArray, exists, notExists, desc } from "drizzle-orm";
@@ -50,10 +44,6 @@ import {
 } from "./states";
 
 export type { ShipmentStatus } from "./states";
-
-// ==============================================================================
-// 1. ERROR CLASSES
-// ==============================================================================
 
 export class ShippingError extends Error {
   public readonly statusCode: number;
@@ -161,10 +151,6 @@ export class InvalidCarrierError extends ShippingError {
     this.name = "InvalidCarrierError";
   }
 }
-
-// ==============================================================================
-// 2. TYPES & INTERFACES
-// ==============================================================================
 
 export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 
@@ -317,10 +303,6 @@ function assertShipmentTransition(currentStatus: ShipmentStatus, targetStatus: S
     );
   }
 }
-
-// ==============================================================================
-// 3. CORE SHIPMENT ORDER CREATION (F33)
-// ==============================================================================
 
 /**
  * Creates an outbound shipment order with gapless sequential SHIP-YYYY-XXXXXX numbering
@@ -586,10 +568,6 @@ export async function createShipmentOrder(
   return db.transaction(runner);
 }
 
-// ==============================================================================
-// 4. PICKING WORKFLOW (F34, F35)
-// ==============================================================================
-
 /**
  * Item-by-item barcode scan verification during picking.
  * Supports scanning SKU or serial number.
@@ -781,7 +759,7 @@ export async function verifyPickItem(
         );
       }
 
-      // STRICT INVARIANT: Prohibit picking serialized line items via generic SKU barcode scan
+      // Serialized lines must be picked by serial or unit barcode, not a generic SKU scan.
       if (targetItem.isSerialized) {
         throw new SerializedScanRequiredError(targetItem.sku);
       }
@@ -1150,15 +1128,11 @@ export async function confirmPickLines(
   return db.transaction(runner);
 }
 
-// ==============================================================================
-// 5. PACKING WORKFLOW (F35, F36)
-// ==============================================================================
-
 /**
- * Packing workflow confirmation.
- * Strictly blocks packing if any line items are partially picked or unpicked (F35).
- * Records package count, box type, weight, package notes, and optional label attachment.
- * Sets shipment status to PACKED.
+ * Confirms packing and sets the shipment to PACKED.
+ *
+ * Blocked while any line is partially picked or unpicked. Records package
+ * count, box type, weight, notes, and an optional label.
  */
 export async function confirmPacking(
   params: ConfirmPackingParams,
@@ -1221,7 +1195,7 @@ export async function confirmPacking(
       throw new InvalidShipmentStateError("You can't pack this shipment right now.");
     }
 
-    // 4. BLOCKING CHECK: Strict guard against packing partially picked shipments (F35)
+    // Block packing while any line is partially picked or unpicked.
     let missingTotal = 0;
     const missingLines: string[] = [];
 
@@ -1336,10 +1310,6 @@ export async function confirmPacking(
   return db.transaction(runner);
 }
 
-// ==============================================================================
-// 6. DISPATCH CONFIRMATION (F37)
-// ==============================================================================
-
 /**
  * Dispatch confirmation workflow.
  * Deducts stock from RESERVED_FOR_SHIPMENT to SHIPPED atomically.
@@ -1382,7 +1352,7 @@ export async function confirmDispatch(
       await assertShipmentLocationAccess(lockedShipment.id, params.userContext, tx);
     }
 
-    // 4. IDEMPOTENCY GUARD: If already DISPATCHED, return existing shipment without double stock movement
+    // If already dispatched, return the shipment without deducting stock again.
     if (lockedShipment.status === "DISPATCHED") {
       return getShipmentById(lockedShipment.id, tx);
     }
@@ -1522,7 +1492,7 @@ export async function confirmDispatch(
         dispatchedBy: params.actorId,
         dispatchedAt: shippedDate,
         notes: updatedNotes,
-        idempotencyKey: params.idempotencyKey?.trim() || shipment.idempotencyKey,
+        // Keep the creation key: overwriting it would let a create retry duplicate the shipment.
         updatedAt: new Date(),
       })
       .where(eq(outboundShipments.id, shipment.id));
@@ -1550,10 +1520,6 @@ export async function confirmDispatch(
   if (externalTx) return runner(externalTx);
   return db.transaction(runner);
 }
-
-// ==============================================================================
-// 7. SHIPMENT CANCELLATION (F38)
-// ==============================================================================
 
 /**
  * Shipment cancellation workflow.
@@ -1592,12 +1558,12 @@ export async function cancelShipment(
       await assertShipmentLocationAccess(lockedShipment.id, params.userContext, tx);
     }
 
-    // 4. IDEMPOTENCY GUARD: Already cancelled returns immediately
+    // Already cancelled shipments return immediately.
     if (lockedShipment.status === "CANCELLED") {
       return getShipmentById(lockedShipment.id, tx);
     }
 
-    // 5. STRICT GUARD: Cannot cancel DISPATCHED shipment
+    // A dispatched shipment cannot be cancelled.
     if (lockedShipment.status === "DISPATCHED") {
       throw new CannotCancelDispatchedShipmentError();
     }
@@ -1742,10 +1708,6 @@ export async function cancelShipment(
   if (externalTx) return runner(externalTx);
   return db.transaction(runner);
 }
-
-// ==============================================================================
-// 8. QUERY & RETRIEVAL FUNCTIONS
-// ==============================================================================
 
 /**
  * Retrieves a complete shipment record by ID, including line items and picks.

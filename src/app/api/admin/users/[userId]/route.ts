@@ -151,7 +151,9 @@ export async function PATCH(
           name: nextName,
           role: nextRole,
           status: nextStatus,
-          updatedAt: new Date(),
+          // updatedAt is a security epoch: a display-name edit must not log the
+          // user out on their next session check.
+          ...(securityChanged ? { updatedAt: new Date() } : {}),
         })
         .where(eq(users.id, target.id))
         .returning({

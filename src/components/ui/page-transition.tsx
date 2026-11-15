@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { usePathname } from "next/navigation";
-import { pageTransitionVariants } from "@/lib/ui/motion";
+import { cn } from "@/lib/utils";
 
 export function PageTransition({
   children,
@@ -13,17 +12,9 @@ export function PageTransition({
   className?: string;
 }) {
   const pathname = usePathname();
-  const reducedMotion = useReducedMotion();
-
   return (
-    <motion.div
-      key={pathname ?? "route"}
-      className={className}
-      initial={reducedMotion ? false : "initial"}
-      animate="enter"
-      variants={pageTransitionVariants}
-    >
+    <div key={pathname ?? "route"} className={cn("page-entrance", className)}>
       {children}
-    </motion.div>
+    </div>
   );
 }

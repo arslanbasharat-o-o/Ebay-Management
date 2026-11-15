@@ -85,7 +85,7 @@ const IDENTIFIER_LABELS: Record<string, string> = {
   RETURN_ID: "eBay return number",
   ORDER_ID: "eBay order number",
   ITEM_ID: "eBay item number",
-  SKU: "Item code",
+  SKU: "Item ID",
   INBOUND_TRACKING: "Return tracking number",
   OUTBOUND_TRACKING: "Shipping tracking number",
   SERIAL: "Serial number",

@@ -1,23 +1,20 @@
 /**
- * Multi-Account eBay RMA Intake Engine
+ * RMA intake for multiple eBay accounts.
  *
- * Implements:
- * - F19: Multi-account eBay support (10-15 manual accounts)
- * - F14: Atomic sequential RMA number generation (RMA-YYYY-XXXXXX)
- * - F21: Account-scoped duplicate return request protection
- * - F22: Duplicate tracking number warning with audited supervisor override
- * - F09: Server-side RBAC account-level scoping enforcement
- * - Multi-line product details with serial-number tracking enabled by default
- * - Initial status history logging and append-only audit trail
+ * Creates the RMA, its line items and serial numbers, and the initial status
+ * history in one transaction, with server-side account scoping, duplicate
+ * return-request protection, and an audited override for duplicate tracking
+ * numbers.
  */
 
-import { eq, and, sql, desc, inArray, notInArray, ilike } from "drizzle-orm";
+import { eq, and, or, sql, desc, inArray, notInArray } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
   rmaLineItems,
   rmaStatusHistory,
   ebayAccounts,
+  inventoryProducts,
 } from "@/lib/db/schema";
 import { getNextRmaNumber, parseRmaNumber } from "@/lib/db/sequences";
 import {
@@ -29,6 +26,7 @@ import {
 import {
   assertPermission,
   ForbiddenError,
+  hasPermission,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
@@ -39,18 +37,15 @@ import type { RmaStatus } from "./states";
 
 export type { RmaStatus } from "./states";
 
-// ==============================================================================
-// 1. DOMAIN ENUMS & TYPES
-// ==============================================================================
-
 export type RmaPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 
 export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 
 export interface CreateRmaLineItemInput {
   lineNumber?: number;
-  sku: string;
-  itemId: string;
+  sku?: string;
+  itemId?: string | null;
+  inventoryProductId?: string | null;
   title: string;
   itemPriceCents?: number | null;
   isSerialized?: boolean;
@@ -119,10 +114,6 @@ export interface ListRmaFilters {
   offset?: number;
 }
 
-// ==============================================================================
-// 2. ERROR CLASSES
-// ==============================================================================
-
 export class RmaError extends Error {
   public statusCode: number;
   public code: string;
@@ -161,7 +152,9 @@ export class DuplicateTrackingWarningError extends RmaError {
       .map((m) => m.rmaNumber)
       .join(", ");
     super(
-      `Tracking number ${trackingNumber} is already linked to these returns: ${rmaList}. A manager must approve this exception. Add a note explaining why it should be allowed.`,
+      rmaList
+        ? `Tracking number ${trackingNumber} is already linked to these returns: ${rmaList}. A manager must approve this exception. Add a note explaining why it should be allowed.`
+        : `Tracking number ${trackingNumber} is already linked to another return. A manager must approve this exception. Add a note explaining why it should be allowed.`,
       409,
       "DUPLICATE_TRACKING_WARNING"
     );
@@ -178,6 +171,11 @@ export class RmaValidationError extends RmaError {
   }
 }
 
+/** Collision-safe internal SKU for a custom line that has no catalog SKU. */
+function generateCustomSku(): string {
+  return `CUSTOM-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+}
+
 export class RmaNotFoundError extends RmaError {
   public identifier: string;
 
@@ -187,10 +185,6 @@ export class RmaNotFoundError extends RmaError {
     this.identifier = identifier;
   }
 }
-
-// ==============================================================================
-// 3. DUPLICATE DETECTION HELPERS
-// ==============================================================================
 
 /**
  * Checks if a Return Request ID already exists within the specified eBay account.
@@ -245,10 +239,12 @@ export async function checkDuplicateTrackingNumber(
     .from(rmaRecords)
     .where(
       and(
-        ilike(rmaRecords.trackingNumber, normalizedTracking),
+        // Exact match: a pattern match let "%"/"_" enumerate every RMA.
+        sql`lower(${rmaRecords.trackingNumber}) = ${normalizedTracking.toLowerCase()}`,
         notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])
       )
-    );
+    )
+    .limit(10);
 
   const rows = await query;
   const matchingRmas = rows
@@ -269,10 +265,6 @@ export async function checkDuplicateTrackingNumber(
     matchingRmas,
   };
 }
-
-// ==============================================================================
-// 4. INPUT VALIDATION
-// ==============================================================================
 
 function validateRmaIntakePayload(input: CreateRmaInput): void {
   if (!input.ebayAccountId || input.ebayAccountId.trim().length === 0) {
@@ -299,17 +291,11 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
     if (!line) continue;
     const lineIdx = i + 1;
 
-    if (!line.sku || line.sku.trim().length === 0) {
-      throw new RmaValidationError(`Item ${lineIdx}: Enter an item code.`);
-    }
     if (!line.title || line.title.trim().length === 0) {
       throw new RmaValidationError(`Item ${lineIdx}: Enter an item name.`);
     }
     if (line.itemPriceCents != null && (!Number.isInteger(line.itemPriceCents) || line.itemPriceCents < 0)) {
       throw new RmaValidationError(`Item ${lineIdx}: Enter a valid unit price.`);
-    }
-    if (!line.itemId || line.itemId.trim().length === 0) {
-      throw new RmaValidationError(`Item ${lineIdx}: Enter the eBay item number.`);
     }
     if (
       typeof line.expectedQuantity !== "number" ||
@@ -322,10 +308,6 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
     }
   }
 }
-
-// ==============================================================================
-// 5. CORE RMA CREATION ENGINE
-// ==============================================================================
 
 /**
  * Creates a new multi-line RMA with gapless sequential number generation,
@@ -343,7 +325,7 @@ export async function createRma(
   // 2. Structural & Field Validations
   validateRmaIntakePayload(input);
 
-  // 3. Account-Scoped Duplicate Return Request Protection (R1 / F21)
+  // 3. Reject a duplicate return request ID for the same account.
   const existingReturn = await checkDuplicateReturnRequest(
     input.ebayAccountId,
     input.returnRequestId,
@@ -357,7 +339,7 @@ export async function createRma(
     );
   }
 
-  // 4. Duplicate Tracking Number Warning (R1 / F22)
+  // 4. Warn when the tracking number is already in use.
   const trackingWarning = await checkDuplicateTrackingNumber(
     input.trackingNumber,
     undefined,
@@ -367,9 +349,16 @@ export async function createRma(
   let duplicateWarningTriggered = false;
   if (trackingWarning.hasDuplicate) {
     if (!input.allowDuplicateTracking) {
+      // Only reveal matches this user may see; the warning itself stays global.
+      const visibleMatches = trackingWarning.matchingRmas.filter(
+        (match) =>
+          hasPermission(actor, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS) ||
+          !hasPermission(actor, PERMISSIONS.EBAY_ACCOUNT_VIEW) ||
+          actor.assignedAccountIds?.includes(match.ebayAccountId)
+      );
       throw new DuplicateTrackingWarningError(
         trackingWarning.trackingNumber,
-        trackingWarning.matchingRmas
+        visibleMatches
       );
     }
 
@@ -448,25 +437,82 @@ export async function createRma(
       throw err;
     }
 
-    // c. Insert Line Items
-    const lineItemValues = input.lineItems.map((line, idx) => ({
-      rmaId: insertedRma.id,
-      lineNumber: line.lineNumber ?? idx + 1,
-      sku: line.sku.trim().toUpperCase(),
-      itemId: line.itemId.trim(),
-      title: line.title.trim(),
-      itemPriceCents: line.itemPriceCents ?? null,
-      isSerialized: line.isSerialized ?? true,
-      expectedQuantity: line.expectedQuantity,
-      receivedQuantity: 0,
-      restockedQuantity: 0,
-      relistedQuantity: 0,
-      returnedQuantity: 0,
-      repairedQuantity: 0,
-      scrappedQuantity: 0,
-      holdQuantity: 0,
-      lineNotes: line.lineNotes?.trim() ?? null,
-    }));
+    // c. Link catalog products by explicit id or matching SKU, then insert line items
+    const requestedProductIds = [
+      ...new Set(input.lineItems.map((line) => line.inventoryProductId).filter(Boolean)),
+    ] as string[];
+    const requestedSkus = [
+      ...new Set(
+        input.lineItems
+          .map((line) => line.sku?.trim().toUpperCase())
+          .filter((sku): sku is string => Boolean(sku))
+      ),
+    ];
+
+    const productById = new Map<string, { id: string; sku: string; name: string }>();
+    const productBySku = new Map<string, { id: string; sku: string; name: string }>();
+    if (requestedProductIds.length > 0 || requestedSkus.length > 0) {
+      const catalogRows = await activeTx
+        .select({
+          id: inventoryProducts.id,
+          sku: inventoryProducts.sku,
+          name: inventoryProducts.name,
+        })
+        .from(inventoryProducts)
+        .where(
+          or(
+            requestedProductIds.length > 0
+              ? inArray(inventoryProducts.id, requestedProductIds)
+              : sql`1 = 0`,
+            requestedSkus.length > 0
+              ? inArray(inventoryProducts.sku, requestedSkus)
+              : sql`1 = 0`
+          )
+        );
+      for (const product of catalogRows) {
+        productById.set(product.id, product);
+        productBySku.set(product.sku.toUpperCase(), product);
+      }
+    }
+
+    const lineItemValues = input.lineItems.map((line, idx) => {
+      const productId = line.inventoryProductId?.toLowerCase();
+      if (productId && !productById.has(productId)) {
+        throw new RmaValidationError(
+          `Item ${idx + 1}: That catalog item is no longer available. Choose it again.`
+        );
+      }
+      const linkedProduct =
+        (productId ? productById.get(productId) : undefined) ??
+        (line.sku ? productBySku.get(line.sku.trim().toUpperCase()) : undefined);
+      const submittedSku = line.sku?.trim().toUpperCase();
+      if (submittedSku && linkedProduct && submittedSku !== linkedProduct.sku.toUpperCase()) {
+        throw new RmaValidationError(
+          `Item ${idx + 1}: That SKU does not match the selected catalog item.`
+        );
+      }
+      const sku = linkedProduct?.sku.toUpperCase() || submittedSku || generateCustomSku();
+
+      return {
+        rmaId: insertedRma.id,
+        lineNumber: line.lineNumber ?? idx + 1,
+        sku,
+        itemId: line.itemId?.trim() || null,
+        inventoryProductId: linkedProduct?.id ?? null,
+        title: line.title.trim(),
+        itemPriceCents: line.itemPriceCents ?? null,
+        isSerialized: line.isSerialized ?? true,
+        expectedQuantity: line.expectedQuantity,
+        receivedQuantity: 0,
+        restockedQuantity: 0,
+        relistedQuantity: 0,
+        returnedQuantity: 0,
+        repairedQuantity: 0,
+        scrappedQuantity: 0,
+        holdQuantity: 0,
+        lineNotes: line.lineNotes?.trim() ?? null,
+      };
+    });
 
     const insertedLineItems = await activeTx
       .insert(rmaLineItems)
@@ -561,10 +607,6 @@ export async function createRma(
   }
   return db.transaction((activeTx) => executeCreation(activeTx));
 }
-
-// ==============================================================================
-// 6. QUERY & RETRIEVAL FUNCTIONS
-// ==============================================================================
 
 /**
  * Retrieves full RMA details by ID, applying account scoping.

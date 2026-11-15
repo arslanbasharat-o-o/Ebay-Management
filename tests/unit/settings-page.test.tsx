@@ -183,7 +183,7 @@ describe("Settings Page UI", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Alex Warehouse Manager")).toBeDefined();
+      expect(screen.getAllByText("Alex Warehouse Manager").length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText("alex@facility.com").length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText("Two-step sign-in is on")).toBeDefined();
       expect(screen.getByText("Main Store (STORE-01)")).toBeDefined();

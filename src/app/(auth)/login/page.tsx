@@ -3,7 +3,9 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/auth-client";
-import { Lock, Mail, AlertTriangle, Loader2, Eye, EyeOff } from "lucide-react";
+import { clearStickyState } from "@/lib/ui/use-sticky-state";
+import { Lock, Mail, AlertTriangle, Eye, EyeOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -36,6 +38,8 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
+
+      clearStickyState();
 
       // Check if two factor redirect triggered (TOTP verification challenge)
       if (response.data && "twoFactorRedirect" in response.data && response.data.twoFactorRedirect) {
@@ -116,35 +120,32 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition-colors"
             />
-            <button
+            <Button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute right-3 top-3 rounded-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              variant="icon"
+              size="icon"
+              className="absolute right-1.5 top-1.5 size-8 rounded-md text-muted-foreground hover:text-foreground"
             >
               {showPassword ? (
                 <EyeOff className="h-4 w-4" aria-hidden="true" />
               ) : (
                 <Eye className="h-4 w-4" aria-hidden="true" />
               )}
-            </button>
+            </Button>
           </div>
         </div>
 
-        <button
+        <Button
           type="submit"
-          disabled={loading}
-          className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+          isPending={loading}
+          loadingText="Signing in…"
+          fullWidth
+          className="mt-2 h-11 px-4"
         >
-          {loading ? (
-            <>
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              <span>Signing in…</span>
-            </>
-          ) : (
-            <span>Sign in</span>
-          )}
-        </button>
+          Sign in
+        </Button>
       </form>
     </div>
   );

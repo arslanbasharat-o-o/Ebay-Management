@@ -3,7 +3,6 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import {
-  Building2,
   Boxes,
   ClipboardCheck,
   FileBarChart2,
@@ -53,7 +52,6 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Accounts & reports",
     items: [
       { title: "eBay accounts", href: "/accounts", icon: Users2, permission: PERMISSIONS.EBAY_ACCOUNT_VIEW },
-      { title: "Suppliers", href: "/vendors", icon: Building2, permission: PERMISSIONS.VENDOR_VIEW },
       {
         title: "Reports",
         href: "/reports",
@@ -111,7 +109,11 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
     .filter((group) => group.items.length > 0);
   const activeItem = visibleGroups
     .flatMap((group) => group.items)
-    .find((item) => pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`)));
+    .find((item) =>
+      pathname === item.href ||
+      (item.href === "/" && pathname === "/dashboard") ||
+      (item.href !== "/" && pathname.startsWith(`${item.href}/`))
+    );
 
   const navigation = (
     <nav aria-label="Primary navigation" className="flex min-h-0 flex-1 flex-col gap-6">
@@ -131,7 +133,7 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
           <nav aria-label={group.label} className="flex flex-col gap-1">
             {group.items.map((item) => {
               const Icon = item.icon;
-              const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`));
+              const isActive = item === activeItem;
               const link = (
                 <SidebarLink
                   link={{

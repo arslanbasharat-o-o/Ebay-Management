@@ -1,6 +1,6 @@
 # Production Deployment Guide: eBay RMA & Warehouse System
 
-This document outlines the production deployment topology, container orchestration, SSL/TLS reverse proxy setup, database migration process, backup/restore strategy, and health check monitoring.
+Production deployment topology, container orchestration, TLS reverse proxy, migrations, backup and restore, and health checks.
 
 ---
 
@@ -74,37 +74,61 @@ The optional Caddy `edge` profile binds to public host ports (`80` and `443`) fo
 
 ## 4. Deployment Execution
 
-### Step 1: Build and Launch Containers
+### Step 1: Select the Compose configuration
+
+Run the commands below from the repository root. For a standalone deployment with Caddy, define:
+
 ```bash
-docker compose --env-file .env -f docker/docker-compose.yml --profile edge up -d --build
+rma_compose() {
+  docker compose --env-file .env -f docker/docker-compose.yml --profile edge "$@"
+}
 ```
 
-On KVM4, use the host Nginx proxy instead of Caddy:
+On KVM4, use the host Nginx proxy and Compose override:
+
 ```bash
-docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.kvm4.yml up -d --build
+rma_compose() {
+  docker compose --env-file .env -f docker/docker-compose.yml -f docker/docker-compose.kvm4.yml "$@"
+}
 ```
 
-### Step 2: Verify Service Health
-Monitor container startup until all services report `healthy`:
+### Step 2: Start the backing services and build the app
+
 ```bash
-docker compose --env-file .env -f docker/docker-compose.yml ps
+rma_compose up -d --wait db redis rustfs
+rma_compose build web
 ```
 
-### Step 3: Run Database Migrations
-Execute Drizzle database migrations against the production PostgreSQL container:
+### Step 3: Run migrations from the built image
+
+Run the migration script in a one-off container using the new image and the stack's database configuration.
+
 ```bash
-docker compose --env-file .env -f docker/docker-compose.yml exec -T web node scripts/migrate.mjs
+rma_compose run --rm --no-deps web node scripts/migrate.mjs
 ```
 
-### Step 4: Bootstrap the Admin Account
-Set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` for the initial setup. Mount a mode-600 password file only for the one-off maintenance container, then remove it immediately:
+### Step 4: Bootstrap the first administrator
+
+On a new installation, export `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_NAME` in the shell. Create a temporary password file readable by the container's app user (UID 1001) and mount it for this one command.
+
 ```bash
-docker compose --env-file .env -f docker/docker-compose.yml --profile maintenance run --rm \
+rma_compose run --rm --no-deps \
   -v "$PWD/.bootstrap-admin-password:/run/secrets/bootstrap-admin-password:ro" \
+  -e BOOTSTRAP_ADMIN_EMAIL -e BOOTSTRAP_ADMIN_NAME \
   -e BOOTSTRAP_ADMIN_PASSWORD_FILE=/run/secrets/bootstrap-admin-password \
-  bootstrap-admin
+  web node scripts/bootstrap-admin.mjs
 ```
-The script runs only when the users table is empty. Do not place the password in `.env`; remove the one-time password file after setup. Log in and enroll Two-Factor Authentication (TOTP).
+
+The script runs only when the users table is empty. Remove the temporary password file after setup.
+
+### Step 5: Start the application and verify it
+
+```bash
+rma_compose up -d --wait
+rma_compose ps
+```
+
+Check the public health endpoint, then sign in. For a new administrator, finish two-factor enrollment.
 
 ---
 
@@ -114,23 +138,26 @@ The Next.js application exposes a health check endpoint at `/api/health`.
 
 ### Checking Health via CLI:
 ```bash
-curl -I https://your-domain.example/api/health
+curl -fsS https://your-domain.example/api/health
 ```
 
 ### Expected Response:
 ```json
 {
-  "status": "healthy",
-  "database": "connected",
-  "redis": "connected",
-  "timestamp": "2026-11-14T21:40:00.000Z"
+  "status": "ok",
+  "timestamp": "2026-11-14T21:40:00.000Z",
+  "uptime": 42.5,
+  "services": {
+    "database": "healthy",
+    "redis": "healthy"
+  }
 }
 ```
 
 The Docker Compose configuration queries `/api/health` every 10 seconds:
 ```yaml
 healthcheck:
-  test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+  test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
   interval: 10s
   timeout: 5s
   retries: 5
@@ -174,25 +201,25 @@ The repository does not currently contain a CI/CD workflow. Run the local verifi
 For every shipped application update, increment the semantic version in `package.json`, add a dated release entry to `docs/CHANGELOG.md`, and use the same version in the KVM4 image tag. The Settings page displays the `package.json` version; verify it after deployment.
 
 ### Updating to a New Version
+
+Stage the verified release source and select the existing Compose project and environment as above. Review migration compatibility with the running app before applying migrations. If a migration requires exclusive use of the database, plan a maintenance window.
+
 ```bash
-git pull origin main
-
-# Build new container image
-docker compose --env-file .env -f docker/docker-compose.yml build web
-
-# Re-run database migrations if schema changed
-docker compose --env-file .env -f docker/docker-compose.yml exec -T web node scripts/migrate.mjs
-
-# Replace the application container
-docker compose --env-file .env -f docker/docker-compose.yml up -d --no-deps web
+rma_compose build web &&
+  rma_compose run --rm --no-deps web node scripts/migrate.mjs &&
+  rma_compose up -d --wait --no-deps web
 ```
+
+Verify public health, sign-in and affected workflows, and the application version in **Settings**.
 
 ### Rollback Procedure
-If a release causes operational regression:
-```bash
-# 1. Check out the previous stable git commit
-git checkout <previous-stable-commit>
 
-# 2. Rebuild and restart the web container
-docker compose --env-file .env -f docker/docker-compose.yml up -d --build --no-deps web
+Keep the previous release image, Compose files, and working configuration available until the new release passes verification. Switch to the previous release's source and image tag while retaining the same Compose project and persistent volumes.
+
+If the web service uses an unversioned image tag, save the running image under a separate tag before building. During rollback, restore that saved image to the configured tag before restarting the web service.
+
+```bash
+rma_compose up -d --wait --no-deps web
 ```
+
+A web rollback leaves applied migrations and live writes in PostgreSQL. Verify that the previous app supports the migrated schema and data before restarting it. If the database also needs recovery, account for writes made after the restore point.

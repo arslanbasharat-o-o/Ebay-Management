@@ -38,7 +38,6 @@ import {
   ShieldCheck,
   Pencil,
 } from "lucide-react";
-import { format } from "date-fns";
 import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
@@ -49,7 +48,7 @@ import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatTimestamp } from "@/lib/utils";
 
 type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 type EditablePriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
@@ -343,7 +342,7 @@ export default function RmaDetailPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
         {/* Top Header / Actions */}
         <div className="flex flex-col gap-3">
           <PageBackLink href="/rma" label="Back to returns" />
@@ -354,13 +353,13 @@ export default function RmaDetailPage() {
                 <RmaStatusBadge status={rma.status} />
                 {rma.duplicateWarningFlag && (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-xs text-warning">
-                    <AlertTriangle className="h-3 w-3" />
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                     Duplicate tracking flagged
                   </span>
                 )}
               </div>
               <p className="mt-1 text-sm tabular-nums text-muted-foreground">
-                Created {format(new Date(rma.createdAt), "MMM d, yyyy · HH:mm")}
+                Created {formatTimestamp(rma.createdAt, "MMM d, yyyy · HH:mm")}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -375,20 +374,20 @@ export default function RmaDetailPage() {
                     setArchiveOpen(true);
                   }}
                 >
-                  <Archive className="h-4 w-4" />
+                  <Archive className="h-4 w-4" aria-hidden="true" />
                   Archive return
                 </Button>
               )}
               {canUpdateRma && (
                 <Button variant="outline" className="gap-2" onClick={openEditDialog}>
-                  <Pencil className="h-4 w-4" />
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
                   Edit return
                 </Button>
               )}
               {isReceivable && canConfirmReceiving && (
                 <Button asChild className="gap-2">
                   <Link href={`/receiving/${rma.id}`}>
-                    <PackageCheck className="h-4 w-4" />
+                    <PackageCheck className="h-4 w-4" aria-hidden="true" />
                     {rma.status === "RECEIVED" ? "Continue check-in" : "Check in package"}
                   </Link>
                 </Button>
@@ -410,9 +409,10 @@ export default function RmaDetailPage() {
                     variant={action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT" ? "outline" : "default"}
                     onClick={() => handleRmaStatusTransition(action.toStatus, action.reason)}
                     disabled={transitioningToStatus !== null}
-                    loading={transitioningToStatus === action.toStatus}
+                    isPending={transitioningToStatus === action.toStatus}
+                    loadingText="Saving…"
                   >
-                    {transitioningToStatus === action.toStatus ? "Saving…" : action.label}
+                    {action.label}
                   </Button>
                 ))}
               </div>
@@ -443,7 +443,7 @@ export default function RmaDetailPage() {
               />
               {closureError && <p role="alert" className="text-sm text-destructive">{closureError}</p>}
               <div className="flex justify-end">
-                <Button onClick={handleCloseReceiving} loading={closingReceiving} loadingText="Finishing check-in…">
+                <Button onClick={handleCloseReceiving} isPending={closingReceiving} loadingText="Finishing check-in…">
                   Finish check-in and check items
                 </Button>
               </div>
@@ -460,7 +460,7 @@ export default function RmaDetailPage() {
                 <CardTitle>Return details</CardTitle>
                 {canUpdateRma && (
                   <Button variant="ghost" size="sm" className="gap-1.5" onClick={openEditDialog}>
-                    <Pencil className="h-3.5 w-3.5" />
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Edit
                   </Button>
                 )}
@@ -517,11 +517,11 @@ export default function RmaDetailPage() {
               <CardHeader>
                 <CardTitle>Expected items ({rma.lineItems?.length || 0})</CardTitle>
               </CardHeader>
-              <Table caption="Items in this return" className="min-w-[48rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+              <Table caption="Items in this return" className="min-w-[48rem]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-12 text-right">#</TableHead>
-                    <TableHead>Item code</TableHead>
+                    <TableHead>Item ID</TableHead>
                     <TableHead>eBay item number</TableHead>
                 <TableHead>Item name</TableHead>
                     <TableHead className="text-right">Unit price (USD)</TableHead>
@@ -561,7 +561,7 @@ export default function RmaDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-4 w-4" />
+                  <FileText className="h-4 w-4" aria-hidden="true" />
                   Labels and files
                 </CardTitle>
               </CardHeader>
@@ -578,7 +578,7 @@ export default function RmaDetailPage() {
                         className="flex flex-col items-start justify-between gap-3 rounded-md border bg-muted/20 p-3 sm:flex-row sm:items-center"
                       >
                         <div className="flex min-w-0 items-center gap-2">
-                          <FileText className="h-5 w-5 shrink-0 text-primary" />
+                          <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                           <div className="min-w-0">
                             <div className="break-all text-sm font-medium">{att.fileName}</div>
                             <div className="text-xs tabular-nums text-muted-foreground">
@@ -594,7 +594,7 @@ export default function RmaDetailPage() {
                             className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
                           >
                             <span>View or download file</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
+                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                           </a>
                         ) : (
                           <span className="text-xs text-muted-foreground">File preview unavailable</span>
@@ -612,7 +612,7 @@ export default function RmaDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <Clock className="h-4 w-4" />
+                  <Clock className="h-4 w-4" aria-hidden="true" />
                   Updates
                 </CardTitle>
               </CardHeader>
@@ -626,7 +626,7 @@ export default function RmaDetailPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                    <ShieldCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     Check-ins
                   </CardTitle>
                 </CardHeader>
@@ -636,7 +636,7 @@ export default function RmaDetailPage() {
                       <div className="flex items-center justify-between gap-3 font-medium">
                         <span>Work area: {sess.receivingLocation?.code || "Work area"}</span>
                         <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                          {format(new Date(sess.createdAt), "MMM d, HH:mm")}
+                          {formatTimestamp(sess.createdAt, "MMM d, HH:mm")}
                         </span>
                       </div>
                       <div>
@@ -661,12 +661,9 @@ export default function RmaDetailPage() {
           if (!savingEdit) setEditOpen(open);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Edit return details</DialogTitle>
-            <DialogDescription>
-              Changes are saved to the return history. Item counts and inspection results stay in their workflow records.
-            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveRma} className="space-y-4">
             {editError && (
@@ -741,7 +738,7 @@ export default function RmaDetailPage() {
               <Button type="button" variant="outline" onClick={() => setEditOpen(false)} disabled={savingEdit}>
                 Cancel
               </Button>
-              <Button type="submit" loading={savingEdit} loadingText="Saving…">
+              <Button type="submit" isPending={savingEdit} loadingText="Saving…">
                 Save changes
               </Button>
             </DialogFooter>
@@ -795,7 +792,7 @@ export default function RmaDetailPage() {
               <Button
                 type="submit"
                 variant="destructive"
-                loading={archiving}
+                isPending={archiving}
                 loadingText="Archiving…"
                 disabled={archiveConfirmation.trim() !== rma.rmaNumber || archiveReason.trim().length < 5}
               >

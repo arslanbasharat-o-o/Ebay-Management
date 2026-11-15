@@ -24,7 +24,7 @@ export const auth = betterAuth({
   baseURL: betterAuthUrl,
   secret: getRequiredEnv("BETTER_AUTH_SECRET"),
 
-  // STRICTLY DISABLE PUBLIC SIGNUP (Acceptance Criteria 1)
+  // No public signup: an administrator creates every account.
   signUp: {
     enabled: false,
   },

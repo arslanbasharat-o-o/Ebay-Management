@@ -3,13 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { and, eq, ne, or } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { db, isUniqueViolation } from "@/lib/db";
 import { warehouseLocations } from "@/lib/db/schema";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 
-const idSchema = z.string().uuid();
+import { databaseId } from "@/lib/validation";
 const updateLocationSchema = z.object({
   code: z.string().trim().min(1, "Enter a code for this work area."),
   name: z.string().trim().min(1, "Enter a name for this work area."),
@@ -27,7 +27,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     assertPermission(session, PERMISSIONS.LOCATION_MANAGE);
 
     const { id } = await params;
-    if (!idSchema.safeParse(id).success) {
+    if (!databaseId.safeParse(id).success) {
       return NextResponse.json({ error: "This work area link doesn't look right." }, { status: 400 });
     }
     const parsed = updateLocationSchema.safeParse(await req.json().catch(() => undefined));
@@ -70,6 +70,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ success: true, location: updated });
   } catch (error: unknown) {
     if (error instanceof ForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: "Another work area already uses that code or barcode." }, { status: 409 });
+    }
     console.error("Locations PATCH error:", error);
     return NextResponse.json({ error: "Couldn't update this work area. Try again." }, { status: 500 });
   }

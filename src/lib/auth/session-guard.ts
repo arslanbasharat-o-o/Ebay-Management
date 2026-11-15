@@ -70,6 +70,7 @@ export interface ValidatedSession {
   sessionId: string;
   role: Role;
   email: string;
+  name: string;
   assignedAccountIds: string[];
   assignedLocationIds: string[];
   permissions: Permission[];
@@ -81,6 +82,7 @@ interface RedisSessionData {
   sessionId: string;
   role: string;
   email: string;
+  name?: string;
   status: string;
   createdAt: string;
   lastActiveAt: string;
@@ -113,9 +115,7 @@ export async function validateAndTouchSession(
   const now = Math.floor(Date.now() / 1000);
   const redisKey = `session:${sessionToken}`;
 
-  // ========================================================
-  // LAYER 1: Redis cache lookup with PostgreSQL session verification
-  // ========================================================
+  // Layer 1: Redis cache lookup with PostgreSQL verification
   try {
     const cached = (await redis.hgetall(redisKey)) as unknown as RedisSessionData;
 
@@ -225,6 +225,7 @@ export async function validateAndTouchSession(
         await redis.hset(redisKey, {
           lastActiveAt: now.toString(),
           email: currentUser.email,
+          name: currentUser.name,
           assignedAccountIds: JSON.stringify(assignedAccountIds),
           assignedLocationIds: JSON.stringify(assignedLocationIds),
           permissions: JSON.stringify(permissions),
@@ -254,6 +255,7 @@ export async function validateAndTouchSession(
         sessionId: cached.sessionId,
         role: cached.role as Role,
         email: currentUser?.email ?? cached.email,
+        name: currentUser?.name ?? cached.name ?? "",
         assignedAccountIds,
         assignedLocationIds,
         permissions,
@@ -266,9 +268,7 @@ export async function validateAndTouchSession(
     }
   }
 
-  // ========================================================
-  // LAYER 2: PostgreSQL Durable Verification & Cache Hydration
-  // ========================================================
+  // Layer 2: PostgreSQL verification and cache hydration
   const sessionRecord = await db.query.sessions.findFirst({
     where: eq(sessions.token, sessionToken),
     with: {
@@ -372,6 +372,7 @@ export async function validateAndTouchSession(
       sessionId: sessionRecord.id,
       role: sessionRecord.user.role,
       email: sessionRecord.user.email,
+      name: sessionRecord.user.name,
       status: sessionRecord.user.status,
       twoFactorEnabled: sessionRecord.user.twoFactorEnabled ? "true" : "false",
       createdAt: sessionCreatedAt.toString(),
@@ -399,6 +400,7 @@ export async function validateAndTouchSession(
     sessionId: sessionRecord.id,
     role: sessionRecord.user.role as Role,
     email: sessionRecord.user.email,
+    name: sessionRecord.user.name,
     assignedAccountIds,
     assignedLocationIds,
     permissions,

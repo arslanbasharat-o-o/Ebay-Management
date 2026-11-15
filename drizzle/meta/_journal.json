@@ -92,6 +92,20 @@
       "when": 1794762003000,
       "tag": "0012_inventory_pricing_and_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794762004000,
+      "tag": "0013_inventory_listings_and_rma_product_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794762005000,
+      "tag": "0014_per_user_notification_reads",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,9 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { warehouseLocations } from "@/lib/db/schema";
+import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { db, isUniqueViolation } from "@/lib/db";
+import { warehouseLocations, warehouseZoneEnum, locationTypeEnum } from "@/lib/db/schema";
 import { assertPermission, hasAnyPermission, hasPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
@@ -125,16 +125,22 @@ export async function POST(req: NextRequest) {
     if (!locationType) {
       return NextResponse.json({ error: "Choose a type." }, { status: 400 });
     }
+    if (!locationTypeEnum.enumValues.includes(locationType as (typeof locationTypeEnum.enumValues)[number])) {
+      return NextResponse.json({ error: "Choose a valid work-area type." }, { status: 400 });
+    }
+    if (!warehouseZoneEnum.enumValues.includes(zone as (typeof warehouseZoneEnum.enumValues)[number])) {
+      return NextResponse.json({ error: "Choose a valid area." }, { status: 400 });
+    }
 
     // Check duplicate code or barcode
     const [existing] = await db
       .select({ id: warehouseLocations.id })
       .from(warehouseLocations)
-      .where(eq(warehouseLocations.code, code))
+      .where(or(eq(warehouseLocations.code, code), eq(warehouseLocations.barcode, barcode)))
       .limit(1);
 
     if (existing) {
-      return NextResponse.json({ error: `A work area with code '${code}' already exists.` }, { status: 409 });
+      return NextResponse.json({ error: `A work area with code '${code}' or barcode '${barcode}' already exists.` }, { status: 409 });
     }
 
     const [created] = await db
@@ -158,9 +164,12 @@ export async function POST(req: NextRequest) {
       });
 
     return NextResponse.json({ success: true, location: created }, { status: 201 });
-  } catch (error: unknown) {
+  } catch (error: any) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: "A work area with that code or barcode already exists." }, { status: 409 });
     }
     console.error("Locations POST error:", error);
     return NextResponse.json({ error: "Couldn't save this work area. Try again." }, { status: 500 });

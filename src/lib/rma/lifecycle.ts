@@ -1,14 +1,9 @@
 /**
- * 12-State RMA Finite State Machine & Lifecycle Transition Engine
+ * RMA lifecycle state machine.
  *
- * Implements:
- * - F20: Strict 12-state finite state machine
- * - Atomically enforces legal state transitions (VALID_RMA_TRANSITIONS)
- * - Row-level locking (SELECT ... FOR UPDATE) preventing race conditions
- * - Complete append-only status transition history logging (rma_status_history)
- * - Separation of duties and role authorization transition guards
- * - Decoupling: Carrier delivery never confirms physical receipt
- * - Append-only audit logging (audit_logs)
+ * Enforces the allowed transitions, locks the RMA row while advancing it, and
+ * appends status history and audit records. Carrier delivery never confirms
+ * physical receipt.
  */
 
 import { eq, sql, and, like, desc, or, isNull, isNotNull } from "drizzle-orm";
@@ -53,10 +48,6 @@ export {
   VALID_RMA_TRANSITIONS,
 } from "./states";
 
-// ==============================================================================
-// 1. TRANSITION MATRIX & ROLE AUTHORIZATIONS
-// ==============================================================================
-
 for (const sourceStatus of PHYSICAL_RECEIPT_SOURCE_STATUSES) {
   if (!VALID_RMA_TRANSITIONS[sourceStatus].includes("RECEIVED")) {
     throw new Error(`Return status ${sourceStatus} must allow check-in.`);
@@ -97,10 +88,6 @@ export const TRANSITION_PERMISSION_RULES: Partial<Record<RmaStatus, Permission[]
   CANCELLED: [PERMISSIONS.RMA_CANCEL],
 };
 
-// ==============================================================================
-// 2. ERROR CLASSES
-// ==============================================================================
-
 export class InvalidRmaTransitionError extends Error {
   public statusCode = 422;
   public code = "INVALID_RMA_TRANSITION";
@@ -132,10 +119,6 @@ export class InvalidRmaTransitionError extends Error {
     this.allowedStatuses = allowedStatuses;
   }
 }
-
-// ==============================================================================
-// 3. VALIDATION FUNCTIONS
-// ==============================================================================
 
 /**
  * Asserts that a status transition is valid, throwing InvalidRmaTransitionError if not.
@@ -181,10 +164,6 @@ export function assertTransitionPermissionAuthorization(
     assertPermission(user, PERMISSIONS.RMA_CANCEL_AFTER_RECEIPT);
   }
 }
-
-// ==============================================================================
-// 4. TRANSITION EXECUTION ENGINE
-// ==============================================================================
 
 export interface TransitionRmaParams {
   rmaId: string;
@@ -235,23 +214,18 @@ async function executeTransition(
 
   // 3. Enforce RBAC & Scoping permissions if actorUser context provided
   if (actorUser) {
+    // Mirror assertRmaReadAccess: view-all bypasses assignments; account-scoped
+    // roles must be assigned; roles without account scoping are unrestricted.
     if (
-      hasPermission(actorUser, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
-      !hasPermission(actorUser, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)
+      !hasPermission(actorUser, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS) &&
+      hasPermission(actorUser, PERMISSIONS.EBAY_ACCOUNT_VIEW)
     ) {
       assertAccountAccess(actorUser, rma.ebayAccountId, "change this return's status");
-    } else if (actorUser.assignedAccountIds?.length && !actorUser.assignedAccountIds.includes(rma.ebayAccountId)) {
-      throw new ForbiddenError("You don't have access to this eBay account, so you can't change this return's status.");
     }
     assertTransitionPermissionAuthorization(currentStatus, toStatus, actorUser);
   }
 
-
-
-  if (
-    (!actorUser || !hasPermission(actorUser, PERMISSIONS.DISPOSITION_APPROVE)) &&
-    (toStatus === "APPROVED_FOR_PROCESSING" || toStatus === "PROCESSING")
-  ) {
+  if (toStatus === "APPROVED_FOR_PROCESSING" || toStatus === "PROCESSING") {
     const [latestApproval] = await tx
       .select({ id: dispositionApprovals.id, status: dispositionApprovals.status })
       .from(dispositionApprovals)
@@ -286,7 +260,7 @@ async function executeTransition(
     }
   }
 
-  if ((!actorUser || !hasPermission(actorUser, PERMISSIONS.DISPOSITION_APPROVE)) && toStatus === "COMPLETED") {
+  if (toStatus === "COMPLETED") {
     const [pendingApproval] = await tx
       .select({ id: dispositionApprovals.id })
       .from(dispositionApprovals)
@@ -344,8 +318,6 @@ async function executeTransition(
       );
     }
   }
-
-
 
   // 4. Update RMA record status
   const [updatedRma] = await tx
@@ -421,8 +393,9 @@ async function executeTransition(
 }
 
 /**
- * Transitions an RMA's status within an active transaction or a new isolated transaction.
- * Supports both object parameter and positional signatures for seamless integration.
+ * Transitions an RMA's status inside an existing transaction or its own.
+ *
+ * Accepts both an object parameter and positional arguments.
  */
 export async function transitionRmaStatus(
   txOrParams: DrizzleTransaction | TransitionRmaParams,

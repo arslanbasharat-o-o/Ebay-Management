@@ -1,6 +1,6 @@
 # Developer Guide: eBay RMA & Warehouse System
 
-This guide outlines prerequisites, local environment configuration, coding standards, testing practices, and development workflows for engineers and AI agents contributing to the eBay RMA system.
+Prerequisites, local setup, coding standards, testing, and development workflows.
 
 ---
 
@@ -110,7 +110,7 @@ Tests that write to PostgreSQL or Redis use `.env.test`. Its database name must 
 ## 5. Coding & UI Standards
 
 ### 5.1 Strict UI Guidelines (Zero AI Boilerplate Copy)
-To maintain an enterprise warehouse tool appearance, all engineers and coding agents must strictly adhere to these rules:
+Interface copy stays short and operational. These rules apply to everyone:
 
 1. **No Subtitles Under Page Headings**:
    - Do NOT add AI-generated subtitles or summary captions under `<h1>` or `<h2>` elements.
@@ -131,7 +131,7 @@ To maintain an enterprise warehouse tool appearance, all engineers and coding ag
    - Keep interface copy concise, functional, and uncluttered.
    - Display actionable operational data only.
 
-### 5.2 TypeScript & Architecture Best Practices
+### 5.2 TypeScript and architecture
 - **Explicit Types**: Avoid `any`; use strictly typed interfaces and PostgreSQL enums defined in `src/lib/db/schema.ts`.
 - **State Machine Isolation**: Define domain states and transition maps in `src/lib/<domain>/states.ts` rather than mixing them with execution logic.
 - **Transactional Atomicity**: All multi-table balance or state modifications must execute inside `db.transaction(async (tx) => { ... })`.

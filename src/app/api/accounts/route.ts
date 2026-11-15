@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, hasPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
-import { db } from "@/lib/db";
+import { db, isUniqueViolation } from "@/lib/db";
 import { ebayAccounts, rmaRecords, userEbayAccountAssignments } from "@/lib/db/schema";
 import { eq, inArray, notInArray, sql, count, desc } from "drizzle-orm";
 import { z } from "zod";
@@ -151,16 +151,21 @@ export async function POST(req: NextRequest) {
 
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);
 
-    const body = await req.json();
-    const parsed = createAccountSchema.parse(body);
+    const parsed = createAccountSchema.safeParse(await req.json().catch(() => undefined));
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Check the details and try again." },
+        { status: 400 }
+      );
+    }
 
     const [created] = await db
       .insert(ebayAccounts)
       .values({
-        accountName: parsed.accountName,
-        accountCode: parsed.accountCode.toUpperCase(),
-        sellerUsername: parsed.sellerUsername,
-        notes: parsed.notes || null,
+        accountName: parsed.data.accountName,
+        accountCode: parsed.data.accountCode.toUpperCase(),
+        sellerUsername: parsed.data.sellerUsername,
+        notes: parsed.data.notes || null,
       })
       .returning();
 
@@ -170,8 +175,8 @@ export async function POST(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    if (error.name === "ZodError") {
-      return NextResponse.json({ error: error.errors }, { status: 400 });
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: "An eBay account with this name or code already exists." }, { status: 409 });
     }
     return NextResponse.json(
       { error: error.message || "Couldn't add this eBay account. Check the details and try again." },

@@ -1,14 +1,8 @@
 /**
- * PostgreSQL Integration Test Suite for Outbound Warehouse Shipping, Picking, Packing & Dispatch (F33–F38).
+ * Outbound shipping integration tests.
  *
- * Covers Full Lifecycle:
- * 1. F33: Shipment Order Creation & Atomic Stock Reservation (AVAILABLE -> RESERVED_FOR_SHIPMENT)
- * 2. F34: Item-by-Item Barcode Wedge Picking with SKU & Serial Number Verification
- * 3. F35: Partial Pick Handling (PARTIALLY_PICKED) & Strict Packing Blocking Invariant (HTTP 409)
- * 4. F36: Packing Workflow (box type, package count, weight, notes) & Advance to PACKED
- * 5. F37: Idempotent Dispatch Confirmation (RESERVED_FOR_SHIPMENT -> SHIPPED) & No Double-Deduction
- * 6. F38: Shipment Cancellation & Stock Release (RESERVED_FOR_SHIPMENT -> AVAILABLE)
- * 7. HTTP API Route Handlers Integration (GET/POST /api/shipping, pick, pack, dispatch, cancel)
+ * Covers order creation and stock reservation, barcode picking, partial-pick
+ * blocking, packing, dispatch idempotency, cancellation, and the API routes.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -186,9 +180,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     }
   });
 
-  // ==============================================================================
-  // 1. F33: SHIPMENT CREATION & ATOMIC STOCK RESERVATION
-  // ==============================================================================
   describe("F33: Outbound Shipment Order Stock Reservation", () => {
     it("creates shipment order with gapless SHIP-YYYY-XXXXXX numbering and reserves inventory", async () => {
       if (!isDbConnected) return;
@@ -341,9 +332,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  // ==============================================================================
-  // 2. F34: ITEM-BY-ITEM BARCODE WEDGE PICKING
-  // ==============================================================================
   describe("F34: Item-by-Item Barcode Wedge Picking", () => {
     it("scans SKU barcode to increment picked quantity on matching line item", async () => {
       if (!isDbConnected) return;
@@ -717,9 +705,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  // ==============================================================================
-  // 3. F35: PARTIAL PICK HANDLING & PACKING BLOCK
-  // ==============================================================================
   describe("F35: Partial Pick Handling & Packing Block", () => {
     it("records partial pick status as PARTIALLY_PICKED and strictly blocks advance to PACKED (HTTP 409)", async () => {
       if (!isDbConnected) return;
@@ -802,9 +787,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  // ==============================================================================
-  // 4. F36: PACKING WORKFLOW & VALIDATION
-  // ==============================================================================
   describe("F36: Packing Workflow & Validation", () => {
     it("rejects zero or negative package weight", async () => {
       if (!isDbConnected) return;
@@ -849,9 +831,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  // ==============================================================================
-  // 5. F37: IDEMPOTENT DISPATCH CONFIRMATION & OUTBOUND STOCK DEDUCTION
-  // ==============================================================================
   describe("F37: Idempotent Dispatch Confirmation", () => {
     it("deducts stock from RESERVED_FOR_SHIPMENT to SHIPPED and enforces strict idempotency on repeated calls", async () => {
       if (!isDbConnected) return;
@@ -1026,9 +1005,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  // ==============================================================================
-  // 6. F38: SHIPMENT CANCELLATION & STOCK RELEASE
-  // ==============================================================================
   describe("F38: Shipment Cancellation & Stock Release", () => {
     it("releases reserved inventory back to AVAILABLE upon cancellation", async () => {
       if (!isDbConnected) return;
@@ -1197,9 +1173,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  // ==============================================================================
-  // 7. HTTP API ROUTE HANDLERS INTEGRATION
-  // ==============================================================================
   describe("Next.js App Router API Route Handlers Integration", () => {
     let apiShipmentId: string;
 

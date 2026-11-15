@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowRight, Bell, CheckCheck, Clock, RotateCcw, ClipboardCheck, AlertTriangle, Truck } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow, isValid } from "date-fns";
 import { toast } from "sonner";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { ContentSkeleton } from "@/components/ui/skeleton";
@@ -25,15 +25,15 @@ interface NotificationItem {
 function getTypeIcon(type: string) {
   switch (type) {
     case "RMA_RECEIVED":
-      return <RotateCcw className="h-4 w-4 text-muted-foreground" />;
+      return <RotateCcw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     case "INSPECTION_COMPLETED":
-      return <ClipboardCheck className="h-4 w-4 text-muted-foreground" />;
+      return <ClipboardCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     case "SCRAP_PENDING_APPROVAL":
-      return <AlertTriangle className="h-4 w-4 text-muted-foreground" />;
+      return <AlertTriangle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     case "DISPATCH_CONFIRMED":
-      return <Truck className="h-4 w-4 text-muted-foreground" />;
+      return <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     default:
-      return <Bell className="h-4 w-4 text-muted-foreground" />;
+      return <Bell className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
   }
 }
 
@@ -144,6 +144,7 @@ export default function NotificationsPage() {
       );
       setUnreadCount(0);
       window.dispatchEvent(new Event("notifications:updated"));
+      toast.success("All notifications marked as read.");
     } catch (err) {
       console.error("Mark all as read error:", err);
       toast.error(err instanceof Error ? err.message : "Couldn't mark notifications as read. Try again.");
@@ -155,7 +156,7 @@ export default function NotificationsPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="type-page-title">Notifications</h1>
@@ -165,11 +166,11 @@ export default function NotificationsPage() {
               variant="outline"
               size="sm"
               onClick={handleMarkAllRead}
-              loading={markingAllRead}
+              isPending={markingAllRead}
               loadingText="Marking all as read…"
               className="flex items-center gap-2 text-sm"
             >
-              <CheckCheck className="h-4 w-4" />
+              <CheckCheck className="h-4 w-4" aria-hidden="true" />
               <span>Mark all as read</span>
             </Button>
           )}
@@ -177,23 +178,25 @@ export default function NotificationsPage() {
 
         {/* Tab Filters */}
         <div className="flex items-center gap-2 border-b pb-2">
-          <button
+          <Button
             type="button"
             aria-pressed={activeTab === "all"}
             onClick={() => setActiveTab("all")}
-            className={`motion-tab rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            variant="ghost"
+            className={`motion-tab h-auto rounded-md px-3 py-2 text-sm font-medium ${
               activeTab === "all"
                 ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
                 : "text-muted-foreground hover:bg-muted"
             }`}
           >
             All notifications
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             aria-pressed={activeTab === "unread"}
             onClick={() => setActiveTab("unread")}
-            className={`motion-tab flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            variant="ghost"
+            className={`motion-tab h-auto gap-2 rounded-md px-3 py-2 text-sm font-medium ${
               activeTab === "unread"
                 ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
                 : "text-muted-foreground hover:bg-muted"
@@ -205,7 +208,7 @@ export default function NotificationsPage() {
                 {unreadCount}
               </Badge>
             )}
-          </button>
+          </Button>
         </div>
 
         {/* Notifications List */}
@@ -225,7 +228,7 @@ export default function NotificationsPage() {
               </div>
             ) : notifications.length === 0 ? (
               <div className="p-12 text-center">
-                <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-40" />
+                <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-40" aria-hidden="true" />
                 <p className="font-medium text-sm">You&apos;re all caught up.</p>
               </div>
             ) : (
@@ -255,9 +258,11 @@ export default function NotificationsPage() {
                           </div>
                           <p className="break-words text-sm text-muted-foreground">{n.message}</p>
                           <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                            <Clock className="h-4 w-4" />
+                            <Clock className="h-4 w-4" aria-hidden="true" />
                             <span>
-                              {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
+                              {isValid(new Date(n.createdAt))
+                                ? formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })
+                                : "—"}
                             </span>
                           </div>
                         </div>
@@ -269,7 +274,7 @@ export default function NotificationsPage() {
                             variant="ghost"
                             size="sm"
                             className="h-9 text-sm"
-                            loading={markingReadIds.has(n.id)}
+                            isPending={markingReadIds.has(n.id)}
                             loadingText="Marking as read…"
                             onClick={() => handleMarkAsRead(n.id)}
                           >

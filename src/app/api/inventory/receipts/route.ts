@@ -8,11 +8,12 @@ import { getInventorySession } from "@/lib/inventory/http";
 import { assertLocationAccess } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { databaseId } from "@/lib/validation";
 
 const receiptSchema = z.object({
   sku: z.string().trim().min(1).max(120),
   quantity: z.number().int().min(1).max(100_000),
-  locationId: z.string().uuid(),
+  locationId: databaseId,
   reason: z.string().trim().min(5).max(500),
   notes: z.string().trim().max(1000).optional().nullable(),
   idempotencyKey: z.string().uuid(),

@@ -183,7 +183,7 @@ export async function POST(req: NextRequest) {
     if (error instanceof InspectionEngineError) {
       return NextResponse.json(
         { error: error.message, code: error.code },
-        { status: 400 }
+        { status: error.statusCode }
       );
     }
 

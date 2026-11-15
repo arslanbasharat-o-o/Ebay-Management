@@ -1,8 +1,7 @@
 # Dependencies and build output
 node_modules/
 .next/
-.next-local/
-.next-audit/
+/.next-*/
 out/
 dist/
 coverage/
@@ -18,11 +17,14 @@ playwright-report/
 .opencode/cache/
 .idea/
 .vscode/
+/.ui-shots/
+/.ui-baseline.mjs
 
 # Environment files
 .env
 .env.*
 !.env.example
+/.bootstrap-admin-password
 
 # Logs, caches, and OS files
 *.tsbuildinfo

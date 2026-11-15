@@ -1,19 +1,14 @@
 /**
- * Split Disposition Approval & Inventory Movement Engine
+ * Split disposition approval and inventory movement.
  *
- * Implements:
- * - F28: Split Disposition Matrix across 6 channels (Restock, Relist, Vendor Return, Repair, Scrap, Hold)
- * - F29: Conservation of Quantity Invariant: sum(Q_disp) <= Q_received across all channels per line item
- * - F30: Separation of Duties (SoD) Inspector Self-Approval Prohibition (HTTP 409 SoD error)
- * - F31: Designated Authorized Scrap Approver (Operations Manager or Super Admin) & audited write-off
- * - F32: Double-Selling Prevention on Relist: Inventory moved to RESERVED_FOR_LISTING state
- * - F15: Authoritative Immutable Inventory Ledger: Atomic movements via executeInventoryMovement
- * - F17: Universal unique idempotency keys preventing duplicate restocking or repeated stock adjustments
- * - F20: RMA Lifecycle progression: AWAITING_DISPOSITION_APPROVAL -> APPROVED_FOR_PROCESSING -> PROCESSING
- * - Full transactional composability with PostgreSQL row-level locks
+ * A proposal allocates each received line across six channels (restock, relist,
+ * vendor return, repair, scrap, hold) and must stay within the received
+ * quantity. Approval enforces separation of duties, requires an authorized
+ * approver for scrap, and moves stock through the inventory ledger in the same
+ * transaction.
  */
 
-import { eq, and, inArray, isNotNull, sql } from "drizzle-orm";
+import { eq, and, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -27,6 +22,8 @@ import {
   serializedUnits,
   physicalReceivingSessions,
   physicalReceivingItems,
+  inventoryProducts,
+  inventoryListings,
 } from "@/lib/db/schema";
 import {
   executeInventoryMovement,
@@ -65,10 +62,6 @@ export {
   VALID_DISPOSITION_APPROVAL_TRANSITIONS,
 } from "./states";
 export type { DispositionApprovalStatus } from "./states";
-
-// ==============================================================================
-// 1. TYPES & ENUMS
-// ==============================================================================
 
 export type DispositionChannel =
   | "RESTOCK"
@@ -197,10 +190,6 @@ export interface DispositionApprovalResult {
     };
   }>;
 }
-
-// ==============================================================================
-// 2. ERROR CLASSES
-// ==============================================================================
 
 export class DispositionError extends Error {
   public readonly statusCode: number;
@@ -342,6 +331,42 @@ function assertRmaAccountAccess(
   }
 }
 
+/**
+ * Quarantine stock for a line sits in the dock where that line was checked in.
+ * Falls back to the RMA's latest dock for legacy rows with no receipt record.
+ */
+async function resolveQuarantineSourceLocation(
+  tx: DrizzleTransaction,
+  rmaId: string,
+  rmaLineItemId: string
+): Promise<string | undefined> {
+  const [received] = await tx
+    .select({ locationId: physicalReceivingSessions.receivingLocationId })
+    .from(physicalReceivingItems)
+    .innerJoin(
+      physicalReceivingSessions,
+      eq(physicalReceivingItems.receivingSessionId, physicalReceivingSessions.id)
+    )
+    .where(
+      and(
+        eq(physicalReceivingSessions.rmaId, rmaId),
+        eq(physicalReceivingItems.rmaLineItemId, rmaLineItemId),
+        gt(physicalReceivingItems.quantityReceived, 0)
+      )
+    )
+    .orderBy(sql`${physicalReceivingSessions.createdAt} DESC`)
+    .limit(1);
+  if (received?.locationId) return received.locationId;
+
+  const [session] = await tx
+    .select({ locationId: physicalReceivingSessions.receivingLocationId })
+    .from(physicalReceivingSessions)
+    .where(eq(physicalReceivingSessions.rmaId, rmaId))
+    .orderBy(sql`${physicalReceivingSessions.createdAt} DESC`)
+    .limit(1);
+  return session?.locationId;
+}
+
 async function validateOperationalDestination(
   tx: DrizzleTransaction,
   channel: DispositionChannel,
@@ -363,7 +388,7 @@ async function validateOperationalDestination(
       );
     }
 
-    if (actor) {
+    if (actor && hasPermission(actor, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
       assertEbayAccountAccess(actor, account.id, "list these items again on this eBay account");
     }
   }
@@ -384,10 +409,6 @@ async function validateOperationalDestination(
     }
   }
 }
-
-// ==============================================================================
-// 3. CHANNEL NORMALIZATION & VALIDATION HELPERS
-// ==============================================================================
 
 /**
  * Normalizes input channel string to canonical Postgres enum
@@ -490,10 +511,6 @@ async function validateTargetLocation(
   }
 }
 
-// ==============================================================================
-// 4. CORE ENGINE FUNCTIONS
-// ==============================================================================
-
 async function assertRmaReadyForDisposition(
   rmaId: string,
   rmaNumber: string,
@@ -544,7 +561,7 @@ async function assertRmaReadyForDisposition(
 }
 
 /**
- * PHASE 1: Create Disposition Proposal
+ * Creates a disposition proposal.
  *
  * Validates:
  * - RMA existence and status eligibility
@@ -659,13 +676,23 @@ export async function createDispositionProposal(
       }
     }
 
-    // 4. Validate Serialized Units (if line is serialized)
+    // 4. Validate Serialized Units
+    // Any unit claim is checked against this line, serialized or not: a
+    // non-serialized line must not be able to move another return's units.
+    const claimedUnitIds = new Set<string>();
     for (const item of items) {
       const line = lineMap.get(item.rmaLineItemId)!;
-      if (line.isSerialized) {
-        if (!item.serializedUnitIds || item.serializedUnitIds.length !== item.quantity) {
+      const unitIds = item.serializedUnitIds ?? [];
+
+      if (line.isSerialized || unitIds.length > 0) {
+        if (unitIds.length !== item.quantity) {
           throw new SerializedDispositionMismatchError(
             `Choose one serial number for each of the ${item.quantity} ${line.sku} items.`
+          );
+        }
+        if (new Set(unitIds).size !== unitIds.length) {
+          throw new SerializedDispositionMismatchError(
+            `Each ${line.sku} item can only be chosen once.`
           );
         }
 
@@ -676,11 +703,11 @@ export async function createDispositionProposal(
           .where(
             and(
               eq(serializedUnits.rmaLineItemId, line.id),
-              inArray(serializedUnits.id, item.serializedUnitIds)
+              inArray(serializedUnits.id, unitIds)
             )
           );
 
-        if (units.length !== item.serializedUnitIds.length) {
+        if (units.length !== unitIds.length) {
           throw new SerializedDispositionMismatchError(
             `Couldn't find one or more ${line.sku} items. Reload the page and try again.`
           );
@@ -692,6 +719,12 @@ export async function createDispositionProposal(
               "This item isn't ready for its next step yet."
             );
           }
+          if (claimedUnitIds.has(u.id)) {
+            throw new SerializedDispositionMismatchError(
+              `Each ${line.sku} item can only be chosen once.`
+            );
+          }
+          claimedUnitIds.add(u.id);
         }
       }
     }
@@ -821,17 +854,12 @@ export async function createDispositionProposal(
 }
 
 /**
- * PHASE 2: Approve and Execute Split Disposition
+ * Approves and executes a split disposition.
  *
- * Enforces:
- * 1. Role Authorization: Approver must possess DISPOSITION_APPROVE permission (Operations Manager or Super Admin).
- * 2. Separation of Duties (F30): Inspector who submitted any inspection checklist for this RMA CANNOT self-approve (HTTP 409 SoD error).
- * 3. Separation of Duties (Requester): Requester who proposed the disposition CANNOT self-approve (HTTP 409 SoD error).
- * 4. Dedicated Scrap Approver (F31): Any SCRAP allocation requires authorized role (MANAGER or ADMIN).
- * 5. Conservation of Quantity (F29): Cumulative sum across all channels <= Q_received.
- * 6. Authoritative Inventory Ledger (F15): Atomic execution of executeInventoryMovement within the transaction.
- * 7. Double-Selling Prevention (F32): RELIST channel stock moved to RESERVED_FOR_LISTING.
- * 8. Idempotency (F17): Repeated approval calls return existing result without duplicate stock adjustments.
+ * Requires DISPOSITION_APPROVE. The approver cannot be the inspector or the
+ * requester, scrap allocations need a manager or admin, and total allocations
+ * must stay within the received quantity. Stock moves through the ledger in the
+ * same transaction, and repeated calls return the existing result.
  */
 export async function approveDisposition(
   params: ApproveDispositionParams,
@@ -864,10 +892,7 @@ export async function approveDisposition(
 
     assertRmaAccountAccess(approver, rma.ebayAccountId, "approve next steps");
 
-    // --------------------------------------------------------------------------
-    // B. SEPARATION OF DUTIES (SoD) VERIFICATION (F30)
-    // --------------------------------------------------------------------------
-    // B.1 Inspector Self-Approval Prohibition (F30)
+    // Separation of duties: an inspector cannot approve their own work.
     const inspectionList = await tx
       .select({ inspectorId: inspectionSessions.inspectorId })
       .from(inspectionSessions)
@@ -896,7 +921,7 @@ export async function approveDisposition(
 
     assertPermission(approver, PERMISSIONS.DISPOSITION_APPROVE);
 
-    // B.2 Prohibit disposition proposal requester self-approval for non-admins.
+    // Non-admins cannot approve a proposal they submitted.
     const isSelfProposed = Boolean(
       approval.requestedBy &&
       approval.requestedBy.trim().toLowerCase() === approverId
@@ -982,9 +1007,6 @@ export async function approveDisposition(
       throw new DispositionAlreadyProcessedError(dispositionApprovalId, "REJECTED");
     }
 
-    // --------------------------------------------------------------------------
-    // C. FETCH ITEMS & SCRAP SO-D VERIFICATION (F31)
-    // --------------------------------------------------------------------------
     const items = await tx
       .select()
       .from(dispositionItems)
@@ -998,13 +1020,6 @@ export async function approveDisposition(
     const totalScrapQty = items
       .filter((i) => i.dispositionChannel === "SCRAP")
       .reduce((sum, i) => sum + i.quantity, 0);
-
-    // Dedicated Authorized Approver for Scrap (F31)
-    assertScrapApprovalAuthorized({
-      approver,
-      hasScrapDisposition: hasScrap,
-      scrapQuantity: totalScrapQty,
-    });
 
     // Handle explicit REJECTION branch
     if (rejectionReason && rejectionReason.trim().length > 0) {
@@ -1060,9 +1075,13 @@ export async function approveDisposition(
       };
     }
 
-    // --------------------------------------------------------------------------
-    // D. RE-VERIFY CONSERVATION OF QUANTITY WITH ROW LOCKS (F29)
-    // --------------------------------------------------------------------------
+    // Scrap requires a manager or admin. Rejections don't scrap anything.
+    assertScrapApprovalAuthorized({
+      approver,
+      hasScrapDisposition: hasScrap,
+      scrapQuantity: totalScrapQty,
+    });
+
     const lineItemIds = Array.from(new Set(items.map((i) => i.rmaLineItemId)));
     const lines = await tx
       .select()
@@ -1117,18 +1136,6 @@ export async function approveDisposition(
     }
 
     // Find receiving location for source quarantine stock movements
-    const [receivingSession] = await tx
-      .select()
-      .from(physicalReceivingSessions)
-      .where(eq(physicalReceivingSessions.rmaId, rma.id))
-      .orderBy(sql`${physicalReceivingSessions.createdAt} DESC`)
-      .limit(1);
-
-    const defaultQuarantineLocationId = receivingSession?.receivingLocationId;
-
-    // --------------------------------------------------------------------------
-    // E. ATOMIC INVENTORY MOVEMENTS EXECUTION (F15, F28, F32)
-    // --------------------------------------------------------------------------
     const executedMovements: InventoryMovementRecord[] = [];
 
     if (executeMovements) {
@@ -1141,17 +1148,16 @@ export async function approveDisposition(
         await validateTargetLocation(tx, channel, item.targetLocationId);
         await validateOperationalDestination(tx, channel, item, approver);
 
-        // Determine source location (quarantine dock location)
-        let sourceLocId = defaultQuarantineLocationId;
+        // Determine source location (the dock that received this line)
+        let sourceLocId: string | undefined;
         if (item.serializedUnitId) {
           const [serUnit] = await tx
             .select()
             .from(serializedUnits)
             .where(eq(serializedUnits.id, item.serializedUnitId));
-          if (serUnit && serUnit.currentLocationId) {
-            sourceLocId = serUnit.currentLocationId;
-          }
+          sourceLocId = serUnit?.currentLocationId ?? undefined;
         }
+        sourceLocId ??= await resolveQuarantineSourceLocation(tx, rma.id, line.id);
 
         if (!sourceLocId) {
           throw new DispositionError(
@@ -1224,12 +1230,79 @@ export async function approveDisposition(
           .update(rmaLineItems)
           .set(updatePayload)
           .where(eq(rmaLineItems.id, line.id));
+
+        // Connect eligible custom items to the product catalog so restocked or
+        // relisted stock is visible in inventory. Only RESTOCK and RELIST add
+        // sellable/relistable stock; other channels stay ledger-only.
+        if (channel === "RESTOCK" || channel === "RELIST") {
+          let productId = line.inventoryProductId ?? null;
+          if (!productId) {
+            const [existingProduct] = await tx
+              .select({ id: inventoryProducts.id })
+              .from(inventoryProducts)
+              .where(eq(inventoryProducts.sku, line.sku))
+              .limit(1);
+            productId = existingProduct?.id ?? null;
+          }
+          if (!productId) {
+            const [created] = await tx
+              .insert(inventoryProducts)
+              .values({
+                sku: line.sku,
+                name: line.title,
+                createdBy: approver.userId,
+                createdAt: new Date(),
+                updatedAt: new Date(),
+              })
+              .onConflictDoNothing({ target: inventoryProducts.sku })
+              .returning({ id: inventoryProducts.id });
+            productId = created?.id ?? null;
+            if (!productId) {
+              const [raced] = await tx
+                .select({ id: inventoryProducts.id })
+                .from(inventoryProducts)
+                .where(eq(inventoryProducts.sku, line.sku))
+                .limit(1);
+              productId = raced?.id ?? null;
+            }
+          }
+
+          if (productId) {
+            if (line.inventoryProductId !== productId) {
+              await tx
+                .update(rmaLineItems)
+                .set({ inventoryProductId: productId, updatedAt: new Date() })
+                .where(eq(rmaLineItems.id, line.id));
+            }
+
+            if (channel === "RELIST" && item.relistEbayAccountId) {
+              await tx
+                .insert(inventoryListings)
+                .values({
+                  inventoryProductId: productId,
+                  ebayAccountId: item.relistEbayAccountId,
+                  ebayItemId: item.relistNewItemId ?? null,
+                  listedPriceCents: null,
+                  isActive: true,
+                  createdBy: approver.userId,
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                })
+                .onConflictDoUpdate({
+                  target: [inventoryListings.inventoryProductId, inventoryListings.ebayAccountId],
+                  set: {
+                    // Keep an existing price/item ID when the relist didn't collect them.
+                    ...(item.relistNewItemId ? { ebayItemId: item.relistNewItemId } : {}),
+                    isActive: true,
+                    updatedAt: new Date(),
+                  },
+                });
+            }
+          }
+        }
       }
     }
 
-    // --------------------------------------------------------------------------
-    // F. UPDATE APPROVAL STATUS & RMA LIFECYCLE (F20)
-    // --------------------------------------------------------------------------
     let approvalTimestamp = approval.approvedAt ?? new Date();
     if (approval.status === "PENDING") {
       assertDispositionApprovalTransition(approval.id, "PENDING", "APPROVED");
@@ -1247,31 +1320,26 @@ export async function approveDisposition(
 
     // Transition RMA to APPROVED_FOR_PROCESSING
     if (rma.status === "AWAITING_DISPOSITION_APPROVAL" || rma.status === "INSPECTION_IN_PROGRESS") {
-      await transitionRmaStatus(
-        tx,
-        rma.id,
-        "APPROVED_FOR_PROCESSING",
-        approver.userId,
-        `Split disposition approved by ${approver.role} (${approver.userId})`,
-        undefined
-      );
+      await transitionRmaStatus({
+        rmaId: rma.id,
+        toStatus: "APPROVED_FOR_PROCESSING",
+        actorId: approver.userId,
+        reason: `Split disposition approved by ${approver.role} (${approver.userId})`,
+        actorUser: approver,
+      }, tx);
     }
 
     // Transition RMA to PROCESSING if movements were executed
     if (executeMovements && executedMovements.length > 0 && rma.status !== "PROCESSING") {
-      await transitionRmaStatus(
-        tx,
-        rma.id,
-        "PROCESSING",
-        approver.userId,
-        "Inventory ledger stock movements executed for split disposition",
-        undefined
-      );
+      await transitionRmaStatus({
+        rmaId: rma.id,
+        toStatus: "PROCESSING",
+        actorId: approver.userId,
+        reason: "Inventory ledger stock movements executed for split disposition",
+        actorUser: approver,
+      }, tx);
     }
 
-    // --------------------------------------------------------------------------
-    // G. AUDIT TRAIL LOGGING (F11)
-    // --------------------------------------------------------------------------
     await recordAuditLog(
       {
         actorId: approver.userId,
@@ -1306,9 +1374,6 @@ export async function approveDisposition(
       excludeUserId: approver.userId,
     }, tx);
 
-    // --------------------------------------------------------------------------
-    // H. COMPOSE SUMMARY RESULT
-    // --------------------------------------------------------------------------
     const reloadedLines = await tx
       .select()
       .from(rmaLineItems)
@@ -1356,10 +1421,8 @@ export async function approveDisposition(
 }
 
 /**
- * CONVENIENCE ATOMIC COMPOSITE: Create and Approve Split Disposition in a single transaction
- *
- * Used when an authorized manager directly performs triage and split approval.
- * Enforces identical Separation of Duties and Conservation of Quantity constraints.
+ * Creates and approves a split disposition in one transaction, with the same
+ * separation-of-duties and quantity checks.
  */
 export async function createAndApproveDisposition(params: {
   rmaId: string;

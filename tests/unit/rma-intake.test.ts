@@ -9,6 +9,7 @@ import {
 import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
 import * as sequences from "@/lib/db/sequences";
+import { inventoryProducts } from "@/lib/db/schema";
 
 vi.mock("@/lib/audit/logger", () => ({
   recordAuditLog: vi.fn().mockResolvedValue(undefined),
@@ -17,32 +18,49 @@ vi.mock("@/lib/audit/logger", () => ({
 function createMockTx(options?: {
   duplicateTrackingRows?: any[];
   duplicateReturnRows?: any[];
+  catalogRows?: any[];
   insertedRma?: any;
 }) {
+  const insertedValues: any[] = [];
   return {
     select: vi.fn().mockReturnValue({
-      from: vi.fn().mockReturnValue({
+      from: vi.fn().mockImplementation((table: unknown) => ({
         where: vi.fn().mockImplementation(() => {
-          const rows = options?.duplicateTrackingRows ?? [];
+          const rows =
+            table === inventoryProducts
+              ? options?.catalogRows ?? []
+              : options?.duplicateTrackingRows ?? [];
           const promise: any = Promise.resolve(rows);
-          promise.limit = vi.fn().mockResolvedValue(options?.duplicateReturnRows ?? []);
+          promise.limit = vi
+            .fn()
+            .mockImplementation((limit: number) =>
+              Promise.resolve(limit === 1 ? options?.duplicateReturnRows ?? [] : options?.duplicateTrackingRows ?? [])
+            );
           return promise;
         }),
-      }),
+      })),
     }),
-    insert: vi.fn().mockReturnValue({
-      values: vi.fn().mockReturnValue({
-        returning: vi.fn().mockResolvedValue([
-          options?.insertedRma ?? {
-            id: "rma-uuid-1",
-            rmaNumber: "RMA-2026-000001",
-            ebayAccountId: "11111111-1111-1111-1111-111111111111",
-            status: "DRAFT",
-            duplicateWarningFlag: false,
-          },
-        ]),
+    insert: vi.fn().mockImplementation(() => ({
+      values: vi.fn().mockImplementation((values: any) => {
+        insertedValues.push(values);
+        return {
+          returning: vi.fn().mockResolvedValue(
+            Array.isArray(values)
+              ? values
+              : [
+                  options?.insertedRma ?? {
+                    id: "rma-uuid-1",
+                    rmaNumber: "RMA-2026-000001",
+                    ebayAccountId: "11111111-1111-1111-1111-111111111111",
+                    status: "DRAFT",
+                    duplicateWarningFlag: false,
+                  },
+                ]
+          ),
+        };
       }),
-    }),
+    })),
+    _insertedValues: insertedValues,
   } as any;
 }
 
@@ -216,6 +234,51 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
       const result = await createRma(overridePayload, opsManager, mockTx);
       expect(result.duplicateWarningTriggered).toBe(true);
       expect(result.rma.duplicateWarningFlag).toBe(true);
+    });
+  });
+
+  describe("Catalog product linking & custom items", () => {
+    it("links a line by matching SKU and does not create stock during intake", async () => {
+      const mockTx = createMockTx({
+        catalogRows: [{ id: "prod-1", sku: "ip14p-oled", name: "iPhone 14 Pro OLED" }],
+      });
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000060");
+
+      await createRma(validPayload, opsManager, mockTx);
+
+      const lineValues = mockTx._insertedValues.find((value: unknown) => Array.isArray(value))![0];
+      expect(lineValues.inventoryProductId).toBe("prod-1");
+      expect(lineValues.sku).toBe("IP14P-OLED");
+      expect(lineValues.receivedQuantity).toBe(0);
+    });
+
+    it("rejects a SKU that differs from the selected catalog product", async () => {
+      const mockTx = createMockTx({
+        catalogRows: [{ id: "prod-1", sku: "DIFFERENT-SKU", name: "Catalog item" }],
+      });
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000060");
+
+      const lineItems = [{ ...validPayload.lineItems[0]!, inventoryProductId: "prod-1" }];
+      await expect(createRma({ ...validPayload, lineItems }, opsManager, mockTx))
+        .rejects.toThrow(RmaValidationError);
+    });
+
+    it("generates a collision-safe internal SKU for a custom line with no SKU", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000061");
+
+      await createRma(
+        {
+          ...validPayload,
+          lineItems: [{ title: "Loose replacement part", expectedQuantity: 1 }],
+        },
+        opsManager,
+        mockTx
+      );
+
+      const lineValues = mockTx._insertedValues.find((value: unknown) => Array.isArray(value))![0];
+      expect(lineValues.inventoryProductId).toBeNull();
+      expect(lineValues.sku).toMatch(/^CUSTOM-[0-9A-F]{12}$/);
     });
   });
 });

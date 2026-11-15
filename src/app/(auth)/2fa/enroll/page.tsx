@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/auth-client";
 import { Key, Copy, Check, Download, AlertCircle, Loader2, Eye, EyeOff, Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import QRCode from "qrcode";
 
 export default function TwoFactorEnrollPage() {
@@ -158,36 +159,41 @@ export default function TwoFactorEnrollPage() {
                 className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition-colors"
                 required
               />
-              <button
+              <Button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-3 top-3 rounded-sm text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                variant="icon"
+                size="icon"
+                className="absolute right-1.5 top-1.5 size-8 rounded-md text-muted-foreground hover:text-foreground"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" aria-hidden="true" />
                 ) : (
                   <Eye className="h-4 w-4" aria-hidden="true" />
                 )}
-              </button>
+              </Button>
             </div>
           </div>
           <div className="flex flex-col gap-2 pt-2">
-            <button
+            <Button
               type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+              isPending={loading}
+              loadingText="Checking password…"
+              fullWidth
+              className="h-11 px-4"
             >
-              {loading ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
-              <span>{loading ? "Checking password…" : "Continue"}</span>
-            </button>
-            <button
+              Continue
+            </Button>
+            <Button
               type="button"
               onClick={() => router.push("/")}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              variant="outline"
+              fullWidth
+              className="h-10 px-4 text-sm font-medium"
             >
               Skip for now
-            </button>
+            </Button>
           </div>
         </form>
       ) : enrollmentStep === "SETUP" ? (
@@ -199,7 +205,7 @@ export default function TwoFactorEnrollPage() {
             <div className="rounded-lg border bg-qr-surface p-3 text-qr-foreground">
               {loading && !qrCodeDataUrl ? (
                 <div className="h-48 w-48 flex items-center justify-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-qr-foreground" />
+                  <Loader2 className="h-8 w-8 animate-spin text-qr-foreground" aria-hidden="true" />
                 </div>
               ) : qrCodeDataUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -223,10 +229,14 @@ export default function TwoFactorEnrollPage() {
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Key aria-hidden="true" className="h-4 w-4" /> Setup key
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={handleCopySecret}
-                className="flex items-center gap-1 rounded-sm text-xs text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                variant="link"
+                size="sm"
+                isSuccess={copiedSecret}
+                successText="Copied"
+                className="h-auto gap-1 rounded-sm px-0 py-0 text-xs text-primary"
               >
                 {copiedSecret ? (
                   <Check aria-hidden="true" className="h-4 w-4 text-success" />
@@ -234,7 +244,7 @@ export default function TwoFactorEnrollPage() {
                   <Copy aria-hidden="true" className="h-4 w-4" />
                 )}
                 {copiedSecret ? "Copied" : "Copy key"}
-              </button>
+              </Button>
             </div>
             <p className="break-all font-mono text-xs text-foreground select-all">
               {totpSecret}
@@ -262,27 +272,25 @@ export default function TwoFactorEnrollPage() {
             </div>
 
             <div className="flex flex-col gap-2 pt-2">
-              <button
+              <Button
                 type="submit"
-                disabled={loading || verificationCode.length !== 6}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+                disabled={verificationCode.length !== 6}
+                isPending={loading}
+                loadingText="Checking your code…"
+                fullWidth
+                className="h-11 px-4"
               >
-                {loading ? (
-                  <>
-                    <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-                    <span>Checking your code…</span>
-                  </>
-                ) : (
-                  <span>Verify code</span>
-                )}
-              </button>
-              <button
+                Verify code
+              </Button>
+              <Button
                 type="button"
                 onClick={() => router.push("/")}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                variant="outline"
+                fullWidth
+                className="h-10 px-4 text-sm font-medium"
               >
                 Skip for now
-              </button>
+              </Button>
             </div>
           </form>
         </div>
@@ -306,10 +314,13 @@ export default function TwoFactorEnrollPage() {
           </div>
 
           <div className="flex gap-2">
-            <button
+            <Button
               type="button"
               onClick={handleCopyBackupCodes}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              variant="secondary"
+              isSuccess={copiedBackupCodes}
+              successText="Copied"
+              className="h-auto min-w-0 flex-1 gap-1.5 rounded-lg border border-input px-3 py-2 text-xs font-medium"
             >
               {copiedBackupCodes ? (
                 <Check aria-hidden="true" className="h-4 w-4 text-success" />
@@ -317,15 +328,16 @@ export default function TwoFactorEnrollPage() {
                 <Copy aria-hidden="true" className="h-4 w-4" />
               )}
               {copiedBackupCodes ? "Copied" : "Copy codes"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleDownloadBackupCodes}
-              className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-input bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground transition-colors hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              variant="secondary"
+              className="h-auto min-w-0 flex-1 gap-1.5 rounded-lg border border-input px-3 py-2 text-xs font-medium"
             >
               <Download aria-hidden="true" className="h-4 w-4" />
               <span>Download backup codes</span>
-            </button>
+            </Button>
           </div>
 
           <label className="flex cursor-pointer items-start gap-2.5 pt-2 text-sm text-secondary-foreground">
@@ -340,14 +352,15 @@ export default function TwoFactorEnrollPage() {
             </span>
           </label>
 
-          <button
+          <Button
             type="button"
             onClick={handleFinishEnrollment}
             disabled={!codesSavedConfirmed}
-            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+            fullWidth
+            className="h-11 px-4"
           >
             Continue to dashboard
-          </button>
+          </Button>
         </div>
       )}
     </div>

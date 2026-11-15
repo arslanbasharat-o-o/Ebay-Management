@@ -9,7 +9,7 @@ An operations web application for multi-account eBay sellers and warehouse elect
 - **RMA Lifecycle Management**: Monotonic sequential numbering (`RMA-YYYY-NNNNNN`), SHA-256 duplicate return fingerprinting, and strict 12-state finite state machine.
 - **Physical Dock Receiving**: Package condition grading, carrier tracking capture, line-level quantity discrepancy categorization (`NONE`, `SHORT`, `OVER`), and serial number intake.
 - **Item Inspection & Grading**: Technical inspection station checklists, cosmetic grading, functional diagnostics, and private S3 defect photo tracking (`DEFECT_PHOTO`).
-- **Multi-Channel Split Disposition**: Allocation across 6 destination channels (`RESTOCK`, `RELIST`, `VENDOR_RETURN`, `REPAIR`, `SCRAP`, `HOLD`) with strict conservation of quantity validation.
+- **Split Disposition**: Allocate received quantities to restock, relist, repair, scrap, or hold. Existing supplier returns remain in history.
 - **Separation of Duties (SoD)**: Enforces inspector self-approval rejection, proposal requester self-approval blocking, and dedicated manager sign-off for scrap write-offs.
 - **Double-Entry Inventory Ledger**: 13 transactional movement types maintaining balanced inventory across 9 immutable states with row-level locks and idempotency keys.
 - **Outbound Shipping & Fulfillment**: 4-phase fulfillment pipeline (`SHIP-YYYY-NNNNNN`) with bin-level picking, packing dimensions/weight capture, and carrier dispatch.
@@ -64,17 +64,7 @@ Open [http://localhost:3000](http://localhost:3000) to access the application.
 
 ## Production Deployment
 
-The application is containerized with Docker Compose including automated Caddy reverse proxy TLS:
-
-```bash
-docker compose --env-file .env -f docker/docker-compose.yml up -d --build
-docker compose --env-file .env -f docker/docker-compose.yml exec -T web node scripts/migrate.mjs
-docker compose --env-file .env -f docker/docker-compose.yml --profile maintenance run --rm bootstrap-admin
-```
-
-Set the one-time bootstrap variables in `.env` before the last command, then remove them after the administrator is created.
-
-For complete infrastructure, monitoring, backup encryption, and rollback procedures, see [Deployment](docs/DEPLOYMENT.md).
+The Docker Compose stack can run behind its included Caddy proxy or KVM4's host Nginx. Follow the [deployment guide](docs/DEPLOYMENT.md) to build the image, migrate the database, and verify the release.
 
 ---
 

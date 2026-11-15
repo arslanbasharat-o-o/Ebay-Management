@@ -1,15 +1,8 @@
 /**
- * EMPIRICAL CHALLENGER ADVERSARIAL TEST SUITE
- * Milestone 3: RMA Intake, Account Scoping, Duplicate Protection & 12-State FSM
+ * Adversarial tests for RMA intake and the state machine.
  *
- * Scenarios Tested against Live PostgreSQL:
- * 1. 20 concurrent creation requests with duplicate (ebayAccountId, returnRequestId).
- * 2. Duplicate tracking number intake with/without supervisor override, invalid override notes,
- *    unauthorized role override attempts, and cancelled RMA tracking reuse.
- * 3. Illegal state transitions, complete terminal state escape attempts (COMPLETED / CANCELLED),
- *    Separation of Duties (Inspector -> Disposition Approval), and concurrent transition race conditions.
- * 4. Account scope bypass attempts across creation, detail lookup, status transition,
- *    status history, and query listing.
+ * Covers duplicate return requests under concurrency, duplicate tracking
+ * numbers and overrides, illegal transitions, and account-scope bypasses.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -198,9 +191,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
     }
   });
 
-  // ============================================================================
-  // SCENARIO 1: CONCURRENT DUPLICATE RETURN REQUEST IDS (F21)
-  // ============================================================================
   describe("1. Concurrent Duplicate Return Request IDs (F21)", () => {
     it("fires 20 concurrent creation requests with identical (ebayAccountId, returnRequestId): exactly 1 succeeds and 19 fail with 409 Conflict", async () => {
       const duplicateReturnId = `RET-CONC-${RUN_ID}`;
@@ -321,9 +311,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
     });
   });
 
-  // ============================================================================
-  // SCENARIO 2: DUPLICATE TRACKING NUMBER INJECTION & OVERRIDE (F22)
-  // ============================================================================
   describe("2. Duplicate Tracking Number Injection & Supervisor Override (F22)", () => {
     const trackingNumber = `TRACK-ADV-${RUN_ID}`;
 
@@ -535,9 +522,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
     });
   });
 
-  // ============================================================================
-  // SCENARIO 3: 12-STATE FSM ILLEGAL & TERMINAL STATE TRANSITIONS (F20)
-  // ============================================================================
   describe("3. 12-State FSM Boundary Attacks & Terminal States (F20)", () => {
     const ALL_12_STATUSES: RmaStatus[] = [
       "DRAFT",
@@ -621,18 +605,10 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
         opsManagerContext
       );
 
-      // Walk valid path
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "ACCEPTED", actorId: opsManagerContext.userId, reason: "Accept", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "IN_TRANSIT", actorId: opsManagerContext.userId, reason: "Shipped", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", actorId: opsManagerContext.userId, reason: "Delivered", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "RECEIVED", actorId: opsManagerContext.userId, reason: "Dock check-in", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "INSPECTION_IN_PROGRESS", actorId: opsManagerContext.userId, reason: "Inspection begin", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "AWAITING_DISPOSITION_APPROVAL", actorId: opsManagerContext.userId, reason: "Inspection done", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "APPROVED_FOR_PROCESSING", actorId: opsManagerContext.userId, reason: "Disposition approved", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "PROCESSING", actorId: opsManagerContext.userId, reason: "Processing ledger", actorUser: opsManagerContext });
-      const completedRma = await transitionRmaStatus({ rmaId: rma.id, toStatus: "COMPLETED", actorId: opsManagerContext.userId, reason: "Closed", actorUser: opsManagerContext });
-
-      expect(completedRma.status).toBe("COMPLETED");
+      // Reaching COMPLETED now requires an approved, fully executed disposition
+      // (see the PROCESSING/COMPLETED guards); this test only needs the terminal
+      // state, so set it directly instead of walking the workflow.
+      await db.update(rmaRecords).set({ status: "COMPLETED" }).where(eq(rmaRecords.id, rma.id));
 
       // Attempt every other status from COMPLETED -> ALL MUST FAIL
       const otherStatuses = ALL_12_STATUSES.filter((s) => s !== "COMPLETED");
@@ -837,9 +813,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
     });
   });
 
-  // ============================================================================
-  // SCENARIO 4: ACCOUNT SCOPE BYPASS ATTACKS (F09)
-  // ============================================================================
   describe("4. Account Scope Bypass Attacks (F09)", () => {
     it("strictly blocks eBay Operator from creating an RMA under an unassigned account (HTTP 403)", async () => {
       // operatorA is assigned to accountAId, NOT accountBId

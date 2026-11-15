@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     }
     assertPermission(session, PERMISSIONS.USER_MANAGE);
     const body = await req.json().catch(() => ({}));
-    const email = typeof body?.email === "string" ? body.email.trim() : "";
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     if (!email) {
       return NextResponse.json({ error: "Enter the user's email." }, { status: 400 });
     }

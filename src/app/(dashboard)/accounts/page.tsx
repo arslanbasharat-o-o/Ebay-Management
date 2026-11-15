@@ -130,14 +130,14 @@ export default function AccountsPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="type-page-title">eBay accounts</h1>
           </div>
           {canManageAccounts && (
             <Button onClick={openCreateDialog} className="flex items-center gap-2">
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Add eBay account</span>
             </Button>
           )}
@@ -146,13 +146,13 @@ export default function AccountsPage() {
         {/* Search Input */}
         <div className="flex items-center gap-2 max-w-sm">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search eBay accounts"
               placeholder="Account name, code, or username"
-              className="pl-9 h-9"
+              className="pl-9"
             />
           </div>
         </div>
@@ -174,7 +174,7 @@ export default function AccountsPage() {
               </div>
             ) : filtered.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
-                <Store className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <Store className="h-8 w-8 mx-auto mb-2 opacity-50" aria-hidden="true" />
                 <p>{search ? "No eBay accounts match your search." : "No eBay accounts added."}</p>
               </div>
             ) : (
@@ -245,7 +245,7 @@ export default function AccountsPage() {
                               onClick={() => openEditDialog(acc)}
                               aria-label={`Edit ${acc.accountName}`}
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                               Edit
                             </Button>
                           </TableCell>
@@ -316,8 +316,8 @@ export default function AccountsPage() {
                 <Button type="button" variant="outline" onClick={() => setOpenModal(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" loading={submitting}>
-                  {submitting ? "Saving…" : editingAccount ? "Save changes" : "Create account"}
+                <Button type="submit" isPending={submitting} loadingText="Saving…">
+                  {editingAccount ? "Save changes" : "Create account"}
                 </Button>
               </DialogFooter>
             </form>

@@ -43,6 +43,10 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
   const skuBattery = "ADV-BAT-S23-001";
   const skuScreen = "ADV-OLED-IP14-001";
   const skuOverReceive = "ADV-USB-C-CABLE-001";
+  const skuHighConcurrency = "ADV-HIGH-CONCUR-SKU-001";
+  const skuStrictQuarantine = "ADV-STRICT-QUARANTINE-SKU-001";
+  const skuPartial = "ADV-PARTIAL-SKU-001";
+  const testSkus = [skuBattery, skuScreen, skuOverReceive, skuHighConcurrency, skuStrictQuarantine, skuPartial];
 
   // Operator session context
   const operatorContext = {
@@ -110,11 +114,11 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
       await pool.query(`
         DELETE FROM inventory_movement_serialized_items 
         WHERE serialized_unit_id IN (
-          SELECT id FROM serialized_units WHERE sku IN ('${skuBattery}', '${skuScreen}', '${skuOverReceive}')
+          SELECT id FROM serialized_units WHERE sku IN ('${testSkus.join("', '")}')
         );
       `);
       await pool.query(`
-        DELETE FROM serialized_units WHERE sku IN ('${skuBattery}', '${skuScreen}', '${skuOverReceive}');
+        DELETE FROM serialized_units WHERE sku IN ('${testSkus.join("', '")}');
       `);
       await pool.query(`
         DELETE FROM physical_receiving_sessions 
@@ -122,11 +126,11 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
       `);
       await pool.query(`
         DELETE FROM inventory_movements 
-        WHERE sku IN ('${skuBattery}', '${skuScreen}', '${skuOverReceive}');
+        WHERE sku IN ('${testSkus.join("', '")}');
       `);
       await pool.query(`
         DELETE FROM inventory_balances 
-        WHERE sku IN ('${skuBattery}', '${skuScreen}', '${skuOverReceive}');
+        WHERE sku IN ('${testSkus.join("', '")}');
       `);
       await pool.query(`
         DELETE FROM rma_status_history 
@@ -189,9 +193,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
     }
   }
 
-  // ==============================================================================
-  // 1. CARRIER STATUS SPOOFING REJECTION & ZERO INVENTORY MOVEMENT
-  // ==============================================================================
   describe("1. Carrier Status Spoofing Rejection", () => {
     it("1.1: Carrier delivery update transitions status strictly to DELIVERED_AWAITING_PHYSICAL_RECEIPT and NEVER RECEIVED", async () => {
       if (!isDbConnected) return;
@@ -338,9 +339,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
     });
   });
 
-  // ==============================================================================
-  // 2. CONCURRENT PHYSICAL RECEIPTS ON THE SAME RMA FROM TWO TERMINALS
-  // ==============================================================================
   describe("2. Concurrent Physical Receipts from Simulated Terminals", () => {
     it("2.1: Concurrent double-intake race: row-level locking serializes intake and marks second terminal as OVER discrepancy", async () => {
       if (!isDbConnected) return;
@@ -476,7 +474,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
 
       const rmaId = "c0000002-2222-0000-0000-000000000003";
       const lineId = "d0000002-2222-0000-0000-000000000003";
-      const highConcSku = "ADV-HIGH-CONCUR-SKU-001";
+      const highConcSku = skuHighConcurrency;
 
       await createTestRma(rmaId, "RMA-2026-888008", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
         { id: lineId, lineNumber: 1, sku: highConcSku, isSerialized: false, expectedQuantity: 10 },
@@ -533,16 +531,13 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
     });
   });
 
-  // ==============================================================================
-  // 3. QUARANTINE INVENTORY INVARIANT DIRECT DB QUERY VERIFICATION
-  // ==============================================================================
   describe("3. Quarantine Inventory Invariant DB Verification", () => {
     it("3.1: Materialized stock increases ONLY in QUARANTINE state and NEVER in AVAILABLE state", async () => {
       if (!isDbConnected) return;
 
       const rmaId = "c0000002-3333-0000-0000-000000000001";
       const lineId = "d0000002-3333-0000-0000-000000000001";
-      const strictSku = "ADV-STRICT-QUARANTINE-SKU-001";
+      const strictSku = skuStrictQuarantine;
 
       await createTestRma(rmaId, "RMA-2026-888009", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
         { id: lineId, lineNumber: 1, sku: strictSku, isSerialized: false, expectedQuantity: 7 },
@@ -650,16 +645,13 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
     });
   });
 
-  // ==============================================================================
-  // 4. PARTIAL RECEIVING & OVER-RECEIVING HANDLING
-  // ==============================================================================
   describe("4. Partial and Over-Receiving Handling", () => {
     it("4.1: Multi-session partial receiving: remaining quantity stays open and converges cleanly", async () => {
       if (!isDbConnected) return;
 
       const rmaId = "c0000002-5555-0000-0000-000000000001";
       const lineId = "d0000002-5555-0000-0000-000000000001";
-      const partialSku = "ADV-PARTIAL-SKU-001";
+      const partialSku = skuPartial;
 
       await createTestRma(rmaId, "RMA-2026-888018", "DELIVERED_AWAITING_PHYSICAL_RECEIPT", [
         { id: lineId, lineNumber: 1, sku: partialSku, isSerialized: false, expectedQuantity: 10 },

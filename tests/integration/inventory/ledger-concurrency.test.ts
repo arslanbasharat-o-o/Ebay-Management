@@ -150,6 +150,57 @@ describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integrati
     expect(balBinA).toBe(100);
   });
 
+  it("preserves serialized and allocated units when adjusting mixed stock concurrently", async () => {
+    if (!isDbConnected) return;
+
+    const sku = "TEST-ADJUST-MIXED";
+    await db.insert(inventoryBalances).values({
+      sku,
+      locationId: locBinAId,
+      state: "AVAILABLE",
+      quantityOnHand: 4,
+      quantityAllocated: 1,
+    });
+    const unit = await pool.query<{ id: string }>(
+      "INSERT INTO serialized_units (sku, serial_number, current_location_id, current_state) VALUES ($1, $2, $3, 'AVAILABLE') RETURNING id",
+      [sku, "MIXED-001", locBinAId]
+    );
+
+    try {
+      const results = await Promise.allSettled(
+        ["move-a", "move-b"].map((attempt) =>
+          executeInventoryMovement({
+            sku,
+            quantity: 2,
+            sourceLocationId: locBinAId,
+            sourceState: "AVAILABLE",
+            destinationLocationId: locBinBId,
+            destinationState: "AVAILABLE",
+            movementType: "CYCLE_COUNT_ADJUSTMENT",
+            sourceReferenceType: "CYCLE_COUNT_ADJUSTMENT",
+            sourceReferenceId: attempt,
+            actorId: actorUserId,
+            reason: "Transfer bulk stock",
+            idempotencyKey: `mix-${attempt}-${unit.rows[0]!.id}`,
+          })
+        )
+      );
+      expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      expect(results.filter(({ status }) => status === "rejected")).toMatchObject([
+        { reason: { code: "INSUFFICIENT_BULK_STOCK" } },
+      ]);
+      expect(await getInventoryBalance(sku, locBinAId, "AVAILABLE")).toBe(2);
+      expect(await getInventoryBalance(sku, locBinBId, "AVAILABLE")).toBe(2);
+      const { rows } = await pool.query(
+        "SELECT current_location_id, current_state FROM serialized_units WHERE id = $1",
+        [unit.rows[0]!.id]
+      );
+      expect(rows[0]).toMatchObject({ current_location_id: locBinAId, current_state: "AVAILABLE" });
+    } finally {
+      await pool.query("DELETE FROM serialized_units WHERE id = $1", [unit.rows[0]!.id]);
+    }
+  });
+
   it("strictly enforces idempotency under simultaneous duplicate requests", async () => {
     if (!isDbConnected) {
       expect(true).toBe(true);

@@ -1,13 +1,8 @@
 /**
- * Adversarial Stress & Concurrency Hardening Test Suite: Milestone 5
- * Outbound Warehouse Shipping, Picking, Packing & Dispatch (F33–F38)
+ * Adversarial concurrency tests for outbound shipping.
  *
- * Scope:
- * 1. Concurrent Reservation Invariant & Negative Stock Guard (F33)
- * 2. Two-Tier Double-Dispatch Idempotency Under High Concurrency (F37)
- * 3. Strict Partial Pick Blocking Invariant (F35)
- * 4. Shipment Cancellation Stock Release & Dispatched Protection (F38)
- * 5. Barcode Wedge Sanitization & Serial Number Tracking (F34)
+ * Covers reservation limits, double-dispatch idempotency, partial-pick
+ * blocking, cancellation release, and barcode sanitization.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -159,9 +154,6 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
     }
   });
 
-  // ==============================================================================
-  // 1. CONCURRENT RESERVATION RACE & NEGATIVE STOCK GUARD (F33)
-  // ==============================================================================
   describe("1. Concurrent Reservation Race & Negative Stock Guard (F33)", () => {
     it("safely resolves 10 concurrent reservation requests against 5 available units without negative balance", async () => {
       if (!isDbConnected) return;
@@ -232,9 +224,6 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
     });
   });
 
-  // ==============================================================================
-  // 2. TWO-TIER DOUBLE-DISPATCH IDEMPOTENCY RACE (F37)
-  // ==============================================================================
   describe("2. Two-Tier Double-Dispatch Idempotency Race (F37)", () => {
     it("guarantees exactly one stock deduction when multiple concurrent dispatch requests are received", async () => {
       if (!isDbConnected) return;
@@ -464,9 +453,6 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
     });
   });
 
-  // ==============================================================================
-  // 3. STRICT PARTIAL PICK BLOCKING INVARIANT (F35)
-  // ==============================================================================
   describe("3. Strict Partial Pick Blocking Invariant (F35)", () => {
     it("strictly blocks advancement to PACKED or DISPATCHED when any line item is incomplete", async () => {
       if (!isDbConnected) return;
@@ -686,9 +672,6 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
     });
   });
 
-  // ==============================================================================
-  // 4. SHIPMENT CANCELLATION STOCK RELEASE & DISPATCH PROTECTION (F38)
-  // ==============================================================================
   describe("4. Shipment Cancellation Stock Release & Dispatch Protection (F38)", () => {
     it("releases reserved stock back to AVAILABLE on cancellation and prohibits cancelling dispatched orders", async () => {
       if (!isDbConnected) return;
@@ -969,9 +952,6 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
     });
   });
 
-  // ==============================================================================
-  // 5. BARCODE WEDGE SANITIZATION & SERIAL NUMBER TRACKING (F34)
-  // ==============================================================================
   describe("5. Barcode Wedge Sanitization & Serial Number Tracking (F34)", () => {
     it("prohibits picking serialized items via generic SKU scan (SerializedScanRequiredError)", async () => {
       if (!isDbConnected) return;

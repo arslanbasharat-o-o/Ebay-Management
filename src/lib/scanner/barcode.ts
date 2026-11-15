@@ -1,21 +1,13 @@
 /**
- * Barcode Scanner Utilities & Keyboard-Wedge Parser
+ * Keyboard-wedge barcode parsing and validation.
  *
- * Implements:
- * - Keyboard-wedge barcode input parser (< 50ms keystroke timing detection)
- * - ASCII control character sanitization (\x00-\x1F, \x7F, STX, ETX, GS, CR, LF, Tab)
- * - Format validators for SKUs, RMA Numbers, Location barcodes, and Serial numbers
- * - Intelligent barcode classifier automatically routing scanned barcodes
- * - DOM event listener & React hook for hands-free warehouse scanning stations
+ * Distinguishes scanner input from typing, strips control characters, and
+ * classifies RMA numbers, locations, SKUs, and serial numbers.
  */
 
 "use client";
 
 import { useEffect, useRef } from "react";
-
-// ==============================================================================
-// 1. TYPES & CLASSIFICATIONS
-// ==============================================================================
 
 export type BarcodeType =
   | "RMA_NUMBER"
@@ -42,10 +34,6 @@ export interface ParsedWedgeBuffer {
   hasControlChars: boolean;
   rawLength: number;
 }
-
-// ==============================================================================
-// 2. SANITIZATION & WEDGE PARSER
-// ==============================================================================
 
 /**
  * Strips non-printable ASCII control characters (0x00 to 0x1F, 0x7F)
@@ -93,10 +81,6 @@ export function parseWedgeBuffer(rawBuffer: string): ParsedWedgeBuffer {
   };
 }
 
-// ==============================================================================
-// 3. FORMAT VALIDATORS
-// ==============================================================================
-
 /**
  * Validates sequential gapless RMA format (RMA-YYYY-XXXXXX).
  */
@@ -128,10 +112,6 @@ export function isValidSerialNumber(serial: string): boolean {
   const clean = sanitizeBarcodeInput(serial).toUpperCase();
   return /^[A-Z0-9_\-\.]{6,40}$/.test(clean);
 }
-
-// ==============================================================================
-// 4. INTELLIGENT SCANNER CLASSIFIER
-// ==============================================================================
 
 /**
  * Inspects a scanned barcode and classifies its business entity type.
@@ -207,10 +187,6 @@ export function classifyBarcode(rawInput: string): ClassifiedBarcode {
     validationMessage: "Barcode does not match any recognized system pattern.",
   };
 }
-
-// ==============================================================================
-// 5. KEYBOARD-WEDGE EVENT LISTENER & REACT HOOK
-// ==============================================================================
 
 export interface WedgeScannerOptions {
   onScan: (scanned: ClassifiedBarcode) => void;
