@@ -8,6 +8,8 @@ test-results
 playwright-report
 .git
 .agents
+.opencode
+.claude
 .github
 tests
 !tests/

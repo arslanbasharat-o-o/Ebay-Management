@@ -137,3 +137,16 @@ To maintain an enterprise warehouse tool appearance, all engineers and coding ag
 - **Transactional Atomicity**: All multi-table balance or state modifications must execute inside `db.transaction(async (tx) => { ... })`.
 - **Row-Level Locking**: Acquire row locks with `.for("update")` when checking quantities or advancing statuses to prevent race conditions.
 - **Deadlock Avoidance**: When locking multiple items or balances, always sort identifiers lexicographically before acquiring locks.
+
+---
+
+## 6. Agent Tooling
+
+Project-local OpenCode configuration lives in this repository:
+
+- `opencode.json` enables the `@dietrichgebert/ponytail` plugin.
+- `.opencode/skills/` holds project skills such as `gsd-ui-phase` and `gsd-ui-review`.
+- `.opencode/commands/` holds project slash commands.
+- `.opencode/plugins/` holds local plugins.
+
+Run `pnpm install` to refresh tooling dependencies. OpenCode reloads agents, commands, skills, and plugins automatically after configuration changes.

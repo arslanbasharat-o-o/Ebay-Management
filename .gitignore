@@ -1,3 +1,4 @@
+# Dependencies and build output
 node_modules/
 .next/
 .next-local/
@@ -7,12 +8,25 @@ dist/
 coverage/
 test-results/
 playwright-report/
-.agents/
+.turbo/
+.pnpm-store/
+.vercel/
 
+# Local agent and editor state
+.agents/
+.opencode/node_modules/
+.opencode/cache/
+.idea/
+.vscode/
+
+# Environment files
 .env
 .env.*
 !.env.example
 
+# Logs, caches, and OS files
 *.tsbuildinfo
 *.log
 .DS_Store
+*.pem
+playwright/.cache/
