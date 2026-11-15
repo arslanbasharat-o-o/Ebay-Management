@@ -94,6 +94,15 @@ export async function getManagementDashboardMetrics(
   const shipmentLocationFilter = getShipmentLocationFilter(user);
   const inventoryLocationFilter = getInventoryLocationFilter(user);
   const rmaAccountFilter = buildRmaReadScopeFilter(user, rmaRecords.ebayAccountId);
+  const dispositionRmaLocationFilter = isLocationScopedOperationalUser(user)
+    ? user.assignedLocationIds.length > 0
+      ? exists(db.select({ id: physicalReceivingSessions.id }).from(physicalReceivingSessions)
+          .where(and(
+            eq(physicalReceivingSessions.rmaId, rmaRecords.id),
+            inArray(physicalReceivingSessions.receivingLocationId, user.assignedLocationIds)
+          )))
+      : sql`1 = 0`
+    : undefined;
 
   // Active RMAs
   const [activeRmaCount] = canViewRmas ? await db
@@ -102,6 +111,7 @@ export async function getManagementDashboardMetrics(
     .where(
       and(
         notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES]),
+        eq(rmaRecords.isArchived, false),
         rmaAccountFilter
       )
     ) : [undefined];
@@ -121,7 +131,9 @@ export async function getManagementDashboardMetrics(
     .where(
       and(
         eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"),
-        rmaAccountFilter
+        eq(rmaRecords.isArchived, false),
+        rmaAccountFilter,
+        dispositionRmaLocationFilter
       )
     ) : [undefined];
 
@@ -169,7 +181,7 @@ export async function getManagementDashboardMetrics(
     })
     .from(rmaRecords)
     .innerJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
-    .where(rmaAccountFilter)
+      .where(and(eq(rmaRecords.isArchived, false), rmaAccountFilter))
     .groupBy(ebayAccounts.accountName)
     .orderBy(desc(count()))
     .limit(10) : [];
@@ -194,10 +206,12 @@ export async function getManagementDashboardMetrics(
       : await dispositionSplitsQuery
           .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
           .innerJoin(rmaRecords, eq(dispositionApprovals.rmaId, rmaRecords.id))
-          .where(and(inArray(rmaRecords.ebayAccountId, assigned), dispositionLocationFilter))
+        .where(and(eq(rmaRecords.isArchived, false), inArray(rmaRecords.ebayAccountId, assigned), dispositionLocationFilter))
           .groupBy(dispositionItems.dispositionChannel)
     : await dispositionSplitsQuery
-        .where(dispositionLocationFilter)
+        .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+        .innerJoin(rmaRecords, eq(dispositionApprovals.rmaId, rmaRecords.id))
+        .where(and(eq(rmaRecords.isArchived, false), dispositionLocationFilter))
         .groupBy(dispositionItems.dispositionChannel);
 
   // Recent active RMAs
@@ -215,6 +229,7 @@ export async function getManagementDashboardMetrics(
     .where(
       and(
         notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES]),
+        eq(rmaRecords.isArchived, false),
         rmaAccountFilter
       )
     )
@@ -257,6 +272,7 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
       .where(and(
         eq(rmaRecords.status, "INSPECTION_IN_PROGRESS"),
+        eq(rmaRecords.isArchived, false),
         exists(
           db
             .select({ id: rmaStatusHistory.id })

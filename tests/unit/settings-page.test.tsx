@@ -227,9 +227,11 @@ describe("Settings Page UI", () => {
     fireEvent.mouseDown(locationsTab, { button: 0, ctrlKey: false });
     fireEvent.click(locationsTab);
 
-    expect(await screen.findByText("DOCK-01")).toBeDefined();
-    expect(screen.getByText("Primary Receiving Dock")).toBeDefined();
-    expect(screen.getByText("BIN-A1")).toBeDefined();
+    const dockRow = await screen.findByRole("row", { name: /Primary Receiving Dock/ });
+    expect(dockRow.textContent).toContain("DOCK-01");
+    const stockRow = screen.getByRole("row", { name: /Aisle 1 Bin A/ });
+    expect(stockRow.textContent).toContain("BIN-A1");
+    expect(screen.getByRole("button", { name: "Edit Primary Receiving Dock Check-in" })).toBeDefined();
     expect(screen.getByText("Add work area")).toBeDefined();
   });
 

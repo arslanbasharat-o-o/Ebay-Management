@@ -18,7 +18,7 @@ describe("GlobalSearchModal UI", () => {
 
     expect(input).toBeDefined();
     // Concise placeholder that fits cleanly without colliding with close button
-    expect(input.placeholder).toBe("Search returns, item codes, serial numbers, or tracking numbers…");
+    expect(input.placeholder).toBe("Search returns, items, or tracking…");
     // Has padding to avoid collision with right-side controls
     expect(input.className).toContain("pr-16");
   });

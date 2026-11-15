@@ -54,8 +54,6 @@ export async function POST(
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
-    assertPermission(session, PERMISSIONS.RMA_TRANSITION);
-
     const rma = await db.query.rmaRecords.findFirst({
       where: eq(rmaRecords.id, id),
     });
@@ -76,6 +74,11 @@ export async function POST(
     }
 
     const { toStatus, reason, notes } = parseResult.data;
+
+    assertPermission(
+      session,
+      toStatus === "ACCEPTED" ? PERMISSIONS.RMA_ACCEPT : PERMISSIONS.RMA_TRANSITION
+    );
 
     // Receiving and inspection workflow states are advanced only by their
     // dedicated operations, so a generic status request cannot bypass them.

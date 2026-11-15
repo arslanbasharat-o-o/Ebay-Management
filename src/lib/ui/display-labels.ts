@@ -25,6 +25,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   SCRAP_PENDING: "Waiting for disposal",
   SCRAPPED: "Disposed",
   SHIPPED: "Shipped",
+  REMOVED: "Removed by data cleanup",
   RESTOCK: "Return to stock",
   RELIST: "List on eBay",
   RETURN_TO_VENDOR: "Send back to supplier",
@@ -56,6 +57,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   SHIPMENT_PICK: "Picked for shipping",
   SHIPMENT_DISPATCH: "Shipped",
   SHIPMENT_CANCEL_RELEASE: "Available after cancellation",
+  MANUAL_RECEIPT: "Stock received manually",
   CYCLE_COUNT_ADJUSTMENT: "Stock count corrected",
   ACTIVE: "Active",
   INACTIVE: "Inactive",
@@ -68,6 +70,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   DISPOSITION: "Next step",
   SHIPMENT: "Shipment",
   VENDOR_RETURN: "Supplier return",
+  MANUAL_STOCK_RECEIPT: "Manual stock receipt",
   AVAILABLE_STOCK: "Available stock",
   ZONE_STORAGE: "Storage area",
   ADMIN: "Admin",
@@ -102,6 +105,17 @@ export function formatDisplayValue(value: string): string {
 
 export function formatIdentifierLabel(value: string): string {
   return IDENTIFIER_LABELS[value] ?? formatDisplayValue(value);
+}
+
+export function formatWarehouseLocationLabel(location: {
+  code?: string | null;
+  name: string;
+  locationType?: string | null;
+  zone?: string | null;
+}): string {
+  const purpose = formatDisplayValue(location.locationType || location.zone || "Work area");
+  const code = location.code?.trim();
+  return `${code ? `${code} — ` : ""}${location.name} · ${purpose}`;
 }
 
 export function formatActivityReason(reason: string): string {

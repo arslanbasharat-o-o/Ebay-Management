@@ -637,7 +637,8 @@ export async function executeInventoryMovement(
       hasSource &&
       !hasDestination &&
       normDestState !== "SHIPPED" &&
-      normDestState !== "SCRAPPED"
+      normDestState !== "SCRAPPED" &&
+      normDestState !== "REMOVED"
     ) {
       throw new MissingLocationOrStateError(
         "Couldn't update this item's stock. Reload and try again."
@@ -885,7 +886,7 @@ export async function executeInventoryMovement(
               updatedAt: new Date(),
             })
             .where(eq(serializedUnits.id, unit.id));
-        } else if (normDestState === "SHIPPED" || normDestState === "SCRAPPED") {
+        } else if (normDestState === "SHIPPED" || normDestState === "SCRAPPED" || normDestState === "REMOVED") {
           await tx
             .update(serializedUnits)
             .set({

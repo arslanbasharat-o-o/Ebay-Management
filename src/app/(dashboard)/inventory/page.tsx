@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { formatCurrency } from "@/lib/utils";
 import {
   AlertTriangle,
   Boxes,
@@ -31,6 +32,7 @@ type StockLocation = {
   locationId: string;
   code: string;
   name: string;
+  locationType: string;
   state: string;
   quantity: number;
 };
@@ -40,6 +42,8 @@ type InventoryItem = {
   productId: string | null;
   name: string;
   description: string | null;
+  ebayPriceCents: number | null;
+  unitCostCents: number | null;
   imageUrl: string | null;
   onHand: number;
   allocated: number;
@@ -47,6 +51,8 @@ type InventoryItem = {
   stateTotals: Record<string, number>;
   locations: StockLocation[];
 };
+
+type AvailableArea = { id: string; code: string; name: string; locationType: string };
 
 type ViewFilter = "ALL" | "AVAILABLE" | "HELD" | "OUT";
 
@@ -67,6 +73,8 @@ const maxPhotoSize = 25 * 1024 * 1024;
 
 export default function InventoryPage() {
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
+  const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
+  const canViewCosts = useUserPermission(PERMISSIONS.INVENTORY_COST_VIEW);
   const [items, setItems] = React.useState<InventoryItem[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const [search, setSearch] = React.useState("");
@@ -74,11 +82,17 @@ export default function InventoryPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InventoryItem | null>(null);
   const [form, setForm] = React.useState({ sku: "", name: "", description: "" });
+  const [priceForm, setPriceForm] = React.useState({ ebayPrice: "", unitCost: "" });
   const [photoFile, setPhotoFile] = React.useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [uploadingSku, setUploadingSku] = React.useState<string | null>(null);
+  const [receiptItem, setReceiptItem] = React.useState<InventoryItem | null>(null);
+  const [receiptAreas, setReceiptAreas] = React.useState<AvailableArea[]>([]);
+  const [receiptForm, setReceiptForm] = React.useState({ quantity: "1", locationId: "", reason: "New warehouse stock intake", notes: "" });
+  const [receiptSaving, setReceiptSaving] = React.useState(false);
+  const [receiptError, setReceiptError] = React.useState<string | null>(null);
   const [pageMessage, setPageMessage] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileInputRefs = React.useRef<Record<string, HTMLInputElement | null>>({});
   const loadError = getResourceLoadError(loadState);
@@ -136,10 +150,61 @@ export default function InventoryPage() {
   const openCreateDialog = (item?: InventoryItem) => {
     setEditing(item || null);
     setForm({ sku: item?.sku || "", name: item?.name || "", description: item?.description || "" });
+    setPriceForm({
+      ebayPrice: item?.ebayPriceCents == null ? "" : (item.ebayPriceCents / 100).toFixed(2),
+      unitCost: item?.unitCostCents == null ? "" : (item.unitCostCents / 100).toFixed(2),
+    });
     setPhotoFile(null);
     setFormError(null);
     setPageMessage(null);
     setDialogOpen(true);
+  };
+
+  const openReceiptDialog = async (item: InventoryItem) => {
+    setReceiptItem(item);
+    setReceiptError(null);
+    setReceiptAreas([]);
+    setReceiptForm({ quantity: "1", locationId: "", reason: "New warehouse stock intake", notes: "" });
+    try {
+      const response = await fetch("/api/locations?type=AVAILABLE_STOCK");
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't load available stock areas.");
+      const areas = Array.isArray(json?.locations) ? json.locations as AvailableArea[] : [];
+      setReceiptAreas(areas);
+      setReceiptForm((current) => ({ ...current, locationId: areas[0]?.id || "" }));
+    } catch (error) {
+      setReceiptError(error instanceof Error ? error.message : "Couldn't load available stock areas.");
+    }
+  };
+
+  const handleReceiveStock = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!receiptItem) return;
+    setReceiptSaving(true);
+    setReceiptError(null);
+    try {
+      const response = await fetch("/api/inventory/receipts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sku: receiptItem.sku,
+          quantity: Number(receiptForm.quantity),
+          locationId: receiptForm.locationId,
+          reason: receiptForm.reason,
+          notes: receiptForm.notes,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't receive this stock.");
+      setReceiptItem(null);
+      setPageMessage({ type: "success", text: `${receiptForm.quantity} ${receiptItem.sku} received into available stock.` });
+      await loadInventory();
+    } catch (error) {
+      setReceiptError(error instanceof Error ? error.message : "Couldn't receive this stock.");
+    } finally {
+      setReceiptSaving(false);
+    }
   };
 
   const handlePhotoSelection = (file?: File) => {
@@ -168,12 +233,17 @@ export default function InventoryPage() {
     setPageMessage(null);
     try {
       const isExistingProduct = Boolean(editing?.productId);
+      const moneyToCents = (value: string) => value.trim() === "" ? null : Math.round(Number(value) * 100);
+      const prices = canManagePrices ? {
+        ebayPriceCents: moneyToCents(priceForm.ebayPrice),
+        unitCostCents: moneyToCents(priceForm.unitCost),
+      } : {};
       const response = await fetch(isExistingProduct ? `/api/inventory/items/${editing!.productId}` : "/api/inventory", {
         method: isExistingProduct ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isExistingProduct
-          ? { name: form.name, description: form.description }
-          : form),
+          ? { name: form.name, description: form.description, ...prices }
+          : { ...form, ...prices }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't save this item. Try again.");
@@ -188,7 +258,7 @@ export default function InventoryPage() {
       setPhotoFile(null);
       setPageMessage({
         type: "success",
-        text: isExistingProduct ? "Item details saved." : "Item added. Stock appears after check-in.",
+        text: isExistingProduct ? "Item details saved." : "Item added to the catalog.",
       });
       await loadInventory();
       if (selectedPhoto && savedItem.productId) {
@@ -338,7 +408,7 @@ export default function InventoryPage() {
         ) : (
           <section aria-label="Inventory items">
             <Card className="overflow-hidden">
-              <Table caption="Inventory items" className="min-w-[76rem]">
+              <Table caption="Inventory items" className="min-w-[88rem]">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-[21rem]">Item</TableHead>
@@ -347,6 +417,7 @@ export default function InventoryPage() {
                     <TableHead className="w-24 text-right">Available</TableHead>
                     <TableHead className="w-24 text-right">Allocated</TableHead>
                     <TableHead className="w-[18rem]">Location</TableHead>
+                    <TableHead className="w-36">Price</TableHead>
                     <TableHead className="w-36">Status</TableHead>
                     {canManage && <TableHead className="w-[17rem] text-right">Actions</TableHead>}
                   </TableRow>
@@ -394,13 +465,17 @@ export default function InventoryPage() {
                                 <span className="truncate">{primaryLocation.name}</span>
                               </p>
                               <p className="mt-0.5 pl-5 text-xs text-muted-foreground">
-                                {stateLabels[primaryLocation.state] || primaryLocation.state} · {primaryLocation.quantity} units
+                                {stateLabels[primaryLocation.state] || primaryLocation.state} · {primaryLocation.quantity} units · {primaryLocation.locationType.replaceAll("_", " ").toLowerCase()}
                                 {item.locations.length > 1 ? ` · +${item.locations.length - 1} more` : ""}
                               </p>
                             </div>
                           ) : (
                             <span className="text-sm text-muted-foreground">No visible stock locations</span>
                           )}
+                        </TableCell>
+                        <TableCell className="text-sm tabular-nums">
+                          <p>{item.ebayPriceCents == null ? "—" : formatCurrency(item.ebayPriceCents / 100)}</p>
+                          {canViewCosts && <p className="mt-0.5 text-xs text-muted-foreground">Cost {item.unitCostCents == null ? "—" : formatCurrency(item.unitCostCents / 100)}</p>}
                         </TableCell>
                         <TableCell>
                           <Badge variant={status.variant} className="gap-1.5 whitespace-nowrap">
@@ -415,6 +490,7 @@ export default function InventoryPage() {
                                 <Pencil aria-hidden="true" className="mr-1.5 size-3.5" />
                                 {item.productId ? "Edit details" : "Add details"}
                               </Button>
+                              {item.productId && <Button size="sm" variant="outline" onClick={() => void openReceiptDialog(item)}><Plus aria-hidden="true" className="mr-1.5 size-3.5" />Receive stock</Button>}
                               {item.productId && (
                                 <label className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium transition-colors hover:bg-accent focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70">
                                   {uploadingSku === item.sku
@@ -456,8 +532,8 @@ export default function InventoryPage() {
               <DialogTitle>{editing?.productId ? "Edit inventory item" : editing ? "Add item details" : "Add inventory item"}</DialogTitle>
               <DialogDescription>
                 {editing?.productId
-                  ? "Update item details or photo. Stock is managed separately."
-                  : "Add item details and an optional photo. Stock is managed separately."}
+                  ? "Update item details, prices, or photo."
+                  : "Add an item to the catalog before receiving stock."}
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
@@ -474,6 +550,16 @@ export default function InventoryPage() {
                 Description <span className="font-normal text-muted-foreground">(optional)</span>
                 <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
               </label>
+              {canManagePrices && <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1.5 text-sm font-medium">
+                  eBay unit price (USD)
+                  <Input type="number" inputMode="decimal" min="0" step="0.01" value={priceForm.ebayPrice} onChange={(event) => setPriceForm((current) => ({ ...current, ebayPrice: event.target.value }))} placeholder="0.00" />
+                </label>
+                <label className="block space-y-1.5 text-sm font-medium">
+                  Unit cost (USD)
+                  <Input type="number" inputMode="decimal" min="0" step="0.01" value={priceForm.unitCost} onChange={(event) => setPriceForm((current) => ({ ...current, unitCost: event.target.value }))} placeholder="0.00" />
+                </label>
+              </div>}
               <div className="space-y-1.5">
                 <span className="block text-sm font-medium">
                   Item photo <span className="font-normal text-muted-foreground">(optional)</span>
@@ -517,6 +603,43 @@ export default function InventoryPage() {
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
               <Button type="submit" loading={saving}>{editing?.productId ? "Save changes" : editing ? "Save item details" : "Add item"}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(receiptItem)} onOpenChange={(open) => { if (!open && !receiptSaving) setReceiptItem(null); }}>
+        <DialogContent>
+          <form onSubmit={handleReceiveStock}>
+            <DialogHeader>
+              <DialogTitle>Receive stock</DialogTitle>
+              <DialogDescription>{receiptItem ? `${receiptItem.sku} · ${receiptItem.name}` : ""}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <label className="block space-y-1.5 text-sm font-medium">
+                Quantity
+                <Input type="number" min="1" max="100000" step="1" value={receiptForm.quantity} onChange={(event) => setReceiptForm((current) => ({ ...current, quantity: event.target.value }))} required />
+              </label>
+              <label className="block space-y-1.5 text-sm font-medium">
+                Available stock area
+                <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm" value={receiptForm.locationId} onChange={(event) => setReceiptForm((current) => ({ ...current, locationId: event.target.value }))} required disabled={receiptAreas.length === 0}>
+                  <option value="" disabled>Select an area</option>
+                  {receiptAreas.map((area) => <option key={area.id} value={area.id}>{area.code} — {area.name}</option>)}
+                </select>
+              </label>
+              <label className="block space-y-1.5 text-sm font-medium">
+                Reason
+                <Input value={receiptForm.reason} onChange={(event) => setReceiptForm((current) => ({ ...current, reason: event.target.value }))} minLength={5} maxLength={500} required />
+              </label>
+              <label className="block space-y-1.5 text-sm font-medium">
+                Notes <span className="font-normal text-muted-foreground">(optional)</span>
+                <textarea value={receiptForm.notes} onChange={(event) => setReceiptForm((current) => ({ ...current, notes: event.target.value }))} rows={2} maxLength={1000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+              </label>
+              {receiptError && <p role="alert" className="text-sm text-destructive">{receiptError}</p>}
+              {receiptAreas.length === 0 && !receiptError && <p role="status" className="text-sm text-muted-foreground">No available stock area found.</p>}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReceiptItem(null)} disabled={receiptSaving}>Cancel</Button>
+              <Button type="submit" loading={receiptSaving} disabled={!receiptAreas.length}>Receive stock</Button>
             </DialogFooter>
           </form>
         </DialogContent>

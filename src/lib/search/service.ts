@@ -13,7 +13,7 @@ import {
   externalVendors,
   ebayAccounts,
 } from "@/lib/db/schema";
-import { eq, and, or, ilike, inArray, notInArray, sql, exists, notExists, type SQL } from "drizzle-orm";
+import { eq, and, or, ilike, inArray, notInArray, ne, isNull, sql, exists, notExists, type SQL } from "drizzle-orm";
 import { assertPermission, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
@@ -149,7 +149,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       ilike(rmaRecords.buyerUsername, term),
     ];
 
-    let whereClause = or(...rmaConditions);
+    let whereClause = and(eq(rmaRecords.isArchived, false), or(...rmaConditions));
     if (locationScopedRole) {
       whereClause = assignedLocations.length > 0
         ? and(whereClause, exists(db
@@ -231,7 +231,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       ilike(rmaLineItems.title, term),
     ];
 
-    let lineWhere = or(...lineConditions);
+    let lineWhere = and(eq(rmaRecords.isArchived, false), or(...lineConditions));
     if (locationScopedRole) {
       lineWhere = assignedLocations.length > 0
         ? and(lineWhere, exists(db
@@ -411,7 +411,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
       ilike(serializedUnits.sku, term),
     ];
 
-    let serWhere = or(...serConditions);
+    let serWhere = and(ne(serializedUnits.currentState, "REMOVED"), or(isNull(rmaRecords.id), eq(rmaRecords.isArchived, false)), or(...serConditions));
     if (isOperator) {
       serWhere = assignedAccounts.length > 0
         ? and(serWhere, inArray(rmaRecords.ebayAccountId, assignedAccounts))
@@ -479,7 +479,10 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
   ) {
     // 9a. Disposition items with Vendor RMA number
     if (canSearchDisposition) {
-      let dispositionWhere: SQL<unknown> | undefined = ilike(dispositionItems.vendorRmaNumber, term);
+      let dispositionWhere: SQL<unknown> | undefined = and(
+        eq(rmaRecords.isArchived, false),
+        ilike(dispositionItems.vendorRmaNumber, term),
+      );
       if (isOperator) {
         dispositionWhere = assignedAccounts.length > 0
           ? and(dispositionWhere, inArray(rmaRecords.ebayAccountId, assignedAccounts))

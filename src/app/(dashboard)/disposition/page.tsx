@@ -107,7 +107,9 @@ export default function DispositionQueuePage() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        {rma.isViewerInspector ? (
+                        {rma.canAdminSelfApprove ? (
+                          <span className="text-sm font-medium text-success">Admin review available</span>
+                        ) : rma.isViewerInspector ? (
                           <span className="flex items-center gap-2 text-sm font-medium text-destructive">
                             <AlertTriangle className="h-4 w-4" /> Needs another reviewer
                           </span>

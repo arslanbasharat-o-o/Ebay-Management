@@ -6,6 +6,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { isReceivingClosureEvent } from "@/lib/receiving/states";
 import { PackageConditionPicker } from "@/components/receiving/PackageConditionPicker";
 import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCapture";
@@ -459,7 +460,7 @@ export default function ReceivingWorkstationPage() {
                   <option value="">{locationsLoading ? "Loading areas..." : "Choose an area"}</option>
                   {receivingLocations.map((location) => (
                     <option key={location.id} value={location.id}>
-                      {location.code} — {location.name}
+                      {formatWarehouseLocationLabel(location)}
                     </option>
                   ))}
                 </select>

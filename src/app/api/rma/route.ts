@@ -17,7 +17,7 @@ import {
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
-import { rmaRecords, attachments } from "@/lib/db/schema";
+import { rmaRecords, attachments, inventoryProducts } from "@/lib/db/schema";
 import { verifyUploadedObject } from "@/lib/storage/s3";
 import {
   createRma,
@@ -25,7 +25,7 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 
@@ -62,6 +62,7 @@ const createRmaSchema = z.object({
         sku: z.string().min(1).max(50),
         itemId: z.string().trim().min(1).max(100),
         title: z.string().min(1).max(255),
+        itemPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
         expectedQuantity: z.number().int().positive(),
         lineNotes: z.string().optional().nullable(),
       })
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
 
     // Enforce account scoping
     const scopeFilter = buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId);
-    const conditions = [];
+    const conditions = [eq(rmaRecords.isArchived, false)];
 
     if (scopeFilter) {
       conditions.push(scopeFilter);
@@ -134,15 +135,14 @@ export async function GET(req: NextRequest) {
     }
 
     if (query) {
-      conditions.push(
-        or(
-          ilike(rmaRecords.rmaNumber, `%${query}%`),
-          ilike(rmaRecords.returnRequestId, `%${query}%`),
-          ilike(rmaRecords.orderId, `%${query}%`),
-          ilike(rmaRecords.trackingNumber, `%${query}%`),
-          ilike(rmaRecords.buyerUsername, `%${query}%`)
-        )
+      const searchFilter = or(
+        ilike(rmaRecords.rmaNumber, `%${query}%`),
+        ilike(rmaRecords.returnRequestId, `%${query}%`),
+        ilike(rmaRecords.orderId, `%${query}%`),
+        ilike(rmaRecords.trackingNumber, `%${query}%`),
+        ilike(rmaRecords.buyerUsername, `%${query}%`)
       );
+      if (searchFilter) conditions.push(searchFilter);
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -237,6 +237,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const requestedSkus = [...new Set(data.lineItems.map((line) => line.sku.trim().toUpperCase()))];
+    const catalogProducts = requestedSkus.length
+      ? await db.select({ sku: inventoryProducts.sku, ebayPriceCents: inventoryProducts.ebayPriceCents })
+          .from(inventoryProducts)
+          .where(inArray(inventoryProducts.sku, requestedSkus))
+      : [];
+    const priceBySku = new Map(catalogProducts.map((product) => [product.sku, product.ebayPriceCents]));
+
     const createInput = {
       ebayAccountId: data.ebayAccountId,
       returnRequestId: data.returnRequestId,
@@ -257,6 +265,9 @@ export async function POST(req: NextRequest) {
         sku: li.sku,
         itemId: li.itemId,
         title: li.title,
+        itemPriceCents: priceBySku.has(li.sku.trim().toUpperCase())
+          ? priceBySku.get(li.sku.trim().toUpperCase())
+          : li.itemPriceCents,
         expectedQuantity: li.expectedQuantity,
         lineNotes: li.lineNotes,
       })),

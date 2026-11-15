@@ -203,6 +203,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(rmaRecords.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -278,7 +279,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
           totalUnitsReturned: sql<number>`coalesce(sum(${rmaLineItems.expectedQuantity}), 0)::int`,
         })
         .from(ebayAccounts)
-        .leftJoin(rmaRecords, eq(ebayAccounts.id, rmaRecords.ebayAccountId))
+        .leftJoin(rmaRecords, and(eq(ebayAccounts.id, rmaRecords.ebayAccountId), eq(rmaRecords.isArchived, false)))
         .leftJoin(rmaLineItems, eq(rmaRecords.id, rmaLineItems.rmaId))
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .groupBy(ebayAccounts.id)
@@ -307,6 +308,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(rmaRecords.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -352,6 +354,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(rmaLineItems.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -395,6 +398,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(rmaRecords.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -440,6 +444,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(rmaLineItems.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -486,6 +491,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(dispositionItems.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -531,6 +537,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         eq(dispositionItems.dispositionChannel, "RESTOCK"),
         ...buildDateRangeFilter(dispositionItems.createdAt, filters.startDate, filters.endDate),
       ];
@@ -581,6 +588,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         eq(dispositionItems.dispositionChannel, "SCRAP"),
         ...buildDateRangeFilter(dispositionItems.createdAt, filters.startDate, filters.endDate),
       ];
@@ -631,6 +639,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         eq(dispositionItems.dispositionChannel, "RETURN_TO_VENDOR"),
         ...buildDateRangeFilter(dispositionItems.createdAt, filters.startDate, filters.endDate),
       ];
@@ -679,6 +688,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         eq(dispositionItems.dispositionChannel, "RETURN_TO_VENDOR"),
         ...buildDateRangeFilter(dispositionItems.createdAt, filters.startDate, filters.endDate),
       ];
@@ -727,6 +737,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         eq(dispositionItems.dispositionChannel, "RELIST"),
         ...buildDateRangeFilter(dispositionItems.createdAt, filters.startDate, filters.endDate),
       ];
@@ -866,6 +877,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(rmaRecords.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -923,7 +935,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
           shipmentsDispatched: sql<number>`count(distinct ${outboundShipments.id})::int`,
         })
         .from(users)
-        .leftJoin(rmaRecords, eq(users.id, rmaRecords.createdBy))
+        .leftJoin(rmaRecords, and(eq(users.id, rmaRecords.createdBy), eq(rmaRecords.isArchived, false)))
         .leftJoin(outboundShipments, eq(users.id, outboundShipments.dispatchedBy))
         .groupBy(users.id)
         .orderBy(users.role, users.name);
@@ -996,6 +1008,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
       const conditions = [
         sql`${physicalReceivingItems.discrepancyType} != 'NONE'`,
+        eq(rmaRecords.isArchived, false),
         ...buildDateRangeFilter(physicalReceivingItems.createdAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {

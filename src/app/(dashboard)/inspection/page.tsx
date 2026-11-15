@@ -22,6 +22,7 @@ import { Barcode, ArrowRight, CheckCircle } from "lucide-react";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import {
   Select,
@@ -267,7 +268,7 @@ export default function InspectionQueuePage() {
                                   <SelectContent>
                                     {inspectionLocations.map((location) => (
                                       <SelectItem key={location.id} value={location.id}>
-                                        {location.code} — {location.name}
+                                        {formatWarehouseLocationLabel(location)}
                                       </SelectItem>
                                     ))}
                                   </SelectContent>

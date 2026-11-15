@@ -20,16 +20,3 @@ export const pageTransitionVariants = {
     },
   },
 } satisfies Variants;
-
-export const surfaceTransitionVariants = {
-  initial: { opacity: 0, y: 4, scale: 0.985 },
-  enter: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-    transition: {
-      duration: MOTION_TOKENS.duration.standard,
-      ease: MOTION_TOKENS.ease,
-    },
-  },
-} satisfies Variants;

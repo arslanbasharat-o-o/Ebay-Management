@@ -8,9 +8,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { hasPermission } from "@/lib/rbac/permissions";
 import { db } from "@/lib/db";
-import { rmaRecords } from "@/lib/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
+import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
+import { ROLES } from "@/lib/rbac/roles";
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,8 +32,22 @@ export async function GET(req: NextRequest) {
 
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
 
+    const locationIds = session.assignedLocationIds ?? [];
+    const locationScope = isLocationScopedOperationalUser(session)
+      ? locationIds.length > 0
+        ? exists(db.select({ id: physicalReceivingSessions.id }).from(physicalReceivingSessions)
+            .where(and(
+              eq(physicalReceivingSessions.rmaId, rmaRecords.id),
+              inArray(physicalReceivingSessions.receivingLocationId, locationIds)
+            )))
+        : sql`1 = 0`
+      : undefined;
     const pendingDispositions = await db.query.rmaRecords.findMany({
-      where: eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"),
+      where: and(
+        eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"),
+        buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId),
+        locationScope
+      ),
       orderBy: [desc(rmaRecords.updatedAt)],
       with: {
         ebayAccount: true,
@@ -43,7 +60,7 @@ export async function GET(req: NextRequest) {
           },
         },
         dispositionApprovals: {
-          with: { items: true },
+          with: { items: true, requestedByUser: true },
         },
       },
     });
@@ -54,9 +71,15 @@ export async function GET(req: NextRequest) {
         (l.inspectionSessions || []).map((s) => s.inspectorId)
       );
       const isViewerInspector = inspectorIds.includes(session.userId);
+      const isViewerRequester = rma.dispositionApprovals.some((approval) =>
+        approval.status === "PENDING" && approval.requestedBy === session.userId
+      );
       return {
         ...rma,
         isViewerInspector,
+        canAdminSelfApprove: session.role === ROLES.ADMIN &&
+          hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE) &&
+          (isViewerInspector || isViewerRequester),
       };
     });
 

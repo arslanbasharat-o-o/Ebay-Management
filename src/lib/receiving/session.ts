@@ -40,6 +40,8 @@ import {
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
+import { ROLES } from "@/lib/rbac/roles";
 import { assertValidTransition, canTransitionRmaStatus } from "@/lib/rma/lifecycle";
 import { type RmaStatus } from "@/lib/rma/intake";
 import {
@@ -303,6 +305,16 @@ export async function reopenLegacyPhysicalReceiving(params: {
       },
       tx
     );
+
+    await publishWorkflowNotification({
+      category: "INTAKE",
+      type: "RECEIVING_CLOSED",
+      title: "Item checks are ready",
+      message: `${rma.rmaNumber} has completed check-in and is ready for inspection.`,
+      linkUrl: `/inspection/${rma.id}`,
+      roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
+      excludeUserId: params.actor.userId,
+    }, tx);
 
     return updatedRma!;
   });
@@ -1004,6 +1016,28 @@ export async function confirmPhysicalReceiving(
       },
       tx
     );
+
+    await publishWorkflowNotification({
+      category: "INTAKE",
+      type: "RMA_PHYSICALLY_RECEIVED",
+      title: "Return checked in",
+      message: `${rma.rmaNumber}: ${totalReceivedUnits} item(s) were checked in and are in quarantine.`,
+      linkUrl: `/receiving/${rma.id}`,
+      roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
+      excludeUserId: params.actor.userId,
+    }, tx);
+
+    const discrepantItems = itemsResult.filter((item) => item.discrepancyType !== "NONE");
+    if (discrepantItems.length > 0) {
+      await publishWorkflowNotification({
+        category: "DISCREPANCY",
+        type: "RMA_RECEIVING_DISCREPANCY",
+        title: "Check-in needs review",
+        message: `${rma.rmaNumber} has ${discrepantItems.length} item line(s) with a quantity or condition discrepancy.`,
+        linkUrl: `/receiving/${rma.id}`,
+        roles: [ROLES.MANAGER, ROLES.ADMIN],
+      }, tx);
+    }
 
     return {
       sessionId: session.id,

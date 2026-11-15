@@ -205,8 +205,9 @@ export default function SettingsPage() {
   const [notifShipping, setNotifShipping] = React.useState(true);
   const [notifSecurity, setNotifSecurity] = React.useState(true);
   const [channelInApp, setChannelInApp] = React.useState(true);
-  const [channelEmail, setChannelEmail] = React.useState(false);
   const [notifSaved, setNotifSaved] = React.useState(false);
+  const [notifSaving, setNotifSaving] = React.useState(false);
+  const [notifError, setNotifError] = React.useState<string | null>(null);
 
   // Locations state
   const [locations, setLocations] = React.useState<WarehouseLocationItem[]>([]);
@@ -315,6 +316,28 @@ export default function SettingsPage() {
       // Ignore JSON parse errors
     }
   }, [fetchProfile, fetchLocations, fetchSystemData, canViewLocations, canViewOperations]);
+
+  React.useEffect(() => {
+    let active = true;
+    void fetch("/api/notification-preferences")
+      .then(async (response) => {
+        const data = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(data?.error || "Couldn't load notification settings.");
+        if (!active) return;
+        const preferences = data?.preferences;
+        if (!preferences) return;
+        setNotifIntake(preferences.intake !== false);
+        setNotifDiscrepancy(preferences.discrepancy !== false);
+        setNotifApprovals(preferences.approvals !== false);
+        setNotifShipping(preferences.shipping !== false);
+        setNotifSecurity(preferences.security !== false);
+        setChannelInApp(preferences.inAppEnabled !== false);
+      })
+      .catch((error) => {
+        if (active) setNotifError(error instanceof Error ? error.message : "Couldn't load notification settings.");
+      });
+    return () => { active = false; };
+  }, []);
 
   // Save profile name
   const handleSaveName = async (e: React.FormEvent) => {
@@ -452,9 +475,33 @@ export default function SettingsPage() {
   };
 
   // Save notification preferences
-  const handleSaveNotifications = () => {
-    setNotifSaved(true);
-    setTimeout(() => setNotifSaved(false), 3000);
+  const handleSaveNotifications = async () => {
+    setNotifSaved(false);
+    setNotifError(null);
+    setNotifSaving(true);
+    try {
+      const response = await fetch("/api/notification-preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          intake: notifIntake,
+          discrepancy: notifDiscrepancy,
+          approvals: notifApprovals,
+          shipping: notifShipping,
+          security: notifSecurity,
+          inAppEnabled: channelInApp,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Couldn't save notification settings.");
+      setNotifSaved(true);
+      window.dispatchEvent(new Event("notifications:updated"));
+      setTimeout(() => setNotifSaved(false), 3000);
+    } catch (error) {
+      setNotifError(error instanceof Error ? error.message : "Couldn't save notification settings.");
+    } finally {
+      setNotifSaving(false);
+    }
   };
 
   // Add Warehouse Location
@@ -509,6 +556,13 @@ export default function SettingsPage() {
       loc.barcode.toLowerCase().includes(locationSearch.toLowerCase());
     return matchesZone && matchesSearch;
   });
+  const groupedLocations = Array.from(filteredLocations.reduce((groups, location) => {
+    const key = location.name.trim().toLocaleLowerCase();
+    const group = groups.get(key) ?? { name: location.name.trim(), locations: [] as WarehouseLocationItem[] };
+    group.locations.push(location);
+    groups.set(key, group);
+    return groups;
+  }, new Map<string, { name: string; locations: WarehouseLocationItem[] }>()).values());
 
   const loadError = getResourceLoadError(profileState);
 
@@ -1115,6 +1169,7 @@ export default function SettingsPage() {
                     <span>Notification settings saved.</span>
                   </div>
                 )}
+                {notifError && <p role="alert" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-destructive">{notifError}</p>}
 
                 <div className="divide-y">
                   {/* Intake Alert */}
@@ -1219,24 +1274,18 @@ export default function SettingsPage() {
                         <p className="text-xs text-muted-foreground">Show updates in the top menu.</p>
                       </div>
                     </label>
-                    <label className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40">
-                      <input
-                        type="checkbox"
-                        checked={channelEmail}
-                        onChange={(e) => setChannelEmail(e.target.checked)}
-                        className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      />
+                    <div className="rounded-lg border border-dashed p-3">
                       <div>
-                        <p className="text-sm font-medium text-foreground">Daily email</p>
-                        <p className="text-xs text-muted-foreground">Morning summary of pending work.</p>
+                        <p className="text-sm font-medium text-muted-foreground">Email</p>
+                        <p className="text-xs text-muted-foreground">Email delivery is not configured.</p>
                       </div>
-                    </label>
+                    </div>
                   </div>
                 </div>
               </CardContent>
               <CardFooter className="border-t pt-4">
-                <Button size="sm" onClick={handleSaveNotifications}>
-                  Save notification settings
+                <Button size="sm" onClick={handleSaveNotifications} loading={notifSaving} disabled={notifSaving}>
+                  {notifSaving ? "Saving…" : "Save notification settings"}
                 </Button>
               </CardFooter>
             </Card>
@@ -1303,60 +1352,69 @@ export default function SettingsPage() {
                   <Table caption="Work areas">
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Code</TableHead>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Purpose</TableHead>
-                        <TableHead>Barcode</TableHead>
+                        <TableHead>Physical work area</TableHead>
+                        <TableHead>Workflow uses</TableHead>
                         <TableHead>Status</TableHead>
-                        {canManageLocations && <TableHead className="text-right">Actions</TableHead>}
+                        {canManageLocations && <TableHead>Actions</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {loadingLocations ? (
-                          <TableSkeletonRows columns={canManageLocations ? 6 : 5} label="Loading work areas" />
-                      ) : filteredLocations.length === 0 ? (
-                        <TableStateRow colSpan={canManageLocations ? 6 : 5} className="text-sm text-muted-foreground">
+                          <TableSkeletonRows columns={canManageLocations ? 4 : 3} label="Loading work areas" />
+                      ) : groupedLocations.length === 0 ? (
+                        <TableStateRow colSpan={canManageLocations ? 4 : 3} className="text-sm text-muted-foreground">
                           No work areas found.
                         </TableStateRow>
                       ) : (
-                        filteredLocations.map((loc) => (
-                          <TableRow key={loc.id}>
-                            <TableCell className="font-mono text-xs font-semibold text-foreground">
-                              {loc.code}
-                            </TableCell>
-                            <TableCell className="font-medium">{loc.name}</TableCell>
+                        groupedLocations.map((group) => (
+                          <TableRow key={group.name.toLocaleLowerCase()}>
                             <TableCell>
-                              <Badge variant="outline" className="text-xs">
-                                {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="font-mono text-xs text-muted-foreground">
-                              {loc.barcode || `LOC-${loc.code}`}
+                              <p className="font-medium">{group.name}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">{group.locations.length} workflow {group.locations.length === 1 ? "location" : "locations"}</p>
                             </TableCell>
                             <TableCell>
-                              <Badge variant="success" className="text-xs">
-                                Active
-                              </Badge>
+                              <div className="flex flex-wrap gap-2">
+                                {group.locations.map((loc) => (
+                                  <div key={loc.id} className="rounded-lg border bg-muted/20 px-2.5 py-1.5">
+                                    <Badge variant="outline" className="text-xs">
+                                      {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
+                                    </Badge>
+                                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">{loc.code} · {loc.barcode || `LOC-${loc.code}`}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {(() => {
+                                const activeCount = group.locations.filter((loc) => loc.isActive).length;
+                                const status = activeCount === 0 ? "Inactive" : activeCount === group.locations.length ? "Active" : "Partly active";
+                                return <Badge variant={activeCount === 0 ? "secondary" : activeCount === group.locations.length ? "success" : "warning"} className="text-xs">{status}</Badge>;
+                              })()}
                             </TableCell>
                             {canManageLocations && (
-                              <TableCell className="text-right">
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="gap-1.5"
-                                  onClick={() => {
-                                    setEditingLocation(loc);
-                                    setLocationCreateError(null);
-                                    setNewLocCode(loc.code);
-                                    setNewLocName(loc.name);
-                                    setNewLocBarcode(loc.barcode);
-                                    setOpenAddLocation(true);
-                                  }}
-                                  aria-label={`Edit ${loc.name}`}
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                  Edit
-                                </Button>
+                              <TableCell>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {group.locations.map((loc) => (
+                                    <Button
+                                      key={loc.id}
+                                      variant="outline"
+                                      size="sm"
+                                      className="gap-1.5"
+                                      onClick={() => {
+                                        setEditingLocation(loc);
+                                        setLocationCreateError(null);
+                                        setNewLocCode(loc.code);
+                                        setNewLocName(loc.name);
+                                        setNewLocBarcode(loc.barcode);
+                                        setOpenAddLocation(true);
+                                      }}
+                                      aria-label={`Edit ${group.name} ${WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}`}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                      {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
+                                    </Button>
+                                  ))}
+                                </div>
                               </TableCell>
                             )}
                           </TableRow>

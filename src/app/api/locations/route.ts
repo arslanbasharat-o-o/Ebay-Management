@@ -31,6 +31,10 @@ export async function GET(req: NextRequest) {
     assertPermission(session, PERMISSIONS.LOCATION_VIEW);
 
     const filters: SQL[] = [eq(warehouseLocations.isActive, true)];
+    const requestedType = new URL(req.url).searchParams.get("type")?.trim().toUpperCase();
+    if (requestedType && ["RECEIVING", "INSPECTION", "AVAILABLE_STOCK", "REPAIR", "VENDOR_RETURNS", "SCRAP", "HOLD", "SHIPPING_DISPATCH"].includes(requestedType)) {
+      filters.push(eq(warehouseLocations.locationType, requestedType as typeof warehouseLocations.locationType.enumValues[number]));
+    }
     if (!hasPermission(session, PERMISSIONS.LOCATION_MANAGE) && isLocationScopedOperationalUser(session)) {
       const permittedTypes: string[] = [];
       if (hasAnyPermission(session, [PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.RECEIVING_CONFIRM])) permittedTypes.push("RECEIVING");
