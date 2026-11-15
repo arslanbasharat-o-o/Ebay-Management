@@ -18,9 +18,10 @@ import {
   TableStateRow,
 } from "@/components/ui/table";
 import { Plus, Search, AlertTriangle } from "lucide-react";
-import { format } from "date-fns";
+import { formatTimestamp } from "@/lib/utils";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 
 function formatItemCount(count: number | undefined, noun = "item") {
@@ -35,8 +36,8 @@ export default function RmaListPage() {
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
-  const [search, setSearch] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const [search, setSearch] = useStickyState("rma.search", "");
+  const [statusFilter, setStatusFilter] = useStickyState("rma.statusFilter", "ALL");
   const requestId = React.useRef(0);
 
   const fetchRmas = React.useCallback(async () => {
@@ -73,7 +74,7 @@ export default function RmaListPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h1 className="type-page-title">Returns</h1>
@@ -81,7 +82,7 @@ export default function RmaListPage() {
           {canCreateRma && (
             <Button asChild className="gap-2">
               <Link href="/rma/new">
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 New return
               </Link>
             </Button>
@@ -92,7 +93,7 @@ export default function RmaListPage() {
         <Card>
           <CardContent className="p-4 flex flex-col md:flex-row gap-4 items-center justify-between">
             <div className="relative w-full md:w-96">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <Input
                 aria-label="Search returns"
                 placeholder="Return, order, eBay request, or tracking"
@@ -103,7 +104,8 @@ export default function RmaListPage() {
             </div>
             <div className="flex items-center gap-2 w-full md:w-auto">
               <select
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Filter returns by status"
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-auto"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
@@ -122,7 +124,7 @@ export default function RmaListPage() {
 
         {/* RMA Data Table */}
         <Card>
-          <Table caption="Returns" className="min-w-[58rem] [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+          <Table caption="Returns" className="min-w-[58rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
@@ -151,13 +153,13 @@ export default function RmaListPage() {
                 </TableStateRow>
               ) : (
                 rmas.map((rma) => (
-                  <TableRow key={rma.id} className="cursor-pointer">
+                  <TableRow key={rma.id}>
                     <TableCell className="font-medium text-primary">
                       <Link href={`/rma/${rma.id}`} className="hover:underline flex items-center gap-1">
                         {rma.rmaNumber}
                         {rma.duplicateWarningFlag && (
                           <span title="This tracking number is already linked to an active return.">
-                            <AlertTriangle className="h-3.5 w-3.5 text-warning" />
+                            <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
                           </span>
                         )}
                       </Link>
@@ -179,7 +181,7 @@ export default function RmaListPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
-                      {format(new Date(rma.createdAt), "yyyy-MM-dd")}
+                      {formatTimestamp(rma.createdAt, "yyyy-MM-dd")}
                     </TableCell>
                   </TableRow>
                 ))

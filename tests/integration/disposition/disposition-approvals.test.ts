@@ -13,6 +13,7 @@ import {
   createAndApproveDisposition,
   ConservationOfQuantityViolationError,
   NoReceivedStockError,
+  SerializedDispositionMismatchError,
 } from "@/lib/disposition/engine";
 import {
   rmaRecords,
@@ -113,6 +114,8 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await pool.query(`DELETE FROM serialized_units WHERE id IN ('${serializedUnit1Id}', '${serializedUnit2Id}');`);
       await pool.query(`DELETE FROM inventory_movements WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}');`);
       await pool.query(`DELETE FROM inventory_balances WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}');`);
+      await pool.query(`DELETE FROM inventory_listings WHERE inventory_product_id IN (SELECT id FROM inventory_products WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}'));`);
+      await pool.query(`DELETE FROM inventory_products WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}');`);
       await pool.query(`DELETE FROM rma_status_history WHERE rma_id = '${testRmaId}';`);
       await pool.query(`DELETE FROM rma_line_items WHERE rma_id = '${testRmaId}';`);
       await pool.query(`DELETE FROM rma_records WHERE id = '${testRmaId}';`);
@@ -121,7 +124,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await pool.query(`
         INSERT INTO ebay_accounts (id, account_name, account_code, seller_username, is_active)
         VALUES ('${testAccountId}', 'Test Account 1', 'ACC-TEST-1', 'seller_test_1', true)
-        ON CONFLICT (id) DO NOTHING;
+        ON CONFLICT DO NOTHING;
       `);
       await pool.query(`
         INSERT INTO users (id, name, email, role, status)
@@ -222,6 +225,8 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         await pool.query(`DELETE FROM serialized_units WHERE id IN ('${serializedUnit1Id}', '${serializedUnit2Id}');`);
         await pool.query(`DELETE FROM inventory_movements WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}');`);
         await pool.query(`DELETE FROM inventory_balances WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}');`);
+        await pool.query(`DELETE FROM inventory_listings WHERE inventory_product_id IN (SELECT id FROM inventory_products WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}'));`);
+        await pool.query(`DELETE FROM inventory_products WHERE sku IN ('${skuNonSerialized}', '${skuSerialized}');`);
         await pool.query(`DELETE FROM rma_status_history WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_line_items WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_records WHERE id = '${testRmaId}';`);
@@ -234,6 +239,27 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
   });
 
   describe("Integration Tests", () => {
+    it("rejects a non-serialized line claiming another line's serialized units", async () => {
+      if (!isDbConnected) return;
+
+      await expect(
+        createDispositionProposal({
+          rmaId: testRmaId,
+          requester: inspectorUser,
+          items: [
+            {
+              rmaLineItemId: line1NonSerializedId,
+              channel: "RESTOCK",
+              quantity: 1,
+              targetLocationId: binA01Id,
+              conditionGrade: "GRADE_B",
+              serializedUnitIds: [serializedUnit1Id],
+            },
+          ],
+        })
+      ).rejects.toThrow(SerializedDispositionMismatchError);
+    });
+
     it("enforces F30: Inspector cannot self-approve disposition proposal (HTTP 409 SoD)", async () => {
       if (!isDbConnected) return;
 
@@ -347,6 +373,34 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       ).rejects.toThrow(ForbiddenError);
 
       // Clean up unapproved proposal so subsequent tests can create proposals
+      await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
+      await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
+    });
+
+    it("allows rejecting a proposal that includes scrap without the scrap approval grant", async () => {
+      if (!isDbConnected) return;
+
+      const proposal = await createDispositionProposal({
+        rmaId: testRmaId,
+        requester: ebayOperatorUser,
+        items: [
+          {
+            rmaLineItemId: line1NonSerializedId,
+            channel: "SCRAP",
+            quantity: 1,
+            targetLocationId: scrapCageId,
+            scrapReason: "Cracked housing",
+          },
+        ],
+      });
+
+      const result = await approveDisposition({
+        dispositionApprovalId: proposal.dispositionApprovalId,
+        approver: inventoryCtrlUser,
+        rejectionReason: "Use restock instead",
+      });
+      expect(result.status).toBe("REJECTED");
+
       await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
       await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
     });

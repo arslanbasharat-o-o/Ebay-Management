@@ -50,7 +50,7 @@ Each user can also have specific permissions allowed or blocked on top of their 
 
 1. Open **Returns** and choose **Create a return**.
 2. Select the active eBay account and enter the eBay return request number, order number, buyer's eBay name, and return reason.
-3. Add each product as a separate line. Enter its item code, title or description, eBay item number, and expected quantity. Use **Add item** for a return with multiple products.
+3. Add each product as a separate line. Enter its item ID, title or description, eBay item number, and expected quantity. Use **Add item** for a return with multiple products.
 4. Add the carrier, tracking number, internal notes, priority, or return label when available. A return label is optional.
 5. Save the return. The system assigns its return number and starts it in **Draft**.
 
@@ -81,7 +81,7 @@ Finishing check-in closes physical intake for that return and sends its received
 ### 4. Check each received product line
 
 1. Open **Item checks** and select the return.
-2. For each line with received quantity, confirm whether the item code, eBay item number, and serial number match the return details.
+2. For each line with received quantity, confirm whether the item ID, eBay item number, and serial number match the return details.
 3. Record the item's condition and whether it works. Add photos and notes when they help explain a defect or decision.
 4. Choose a suggested next step, then save the item check. Work through every received line.
 
@@ -95,7 +95,6 @@ In **Next steps**, assign every received unit to an outcome. You can split a lin
 | --- | --- |
 | Return to stock | Make the item available in stock after grading. |
 | List on eBay | Set the item aside to be listed again. |
-| Send back to supplier | Record the supplier and supplier return number. |
 | Repair | Record the repair job number and repairer account. |
 | Dispose | Record why the item is being disposed of. A manager or administrator must approve this. |
 | Set aside | Keep the item on hold and record why. |
@@ -111,7 +110,7 @@ When all received units have an approved outcome and the work is complete, an au
 Outbound shipping is its own workflow. It does not happen automatically when an RMA is completed.
 
 1. Open **Shipping** and choose **New shipment**.
-2. Enter the customer name and full shipping address, item code, and quantity. Add the eBay account or order number when relevant.
+2. Enter the customer name and full shipping address. Select an inventory item and enter a quantity up to its available stock. Use **Add item** to include more products. Add the eBay account or order number when relevant.
 3. Create the shipment. The requested stock is set aside so another shipment cannot use the same units.
 4. Open the shipment and gather each item, using the barcode scanner or **Gather item**. Gather all requested units before packing.
 5. Record package type, package count, and weight; add a label or packing notes if needed. Confirm packing.
@@ -122,8 +121,8 @@ The shipment record keeps its picking, packing, and dispatch history. A cancella
 ## Other areas
 
 - **Overview** summarizes work the signed-in person is allowed to see.
-- **Search** finds records by identifiers such as return number, order number, item code, or tracking number.
-- **eBay accounts** and **Suppliers** hold operational records used by returns, next steps, and shipments.
+- **Search** finds records by identifiers such as return number, order number, item ID, or tracking number.
+- **eBay accounts** holds seller accounts used by returns, listings, and shipments.
 - **Reports** show filtered operational data and, when permitted, allow export.
 - **Settings** contains the person's profile and password, scanner and display preferences, notifications, and administrator work-area configuration.
 

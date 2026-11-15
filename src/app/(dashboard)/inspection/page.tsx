@@ -22,6 +22,7 @@ import { Barcode, ArrowRight, CheckCircle } from "lucide-react";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import {
@@ -47,7 +48,7 @@ export default function InspectionQueuePage() {
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
-  const [search, setSearch] = React.useState("");
+  const [search, setSearch] = useStickyState("inspection.search", "");
   const [inspectionLocations, setInspectionLocations] = React.useState<InspectionLocation[]>([]);
   const [locationsLoadState, setLocationsLoadState] = React.useState<ResourceLoadState>({ status: "ready" });
   const locationsLoading = locationsLoadState.status === "loading";
@@ -162,30 +163,31 @@ export default function InspectionQueuePage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div>
           <h1 className="type-page-title">Item checks</h1>
         </div>
 
         {/* Scan & Search Bar */}
         <Card className="border-primary/20 bg-primary/[0.03]">
-          <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
+          <CardContent className="flex flex-col items-stretch justify-between gap-4 p-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-primary">
-                <Barcode className="h-5 w-5" />
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
+                <Barcode aria-hidden="true" className="size-5" />
               </div>
               <div>
-                <div className="text-sm font-medium">Find a return</div>
+                <p className="text-sm font-medium">Find a return</p>
+                <p className="text-xs text-muted-foreground">Scan a barcode or search the queue.</p>
               </div>
             </div>
 
-            <div className="flex gap-2 w-full md:w-auto">
+            <div className="flex w-full gap-2 sm:w-auto">
               <Input
                 aria-label="Search returns to check"
                 placeholder="Return, account, or tracking"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full md:w-64"
+                className="w-full sm:w-64"
               />
             </div>
           </CardContent>
@@ -274,12 +276,12 @@ export default function InspectionQueuePage() {
                                   </SelectContent>
                                 </Select>
                                 <Button
-                                  size="sm"
                                   onClick={() => handleAssignBay(targetId)}
                                   disabled={!selectedBays[targetId] || locationsLoading || !!locationsError || assigningRmaId === targetId}
-                                  loading={assigningRmaId === targetId}
+                                  isPending={assigningRmaId === targetId}
+                                  loadingText="Saving…"
                                 >
-                                  {assigningRmaId === targetId ? "Saving…" : "Save area"}
+                                  Save area
                                 </Button>
                               </div>
                               {(locationsError || assignmentErrors[targetId]) && (
@@ -298,7 +300,7 @@ export default function InspectionQueuePage() {
                           <Button asChild size="sm" className="gap-1">
                             <Link href={`/inspection/${targetId}`}>
                               {canExecuteInspection ? "Check items" : "View return"}
-                              <ArrowRight className="h-3 w-3" />
+                              <ArrowRight className="h-3 w-3" aria-hidden="true" />
                             </Link>
                           </Button>
                         )}

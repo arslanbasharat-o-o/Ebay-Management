@@ -19,18 +19,8 @@ function authRequestHeaders(): Record<string, string> {
 }
 
 /**
- * eBay Management Platform - E2E Test Suite
- * Domain: Authentication, Mandatory TOTP 2FA, Session Lifecycle, and RBAC / SoD Scoping
- * Features Covered:
- *   - F04: Better Auth & Disabled Public Registration
- *   - F05: Mandatory TOTP 2FA Enrollment & Verification
- *   - F06: Session Lifecycle & Idle/Absolute Timeout
- *   - F07: Instant Session Revocation Engine
- *   - F08: Five-role Server-Side RBAC
- *   - F09: Account-Level & Location-Level Scoping
- *   - F10: Separation of Duties (SoD) Engine
- *
- * Tiers: Tier 1 (Feature Equivalence & Happy Paths) + Tier 2 (Boundaries, Security & Errors)
+ * End-to-end tests for authentication, mandatory TOTP 2FA, session lifecycle,
+ * and RBAC and separation-of-duties scoping.
  */
 
 test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration", () => {
@@ -63,10 +53,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     // Verify successful login lands on dashboard or home
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
     // Verify admin navigation or indicator is present
-    await expect(
-      page.locator(`text="${TEST_USERS.ADMIN.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Admin"'))
-      .first()
-    ).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("user-name")).toHaveText(admin.name);
   });
 
   test("F04-T1-03: Operations Manager can authenticate with valid credentials and TOTP", async ({
@@ -76,10 +63,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
     await loginViaUI(page, ops);
 
     await expect(page).toHaveURL(/(\/|\/dashboard)/);
-    await expect(
-      page.locator(`text="${TEST_USERS.MANAGER.email}"`).or(page.locator('[data-testid="user-email"]')).or(page.locator('text="Operations Manager"'))
-      .first()
-    ).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("user-name")).toHaveText(ops.name);
   });
 
   test("F04-T1-04: Session cookie is issued with secure attributes (HttpOnly, SameSite)", async ({
@@ -106,6 +90,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
   }) => {
     const admin = TEST_USERS.ADMIN;
     await loginViaUI(page, admin);
+    await page.evaluate(() => sessionStorage.setItem("ui:rma.search", "previous buyer"));
 
     // Trigger logout via UI
     await page.getByRole("button", { name: "User menu" }).click();
@@ -115,6 +100,7 @@ test.describe("Tier 1: Feature F04 - Better Auth & Disabled Public Registration"
 
     // Verify redirected back to login page
     await page.waitForURL(/(\/login|\/auth)/, { timeout: 10000 });
+    expect(await page.evaluate(() => sessionStorage.getItem("ui:rma.search"))).toBeNull();
     // Verify protected dashboard cannot be accessed without re-logging in
     await page.goto("/rma");
     await expect(page).toHaveURL(/(\/login|\/auth)/);
@@ -153,7 +139,7 @@ test.describe("Tier 1: Feature F05 - Mandatory TOTP 2FA Enrollment & Verificatio
     page,
   }) => {
     // Attempt direct access to protected routes without credentials
-    const protectedRoutes = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
+    const protectedRoutes = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts"];
 
     for (const route of protectedRoutes) {
       await page.goto(route);
@@ -195,7 +181,7 @@ test.describe("Tier 1: Features F08 & F09 - Five-role RBAC & Account Scoping", (
   }) => {
     await loginViaUI(page, TEST_USERS.ADMIN);
 
-    const moduleUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
+    const moduleUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts"];
     for (const url of moduleUrls) {
       const res = await page.goto(url);
       if (res) {
@@ -210,7 +196,7 @@ test.describe("Tier 1: Features F08 & F09 - Five-role RBAC & Account Scoping", (
   }) => {
     await loginViaUI(page, TEST_USERS.MANAGER);
 
-    const opsUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts", "/vendors"];
+    const opsUrls = ["/rma", "/receiving", "/inspection", "/disposition", "/shipping", "/reports", "/accounts"];
     for (const url of opsUrls) {
       const res = await page.goto(url);
       if (res) {

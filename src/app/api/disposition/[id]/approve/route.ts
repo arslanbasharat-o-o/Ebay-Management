@@ -15,10 +15,11 @@ import {
   DispositionNotFoundError,
   DispositionAlreadyProcessedError,
 } from "@/lib/disposition/engine";
+import { LedgerError } from "@/lib/inventory/ledger";
 import { z } from "zod";
 
 const approveDispositionSchema = z.object({
-  action: z.enum(["APPROVE", "REJECT"]).default("APPROVE"),
+  action: z.enum(["APPROVE", "REJECT"]),
   rejectionReason: z.string().optional().nullable(),
 }).superRefine((value, context) => {
   if (value.action === "REJECT" && !value.rejectionReason?.trim()) {
@@ -101,6 +102,13 @@ export async function POST(
       return NextResponse.json(
         { error: error.message, code: error.code },
         { status: error.statusCode || 400 }
+      );
+    }
+
+    if (error instanceof LedgerError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.statusCode }
       );
     }
 

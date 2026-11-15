@@ -11,7 +11,7 @@ import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { createShipmentOrder, listShipments, ShippingError } from "@/lib/shipping/engine";
 import { SHIPMENT_STATUSES } from "@/lib/shipping/states";
-import { InsufficientStockError } from "@/lib/inventory/ledger";
+import { InsufficientStockError, LedgerError } from "@/lib/inventory/ledger";
 import { z } from "zod";
 
 const createShipmentSchema = z.object({
@@ -176,6 +176,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: error.message, code: error.code, details: error.details },
         { status: 422 }
+      );
+    }
+
+    if (error instanceof LedgerError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.statusCode }
       );
     }
 

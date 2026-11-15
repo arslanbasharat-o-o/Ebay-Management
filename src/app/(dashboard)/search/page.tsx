@@ -37,16 +37,15 @@ import { formatDisplayValue, formatIdentifierLabel } from "@/lib/ui/display-labe
 function getEntityIcon(type: SearchEntityType) {
   switch (type) {
     case "RMA":
-      return <RotateCcw className="h-4 w-4 text-muted-foreground" />;
+      return <RotateCcw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     case "SHIPMENT":
-      return <Truck className="h-4 w-4 text-muted-foreground" />;
+      return <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     case "INVENTORY_UNIT":
-      return <Boxes className="h-4 w-4 text-muted-foreground" />;
-    case "VENDOR":
+      return <Boxes className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     case "DISPOSITION":
-      return <Building2 className="h-4 w-4 text-muted-foreground" />;
+      return <Building2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
     default:
-      return <FileText className="h-4 w-4 text-muted-foreground" />;
+      return <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
   }
 }
 
@@ -62,13 +61,18 @@ function formatStatus(status: string) {
   return formatDisplayValue(status);
 }
 
+function parsePage(value: string | null): number {
+  const parsed = Number.parseInt(value || "1", 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1;
+}
+
 function SearchContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
   const initialQuery = searchParams.get("q") || "";
   const initialType = (searchParams.get("type") || "ALL").toUpperCase() as SearchEntityType | "ALL";
-  const initialPage = parseInt(searchParams.get("page") || "1", 10);
+  const initialPage = parsePage(searchParams.get("page"));
 
   const [query, setQuery] = React.useState(initialQuery);
   const [activeType, setActiveType] = React.useState<SearchEntityType | "ALL">(initialType);
@@ -107,6 +111,7 @@ function SearchContent() {
         setHits(Array.isArray(json?.hits) ? json.hits : []);
         setTotalHits(json?.totalHits || 0);
         setTotalPages(json?.totalPages || 1);
+        if (json?.page && json.page !== p) setPage(json.page);
         setSearchState({ status: "ready" });
       } catch (err) {
         console.error("Search fetch error:", err);
@@ -127,7 +132,7 @@ function SearchContent() {
   React.useEffect(() => {
     const q = searchParams.get("q") || "";
     const t = ((searchParams.get("type") || "ALL").toUpperCase()) as SearchEntityType | "ALL";
-    const p = parseInt(searchParams.get("page") || "1", 10);
+    const p = parsePage(searchParams.get("page"));
 
     setQuery(q);
     setActiveType(t);
@@ -165,7 +170,7 @@ function SearchContent() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div>
           <h1 className="type-page-title">Search</h1>
         </div>
@@ -173,7 +178,7 @@ function SearchContent() {
         {/* Search Bar Input */}
         <form onSubmit={handleSearchSubmit} className="flex gap-2">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -189,26 +194,27 @@ function SearchContent() {
 
         {/* Entity Type Filter Tabs */}
         <div className="flex items-center gap-2 border-b pb-2 text-sm overflow-x-auto">
-          <Filter className="h-4 w-4 text-muted-foreground mr-1" />
+          <Filter className="h-4 w-4 text-muted-foreground mr-1" aria-hidden="true" />
           {[
             { id: "ALL", label: "All results" },
             { id: "RMA", label: "Returns" },
             { id: "SHIPMENT", label: "Shipments" },
             { id: "INVENTORY", label: "Stock" },
-            { id: "VENDOR", label: "Suppliers" },
           ].map((tab) => (
-            <button
+            <Button
+              type="button"
               key={tab.id}
               onClick={() => handleTypeChange(tab.id as SearchEntityType | "ALL")}
               aria-pressed={activeType === tab.id}
-              className={`motion-tab shrink-0 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+              variant="ghost"
+              className={`motion-tab h-auto shrink-0 rounded-md px-3 py-2 text-sm font-medium ${
                 activeType === tab.id
                   ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               {tab.label}
-            </button>
+            </Button>
           ))}
         </div>
 
@@ -239,18 +245,18 @@ function SearchContent() {
             ) : searchError ? (
               <div role="alert" className="flex flex-col items-center gap-3 p-12 text-center text-sm text-destructive">
                 <p>{searchError}</p>
-                <Button variant="outline" size="sm" onClick={() => void performSearch(query, activeType, page)}>
+                <Button variant="outline" size="sm" onClick={() => performSearch(query, activeType, page)} isPending={loading}>
                   Try again
                 </Button>
               </div>
             ) : !query.trim() ? (
               <div className="p-12 text-center">
-                <Search className="mx-auto mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+                <Search className="mx-auto mb-2 h-8 w-8 text-muted-foreground opacity-50" aria-hidden="true" />
                 <p className="text-sm font-medium">Search by eBay item number, return or order number, item code, serial number, or tracking number.</p>
               </div>
             ) : hits.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
-                <Search className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <Search className="h-8 w-8 mx-auto mb-2 opacity-50" aria-hidden="true" />
                 <p>Nothing matched your search.</p>
               </div>
             ) : (
@@ -297,7 +303,7 @@ function SearchContent() {
                         <TableCell className="text-right">
                           <Button asChild variant="ghost" size="sm" className="h-8 px-2">
                             <Link href={hit.url} aria-label={`Open ${hit.title}`}>
-                              <ExternalLink className="h-4 w-4" />
+                              <ExternalLink className="h-4 w-4" aria-hidden="true" />
                             </Link>
                           </Button>
                         </TableCell>
@@ -320,7 +326,7 @@ function SearchContent() {
                     disabled={page <= 1}
                     onClick={() => handlePageChange(page - 1)}
                   >
-                    <ChevronLeft className="h-4 w-4 mr-1" /> Previous
+                    <ChevronLeft className="h-4 w-4 mr-1" aria-hidden="true" /> Previous
                   </Button>
                   <Button
                     variant="outline"
@@ -328,7 +334,7 @@ function SearchContent() {
                     disabled={page >= totalPages}
                     onClick={() => handlePageChange(page + 1)}
                   >
-                    Next <ChevronRight className="h-4 w-4 ml-1" />
+                    Next <ChevronRight className="h-4 w-4 ml-1" aria-hidden="true" />
                   </Button>
                 </div>
               </div>

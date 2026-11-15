@@ -3,13 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { and, eq, ne, or } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/lib/db";
+import { db, isUniqueViolation } from "@/lib/db";
 import { ebayAccounts } from "@/lib/db/schema";
 import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 
-const idSchema = z.string().uuid();
+import { databaseId } from "@/lib/validation";
 const updateAccountSchema = z.object({
   accountName: z.string().trim().min(2, "Enter an account name."),
   accountCode: z.string().trim().min(2, "Enter an account code."),
@@ -58,7 +58,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);
 
     const { id } = await params;
-    if (!idSchema.safeParse(id).success) {
+    if (!databaseId.safeParse(id).success) {
       return NextResponse.json({ error: "This account link doesn't look right." }, { status: 400 });
     }
     const parsed = updateAccountSchema.safeParse(await req.json().catch(() => undefined));
@@ -115,6 +115,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ account: updated });
   } catch (error: any) {
     if (error instanceof ForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
+    if (isUniqueViolation(error)) {
+      return NextResponse.json({ error: "Another eBay account already uses that name or code." }, { status: 409 });
+    }
     console.error("Accounts PATCH error:", error);
     return NextResponse.json({ error: error.message || "Couldn't update this eBay account. Try again." }, { status: 500 });
   }

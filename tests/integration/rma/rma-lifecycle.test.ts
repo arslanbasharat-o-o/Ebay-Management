@@ -190,7 +190,6 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
       testUserContext
     );
 
-    // 1. DRAFT -> ACCEPTED
     const acceptedRma = await transitionRmaStatus({
       rmaId: rma.id,
       toStatus: "ACCEPTED",
@@ -200,7 +199,6 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
     });
     expect(acceptedRma.status).toBe("ACCEPTED");
 
-    // 2. ACCEPTED -> AWAITING_SHIPMENT
     const awaitingRma = await transitionRmaStatus({
       rmaId: rma.id,
       toStatus: "AWAITING_SHIPMENT",

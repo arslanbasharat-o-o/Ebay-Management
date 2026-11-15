@@ -6,12 +6,13 @@ import {
 } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { notInArray, sql } from "drizzle-orm";
+import { and, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { redis } from "@/lib/redis";
 import { users, ebayAccounts, warehouseLocations, rmaRecords } from "@/lib/db/schema";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { TERMINAL_RMA_STATUSES } from "@/lib/rma/states";
 import packageMetadata from "../../../../../package.json";
@@ -72,7 +73,12 @@ export async function GET(req: NextRequest) {
         const [rCount] = await db
           .select({ count: sql<number>`count(*)::int` })
           .from(rmaRecords)
-          .where(notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES]));
+          .where(
+            and(
+              notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES]),
+              buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId)
+            )
+          );
 
         counts = {
           usersCount: uCount?.count ?? 0,

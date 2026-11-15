@@ -20,6 +20,8 @@ import {
   dispositionApprovals,
   dispositionItems,
   inventoryBalances,
+  inventoryProducts,
+  inventoryListings,
   inventoryMovements,
   serializedUnits,
   inventoryMovementSerializedItems,
@@ -86,6 +88,7 @@ export const ebayAccountsRelations = relations(ebayAccounts, ({ many }) => ({
   rmaRecords: many(rmaRecords),
   outboundShipments: many(outboundShipments),
   relistDispositionItems: many(dispositionItems),
+  listings: many(inventoryListings),
 }));
 
 export const userEbayAccountAssignmentsRelations = relations(
@@ -163,6 +166,10 @@ export const rmaLineItemsRelations = relations(rmaLineItems, ({ one, many }) => 
   inspectionSessions: many(inspectionSessions),
   dispositionItems: many(dispositionItems),
   physicalReceivingItems: many(physicalReceivingItems),
+  inventoryProduct: one(inventoryProducts, {
+    fields: [rmaLineItems.inventoryProductId],
+    references: [inventoryProducts.id],
+  }),
 }));
 
 export const rmaStatusHistoryRelations = relations(rmaStatusHistory, ({ one }) => ({
@@ -280,6 +287,22 @@ export const inventoryBalancesRelations = relations(inventoryBalances, ({ one })
   location: one(warehouseLocations, {
     fields: [inventoryBalances.locationId],
     references: [warehouseLocations.id],
+  }),
+}));
+
+export const inventoryProductsRelations = relations(inventoryProducts, ({ many }) => ({
+  listings: many(inventoryListings),
+  rmaLineItems: many(rmaLineItems),
+}));
+
+export const inventoryListingsRelations = relations(inventoryListings, ({ one }) => ({
+  inventoryProduct: one(inventoryProducts, {
+    fields: [inventoryListings.inventoryProductId],
+    references: [inventoryProducts.id],
+  }),
+  ebayAccount: one(ebayAccounts, {
+    fields: [inventoryListings.ebayAccountId],
+    references: [ebayAccounts.id],
   }),
 }));
 

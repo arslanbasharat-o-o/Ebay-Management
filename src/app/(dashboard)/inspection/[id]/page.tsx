@@ -196,7 +196,7 @@ export default function InspectionDetailPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
         <div className="flex min-w-0 flex-col items-start gap-3">
           <PageBackLink href="/inspection" label="Back to item checks" />
           <div className="min-w-0">
@@ -211,7 +211,7 @@ export default function InspectionDetailPage() {
 
         {errorMessage && (
           <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
@@ -247,14 +247,14 @@ export default function InspectionDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" />
+              <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
               Confirm item details · {activeLine?.itemId || activeLine?.sku}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               {[
-                { label: "Item code", value: skuVerified, setValue: setSkuVerified },
+                { label: "Item ID", value: skuVerified, setValue: setSkuVerified },
                 { label: "eBay item number", value: itemIdVerified, setValue: setItemIdVerified },
                 { label: "Serial number", value: serialVerified, setValue: setSerialVerified },
               ].map((verification) => (
@@ -300,7 +300,7 @@ export default function InspectionDetailPage() {
               <select
                 value={appearanceGrade}
                 onChange={(e) => setAppearanceGrade(e.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="GRADE_A">Like new</option>
                 <option value="GRADE_B">Light wear</option>
@@ -318,7 +318,7 @@ export default function InspectionDetailPage() {
                   setFunctionalStatus(e.target.value);
                   setFunctionalTestPassed(e.target.value === "PASS");
                 }}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="PASS">Works</option>
                 <option value="PARTIAL_FAIL">Works, with a problem</option>
@@ -333,7 +333,7 @@ export default function InspectionDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Camera className="h-4 w-4" />
+              <Camera className="h-4 w-4" aria-hidden="true" />
               Item photos
             </CardTitle>
           </CardHeader>
@@ -376,16 +376,17 @@ export default function InspectionDetailPage() {
                 value={inspectorNotes}
                 onChange={(e) => setInspectorNotes(e.target.value)}
                 rows={3}
-                className="w-full rounded-md border border-input bg-background p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-lg border border-input bg-background p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
 
             <Button
               onClick={handleSubmit}
-              loading={submitting}
+              isPending={submitting}
+              loadingText="Saving item check…"
               className="w-full"
             >
-              {submitting ? "Saving item check…" : "Save item check"}
+              Save item check
             </Button>
           </CardContent>
         </Card>

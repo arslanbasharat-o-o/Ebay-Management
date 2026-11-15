@@ -126,7 +126,7 @@ export function PhotoCapture({
                 className="h-12 w-12 object-cover rounded-md"
               />
             ) : (
-              <ImageIcon className="h-6 w-6 text-muted-foreground shrink-0" />
+              <ImageIcon className="h-6 w-6 text-muted-foreground shrink-0" aria-hidden="true" />
             )}
             <div className="overflow-hidden">
               <div className="text-xs font-medium truncate">{photo.fileName}</div>
@@ -134,15 +134,17 @@ export function PhotoCapture({
                 {(photo.fileSizeBytes / 1024).toFixed(0)} KB
               </div>
             </div>
-            <button
+            <Button
               type="button"
               disabled={disabled}
               onClick={() => handleRemove(idx)}
               aria-label={`Remove ${photo.fileName}`}
-              className="text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded p-1"
+              variant="icon"
+              size="icon"
+              className="size-8 rounded-md text-muted-foreground hover:text-destructive"
             >
               <Trash2 aria-hidden="true" className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         ))}
 
@@ -155,12 +157,12 @@ export function PhotoCapture({
         >
           {uploading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
               <span>Uploading…</span>
             </>
           ) : (
             <>
-              <Camera className="h-4 w-4 text-muted-foreground" />
+              <Camera className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <span>Add package condition photos</span>
             </>
           )}

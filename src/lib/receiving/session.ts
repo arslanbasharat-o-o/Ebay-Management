@@ -1,15 +1,10 @@
 /**
  * Physical Warehouse Receiving Session Engine
- * 
- * Implements:
- * - Decoupling of carrier tracking status (DELIVERED_AWAITING_PHYSICAL_RECEIPT vs RECEIVED)
- * - Explicit physical receipt confirmation by authorized receiving personnel
- * - Package condition inspection (INTACT, DAMAGED, TORN, OPENED_TAPED, WATER_DAMAGE, OTHER)
- * - Line item discrepancy tracking (SHORT, OVER, EXACT, WRONG_ITEM, DAMAGED_IN_TRANSIT)
- * - Optional serial-number tracking for individual units
- * - Atomic placement of received units into QUARANTINE inventory state via executeInventoryMovement
- * - Concurrency control with row-level locks on RMA records and line items
- * - RMA lifecycle state progression to RECEIVED with append-only status history and audit logging
+ *
+ * Carrier tracking updates do not confirm receipt; an authorized operator
+ * records the physical receipt. This captures package condition, line
+ * discrepancies, and optional serial numbers, then places the units in
+ * QUARANTINE through the inventory ledger.
  */
 
 import { eq, and, inArray, notInArray, or, sql } from "drizzle-orm";
@@ -35,6 +30,7 @@ import {
 } from "@/lib/rbac/sod";
 import {
   assertLocationAccess,
+  assertRmaReadAccess,
 } from "@/lib/rbac/scoping";
 import {
   type UserSessionContext,
@@ -51,10 +47,6 @@ import {
   RECEIVING_DOCK_QUEUE_STATUSES,
   RECEIVING_CLOSED_REASON_PREFIX,
 } from "./states";
-
-// ==============================================================================
-// 1. TYPES & INTERFACES
-// ==============================================================================
 
 export type PackageCondition =
   | "INTACT"
@@ -261,6 +253,7 @@ export async function reopenLegacyPhysicalReceiving(params: {
     if (!rma) {
       throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
+    assertRmaReadAccess(params.actor, rma.ebayAccountId, "reopen this check-in");
 
     const recoveryStatus = await getLegacyReceivingRecoveryStatus(rma.id, tx);
     if (recoveryStatus.state !== "REOPENABLE") {
@@ -453,10 +446,6 @@ export interface PhysicalReceivingResult {
   serializedUnitIds: string[];
 }
 
-// ==============================================================================
-// 2. ERROR CLASSES
-// ==============================================================================
-
 export class PhysicalReceivingError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
@@ -525,16 +514,12 @@ export class DuplicateSerialIntakeError extends PhysicalReceivingError {
   }
 }
 
-// ==============================================================================
-// 3. CORE LOGIC: CARRIER STATUS DECOUPLING
-// ==============================================================================
-
 /**
  * Handles carrier delivery status events (e.g. carrier webhook, tracking update).
- * 
- * HARD INVARIANT:
- * Carrier delivery updates ONLY transition RMA status to DELIVERED_AWAITING_PHYSICAL_RECEIPT.
- * They NEVER adjust inventory balances or mark items as physically received!
+ *
+ * A carrier delivery update only moves the RMA to
+ * DELIVERED_AWAITING_PHYSICAL_RECEIPT. It never adjusts balances or marks
+ * anything as physically received.
  */
 export async function handleCarrierDeliveryUpdate(
   params: CarrierDeliveryUpdateParams,
@@ -627,39 +612,24 @@ export async function handleCarrierDeliveryUpdate(
   }
 }
 
-// ==============================================================================
-// 4. CORE LOGIC: PHYSICAL RECEIVING CONFIRMATION
-// ==============================================================================
-
 /**
  * Confirms physical warehouse receipt of an inbound RMA shipment.
- * 
- * Guarantees:
- * 1. Separation of Duties: Blocks carrier automated updates via assertPhysicalReceiptAuthorized.
- * 2. Authorization: Restricted to WAREHOUSE_STAFF, MANAGER, ADMIN.
- * 3. Location Integrity: Receiving location must be active and in zone/type 'RECEIVING'.
- * 4. Concurrency Locking: Locks RMA and Line Items FOR UPDATE to prevent race collisions.
- * 5. Discrepancy Tracking: Calculates SHORT, OVER, EXACT, or WRONG_ITEM discrepancies.
- * 6. Serialized Tracking: Validates serial numbers and registers units into QUARANTINE.
- * 7. Quarantine Ledger Invariant: Invokes executeInventoryMovement into destinationState QUARANTINE.
- *    Stock is NEVER placed into AVAILABLE stock.
- * 8. State Advancement: Transitions RMA to RECEIVED and records history and audit logs.
+ *
+ * The receiving location must be active and configured for receiving. RMA and
+ * line items are locked while quantities are reconciled, serial numbers are
+ * validated, and the RMA advances to RECEIVED.
  */
 export async function confirmPhysicalReceiving(
   params: ConfirmPhysicalReceivingParams,
   externalTx?: DrizzleTransaction
 ): Promise<PhysicalReceivingResult> {
-  // ----------------------------------------------------------------------------
-  // STEP 1: SEPARATION OF DUTIES & RBAC GUARDS
-  // ----------------------------------------------------------------------------
+  // Separation of duties and RBAC checks
   assertPhysicalReceiptAuthorized({
     actor: params.actor,
     isCarrierAutomatedUpdate: params.isCarrierAutomatedUpdate,
   });
 
-  // ----------------------------------------------------------------------------
-  // STEP 2: PACKAGE INPUT VALIDATION
-  // ----------------------------------------------------------------------------
+  // Package input validation
   if (!Number.isInteger(params.packageCount) || params.packageCount <= 0) {
     throw new PhysicalReceivingError(
       "Enter at least one package.",
@@ -701,9 +671,7 @@ export async function confirmPhysicalReceiving(
   }
 
   const runner = async (tx: DrizzleTransaction): Promise<PhysicalReceivingResult> => {
-    // --------------------------------------------------------------------------
-    // STEP 3: RECEIVING LOCATION VALIDATION & SCOPING
-    // --------------------------------------------------------------------------
+    // Receiving location validation and scoping
     const [location] = await tx
       .select()
       .from(warehouseLocations)
@@ -731,9 +699,7 @@ export async function confirmPhysicalReceiving(
     // Enforce location scoping if user has assigned locations
     assertLocationAccess(params.actor, params.receivingLocationId, location.locationType);
 
-    // --------------------------------------------------------------------------
-    // STEP 4: RMA CONCURRENCY LOCK & STATUS VERIFICATION
-    // --------------------------------------------------------------------------
+    // Lock the RMA and verify its status
     const [rma] = await tx
       .select()
       .from(rmaRecords)
@@ -752,9 +718,7 @@ export async function confirmPhysicalReceiving(
       throw new InvalidRmaStateForReceivingError("RECEIVING_CLOSED");
     }
 
-    // --------------------------------------------------------------------------
-    // STEP 5: RMA LINE ITEMS CONCURRENCY LOCK & RECONCILIATION
-    // --------------------------------------------------------------------------
+    // Lock line items and reconcile quantities
     const lineItems = await tx
       .select()
       .from(rmaLineItems)
@@ -782,9 +746,7 @@ export async function confirmPhysicalReceiving(
       throw new DuplicateSerialIntakeError(identifierConflict);
     }
 
-    // --------------------------------------------------------------------------
-    // STEP 6: CREATE PHYSICAL RECEIVING SESSION RECORD
-    // --------------------------------------------------------------------------
+    // Create the receiving session
     const [session] = await tx
       .insert(physicalReceivingSessions)
       .values({
@@ -804,9 +766,7 @@ export async function confirmPhysicalReceiving(
       throw new PhysicalReceivingError("Couldn't save this check-in. Try again.", 500);
     }
 
-    // --------------------------------------------------------------------------
-    // STEP 7: PROCESS EACH LINE ITEM (DISCREPANCIES, SERIALS, QUARANTINE LEDGER)
-    // --------------------------------------------------------------------------
+    // Record each line: discrepancies, serials, and quarantine movements
     const itemsResult: PhysicalReceivingResult["itemsReceived"] = [];
     const createdMovements: InventoryMovementRecord[] = [];
     const allGeneratedSerializedUnitIds: string[] = [];
@@ -902,7 +862,7 @@ export async function confirmPhysicalReceiving(
             sourceLocationId: null, // Inbound intake into warehouse
             sourceState: null,
             destinationLocationId: params.receivingLocationId,
-            destinationState: "QUARANTINE", // HARD INVARIANT: Stock is NEVER received into AVAILABLE stock!
+            destinationState: "QUARANTINE", // Received stock goes to quarantine, never straight to available.
             movementType: "RECEIVING_INTO_QUARANTINE",
             sourceReferenceType: "RMA_RECEIVING",
             sourceReferenceId: session.id,
@@ -929,9 +889,7 @@ export async function confirmPhysicalReceiving(
       });
     }
 
-    // --------------------------------------------------------------------------
-    // STEP 8: ASSOCIATE PHOTO ATTACHMENTS (IF PROVIDED)
-    // --------------------------------------------------------------------------
+    // Attach photos if any were uploaded
     if (params.photoAttachments && params.photoAttachments.length > 0) {
       const photoInserts = params.photoAttachments.map((p) => ({
         entityType: "RECEIVING_SESSION",
@@ -957,9 +915,7 @@ export async function confirmPhysicalReceiving(
         .where(inArray(attachments.id, params.attachmentIds));
     }
 
-    // --------------------------------------------------------------------------
-    // STEP 9: RMA LIFECYCLE ADVANCEMENT TO "RECEIVED"
-    // --------------------------------------------------------------------------
+    // Advance the RMA to RECEIVED
     const previousStatus = rma.status;
     const newStatus = "RECEIVED";
     const totalReceivedUnits = params.items.reduce((sum, item) => sum + item.quantityReceived, 0);
@@ -988,9 +944,7 @@ export async function confirmPhysicalReceiving(
       });
     }
 
-    // --------------------------------------------------------------------------
-    // STEP 10: AUDIT LOGGING
-    // --------------------------------------------------------------------------
+    // Audit log
     await recordAuditLog(
       {
         actorId: params.actor.userId,
@@ -1060,10 +1014,6 @@ export async function confirmPhysicalReceiving(
     return await db.transaction(async (tx) => await runner(tx));
   }
 }
-
-// ==============================================================================
-// 5. RECEIVING WORK QUEUE & INQUIRY HELPERS
-// ==============================================================================
 
 export interface ReceivingQueueFilters {
   ebayAccountId?: string;

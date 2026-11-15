@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlobalSearchModal } from "@/components/search/GlobalSearchModal";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { clearStickyState } from "@/lib/ui/use-sticky-state";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS, type Permission, type Role } from "@/lib/rbac/roles";
 import {
@@ -34,6 +35,7 @@ import {
 interface NavbarProps {
   userRole?: string;
   userEmail?: string;
+  userName?: string;
   userPermissions?: readonly Permission[];
   assignedAccountsCount?: number;
   onLogout?: () => void | Promise<void>;
@@ -42,6 +44,7 @@ interface NavbarProps {
 export function Navbar({
   userRole,
   userEmail,
+  userName,
   userPermissions,
   assignedAccountsCount,
   onLogout,
@@ -96,6 +99,7 @@ export function Navbar({
   }, []);
 
   const handleLogout = async () => {
+    clearStickyState();
     if (onLogout) {
       await onLogout();
       return;
@@ -124,7 +128,7 @@ export function Navbar({
           aria-label="eBay Management overview"
           className="flex h-full min-w-0 items-center gap-3 transition-opacity hover:opacity-90"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm ring-1 ring-primary/20">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <PackageCheck aria-hidden="true" className="h-4 w-4" />
           </span>
           <span className="hidden min-w-0 truncate text-sm font-semibold tracking-tight text-foreground min-[420px]:inline">
@@ -132,15 +136,16 @@ export function Navbar({
           </span>
         </Link>
         <div className="hidden min-w-0 items-center px-4 lg:flex">
-          <button
+          <Button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search"
-            className="flex h-9 w-full max-w-lg items-center justify-between gap-3 rounded-lg border border-input/60 bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:border-input hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            variant="outline"
+            className="h-9 w-full max-w-lg justify-between gap-3 px-3 text-sm"
           >
             <span className="flex min-w-0 items-center gap-2.5">
               <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="truncate text-xs">Search…</span>
+              <span className="truncate text-xs">Search</span>
             </span>
             <kbd
               aria-hidden="true"
@@ -148,7 +153,7 @@ export function Navbar({
             >
               Ctrl / ⌘ K
             </kbd>
-          </button>
+          </Button>
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
@@ -160,7 +165,7 @@ export function Navbar({
             aria-label="Search"
             onClick={() => setSearchOpen(true)}
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-4 w-4" aria-hidden="true" />
           </Button>
 
           <Link
@@ -189,24 +194,26 @@ export function Navbar({
           {(userRole || userEmail) ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button
+                <Button
                   type="button"
-                  className="flex items-center gap-2 rounded-lg p-1 pr-2 text-left transition-colors hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 justify-start gap-2 rounded-lg p-1 pr-2 text-left hover:bg-accent/80"
                   aria-label="User menu"
                 >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground shadow-xs">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-xs font-medium text-secondary-foreground">
                     {userInitial}
                   </div>
                   <div className="hidden flex-col items-start leading-tight sm:flex" data-testid="user-info">
                     <span className="text-xs font-semibold text-foreground">{formattedRole}</span>
-                    {userEmail && (
-                      <span data-testid="user-email" className="max-w-[10rem] truncate text-xs text-muted-foreground">
-                        {userEmail}
+                    {(userName || userEmail) && (
+                      <span data-testid="user-name" className="max-w-[10rem] truncate text-xs text-muted-foreground">
+                        {userName || userEmail}
                       </span>
                     )}
                   </div>
-                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground opacity-60" />
-                </button>
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground opacity-60" aria-hidden="true" />
+                </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56 p-1.5">
                 <DropdownMenuLabel className="font-normal">
@@ -228,14 +235,14 @@ export function Navbar({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem asChild>
                   <Link href="/" className="cursor-pointer">
-                    <LayoutDashboard className="h-4 w-4 text-muted-foreground" />
+                    <LayoutDashboard className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <span>Overview</span>
                   </Link>
                 </DropdownMenuItem>
                 {canViewReturns && (
                   <DropdownMenuItem asChild>
                     <Link href="/rma" className="cursor-pointer">
-                      <RotateCcw className="h-4 w-4 text-muted-foreground" />
+                      <RotateCcw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                       <span>Returns</span>
                     </Link>
                   </DropdownMenuItem>
@@ -243,7 +250,7 @@ export function Navbar({
                 {canViewReceiving && (
                   <DropdownMenuItem asChild>
                     <Link href="/receiving" className="cursor-pointer">
-                      <Truck className="h-4 w-4 text-muted-foreground" />
+                      <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                       <span>Check in</span>
                     </Link>
                   </DropdownMenuItem>
@@ -251,20 +258,20 @@ export function Navbar({
                 {canViewAccounts && (
                   <DropdownMenuItem asChild>
                     <Link href="/accounts" className="cursor-pointer">
-                      <Users2 className="h-4 w-4 text-muted-foreground" />
+                      <Users2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                       <span>eBay Accounts</span>
                     </Link>
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem asChild>
                   <Link href="/2fa/enroll" className="cursor-pointer">
-                    <Shield className="h-4 w-4 text-muted-foreground" />
+                    <Shield className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <span>Sign-in security</span>
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link href="/settings" className="cursor-pointer">
-                    <Settings className="h-4 w-4 text-muted-foreground" />
+                    <Settings className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <span>Settings</span>
                   </Link>
                 </DropdownMenuItem>
@@ -274,7 +281,7 @@ export function Navbar({
                   data-testid="logout-button"
                   className="cursor-pointer text-destructive focus:bg-destructive/10 focus:text-destructive"
                 >
-                  <LogOut className="h-4 w-4" />
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span>Sign out</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -288,7 +295,7 @@ export function Navbar({
               onClick={handleLogout}
               className="h-8 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:px-3"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Sign out</span>
             </Button>
           )}

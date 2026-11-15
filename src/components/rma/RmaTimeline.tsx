@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
 import { Clock, User, ArrowRight } from "lucide-react";
 import { RmaStatusBadge } from "./RmaStatusBadge";
 import { formatActivityReason } from "@/lib/ui/display-labels";
+import { formatTimestamp } from "@/lib/utils";
 
 export interface StatusHistoryItem {
   id: string;
@@ -33,13 +33,13 @@ export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
               {item.oldStatus && (
                 <>
                   <RmaStatusBadge status={item.oldStatus} />
-                  <ArrowRight className="h-3 w-3 text-muted-foreground" />
+                  <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                 </>
               )}
               <RmaStatusBadge status={item.newStatus} />
               <span className="text-xs tabular-nums text-muted-foreground flex items-center gap-1 ml-auto">
-                <Clock className="h-3.5 w-3.5" />
-                {format(new Date(item.createdAt), "MMM d, yyyy HH:mm:ss")}
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                {formatTimestamp(item.createdAt, "MMM d, yyyy HH:mm:ss")}
               </span>
             </div>
 
@@ -48,7 +48,7 @@ export function RmaTimeline({ history }: { history: StatusHistoryItem[] }) {
             {item.notes && <div className="text-sm text-muted-foreground">{item.notes}</div>}
 
             <div className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-              <User className="h-3.5 w-3.5" />
+              <User className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{item.actor?.name || "Automatic update"}</span>
             </div>
           </div>

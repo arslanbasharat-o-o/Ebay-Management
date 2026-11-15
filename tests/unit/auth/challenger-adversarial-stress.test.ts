@@ -187,9 +187,6 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
   });
 
-  // ============================================================================
-  // SECTION 1: ADVERSARIAL-REVOCATION-01 & MONOTONIC VERSION STRESS
-  // ============================================================================
   describe("Section 1: Monotonic Revocation Version in Layer 1 (Redis)", () => {
     it("REV-01.1: Single epoch revocation: sessionVersion=1 invalidated when activeUserRevokeVer=1", async () => {
       seedDurableSession(tokenAlpha, "sess-1", now - 60, now - 10);
@@ -309,9 +306,6 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
   });
 
-  // ============================================================================
-  // SECTION 2: ADVERSARIAL-REVOCATION-02 & LAYER 2 POSTGRESQL FALLBACK STRESS
-  // ============================================================================
   describe("Section 2: Layer 2 PostgreSQL Fallback & Cache Hydration", () => {
     it("REV-02.1: Cache-miss fallback with session created before user revocation is strictly rejected", async () => {
       const revocationTime = new Date();
@@ -382,9 +376,6 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
   });
 
-  // ============================================================================
-  // SECTION 3: ADVERSARIAL-MFA-01 & 2FA BYPASS PREVENTION STRESS
-  // ============================================================================
   describe("Section 3: Mandatory TOTP 2FA Enforcement & MFA Reset Bypass Prevention", () => {
     it("MFA-01.1: resetUserMfa immediately deletes 2FA secret, disables flag, and invalidates active sessions", async () => {
       // Put active session in Redis and DB
@@ -479,9 +470,6 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
   });
 
-  // ============================================================================
-  // SECTION 4: CONCURRENCY & RACE CONDITIONS
-  // ============================================================================
   describe("Section 4: Concurrency & Race Conditions Stress", () => {
     it("CONC-01: 50 concurrent session touches intermingled with revokeAllUserSessions safely converge to null", async () => {
       seedDurableSession(tokenAlpha, "sess-conc");
@@ -576,9 +564,6 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
     });
   });
 
-  // ============================================================================
-  // SECTION 5: ACCOUNT DEACTIVATION & INACTIVE STATUS
-  // ============================================================================
   describe("Section 5: Account Deactivation & Status Invalidation", () => {
     it("STATUS-01: setUserAccountStatus('INACTIVE') immediately revokes all active sessions", async () => {
       redisStore.set(`session:${tokenAlpha}`, {

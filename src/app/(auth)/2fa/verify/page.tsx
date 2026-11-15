@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/auth-client";
-import { KeyRound, AlertCircle, ArrowLeft, Loader2 } from "lucide-react";
+import { KeyRound, AlertCircle, ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
 export default function TwoFactorVerifyPage() {
@@ -84,36 +85,34 @@ export default function TwoFactorVerifyPage() {
           />
         </div>
 
-        <button
+        <Button
           type="submit"
-          disabled={loading || (useBackupCode ? code.length < 8 : code.length !== 6)}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70"
+          disabled={useBackupCode ? code.length < 8 : code.length !== 6}
+          isPending={loading}
+          loadingText="Checking code…"
+          fullWidth
+          className="h-11 px-4"
         >
-          {loading ? (
-            <>
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              <span>Checking code…</span>
-            </>
-          ) : (
-            <span>Continue</span>
-          )}
-        </button>
+          Continue
+        </Button>
 
         <div className="flex flex-col space-y-2 border-t pt-3 text-center">
-          <button
+          <Button
             type="button"
             onClick={() => {
               setUseBackupCode(!useBackupCode);
               setCode("");
               setError(null);
             }}
-            className="inline-flex items-center justify-center gap-1 text-sm text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            variant="link"
+            size="sm"
+            startIcon={<KeyRound aria-hidden="true" />}
+            className="h-auto gap-1 rounded-md px-0 py-0 text-sm text-primary"
           >
-            <KeyRound aria-hidden="true" className="h-4 w-4" />
             {useBackupCode
               ? "Use your sign-in app"
               : "Use a backup code"}
-          </button>
+          </Button>
 
           <Link
             href="/login"

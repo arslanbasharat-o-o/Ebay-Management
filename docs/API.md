@@ -1,6 +1,6 @@
 # API Reference: eBay RMA & Warehouse System
 
-This document outlines authentication, authorization headers, error structures, and core REST API endpoints for the eBay RMA system.
+Authentication, authorization headers, error structures, and the core REST endpoints.
 
 ---
 
@@ -11,10 +11,10 @@ All API routes under `/api/*` (except `/api/health` and `/api/auth/*`) require a
 ### 1.1 Session Delivery
 Sessions can be authenticated via:
 - **Cookie**: Better Auth HTTP-only secure cookie (`better-auth.session_token`).
-- **Header**: `x-session-token: <session_token>`.
+- **Header**: Routes that accept an explicit token also support `x-session-token: <session_token>`.
 
 ### 1.2 Test / Synthetic Headers (Test Environment Only)
-In test environments (`NODE_ENV=test`), automated integration tests can pass session context directly via mock headers:
+Routes with test authentication support can accept synthetic session headers in `NODE_ENV=test`:
 - `x-user-id: <user_uuid>`
 - `x-user-role: <ROLE_STRING>`
 - `x-assigned-accounts: <comma_separated_account_uuids>`
@@ -58,10 +58,13 @@ Returns system health, database readiness, and Redis connection state.
 - **Response `200 OK`**:
   ```json
   {
-    "status": "healthy",
-    "database": "connected",
-    "redis": "connected",
-    "timestamp": "2026-11-14T21:40:00.000Z"
+    "status": "ok",
+    "timestamp": "2026-11-14T21:40:00.000Z",
+    "uptime": 42.5,
+    "services": {
+      "database": "healthy",
+      "redis": "healthy"
+    }
   }
   ```
 
@@ -207,8 +210,8 @@ Records technical inspection checklist, functional test results, cosmetic grade,
 ### 3.5 Multi-Channel Split Disposition
 
 #### `POST /api/disposition`
-Proposes an allocation of received inventory across channels (`RESTOCK`, `RELIST`, `VENDOR_RETURN`, `REPAIR`, `SCRAP`, `HOLD`).
-- **Permission**: `DISPOSITION_VIEW` (Proposer roles)
+Proposes an allocation of received inventory across channels (`RESTOCK`, `RELIST`, `REPAIR`, `SCRAP`, `HOLD`).
+- **Permission**: `DISPOSITION_PROPOSE`
 - **Request Body**:
   ```json
   {
@@ -227,7 +230,7 @@ Proposes an allocation of received inventory across channels (`RESTOCK`, `RELIST
 
 #### `POST /api/disposition/[id]/approve`
 Reviews and approves or rejects a disposition proposal. Enforces Separation of Duties (the inspector cannot approve).
-- **Permission**: `DISPOSITION_APPROVE` (`CAN_APPROVE_SCRAP` if scrap channel is included)
+- **Permission**: `DISPOSITION_APPROVE` (`CAN_APPROVE_SCRAP` when approving a proposal that includes scrap)
 - **Request Body**:
   ```json
   {
@@ -270,3 +273,27 @@ Streams real-time report dataset as CSV (`format=csv`) or Excel (`format=xlsx`).
 - **Response Headers**:
   - `Content-Type: text/csv; charset=utf-8` or `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
   - `Content-Disposition: attachment; filename="<reportId>-YYYY-MM-DD.<ext>"`
+
+---
+
+### 3.8 Inventory
+
+#### `GET /api/inventory/items/[id]/listings`
+
+Lists eBay listings for the given catalog product UUID in the user's account scope. Requires `INVENTORY_VIEW`.
+
+#### `POST /api/inventory/items/[id]/listings`
+
+Creates or updates the listing for the given product and `ebayAccountId`. Optional fields are `ebayItemId`, `listedPriceCents`, and `isActive`. Omitted fields keep their values on update. Requires `INVENTORY_ADJUST` and account access. Setting or clearing `listedPriceCents` also requires `INVENTORY_PRICE_MANAGE`.
+
+#### `PATCH /api/inventory/items/[id]/listings/[listingId]`
+
+Updates the supplied fields on an existing listing using the same write permissions as the create route.
+
+#### `DELETE /api/inventory/items/[id]/listings/[listingId]`
+
+Removes the listing for the given product. Requires `INVENTORY_ADJUST` and access to its eBay account.
+
+#### `POST /api/inventory/adjustments`
+
+Moves or removes unallocated, non-serialized stock through the inventory ledger. Requires `INVENTORY_ADJUST` and access to the work areas involved. Send `sku`, `mode` (`MOVE` or `REMOVE`), `quantity`, `sourceLocationId`, `reason`, and a UUID `idempotencyKey`. A move also requires `destinationLocationId`. Retry the same operation with the original key.

@@ -85,7 +85,6 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
       PERMISSIONS.SHIPPING_PICK,
       PERMISSIONS.SHIPPING_PACK,
       PERMISSIONS.SHIPPING_DISPATCH,
-      PERMISSIONS.VENDOR_VIEW,
     ]),
   };
 
@@ -104,7 +103,6 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
       PERMISSIONS.INSPECTION_RECOMMEND,
       PERMISSIONS.DISPOSITION_VIEW,
       PERMISSIONS.DISPOSITION_PROPOSE,
-      PERMISSIONS.VENDOR_VIEW,
     ]),
   };
 
@@ -129,9 +127,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
     assignedLocationIds: [],
   };
 
-  // =========================================================================
   // 1. ADVERSARIAL STRESS: CHALLENGE 3.16 — assertInspectorCannotApprove
-  // =========================================================================
   describe("Adversarial Stress: SoD Rule 1 (assertInspectorCannotApprove)", () => {
     const baseInspectorId = "tech-inspector-007";
 
@@ -239,9 +235,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
     });
   });
 
-  // =========================================================================
   // 2. ADVERSARIAL STRESS: CHALLENGE 3.17 — assertScrapApprovalAuthorized
-  // =========================================================================
   describe("Adversarial Stress: SoD Rule 2 (assertScrapApprovalAuthorized)", () => {
     const unauthorizedRoles = [
       inspector,
@@ -419,9 +413,6 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
     });
   });
 
-  // =========================================================================
-  // 3. ADVERSARIAL STRESS: ACCOUNT & LOCATION SCOPING WITH FORGED TOKENS
-  // =========================================================================
   describe("Adversarial Stress: Account & Location Scoping Guards", () => {
     const validAccountAlpha = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     const validAccountBeta = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
@@ -564,9 +555,6 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
     });
   });
 
-  // =========================================================================
-  // 4. ADVERSARIAL STRESS: PHYSICAL RECEIPT DECOUPLING & DISPATCH
-  // =========================================================================
   describe("Adversarial Stress: Physical Receipt & Dispatch SoD Invariants", () => {
     it("carrier tracking automated event CANNOT confirm receipt even if executed by ADMIN", () => {
       expect(() =>

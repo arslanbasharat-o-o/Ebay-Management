@@ -25,6 +25,7 @@ const DashboardOverview = dynamic(
 interface DashboardViewProps {
   userRole: string;
   userEmail: string;
+  userName?: string;
   assignedAccountsCount: number;
   userPermissions: Permission[];
 }
@@ -32,6 +33,7 @@ interface DashboardViewProps {
 export function DashboardView({
   userRole,
   userEmail,
+  userName,
   assignedAccountsCount,
   userPermissions,
 }: DashboardViewProps) {
@@ -89,6 +91,7 @@ export function DashboardView({
     <AppShell
       userRole={userRole}
       userEmail={userEmail}
+      userName={userName}
       userPermissions={userPermissions}
       assignedAccountsCount={assignedAccountsCount}
       onLogout={handleLogout}

@@ -27,7 +27,7 @@ export function PageErrorState({
     <section
       role={role}
       className={cn(
-        "mx-auto flex min-h-[15rem] w-full max-w-xl flex-col items-center justify-center rounded-2xl border px-5 py-8 text-center sm:px-8 sm:py-10",
+        "page-entrance mx-auto flex min-h-[15rem] w-full max-w-xl flex-col items-center justify-center rounded-2xl border px-5 py-8 text-center sm:px-8 sm:py-10",
         danger ? "border-destructive/30 bg-card" : "border-border bg-card",
         className
       )}

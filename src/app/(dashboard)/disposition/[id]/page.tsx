@@ -7,7 +7,7 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { formatDisplayValue, formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
-import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -44,6 +44,16 @@ const DISPOSITION_CHANNELS = [
   "HOLD",
 ] as const satisfies readonly DispositionChannel[];
 
+// Supplier returns are retained for historical proposals only; new work can't
+// select the channel.
+const SELECTABLE_CHANNELS = [
+  "RESTOCK",
+  "RELIST",
+  "REPAIR",
+  "SCRAP",
+  "HOLD",
+] as const satisfies readonly DispositionChannel[];
+
 const CHANNEL_LABELS: Record<DispositionChannel, string> = {
   RESTOCK: "Return to stock",
   RELIST: "List on eBay",
@@ -62,13 +72,6 @@ const emptyChannelQuantities = (): ChannelQuantities => ({
   HOLD: 0,
 });
 
-interface VendorOption {
-  id: string;
-  vendorName: string;
-  vendorCode: string;
-  isActive: boolean;
-}
-
 export default function SplitDispositionReviewPage() {
   const params = useParams();
   const id = params?.id as string;
@@ -83,7 +86,8 @@ export default function SplitDispositionReviewPage() {
   const [canApprove, setCanApprove] = React.useState(false);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
-  const [submitting, setSubmitting] = React.useState(false);
+  const [submittingAction, setSubmittingAction] = React.useState<null | "propose" | "approve" | "reject">(null);
+  const submitting = submittingAction !== null;
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const loadError = getResourceLoadError(loadState);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
@@ -104,40 +108,11 @@ export default function SplitDispositionReviewPage() {
   // Metadata
   const [relistAccountId, setRelistAccountId] = React.useState("");
   const [relistNewItemId, setRelistNewItemId] = React.useState("");
-  const [vendorId, setVendorId] = React.useState("");
-  const [vendorRmaNumber, setVendorRmaNumber] = React.useState("");
   const [repairWorkOrderId, setRepairWorkOrderId] = React.useState("");
   const [repairTechnicianId, setRepairTechnicianId] = React.useState("");
-  const [vendors, setVendors] = React.useState<VendorOption[]>([]);
-  const [vendorsLoadState, setVendorsLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
-  const vendorsLoading = vendorsLoadState.status === "loading";
-  const vendorsUnavailable = vendorsLoadState.status === "unavailable" || vendorsLoadState.status === "restricted";
   const [scrapReason, setScrapReason] = React.useState("");
   const [holdReason, setHoldReason] = React.useState("");
   const [rejectionReason, setRejectionReason] = React.useState("");
-
-  React.useEffect(() => {
-    let mounted = true;
-
-    void fetch("/api/vendors")
-      .then((response) => {
-        if (!response.ok) throw new Error("Couldn't load suppliers. Try again.");
-        return response.json();
-      })
-      .then((data: { vendors?: VendorOption[] }) => {
-        if (mounted) {
-          setVendors((data.vendors || []).filter((vendor) => vendor.isActive));
-          setVendorsLoadState({ status: "ready" });
-        }
-      })
-      .catch(() => {
-        if (mounted) setVendorsLoadState({ status: "unavailable" });
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   React.useEffect(() => {
     const currentRequestId = ++requestId.current;
@@ -157,8 +132,6 @@ export default function SplitDispositionReviewPage() {
         setTargetLocationByChannel({});
         setRelistAccountId("");
         setRelistNewItemId("");
-        setVendorId("");
-        setVendorRmaNumber("");
         setRepairWorkOrderId("");
         setRepairTechnicianId("");
         setScrapReason("");
@@ -201,9 +174,6 @@ export default function SplitDispositionReviewPage() {
               if (channel === "RELIST") {
                 if (item.relistEbayAccountId) setRelistAccountId(item.relistEbayAccountId);
                 if (item.relistNewItemId) setRelistNewItemId(item.relistNewItemId);
-              } else if (channel === "RETURN_TO_VENDOR") {
-                if (item.vendorId) setVendorId(item.vendorId);
-                if (item.vendorRmaNumber) setVendorRmaNumber(item.vendorRmaNumber);
               } else if (channel === "REPAIR") {
                 if (item.repairWorkOrderId) setRepairWorkOrderId(item.repairWorkOrderId);
                 if (item.repairTechnicianId) setRepairTechnicianId(item.repairTechnicianId);
@@ -219,7 +189,7 @@ export default function SplitDispositionReviewPage() {
               if (received <= 0) continue;
 
               const recommended = line.inspectionSessions?.[0]?.recommendedDisposition;
-              const channel: DispositionChannel = DISPOSITION_CHANNELS.includes(recommended)
+              const channel: DispositionChannel = SELECTABLE_CHANNELS.includes(recommended)
                 ? recommended
                 : "RESTOCK";
 
@@ -273,7 +243,7 @@ export default function SplitDispositionReviewPage() {
               const received = Number(line.receivedQuantity) || 0;
               if (line.isSerialized) {
                 const recommended = line.inspectionSessions?.[0]?.recommendedDisposition;
-                const channel: DispositionChannel = DISPOSITION_CHANNELS.includes(recommended)
+                const channel: DispositionChannel = SELECTABLE_CHANNELS.includes(recommended)
                   ? recommended
                   : "RESTOCK";
                 for (const unit of line.serializedUnits || []) {
@@ -376,10 +346,6 @@ export default function SplitDispositionReviewPage() {
       setErrorMessage(`Choose an active work area for ${CHANNEL_LABELS[missingTarget].toLowerCase()}, or ask an administrator to configure one.`);
       return;
     }
-    if (hasChannel("RETURN_TO_VENDOR") && (!vendorId || !vendorRmaNumber.trim())) {
-      setErrorMessage("Enter a supplier and return number before requesting approval.");
-      return;
-    }
     if (hasChannel("REPAIR") && (!repairWorkOrderId.trim() || !repairTechnicianId.trim())) {
       setErrorMessage("Enter the repair job number and repairer ID before requesting approval.");
       return;
@@ -393,7 +359,7 @@ export default function SplitDispositionReviewPage() {
       return;
     }
     try {
-      setSubmitting(true);
+      setSubmittingAction("propose");
       setErrorMessage(null);
       setSuccessMessage(null);
 
@@ -402,7 +368,7 @@ export default function SplitDispositionReviewPage() {
         const quantities = getLineQuantities(line);
         const inspection = line.inspectionSessions?.[0];
 
-        for (const channel of DISPOSITION_CHANNELS) {
+        for (const channel of SELECTABLE_CHANNELS) {
           const quantity = quantities[channel];
           if (quantity <= 0) continue;
 
@@ -422,9 +388,6 @@ export default function SplitDispositionReviewPage() {
           if (channel === "RELIST") {
             item.relistEbayAccountId = relistAccountId || rma.ebayAccountId;
             item.relistNewItemId = relistNewItemId.trim() || undefined;
-          } else if (channel === "RETURN_TO_VENDOR") {
-            item.vendorId = vendorId;
-            item.vendorRmaNumber = vendorRmaNumber.trim();
           } else if (channel === "REPAIR") {
             item.repairWorkOrderId = repairWorkOrderId.trim();
             item.repairTechnicianId = repairTechnicianId.trim();
@@ -465,7 +428,7 @@ export default function SplitDispositionReviewPage() {
       console.error("Proposal submission error:", e);
       setErrorMessage(e.message || "Couldn't send these choices for approval. Try again.");
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
   };
 
@@ -477,7 +440,7 @@ export default function SplitDispositionReviewPage() {
       ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)
     ) return;
     try {
-      setSubmitting(true);
+      setSubmittingAction("approve");
       setErrorMessage(null);
       setSuccessMessage(null);
 
@@ -497,7 +460,7 @@ export default function SplitDispositionReviewPage() {
       console.error("Approval error:", e);
       setErrorMessage(e.message || "Couldn't approve these choices. Try again.");
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
   };
 
@@ -508,7 +471,7 @@ export default function SplitDispositionReviewPage() {
       return;
     }
     try {
-      setSubmitting(true);
+      setSubmittingAction("reject");
       setErrorMessage(null);
       setSuccessMessage(null);
 
@@ -531,7 +494,7 @@ export default function SplitDispositionReviewPage() {
       console.error("Reject error:", e);
       setErrorMessage(e.message || "Couldn't reject these choices. Try again.");
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
   };
 
@@ -563,7 +526,7 @@ export default function SplitDispositionReviewPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-12">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
         <div className="flex min-w-0 flex-col items-start gap-3">
           <PageBackLink href="/disposition" label="Back to next steps" />
           <div className="min-w-0">
@@ -579,21 +542,21 @@ export default function SplitDispositionReviewPage() {
 
         {errorMessage && (
           <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
 
         {successMessage && (
           <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{successMessage}</span>
           </div>
         )}
 
         {existingApproval?.status === "APPROVED" && (
           <div className="flex items-start gap-3 rounded-md border border-success/30 bg-success/10 p-4 text-success">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <div className="font-semibold text-sm">Next steps approved</div>
               <div className="mt-1 text-sm text-success">
@@ -606,7 +569,7 @@ export default function SplitDispositionReviewPage() {
 
         {existingApproval?.status === "PENDING" && (
           <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
-            <Layers className="mt-0.5 h-5 w-5 shrink-0" />
+            <Layers className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <div className="font-semibold text-sm">Waiting for approval</div>
               <div className="mt-1 text-sm text-warning">
@@ -619,7 +582,7 @@ export default function SplitDispositionReviewPage() {
         {/* SoD Red Banner Warning */}
         {isViewerInspector && !canAdminSelfApprove && (
           <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <div className="font-semibold text-sm">Waiting for a manager</div>
               <div className="mt-1 text-sm">
@@ -631,7 +594,7 @@ export default function SplitDispositionReviewPage() {
 
         {isViewerRequester && !isViewerInspector && !canAdminSelfApprove && (
           <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <div className="font-semibold text-sm">Another approver is needed</div>
               <div className="mt-1 text-sm">
@@ -643,7 +606,7 @@ export default function SplitDispositionReviewPage() {
 
         {canAdminSelfApprove && (isViewerInspector || isViewerRequester) && existingApproval?.status === "PENDING" && (
           <div className="flex items-start gap-3 rounded-md border border-primary/25 bg-primary/5 p-4 text-foreground">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
             <div>
               <div className="text-sm font-semibold">Admin approval is available</div>
               <div className="mt-1 text-sm text-muted-foreground">
@@ -686,7 +649,7 @@ export default function SplitDispositionReviewPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h2 className="type-card-title break-words">
-                        {line.sku ? `Item code ${line.sku}` : `Item ${index + 1}`}
+                        {line.sku ? `Item ID ${line.sku}` : `Item ${index + 1}`}
                         {line.title ? <span className="ml-2 font-normal text-muted-foreground">{line.title}</span> : null}
                       </h2>
                       <p className="text-sm text-muted-foreground">
@@ -721,10 +684,10 @@ export default function SplitDispositionReviewPage() {
                             value={serializedUnitChannels[line.id]?.[unit.id] || ""}
                             disabled={isProposalLocked || submitting}
                             onChange={(event) => updateSerializedChannel(line.id, unit.id, event.target.value)}
-                            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <option value="">Choose a next step</option>
-                            {DISPOSITION_CHANNELS.map((channel) => (
+                            {SELECTABLE_CHANNELS.map((channel) => (
                               <option key={channel} value={channel}>{CHANNEL_LABELS[channel]}</option>
                             ))}
                           </select>
@@ -737,7 +700,7 @@ export default function SplitDispositionReviewPage() {
                     </div>
                   ) : (
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {DISPOSITION_CHANNELS.map((channel) => (
+                      {SELECTABLE_CHANNELS.map((channel) => (
                         <label key={channel} className="space-y-2 text-sm font-medium">
                           <span>{CHANNEL_LABELS[channel]}</span>
                           <Input
@@ -794,7 +757,7 @@ export default function SplitDispositionReviewPage() {
                       onChange={(event) =>
                         setTargetLocationByChannel((current) => ({ ...current, [channel]: event.target.value }))
                       }
-                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="">Choose a work area</option>
                       {targetLocations.map((location) => (
@@ -832,40 +795,6 @@ export default function SplitDispositionReviewPage() {
                 </div>
               )}
 
-              {hasChannel("RETURN_TO_VENDOR") && (
-                <>
-                  <label className="space-y-2 text-sm font-medium">
-                    Supplier
-                    <select
-                      value={vendorId}
-                      disabled={isProposalLocked || submitting || vendorsLoading}
-                      onChange={(event) => setVendorId(event.target.value)}
-                      className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="">Select a supplier</option>
-                      {vendors.map((vendor) => (
-                        <option key={vendor.id} value={vendor.id}>{vendor.vendorName} ({vendor.vendorCode})</option>
-                      ))}
-                    </select>
-                    {vendorsLoading && (
-                      <span role="status" aria-label="Loading suppliers" className="mt-2 block">
-                        <Skeleton className="h-3 w-28" />
-                      </span>
-                    )}
-                    {vendorsUnavailable && <span role="alert" className="block text-xs text-destructive">Couldn&apos;t load suppliers. Reload the page to try again.</span>}
-                    {!vendorsLoading && !vendorsUnavailable && vendors.length === 0 && <span className="block text-xs text-muted-foreground">No active suppliers are available.</span>}
-                  </label>
-                  <label className="space-y-2 text-sm font-medium">
-                    Supplier return number
-                    <Input
-                      value={vendorRmaNumber}
-                      disabled={isProposalLocked || submitting}
-                      onChange={(event) => setVendorRmaNumber(event.target.value)}
-                    />
-                  </label>
-                </>
-              )}
-
               {hasChannel("REPAIR") && (
                 <>
                   <label className="space-y-2 text-sm font-medium">
@@ -895,7 +824,7 @@ export default function SplitDispositionReviewPage() {
                     disabled={isProposalLocked || submitting}
                     onChange={(event) => setScrapReason(event.target.value)}
                     rows={2}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </label>
               )}
@@ -908,7 +837,7 @@ export default function SplitDispositionReviewPage() {
                     disabled={isProposalLocked || submitting}
                     onChange={(event) => setHoldReason(event.target.value)}
                     rows={2}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </label>
               )}
@@ -924,7 +853,7 @@ export default function SplitDispositionReviewPage() {
               disabled={submitting}
               onChange={(event) => setRejectionReason(event.target.value)}
               rows={2}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
         )}
@@ -946,7 +875,7 @@ export default function SplitDispositionReviewPage() {
                   variant="outline"
                   onClick={handleReject}
                   disabled={submitting || !rejectionReason.trim()}
-                  loading={submitting}
+                  isPending={submittingAction === "reject"}
                   loadingText="Rejecting…"
                   className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-1/3"
                 >
@@ -956,11 +885,11 @@ export default function SplitDispositionReviewPage() {
               <Button
                 onClick={handleApprove}
                 disabled={submitting || isOverAllocated || ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)}
-                loading={submitting}
+                isPending={submittingAction === "approve"}
                 loadingText="Approving…"
                 className="w-full font-semibold sm:w-2/3"
               >
-                {submitting
+                {submittingAction === "approve"
                   ? "Approving…"
                   : isViewerInspector && !canAdminSelfApprove
                   ? "You can't approve your own item check"
@@ -979,11 +908,11 @@ export default function SplitDispositionReviewPage() {
             <Button
               onClick={handleSubmitProposal}
               disabled={submitting || isOverAllocated || totalAllocated === 0}
-              loading={submitting}
+              isPending={submittingAction === "propose"}
               loadingText="Sending for approval…"
               className="w-full font-semibold"
             >
-              {submitting
+              {submittingAction === "propose"
                 ? "Sending for approval…"
                 : isOverAllocated
                 ? "Assign the correct number of items first"

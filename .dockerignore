@@ -1,6 +1,6 @@
 node_modules
 .next
-.next-local
+.next-*
 out
 dist
 coverage
@@ -11,6 +11,9 @@ playwright-report
 .opencode
 .claude
 .github
+.ui-shots
+.ui-baseline.mjs
+.bootstrap-admin-password
 tests
 !tests/
 tests/*
@@ -24,3 +27,4 @@ yarn-error.log*
 pnpm-debug.log*
 .env*
 .DS_Store
+*.tsbuildinfo

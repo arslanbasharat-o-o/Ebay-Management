@@ -44,9 +44,7 @@ async function main() {
     // 0. Clean test partitions
     await client.query("DELETE FROM rma_sequences WHERE year = ANY($1::int[]);", [TEST_YEARS]);
 
-    // -------------------------------------------------------------------------
     // TEST 1: CONCURRENCY STRESS (120 CONCURRENT TRANSACTIONS)
-    // -------------------------------------------------------------------------
     console.log("\n[TEST 1] Concurrency Stress: 120 concurrent allocations on year 2080...");
     const YEAR_1 = 2080;
     const CONCURRENT_COUNT = 120;
@@ -83,9 +81,7 @@ async function main() {
     }
     console.log(`  -> PASS: 120 allocations completed in ${t1Elapsed}ms. Zero duplicates, zero gaps (1..120).`);
 
-    // -------------------------------------------------------------------------
     // TEST 2: INTERLEAVED ROLLBACKS (100 TRANSACTIONS, 50% ABORT RATE)
-    // -------------------------------------------------------------------------
     console.log("\n[TEST 2] Interleaved Rollbacks: 100 concurrent transactions, 50% abort rate on year 2081...");
     const YEAR_2 = 2081;
     const ROLLBACK_TOTAL = 100;
@@ -133,9 +129,7 @@ async function main() {
     }
     console.log(`  -> PASS: 50 aborts / 50 commits completed in ${t2Elapsed}ms. Strict gapless 1..50 preserved.`);
 
-    // -------------------------------------------------------------------------
     // TEST 3: MULTI-YEAR PARTITION ISOLATION (2082, 2083, 2084, 2085)
-    // -------------------------------------------------------------------------
     console.log("\n[TEST 3] Multi-Year Partition Isolation across 4 calendar years (2082-2085)...");
     const multiYears = [2082, 2083, 2084, 2085];
     const PER_YEAR_COMMITTED = 35;
@@ -198,9 +192,7 @@ async function main() {
     }
     console.log(`  -> PASS: Multi-year partition isolation verified in ${t3Elapsed}ms.`);
 
-    // -------------------------------------------------------------------------
     // TEST 4: SELECT ... FOR UPDATE FALLBACK MECHANISM CONCURRENCY
-    // -------------------------------------------------------------------------
     console.log("\n[TEST 4] Fallback getNextRmaNumberWithSelectForUpdate under 30 concurrent transactions on year 2086...");
     const YEAR_4 = 2086;
     const FALLBACK_COUNT = 30;
@@ -222,9 +214,7 @@ async function main() {
     }
     console.log(`  -> PASS: SELECT FOR UPDATE fallback successfully serialized 30 concurrent transactions.`);
 
-    // -------------------------------------------------------------------------
     // TEST 5: ADVERSARIAL VALIDATION & INJECTION RESISTANCE
-    // -------------------------------------------------------------------------
     console.log("\n[TEST 5] Adversarial input validation, boundary tests, and injection resistance...");
     const invalidInputs = [
       "",

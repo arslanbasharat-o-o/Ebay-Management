@@ -6,25 +6,60 @@ type TableProps = React.HTMLAttributes<HTMLTableElement> & {
 };
 
 const Table = React.forwardRef<HTMLTableElement, TableProps>(
-  ({ caption, children, className, ...props }, ref) => (
-    <div
-      data-table-viewport
-      role="region"
-      aria-label={`${caption} table`}
-      tabIndex={0}
-      style={{ containerType: "inline-size" }}
-      className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-    >
-      <table
-        ref={ref}
-        className={cn("w-full min-w-[42rem] caption-bottom text-sm", className)}
-        {...props}
+  ({ caption, children, className, ...props }, ref) => {
+    const viewportRef = React.useRef<HTMLDivElement>(null);
+    const [hasMoreRight, setHasMoreRight] = React.useState(false);
+
+    React.useEffect(() => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+
+      const updateScrollHint = () => {
+        const hasOverflow = viewport.scrollWidth > viewport.clientWidth + 1;
+        const canScrollRight = viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 1;
+        setHasMoreRight(hasOverflow && canScrollRight);
+      };
+
+      updateScrollHint();
+      viewport.addEventListener("scroll", updateScrollHint, { passive: true });
+      window.addEventListener("resize", updateScrollHint);
+
+      const observer = typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(updateScrollHint);
+      observer?.observe(viewport);
+      const table = viewport.querySelector("table");
+      if (table) observer?.observe(table);
+
+      return () => {
+        viewport.removeEventListener("scroll", updateScrollHint);
+        window.removeEventListener("resize", updateScrollHint);
+        observer?.disconnect();
+      };
+    }, []);
+
+    return (
+      <div
+        ref={viewportRef}
+        data-table-viewport
+        data-table-more-right={hasMoreRight ? "true" : undefined}
+        role="region"
+        aria-label={`${caption} table`}
+        tabIndex={0}
+        style={{ containerType: "inline-size" }}
+        className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
-        <caption className="sr-only">{caption}</caption>
-        {children}
-      </table>
-    </div>
-  )
+        <table
+          ref={ref}
+          className={cn("w-full min-w-[42rem] caption-bottom text-sm", className)}
+          {...props}
+        >
+          <caption className="sr-only">{caption}</caption>
+          {children}
+        </table>
+      </div>
+    );
+  }
 );
 Table.displayName = "Table";
 

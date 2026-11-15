@@ -13,7 +13,7 @@ describe("GlobalSearchModal UI", () => {
     render(<GlobalSearchModal open={true} onOpenChange={vi.fn()} />);
 
     const input = screen.getByRole("textbox", {
-      name: /Search returns, shipments, stock, or suppliers/i,
+      name: /Search returns, shipments, or stock/i,
     }) as HTMLInputElement;
 
     expect(input).toBeDefined();

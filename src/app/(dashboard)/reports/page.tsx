@@ -36,6 +36,7 @@ import { formatReportValue } from "@/lib/ui/display-labels";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { cn } from "@/lib/utils";
 import { ContentSkeleton } from "@/components/ui/skeleton";
+import { useStickyState } from "@/lib/ui/use-sticky-state";
 
 interface ReportItem {
   id: string;
@@ -87,7 +88,7 @@ export default function ReportsPage() {
   const role = useUserRole();
   const canExportReports = useUserPermission(PERMISSIONS.REPORT_EXPORT);
   const [reports, setReports] = React.useState<ReportItem[]>([]);
-  const [selectedReportId, setSelectedReportId] = React.useState<string>("rma-master");
+  const [selectedReportId, setSelectedReportId] = useStickyState("reports.reportId", "rma-master");
   const [reportData, setReportData] = React.useState<Record<string, any>[]>([]);
   const [reportColumns, setReportColumns] = React.useState<ReportColumn[]>([]);
   const [reportRunState, setReportRunState] = React.useState<ResourceLoadState>({ status: "idle" });
@@ -96,10 +97,16 @@ export default function ReportsPage() {
   const reportRequestId = React.useRef(0);
 
   // Filters
-  const [startDate, setStartDate] = React.useState("");
-  const [endDate, setEndDate] = React.useState("");
-  const [accountId, setAccountId] = React.useState("");
+  const [startDate, setStartDate] = useStickyState("reports.startDate", "");
+  const [endDate, setEndDate] = useStickyState("reports.endDate", "");
+  const [accountId, setAccountId] = useStickyState("reports.accountId", "");
   const [accounts, setAccounts] = React.useState<Array<{ id: string; accountName: string }>>([]);
+  // Rendered after mount so the print header timestamp can't mismatch the server HTML.
+  const [printTimestamp, setPrintTimestamp] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setPrintTimestamp(new Date().toLocaleString());
+  }, []);
 
   // Fetch report definitions on mount
   React.useEffect(() => {
@@ -179,9 +186,15 @@ export default function ReportsPage() {
     }
   }, [selectedReportId, handleRunReport]);
 
+  const toLocalDateString = (date: Date) => {
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+  };
+
   const handleDatePreset = (preset: "today" | "7d" | "30d") => {
     const today = new Date();
-    const toStr = today.toISOString().split("T")[0] ?? "";
+    const toStr = toLocalDateString(today);
     let s = "";
     let e = "";
     if (preset === "today") {
@@ -190,12 +203,12 @@ export default function ReportsPage() {
     } else if (preset === "7d") {
       const past = new Date();
       past.setDate(today.getDate() - 7);
-      s = past.toISOString().split("T")[0] ?? "";
+      s = toLocalDateString(past);
       e = toStr;
     } else if (preset === "30d") {
       const past = new Date();
       past.setDate(today.getDate() - 30);
-      s = past.toISOString().split("T")[0] ?? "";
+      s = toLocalDateString(past);
       e = toStr;
     }
     setStartDate(s);
@@ -229,7 +242,7 @@ export default function ReportsPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto w-full max-w-7xl space-y-6 print:max-w-none print:p-0">
+      <div className="mx-auto w-full max-w-[1680px] space-y-6 print:max-w-none print:p-0">
         {/* Header Actions */}
         <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
           <h1 className="type-page-title">Reports</h1>
@@ -242,9 +255,9 @@ export default function ReportsPage() {
                 onClick={() => handleExport("csv")}
                 disabled={reportData.length === 0 || running}
                 data-testid="export-csv-button"
-                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-70"
+                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs"
               >
-                <Download className="h-3.5 w-3.5 text-muted-foreground" />
+                <Download className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                 <span>Download CSV</span>
               </Button>
             )}
@@ -256,9 +269,9 @@ export default function ReportsPage() {
                 onClick={() => handleExport("xlsx")}
                 disabled={reportData.length === 0 || running}
                 data-testid="export-excel-button"
-                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-70"
+                className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs"
               >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-success" />
+                <FileSpreadsheet className="h-3.5 w-3.5 text-success" aria-hidden="true" />
                 <span>Download Excel</span>
               </Button>
             )}
@@ -269,9 +282,9 @@ export default function ReportsPage() {
               onClick={handlePrint}
               disabled={reportData.length === 0 || running}
               data-testid="print-report-button"
-              className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-70"
+              className="h-9 gap-2 rounded-lg text-xs font-medium shadow-xs"
             >
-              <Printer className="h-3.5 w-3.5 text-muted-foreground" />
+              <Printer className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               <span>Print report</span>
             </Button>
           </div>
@@ -281,7 +294,7 @@ export default function ReportsPage() {
         <div className="hidden print:block mb-4 border-b pb-2">
             <h2 className="type-section-title">{formatReportLabel(selectedDef?.title || "Report")}</h2>
           <p className="text-xs text-muted-foreground">
-            eBay Management · Created {new Date().toLocaleString()}
+            Created {printTimestamp}
           </p>
         </div>
 
@@ -291,42 +304,50 @@ export default function ReportsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-foreground">
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20">
-                  <Filter className="h-3.5 w-3.5" />
+                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
                 <span>Choose a report</span>
               </CardTitle>
               {/* Quick Presets */}
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 <span className="hidden sm:inline text-xs font-medium text-muted-foreground mr-1">Date range:</span>
-                <button
+                <Button
                   type="button"
                   onClick={() => handleDatePreset("today")}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Today
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => handleDatePreset("7d")}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   7 days
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   onClick={() => handleDatePreset("30d")}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  variant="ghost"
+                  size="sm"
+                  className="h-auto rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   30 days
-                </button>
+                </Button>
                 {(startDate || endDate || (accountId && accountId !== "ALL")) && (
-                  <button
+                  <Button
                     type="button"
                     onClick={handleResetFilters}
-                    className="ml-1 rounded-md px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    variant="ghost"
+                    size="sm"
+                    className="ml-1 h-auto rounded-md px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10"
                   >
                     Reset
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -339,7 +360,7 @@ export default function ReportsPage() {
                   Report
                 </label>
                 <Select value={selectedReportId} onValueChange={(val) => setSelectedReportId(val)}>
-                  <SelectTrigger className="h-9 w-full bg-background text-xs font-medium" data-testid="report-select-trigger">
+                  <SelectTrigger className="w-full bg-background font-medium" data-testid="report-select-trigger">
                     <SelectValue placeholder="Select a report" />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">
@@ -367,7 +388,7 @@ export default function ReportsPage() {
                   eBay account
                 </label>
                 <Select value={accountId || "ALL"} onValueChange={(val) => setAccountId(val === "ALL" ? "" : val)}>
-                  <SelectTrigger className="h-9 w-full bg-background text-xs" data-testid="account-select-trigger">
+                  <SelectTrigger className="w-full bg-background" data-testid="account-select-trigger">
                     <SelectValue placeholder="All eBay accounts" />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">
@@ -391,7 +412,7 @@ export default function ReportsPage() {
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="h-9 w-full rounded-lg border-input bg-background px-3 text-xs shadow-xs focus-visible:ring-primary"
+                  className="w-full rounded-lg border-input bg-background px-3"
                 />
               </div>
 
@@ -405,7 +426,7 @@ export default function ReportsPage() {
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="h-9 w-full rounded-lg border-input bg-background px-3 text-xs shadow-xs focus-visible:ring-primary"
+                  className="w-full rounded-lg border-input bg-background px-3"
                 />
               </div>
             </div>
@@ -421,9 +442,9 @@ export default function ReportsPage() {
                   type="button"
                   size="sm"
                   onClick={() => handleRunReport()}
-                  loading={running}
+                  isPending={running}
                   data-testid="run-report-button"
-              className="h-9 gap-2 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground shadow-xs hover:bg-primary/90 active:scale-[0.98] disabled:opacity-70"
+              className="gap-2 px-4"
                 >
                   Run report
                 </Button>
@@ -448,13 +469,13 @@ export default function ReportsPage() {
             ) : reportError ? (
               <div role="alert" className="flex flex-col items-center gap-3 p-12 text-center text-sm text-destructive">
                 <p>{reportError}</p>
-                <Button variant="outline" size="sm" onClick={() => void handleRunReport()}>
+                <Button variant="outline" size="sm" onClick={() => handleRunReport()} isPending={running}>
                   Try again
                 </Button>
               </div>
             ) : reportData.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
-                <FileBarChart2 className="h-8 w-8 mx-auto mb-2 opacity-40 text-muted-foreground" />
+                <FileBarChart2 className="h-8 w-8 mx-auto mb-2 opacity-40 text-muted-foreground" aria-hidden="true" />
                 <p>No results for these filters.</p>
               </div>
             ) : (
@@ -465,7 +486,6 @@ export default function ReportsPage() {
                         <TableHead
                           key={col.key}
                           className={cn(
-                            "whitespace-nowrap",
                             typeof reportData[0]?.[col.key] === "number" && "text-right"
                           )}
                         >
@@ -494,7 +514,6 @@ export default function ReportsPage() {
                             <TableCell
                               key={col.key}
                               className={cn(
-                                "whitespace-nowrap",
                                 typeof val === "number" && "text-right font-mono tabular-nums font-medium text-foreground"
                               )}
                             >

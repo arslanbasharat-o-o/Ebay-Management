@@ -10,20 +10,35 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ContentSkeleton } from "@/components/ui/skeleton";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { useStickyState } from "@/lib/ui/use-sticky-state";
+import { getInventoryStockStatus, type InventoryStockStatus } from "@/lib/inventory/status";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { formatCurrency } from "@/lib/utils";
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Boxes,
   CheckCircle2,
   ImagePlus,
+  LoaderCircle,
   MapPin,
+  MoreHorizontal,
   Package,
+  PackageMinus,
   PackageX,
   Pencil,
   Plus,
   Search,
+  Tag,
   Upload,
   X,
 } from "lucide-react";
@@ -37,6 +52,16 @@ type StockLocation = {
   quantity: number;
 };
 
+type InventoryListing = {
+  id: string;
+  ebayAccountId: string;
+  accountName: string;
+  accountCode: string;
+  ebayItemId: string | null;
+  listedPriceCents: number | null;
+  isActive: boolean;
+};
+
 type InventoryItem = {
   sku: string;
   productId: string | null;
@@ -48,9 +73,14 @@ type InventoryItem = {
   onHand: number;
   allocated: number;
   available: number;
+  returnedQuantity: number;
+  scrappedQuantity: number;
   stateTotals: Record<string, number>;
   locations: StockLocation[];
+  listings: InventoryListing[];
 };
+
+type AccountOption = { id: string; accountName: string; accountCode: string; isActive: boolean };
 
 type AvailableArea = { id: string; code: string; name: string; locationType: string };
 
@@ -68,6 +98,19 @@ const stateLabels: Record<string, string> = {
   SHIPPED: "Shipped",
 };
 
+const stockStatusDisplay: Record<
+  InventoryStockStatus,
+  { label: string; variant: "success" | "warning" | "outline" | "info" | "destructive" | "secondary"; Icon: typeof CheckCircle2 }
+> = {
+  IN_STOCK: { label: "In stock", variant: "success", Icon: CheckCircle2 },
+  RETURN_TO_SUPPLIER: { label: "Return to supplier", variant: "info", Icon: ArrowRightLeft },
+  PENDING_DISPOSAL: { label: "Pending disposal", variant: "warning", Icon: PackageMinus },
+  HELD: { label: "Held", variant: "warning", Icon: AlertTriangle },
+  SCRAPPED: { label: "Scrapped", variant: "destructive", Icon: X },
+  RETURNED_TO_SUPPLIER: { label: "Returned to supplier", variant: "secondary", Icon: ArrowRightLeft },
+  OUT_OF_STOCK: { label: "Out of stock", variant: "outline", Icon: PackageX },
+};
+
 const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maxPhotoSize = 25 * 1024 * 1024;
 
@@ -77,8 +120,8 @@ export default function InventoryPage() {
   const canViewCosts = useUserPermission(PERMISSIONS.INVENTORY_COST_VIEW);
   const [items, setItems] = React.useState<InventoryItem[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
-  const [search, setSearch] = React.useState("");
-  const [viewFilter, setViewFilter] = React.useState<ViewFilter>("ALL");
+  const [search, setSearch] = useStickyState("inventory.search", "");
+  const [viewFilter, setViewFilter] = useStickyState<ViewFilter>("inventory.viewFilter", "ALL");
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InventoryItem | null>(null);
   const [form, setForm] = React.useState({ sku: "", name: "", description: "" });
@@ -90,10 +133,28 @@ export default function InventoryPage() {
   const [uploadingSku, setUploadingSku] = React.useState<string | null>(null);
   const [receiptItem, setReceiptItem] = React.useState<InventoryItem | null>(null);
   const [receiptAreas, setReceiptAreas] = React.useState<AvailableArea[]>([]);
+  const [receiptAreasLoading, setReceiptAreasLoading] = React.useState(false);
   const [receiptForm, setReceiptForm] = React.useState({ quantity: "1", locationId: "", reason: "New warehouse stock intake", notes: "" });
   const [receiptSaving, setReceiptSaving] = React.useState(false);
   const [receiptError, setReceiptError] = React.useState<string | null>(null);
+  const [adjustItem, setAdjustItem] = React.useState<InventoryItem | null>(null);
+  const [adjustMode, setAdjustMode] = React.useState<"REMOVE" | "MOVE">("REMOVE");
+  const [adjustAreas, setAdjustAreas] = React.useState<AvailableArea[]>([]);
+  const [adjustAreasLoading, setAdjustAreasLoading] = React.useState(false);
+  const [adjustForm, setAdjustForm] = React.useState({ quantity: "1", sourceLocationId: "", destinationLocationId: "", reason: "", notes: "" });
+  const [adjustSaving, setAdjustSaving] = React.useState(false);
+  const [adjustError, setAdjustError] = React.useState<string | null>(null);
   const [pageMessage, setPageMessage] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [listingItem, setListingItem] = React.useState<InventoryItem | null>(null);
+  const [listings, setListings] = React.useState<InventoryListing[]>([]);
+  const [listingAccounts, setListingAccounts] = React.useState<AccountOption[]>([]);
+  const [listingsLoading, setListingsLoading] = React.useState(false);
+  const [listingForm, setListingForm] = React.useState({ ebayAccountId: "", ebayItemId: "", listedPriceUsd: "", isActive: true });
+  const [listingSaving, setListingSaving] = React.useState(false);
+  const [listingAction, setListingAction] = React.useState<{ id: string; kind: "toggle" | "delete" } | null>(null);
+  const listingOperationRef = React.useRef(false);
+  const listingRequestId = React.useRef(0);
+  const [listingError, setListingError] = React.useState<string | null>(null);
   const fileInputRefs = React.useRef<Record<string, HTMLInputElement | null>>({});
   const loadError = getResourceLoadError(loadState);
   const loading = loadState.status === "loading";
@@ -160,20 +221,98 @@ export default function InventoryPage() {
     setDialogOpen(true);
   };
 
+  const fetchAvailableAreas = async () => {
+    const response = await fetch("/api/locations?type=AVAILABLE_STOCK");
+    const json = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(json?.error || "Couldn't load available stock areas.");
+    return Array.isArray(json?.locations) ? json.locations as AvailableArea[] : [];
+  };
+
   const openReceiptDialog = async (item: InventoryItem) => {
     setReceiptItem(item);
     setReceiptError(null);
     setReceiptAreas([]);
     setReceiptForm({ quantity: "1", locationId: "", reason: "New warehouse stock intake", notes: "" });
+    setReceiptAreasLoading(true);
     try {
-      const response = await fetch("/api/locations?type=AVAILABLE_STOCK");
-      const json = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(json?.error || "Couldn't load available stock areas.");
-      const areas = Array.isArray(json?.locations) ? json.locations as AvailableArea[] : [];
+      const areas = await fetchAvailableAreas();
       setReceiptAreas(areas);
       setReceiptForm((current) => ({ ...current, locationId: areas[0]?.id || "" }));
     } catch (error) {
       setReceiptError(error instanceof Error ? error.message : "Couldn't load available stock areas.");
+    } finally {
+      setReceiptAreasLoading(false);
+    }
+  };
+
+  const openAdjustDialog = async (item: InventoryItem, mode: "REMOVE" | "MOVE") => {
+    setAdjustItem(item);
+    setAdjustMode(mode);
+    setAdjustError(null);
+    setAdjustAreas([]);
+    setAdjustForm({
+      quantity: "1",
+      sourceLocationId: item.locations.find((location) => location.state === "AVAILABLE")?.locationId || "",
+      destinationLocationId: "",
+      reason: mode === "REMOVE" ? "Stock written off" : "Warehouse transfer",
+      notes: "",
+    });
+    setAdjustAreasLoading(true);
+    try {
+      const areas = await fetchAvailableAreas();
+      setAdjustAreas(areas);
+      setAdjustForm((current) => {
+        // Only available-stock areas are valid sources; fall back when the item's area is elsewhere.
+        const sourceLocationId = areas.some((area) => area.id === current.sourceLocationId)
+          ? current.sourceLocationId
+          : areas[0]?.id || "";
+        return {
+          ...current,
+          sourceLocationId,
+          destinationLocationId: areas.find((area) => area.id !== sourceLocationId)?.id || "",
+        };
+      });
+    } catch (error) {
+      setAdjustError(error instanceof Error ? error.message : "Couldn't load available stock areas.");
+    } finally {
+      setAdjustAreasLoading(false);
+    }
+  };
+
+  const handleAdjustStock = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!adjustItem) return;
+    setAdjustSaving(true);
+    setAdjustError(null);
+    try {
+      const response = await fetch("/api/inventory/adjustments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sku: adjustItem.sku,
+          mode: adjustMode,
+          quantity: Number(adjustForm.quantity),
+          sourceLocationId: adjustForm.sourceLocationId,
+          destinationLocationId: adjustMode === "MOVE" ? adjustForm.destinationLocationId : null,
+          reason: adjustForm.reason,
+          notes: adjustForm.notes,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't update this stock.");
+      setAdjustItem(null);
+      setPageMessage({
+        type: "success",
+        text: adjustMode === "REMOVE"
+          ? `${adjustForm.quantity} × ${adjustItem.sku} removed from available stock.`
+          : `${adjustForm.quantity} × ${adjustItem.sku} moved to ${adjustAreas.find((area) => area.id === adjustForm.destinationLocationId)?.name || "the new area"}.`,
+      });
+      await loadInventory();
+    } catch (error) {
+      setAdjustError(error instanceof Error ? error.message : "Couldn't update this stock.");
+    } finally {
+      setAdjustSaving(false);
     }
   };
 
@@ -204,6 +343,116 @@ export default function InventoryPage() {
       setReceiptError(error instanceof Error ? error.message : "Couldn't receive this stock.");
     } finally {
       setReceiptSaving(false);
+    }
+  };
+
+  const fetchListings = async (productId: string): Promise<InventoryListing[]> => {
+    const response = await fetch(`/api/inventory/items/${productId}/listings`);
+    const json = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(json?.error || "Couldn't load the eBay listings.");
+    return Array.isArray(json?.data) ? json.data : [];
+  };
+
+  const openListingsDialog = async (item: InventoryItem) => {
+    if (!item.productId) return;
+    const requestId = ++listingRequestId.current;
+    setListingItem(item);
+    setListingError(null);
+    setListingForm({ ebayAccountId: "", ebayItemId: "", listedPriceUsd: "", isActive: true });
+    setListings([]);
+    setListingAccounts([]);
+    setListingsLoading(true);
+    try {
+      const [accountsResponse, rows] = await Promise.all([
+        fetch("/api/accounts"),
+        fetchListings(item.productId),
+      ]);
+      const accountsJson = await accountsResponse.json().catch(() => null);
+      if (!accountsResponse.ok) throw new Error(accountsJson?.error || "Couldn't load eBay accounts.");
+      if (requestId !== listingRequestId.current) return;
+      const accounts = Array.isArray(accountsJson?.accounts) ? (accountsJson.accounts as AccountOption[]) : [];
+      const activeAccounts = accounts.filter((account) => account.isActive);
+      setListings(rows);
+      setListingAccounts(activeAccounts);
+      setListingForm((current) => ({ ...current, ebayAccountId: activeAccounts[0]?.id || "" }));
+    } catch (error) {
+      if (requestId === listingRequestId.current) {
+        setListingError(error instanceof Error ? error.message : "Couldn't load the eBay listings.");
+      }
+    } finally {
+      if (requestId === listingRequestId.current) setListingsLoading(false);
+    }
+  };
+
+  const handleSaveListing = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!listingItem?.productId || !listingForm.ebayAccountId || listingOperationRef.current) return;
+    listingOperationRef.current = true;
+    setListingSaving(true);
+    setListingError(null);
+    try {
+      const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ebayAccountId: listingForm.ebayAccountId,
+          isActive: listingForm.isActive,
+          // Omit blank values so re-saving a listing doesn't erase its stored item ID/price.
+          ...(listingForm.ebayItemId.trim() ? { ebayItemId: listingForm.ebayItemId.trim() } : {}),
+          ...(canManagePrices && listingForm.listedPriceUsd.trim()
+            ? { listedPriceCents: Math.round(Number(listingForm.listedPriceUsd) * 100) }
+            : {}),
+        }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't save this listing.");
+      setListingForm((current) => ({ ...current, ebayItemId: "", listedPriceUsd: "" }));
+      setListings(await fetchListings(listingItem.productId));
+    } catch (error) {
+      setListingError(error instanceof Error ? error.message : "Couldn't save this listing.");
+    } finally {
+      setListingSaving(false);
+      listingOperationRef.current = false;
+    }
+  };
+
+  const handleDeleteListing = async (listing: InventoryListing) => {
+    if (!listingItem?.productId || listingOperationRef.current) return;
+    listingOperationRef.current = true;
+    setListingAction({ id: listing.id, kind: "delete" });
+    setListingError(null);
+    try {
+      const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, { method: "DELETE" });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't remove this listing.");
+      setListings(await fetchListings(listingItem.productId));
+    } catch (error) {
+      setListingError(error instanceof Error ? error.message : "Couldn't remove this listing.");
+    } finally {
+      listingOperationRef.current = false;
+      setListingAction(null);
+    }
+  };
+
+  const handleToggleListing = async (listing: InventoryListing) => {
+    if (!listingItem?.productId || listingOperationRef.current) return;
+    listingOperationRef.current = true;
+    setListingAction({ id: listing.id, kind: "toggle" });
+    setListingError(null);
+    try {
+      const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !listing.isActive }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't update this listing.");
+      setListings(await fetchListings(listingItem.productId));
+    } catch (error) {
+      setListingError(error instanceof Error ? error.message : "Couldn't update this listing.");
+    } finally {
+      listingOperationRef.current = false;
+      setListingAction(null);
     }
   };
 
@@ -327,46 +576,54 @@ export default function InventoryPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
-        <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
+        <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="space-y-1">
             <h1 className="type-page-title">Inventory</h1>
           </div>
           {canManage && (
-            <Button onClick={() => openCreateDialog()} className="flex items-center gap-2">
-              <Plus className="size-4" /> Add item
+            <Button onClick={() => openCreateDialog()} className="gap-2">
+              <Plus aria-hidden="true" className="size-4" /> Add item
             </Button>
           )}
         </header>
 
         <section aria-label="Inventory summary" className="grid gap-3 sm:grid-cols-3">
-          <Card><CardContent className="flex items-center gap-4 p-5">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Boxes className="size-5" /></span>
-            <div><p className="text-sm text-muted-foreground">Tracked items</p><p className="text-2xl font-semibold tabular-nums">{items.length}</p></div>
+          <Card><CardContent className="flex items-center gap-4 p-4 sm:p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Boxes aria-hidden="true" className="size-5" /></span>
+            <div className="min-w-0"><p className="type-caption text-muted-foreground">Tracked items</p><p className="type-metric-value">{items.length}</p></div>
           </CardContent></Card>
-          <Card><CardContent className="flex items-center gap-4 p-5">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-muted text-foreground"><Package className="size-5" /></span>
-            <div><p className="text-sm text-muted-foreground">On hand</p><p className="text-2xl font-semibold tabular-nums">{totalOnHand}</p></div>
+          <Card><CardContent className="flex items-center gap-4 p-4 sm:p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground"><Package aria-hidden="true" className="size-5" /></span>
+            <div className="min-w-0"><p className="type-caption text-muted-foreground">Units on hand</p><p className="type-metric-value">{totalOnHand}</p></div>
           </CardContent></Card>
-          <Card><CardContent className="flex items-center gap-4 p-5">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-success/10 text-success"><Package className="size-5" /></span>
-            <div><p className="text-sm text-muted-foreground">Available stock</p><p className="text-2xl font-semibold tabular-nums">{totalAvailable}</p></div>
+          <Card><CardContent className="flex items-center gap-4 p-4 sm:p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-success/10 text-success"><Package aria-hidden="true" className="size-5" /></span>
+            <div className="min-w-0"><p className="type-caption text-muted-foreground">Available to sell</p><p className="type-metric-value">{totalAvailable}</p></div>
           </CardContent></Card>
         </section>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-sm">
-            <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item or SKU" aria-label="Search inventory" className="pl-9" />
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative w-full lg:max-w-sm">
+            <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item name or item ID" aria-label="Search inventory" className="pl-9" />
           </div>
-          <div className="flex flex-wrap gap-2" aria-label="Filter inventory">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1" aria-label="Filter inventory">
             {([
-              ["ALL", `All items (${items.length})`],
+              ["ALL", `All (${items.length})`],
               ["AVAILABLE", `Available (${items.filter((item) => item.available > 0).length})`],
               ["HELD", `Held (${heldItems})`],
               ["OUT", `Out of stock (${items.filter((item) => item.onHand === 0).length})`],
             ] as [ViewFilter, string][]).map(([filter, label]) => (
-              <Button key={filter} type="button" size="sm" variant={viewFilter === filter ? "secondary" : "ghost"} aria-pressed={viewFilter === filter} onClick={() => setViewFilter(filter)}>
+              <Button
+                key={filter}
+                type="button"
+                size="sm"
+                variant={viewFilter === filter ? "secondary" : "ghost"}
+                aria-pressed={viewFilter === filter}
+                className={viewFilter === filter ? "font-semibold" : "text-muted-foreground"}
+                onClick={() => setViewFilter(filter)}
+              >
                 {label}
               </Button>
             ))}
@@ -396,67 +653,55 @@ export default function InventoryPage() {
           </CardContent></Card>
         ) : filteredItems.length === 0 ? (
           <Card><CardContent className="flex flex-col items-center gap-3 p-12 text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Boxes className="size-6" /></span>
-            <div>
-              <h2 className="font-semibold">{items.length ? "No items match this view" : "No inventory items yet"}</h2>
-              <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                {items.length ? "Change your search or filters." : "Items appear here after you add or check them in."}
-              </p>
-            </div>
-            {!items.length && canManage && <Button onClick={() => openCreateDialog()}><Plus className="mr-2 size-4" />Add your first item</Button>}
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Boxes className="size-6" aria-hidden="true" /></span>
+            <p className="font-semibold">{items.length ? "No items match this view." : "No inventory items yet."}</p>
+            {!items.length && canManage && <Button onClick={() => openCreateDialog()}><Plus className="mr-2 size-4" aria-hidden="true" />Add your first item</Button>}
           </CardContent></Card>
         ) : (
           <section aria-label="Inventory items">
             <Card className="overflow-hidden">
-              <Table caption="Inventory items" className="min-w-[88rem]">
+              <Table caption="Inventory items" className="min-w-[48rem] table-fixed">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[21rem]">Item</TableHead>
-                    <TableHead className="w-[13rem]">SKU</TableHead>
-                    <TableHead className="w-24 text-right">On hand</TableHead>
-                    <TableHead className="w-24 text-right">Available</TableHead>
-                    <TableHead className="w-24 text-right">Allocated</TableHead>
-                    <TableHead className="w-[18rem]">Location</TableHead>
-                    <TableHead className="w-36">Price</TableHead>
-                    <TableHead className="w-36">Status</TableHead>
-                    {canManage && <TableHead className="w-[17rem] text-right">Actions</TableHead>}
+                    <TableHead>Item</TableHead>
+                    <TableHead className="w-[8rem] text-right">Stock</TableHead>
+                    <TableHead className="w-[11rem]">Location</TableHead>
+                    <TableHead className="w-[7rem]">Price</TableHead>
+                    <TableHead className="w-[10.5rem]">Status</TableHead>
+                    {canManage && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredItems.map((item) => {
-                    const status = item.available > 0
-                      ? { label: "In stock", variant: "success" as const, Icon: CheckCircle2 }
-                      : item.onHand > 0
-                        ? { label: "Held", variant: "warning" as const, Icon: AlertTriangle }
-                        : { label: "Out of stock", variant: "outline" as const, Icon: PackageX };
+                    const status = stockStatusDisplay[getInventoryStockStatus(item)];
                     const primaryLocation = item.locations[0];
+                    const uploading = uploadingSku === item.sku;
 
                     return (
                       <TableRow key={item.sku}>
                         <TableCell>
                           <div className="flex min-w-0 items-center gap-3">
-                            <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50">
+                            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50">
                               {item.imageUrl ? (
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" className="h-full w-full object-cover" />
+                                <img src={item.imageUrl} alt="" width={40} height={40} loading="lazy" className="h-full w-full object-cover" />
                               ) : (
-                                <Package aria-hidden="true" className="size-5 text-muted-foreground" />
+                                <Package aria-hidden="true" className="size-4 text-muted-foreground" />
                               )}
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate font-medium text-foreground" title={item.name}>{item.name}</p>
-                              {item.description && (
-                                <p className="mt-0.5 truncate text-xs text-muted-foreground" title={item.description || undefined}>
-                                  {item.description}
-                                </p>
-                              )}
+                              <p className="truncate font-medium text-foreground" title={[item.name, item.description].filter(Boolean).join(" — ")}>{item.name}</p>
+                              <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{item.sku}</p>
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground">{item.sku}</TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">{item.onHand}</TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">{item.available}</TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">{item.allocated}</TableCell>
+                        <TableCell
+                          className="text-right"
+                          title={`${item.available} available · ${item.onHand} on hand · ${item.allocated} allocated`}
+                        >
+                          <p className="font-medium tabular-nums">{item.available} available</p>
+                          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">of {item.onHand} on hand</p>
+                        </TableCell>
                         <TableCell>
                           {primaryLocation ? (
                             <div className="min-w-0" title={item.locations.map((location) => `${location.name} · ${stateLabels[location.state] || location.state} · ${location.quantity}`).join("; ")}>
@@ -465,7 +710,8 @@ export default function InventoryPage() {
                                 <span className="truncate">{primaryLocation.name}</span>
                               </p>
                               <p className="mt-0.5 pl-5 text-xs text-muted-foreground">
-                                {stateLabels[primaryLocation.state] || primaryLocation.state} · {primaryLocation.quantity} units · {primaryLocation.locationType.replaceAll("_", " ").toLowerCase()}
+                                {primaryLocation.quantity} {primaryLocation.quantity === 1 ? "unit" : "units"}
+                                {primaryLocation.state !== "AVAILABLE" ? ` · ${stateLabels[primaryLocation.state] || primaryLocation.state}` : ""}
                                 {item.locations.length > 1 ? ` · +${item.locations.length - 1} more` : ""}
                               </p>
                             </div>
@@ -474,7 +720,7 @@ export default function InventoryPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-sm tabular-nums">
-                          <p>{item.ebayPriceCents == null ? "—" : formatCurrency(item.ebayPriceCents / 100)}</p>
+                          <p className="font-medium">{item.ebayPriceCents == null ? "—" : formatCurrency(item.ebayPriceCents / 100)}</p>
                           {canViewCosts && <p className="mt-0.5 text-xs text-muted-foreground">Cost {item.unitCostCents == null ? "—" : formatCurrency(item.unitCostCents / 100)}</p>}
                         </TableCell>
                         <TableCell>
@@ -484,34 +730,69 @@ export default function InventoryPage() {
                           </Badge>
                         </TableCell>
                         {canManage && (
-                          <TableCell>
-                            <div className="flex flex-wrap justify-end gap-2">
+                          <TableCell className="text-right">
+                            {item.productId ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="sm" variant="outline" className="gap-1.5" disabled={uploading}>
+                                    {uploading
+                                      ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
+                                      : <MoreHorizontal aria-hidden="true" className="size-4" />}
+                                    {uploading ? "Uploading…" : "Manage"}
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuLabel className="truncate text-xs font-medium text-muted-foreground">
+                                    {item.name}
+                                  </DropdownMenuLabel>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => openCreateDialog(item)}>
+                                    <Pencil aria-hidden="true" className="size-4 text-muted-foreground" />
+                                    Edit details
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => void openReceiptDialog(item)}>
+                                    <Plus aria-hidden="true" className="size-4 text-muted-foreground" />
+                                    Receive stock
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => void openAdjustDialog(item, "REMOVE")}>
+                                    <PackageMinus aria-hidden="true" className="size-4 text-muted-foreground" />
+                                    Stock out
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => void openAdjustDialog(item, "MOVE")}>
+                                    <ArrowRightLeft aria-hidden="true" className="size-4 text-muted-foreground" />
+                                    Move stock
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem onSelect={() => void openListingsDialog(item)}>
+                                    <Tag aria-hidden="true" className="size-4 text-muted-foreground" />
+                                    eBay listings
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => fileInputRefs.current[item.sku]?.click()}>
+                                    {item.imageUrl
+                                      ? <Upload aria-hidden="true" className="size-4 text-muted-foreground" />
+                                      : <ImagePlus aria-hidden="true" className="size-4 text-muted-foreground" />}
+                                    {item.imageUrl ? "Change photo" : "Add photo"}
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : (
                               <Button size="sm" variant="outline" onClick={() => openCreateDialog(item)}>
                                 <Pencil aria-hidden="true" className="mr-1.5 size-3.5" />
-                                {item.productId ? "Edit details" : "Add details"}
+                                Add details
                               </Button>
-                              {item.productId && <Button size="sm" variant="outline" onClick={() => void openReceiptDialog(item)}><Plus aria-hidden="true" className="mr-1.5 size-3.5" />Receive stock</Button>}
-                              {item.productId && (
-                                <label className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium transition-colors hover:bg-accent focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70">
-                                  {uploadingSku === item.sku
-                                    ? <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />
-                                    : item.imageUrl ? <Upload aria-hidden="true" className="size-3.5" /> : <ImagePlus aria-hidden="true" className="size-3.5" />}
-                                  {uploadingSku === item.sku ? "Uploading…" : item.imageUrl ? "Change photo" : "Add photo"}
-                                  <input
-                                    ref={(element) => { fileInputRefs.current[item.sku] = element; }}
-                                    type="file"
-                                    accept="image/jpeg,image/png,image/webp"
-                                    aria-label={`${item.imageUrl ? "Change" : "Add"} photo for ${item.name}`}
-                                    className="sr-only"
-                                    disabled={uploadingSku === item.sku}
-                                    onChange={(event) => {
-                                      void handleImage(item, event.target.files?.[0]);
-                                      event.target.value = "";
-                                    }}
-                                  />
-                                </label>
-                              )}
-                            </div>
+                            )}
+                            <input
+                              ref={(element) => { fileInputRefs.current[item.sku] = element; }}
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              aria-label={`${item.imageUrl ? "Change" : "Add"} photo for ${item.name}`}
+                              className="sr-only"
+                              disabled={uploading}
+                              onChange={(event) => {
+                                void handleImage(item, event.target.files?.[0]);
+                                event.target.value = "";
+                              }}
+                            />
                           </TableCell>
                         )}
                       </TableRow>
@@ -526,21 +807,16 @@ export default function InventoryPage() {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
+        <DialogContent aria-describedby={undefined}>
           <form onSubmit={handleSave}>
             <DialogHeader>
               <DialogTitle>{editing?.productId ? "Edit inventory item" : editing ? "Add item details" : "Add inventory item"}</DialogTitle>
-              <DialogDescription>
-                {editing?.productId
-                  ? "Update item details, prices, or photo."
-                  : "Add an item to the catalog before receiving stock."}
-              </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
               <label className="block space-y-1.5 text-sm font-medium">
-                SKU
+                Item ID
                 <Input value={form.sku} onChange={(event) => setForm((current) => ({ ...current, sku: event.target.value }))} required disabled={Boolean(editing)} maxLength={120} autoComplete="off" />
-                {editing && <span className="block text-xs font-normal text-muted-foreground">SKU is tied to stock and can&apos;t be changed here.</span>}
+                {editing && <span className="block text-xs font-normal text-muted-foreground">Item ID is tied to stock and can&apos;t be changed here.</span>}
               </label>
               <label className="block space-y-1.5 text-sm font-medium">
                 Item name
@@ -602,7 +878,7 @@ export default function InventoryPage() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" loading={saving}>{editing?.productId ? "Save changes" : editing ? "Save item details" : "Add item"}</Button>
+              <Button type="submit" isPending={saving}>{editing?.productId ? "Save changes" : editing ? "Save item details" : "Add item"}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -635,13 +911,203 @@ export default function InventoryPage() {
                 <textarea value={receiptForm.notes} onChange={(event) => setReceiptForm((current) => ({ ...current, notes: event.target.value }))} rows={2} maxLength={1000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
               </label>
               {receiptError && <p role="alert" className="text-sm text-destructive">{receiptError}</p>}
-              {receiptAreas.length === 0 && !receiptError && <p role="status" className="text-sm text-muted-foreground">No available stock area found.</p>}
+              {receiptAreas.length === 0 && !receiptAreasLoading && !receiptError && <p role="status" className="text-sm text-muted-foreground">No available stock area found.</p>}
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setReceiptItem(null)} disabled={receiptSaving}>Cancel</Button>
-              <Button type="submit" loading={receiptSaving} disabled={!receiptAreas.length}>Receive stock</Button>
+              <Button type="submit" isPending={receiptSaving} disabled={!receiptAreas.length}>Receive stock</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(adjustItem)} onOpenChange={(open) => { if (!open && !adjustSaving) setAdjustItem(null); }}>
+        <DialogContent>
+          <form onSubmit={handleAdjustStock}>
+            <DialogHeader>
+              <DialogTitle>{adjustMode === "REMOVE" ? "Stock out" : "Move stock"}</DialogTitle>
+              <DialogDescription>{adjustItem ? `${adjustItem.sku} · ${adjustItem.name}` : ""}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-1.5 text-sm font-medium">
+                  Quantity
+                  <Input
+                    type="number"
+                    min="1"
+                    max={Math.max(1, adjustItem?.available ?? 1)}
+                    step="1"
+                    value={adjustForm.quantity}
+                    onChange={(event) => setAdjustForm((current) => ({ ...current, quantity: event.target.value }))}
+                    required
+                  />
+                </label>
+                <label className="block space-y-1.5 text-sm font-medium">
+                  From available area
+                  <select
+                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                    value={adjustForm.sourceLocationId}
+                    onChange={(event) => {
+                      const sourceLocationId = event.target.value;
+                      setAdjustForm((current) => ({
+                        ...current,
+                        sourceLocationId,
+                        destinationLocationId: current.destinationLocationId === sourceLocationId ? "" : current.destinationLocationId,
+                      }));
+                    }}
+                    required
+                    disabled={adjustAreasLoading || adjustAreas.length === 0}
+                  >
+                    <option value="" disabled>Select an area</option>
+                    {adjustAreas.map((area) => <option key={area.id} value={area.id}>{area.code} — {area.name}</option>)}
+                  </select>
+                </label>
+              </div>
+              {adjustMode === "MOVE" && (
+                <label className="block space-y-1.5 text-sm font-medium">
+                  To available area
+                  <select
+                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                    value={adjustForm.destinationLocationId}
+                    onChange={(event) => setAdjustForm((current) => ({ ...current, destinationLocationId: event.target.value }))}
+                    required
+                    disabled={adjustAreasLoading || adjustAreas.length < 2}
+                  >
+                    <option value="" disabled>Select an area</option>
+                    {adjustAreas.filter((area) => area.id !== adjustForm.sourceLocationId).map((area) => (
+                      <option key={area.id} value={area.id}>{area.code} — {area.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="block space-y-1.5 text-sm font-medium">
+                Reason
+                <Input
+                  value={adjustForm.reason}
+                  onChange={(event) => setAdjustForm((current) => ({ ...current, reason: event.target.value }))}
+                  minLength={5}
+                  maxLength={500}
+                  required
+                />
+              </label>
+              <label className="block space-y-1.5 text-sm font-medium">
+                Notes <span className="font-normal text-muted-foreground">(optional)</span>
+                <textarea
+                  value={adjustForm.notes}
+                  onChange={(event) => setAdjustForm((current) => ({ ...current, notes: event.target.value }))}
+                  rows={2}
+                  maxLength={1000}
+                  className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                {adjustMode === "REMOVE"
+                  ? `${adjustItem?.available ?? 0} available now. Removed units leave sellable stock and stay in the audit trail.`
+                  : `${adjustItem?.available ?? 0} available now. The units stay in stock at the destination area.`}
+              </p>
+              {adjustAreas.length === 0 && !adjustAreasLoading && !adjustError && (
+                <p role="status" className="text-sm text-muted-foreground">No available stock area found.</p>
+              )}
+              {adjustError && <p role="alert" className="text-sm text-destructive">{adjustError}</p>}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAdjustItem(null)} disabled={adjustSaving}>Cancel</Button>
+              <Button type="submit" variant={adjustMode === "REMOVE" ? "destructive" : "default"} isPending={adjustSaving} disabled={!adjustAreas.length}>
+                {adjustMode === "REMOVE" ? "Remove stock" : "Move stock"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(listingItem)} onOpenChange={(open) => {
+        if (!open && !listingOperationRef.current) {
+          listingRequestId.current += 1;
+          setListingItem(null);
+        }
+      }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>eBay listings</DialogTitle>
+            <DialogDescription>{listingItem ? `${listingItem.sku} · ${listingItem.name}` : ""}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            {listingsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading listings...</p>
+            ) : listings.length === 0 ? (
+              !listingError && <p className="text-sm text-muted-foreground">No listings on this item yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {listings.map((listing) => (
+                  <li key={listing.id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{listing.accountName} <span className="font-normal text-muted-foreground">({listing.accountCode})</span></p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {listing.ebayItemId || "No item ID"} · {listing.listedPriceCents == null ? "No price" : formatCurrency(listing.listedPriceCents / 100)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Badge variant={listing.isActive ? "default" : "secondary"}>{listing.isActive ? "Active" : "Inactive"}</Badge>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleToggleListing(listing)}
+                        isPending={listingAction?.id === listing.id && listingAction.kind === "toggle"}
+                        disabled={listingSaving || (listingAction !== null && !(listingAction.id === listing.id && listingAction.kind === "toggle"))}
+                      >
+                        {listing.isActive ? "Deactivate" : "Activate"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleDeleteListing(listing)}
+                        isPending={listingAction?.id === listing.id && listingAction.kind === "delete"}
+                        disabled={listingSaving || (listingAction !== null && !(listingAction.id === listing.id && listingAction.kind === "delete"))}
+                        aria-label={`Remove listing for ${listing.accountName}`}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {listingError && <p role="alert" className="text-sm text-destructive">{listingError}</p>}
+            {!listingsLoading && <form onSubmit={handleSaveListing} className="space-y-3 border-t border-border pt-4">
+              <p className="text-sm font-medium">Add or update a listing</p>
+              {listingAccounts.length === 0 ? (
+                !listingError && <p role="status" className="text-sm text-muted-foreground">No active eBay account available.</p>
+              ) : (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5 text-sm font-medium">
+                      eBay account
+                      <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm" value={listingForm.ebayAccountId} onChange={(event) => setListingForm((current) => ({ ...current, ebayAccountId: event.target.value }))} required>
+                        {listingAccounts.map((account) => <option key={account.id} value={account.id}>{account.accountName} ({account.accountCode})</option>)}
+                      </select>
+                    </label>
+                    <label className="block space-y-1.5 text-sm font-medium">
+                      eBay item ID <span className="font-normal text-muted-foreground">(optional)</span>
+                      <Input value={listingForm.ebayItemId} onChange={(event) => setListingForm((current) => ({ ...current, ebayItemId: event.target.value }))} maxLength={100} />
+                    </label>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5 text-sm font-medium">
+                      Listed price (USD) <span className="font-normal text-muted-foreground">(optional)</span>
+                      <Input type="number" min="0" step="0.01" value={listingForm.listedPriceUsd} onChange={(event) => setListingForm((current) => ({ ...current, listedPriceUsd: event.target.value }))} disabled={!canManagePrices} placeholder={canManagePrices ? "" : "No price permission"} />
+                    </label>
+                    <label className="flex items-center gap-2 pt-6 text-sm font-medium">
+                      <input type="checkbox" className="size-4 rounded border-input" checked={listingForm.isActive} onChange={(event) => setListingForm((current) => ({ ...current, isActive: event.target.checked }))} />
+                      Active listing
+                    </label>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button type="submit" isPending={listingSaving} disabled={!listingForm.ebayAccountId || listingAction !== null}>Save listing</Button>
+                  </div>
+                </>
+              )}
+            </form>}
+          </div>
         </DialogContent>
       </Dialog>
     </AppShell>

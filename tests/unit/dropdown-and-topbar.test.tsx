@@ -36,13 +36,14 @@ describe("Top Bar & Dropdown Menus UI", () => {
         <Navbar
           userRole={ROLES.ADMIN}
           userEmail="arslan@txparts.com"
+          userName="Arslan Basharat"
           assignedAccountsCount={2}
         />
       </SidebarProvider>
     );
 
     expect(screen.getByTestId("user-info")).toBeDefined();
-    expect(screen.getByTestId("user-email").textContent).toBe("arslan@txparts.com");
+    expect(screen.getByTestId("user-name").textContent).toBe("Arslan Basharat");
     expect(screen.getByText("eBay Management")).toBeDefined();
     // Avatar initial "A" from arslan@txparts.com
     expect(screen.getByText("A")).toBeDefined();

@@ -1,15 +1,10 @@
 /**
- * Product Inspection Session Engine & Workflow Manager
+ * Product inspection session engine.
  *
- * Implements F26 & F27 Inspection Station Workflows:
- * - Pre-condition: Inspection starts only after receiving is closed.
- * - Automatic RMA state transition: RECEIVED -> INSPECTION_IN_PROGRESS -> AWAITING_DISPOSITION_APPROVAL.
- * - Product and eBay item ID verification, cosmetic grading, and functional status.
- * - Defect and damage photo attachment tracking in private S3 metadata (category: DEFECT_PHOTO).
- * - Serialized unit cosmetic grade and functional status updates.
- * - Append-only audit logging and status history progression.
- * - Row-level locking on RMA and line items to guarantee concurrency safety.
- * - Downstream SoD guarantee: inspectorId is immutably recorded to prevent self-approving disposition.
+ * Inspection starts only after receiving is closed. Submitting a checklist
+ * records grading and functional results, advances the RMA to
+ * AWAITING_DISPOSITION_APPROVAL, updates serialized units, and records the
+ * inspector so disposition approval can enforce separation of duties.
  */
 
 import { eq, and, or, sql, inArray, exists, notExists, like, isNotNull } from "drizzle-orm";
@@ -38,7 +33,7 @@ import {
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertLocationAccess } from "@/lib/rbac/scoping";
+import { assertLocationAccess, buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
@@ -49,10 +44,6 @@ import {
   type FunctionalStatus,
   type DispositionChannel,
 } from "./types";
-
-// ==============================================================================
-// 1. TYPES & INTERFACES
-// ==============================================================================
 
 export interface PhotoAttachmentInput {
   fileName: string;
@@ -129,10 +120,6 @@ export interface RmaInspectionDetails {
   >;
   receivingSession?: typeof physicalReceivingSessions.$inferSelect | null;
 }
-
-// ==============================================================================
-// 2. ERROR CLASSES
-// ==============================================================================
 
 export class InspectionEngineError extends Error {
   public readonly statusCode: number;
@@ -259,10 +246,6 @@ function assertInspectorHasAssignedLocation(actor: UserSessionContext): void {
   }
 }
 
-// ==============================================================================
-// 3. WORKSTATION QUEUE & DETAILS QUERIES
-// ==============================================================================
-
 /**
  * Queries fully received RMAs ready to start inspection and RMAs already in the
  * inspection workflow after receiving was closed.
@@ -330,13 +313,10 @@ export async function getInspectionQueue(
     receivingClosed
   );
 
-  const assignedAccountIds = actor.assignedAccountIds ?? [];
   const queueConditions = [
     or(receivedReadyToStart, inspectionInProgress),
     options?.ebayAccountId ? eq(rmaRecords.ebayAccountId, options.ebayAccountId) : undefined,
-    assignedAccountIds.length > 0
-      ? inArray(rmaRecords.ebayAccountId, assignedAccountIds)
-      : undefined,
+    buildRmaReadScopeFilter(actor, rmaRecords.ebayAccountId),
   ];
   const queueWhere = and(...queueConditions);
 
@@ -458,7 +438,6 @@ export async function getRmaInspectionDetails(
 
   assertRmaAccountAccess(actor, rma.ebayAccountId, "view item check details");
 
-
   const [account] = await db
     .select()
     .from(ebayAccounts)
@@ -538,10 +517,6 @@ export async function getRmaInspectionDetails(
   };
 }
 
-// ==============================================================================
-// 4. WORKFLOW EXECUTION: START INSPECTION & SUBMIT CHECKLIST
-// ==============================================================================
-
 /**
  * Initiates product inspection on an RMA.
  * Pre-condition: RMA must be in 'RECEIVED' state.
@@ -578,16 +553,12 @@ export async function startInspectionSession(
 }
 
 /**
- * Submits a general product inspection for an individual RMA line item.
+ * Submits an inspection for one RMA line item.
  *
- * Implements:
- * - Pre-condition validation: blocks inspection if RMA is not in RECEIVED or INSPECTION_IN_PROGRESS
- * - Automatic transition of RMA to INSPECTION_IN_PROGRESS if currently RECEIVED
- * - Line item received quantity verification (receivedQuantity > 0)
- * - Insert into inspection_sessions table with immutable inspectorId
- * - Defect photo attachment logging
- * - Serialized unit appearance & functional grade updates
- * - Automatic transition to AWAITING_DISPOSITION_APPROVAL when all received line items are inspected
+ * Blocked unless the RMA is received or already in inspection. Moves the RMA to
+ * INSPECTION_IN_PROGRESS, records the findings and photos, updates serialized
+ * units, and advances to AWAITING_DISPOSITION_APPROVAL once every received line
+ * has been inspected.
  */
 export async function submitInspectionChecklist(
   params: SubmitInspectionParams
@@ -819,13 +790,13 @@ export async function submitInspectionChecklist(
 
     // 11. Advance to AWAITING_DISPOSITION_APPROVAL if all items inspected
     if (allLineItemsInspected && autoAdvanceRma) {
-      await transitionRmaStatus(
-        tx,
-        rma.id,
-        "AWAITING_DISPOSITION_APPROVAL",
-        actor.userId,
-        `All ${receivedItems.length} received line item(s) inspected by ${actor.email}. Inspection recommendations submitted for supervisor disposition approval.`
-      );
+      await transitionRmaStatus({
+        rmaId: rma.id,
+        toStatus: "AWAITING_DISPOSITION_APPROVAL",
+        actorId: actor.userId,
+        reason: `All ${receivedItems.length} received line item(s) inspected by ${actor.email}. Inspection recommendations submitted for supervisor disposition approval.`,
+        actorUser: actor,
+      }, tx);
       finalRmaStatus = "AWAITING_DISPOSITION_APPROVAL";
       await publishWorkflowNotification({
         category: "APPROVALS",

@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNull, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   notificationPreferences,
+  notificationReads,
   notifications,
   users,
   type NotificationRecord,
@@ -177,33 +178,74 @@ export async function getUserNotifications(
   if (!preferences.inAppEnabled) return { notifications: [], unreadCount: 0 };
 
   const visibilityCondition = notificationVisibility(user);
-  const whereClause = unreadOnly
-    ? and(visibilityCondition, isNull(notifications.readAt))
-    : visibilityCondition;
   const enabledCategories = NOTIFICATION_CATEGORIES.filter((category) => {
     const key = preferenceColumnForCategory[category];
     return preferences[key];
   });
   const categorySet = new Set<string>([...enabledCategories, "GENERAL"]);
+  const categoryCondition = inArray(notifications.category, Array.from(categorySet));
+
+  // Shared (role/broadcast) rows are read per user; direct rows keep their own mark.
+  const readForUser = and(
+    eq(notificationReads.notificationId, notifications.id),
+    eq(notificationReads.userId, user.userId)
+  );
+  const effectiveReadAt = sql`coalesce(case when ${notifications.userId} is not null then ${notifications.readAt} end, ${notificationReads.readAt})`
+    .mapWith(notifications.readAt);
+  const unreadCondition = isNull(effectiveReadAt);
+
   const [records, [countResult]] = await Promise.all([
-    db.select().from(notifications).where(and(whereClause, inArray(notifications.category, Array.from(categorySet))))
-      .orderBy(desc(notifications.createdAt)).limit(limit).offset(offset),
-    db.select({ count: sql<number>`count(*)::int` }).from(notifications)
-      .where(and(visibilityCondition, isNull(notifications.readAt), inArray(notifications.category, Array.from(categorySet)))),
+    db
+      .select({ ...getTableColumns(notifications), readAt: effectiveReadAt })
+      .from(notifications)
+      .leftJoin(notificationReads, readForUser)
+      .where(
+        and(visibilityCondition, categoryCondition, unreadOnly ? unreadCondition : undefined)
+      )
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(notifications)
+      .leftJoin(notificationReads, readForUser)
+      .where(and(visibilityCondition, unreadCondition, categoryCondition)),
   ]);
-  return { notifications: records, unreadCount: Number(countResult?.count ?? 0) };
+  return {
+    notifications: records,
+    unreadCount: Number(countResult?.count ?? 0),
+  };
 }
 
 export async function markNotificationRead(notificationId: string, user: UserSessionContext): Promise<boolean> {
-  const updated = await db.update(notifications).set({ readAt: new Date() })
+  const [visible] = await db
+    .select({ id: notifications.id })
+    .from(notifications)
     .where(and(eq(notifications.id, notificationId), notificationVisibility(user)))
-    .returning();
-  return updated.length > 0;
+    .limit(1);
+  if (!visible) return false;
+
+  await db
+    .insert(notificationReads)
+    .values({ notificationId, userId: user.userId })
+    .onConflictDoNothing();
+  return true;
 }
 
 export async function markAllNotificationsRead(user: UserSessionContext): Promise<number> {
-  const updated = await db.update(notifications).set({ readAt: new Date() })
-    .where(and(notificationVisibility(user), isNull(notifications.readAt)))
-    .returning();
-  return updated.length;
+  const inserted = await db
+    .insert(notificationReads)
+    .select(
+      db
+        .select({
+          notificationId: notifications.id,
+          userId: sql<string>`${user.userId}`.as("user_id"),
+          readAt: sql<Date>`now()`.as("read_at"),
+        })
+        .from(notifications)
+        .where(notificationVisibility(user))
+    )
+    .onConflictDoNothing()
+    .returning({ id: notificationReads.notificationId });
+  return inserted.length;
 }

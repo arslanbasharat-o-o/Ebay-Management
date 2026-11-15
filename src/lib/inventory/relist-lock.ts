@@ -1,10 +1,8 @@
 /**
- * Relist Stock Locking & Double-Selling Prevention Engine
+ * Relist stock locking.
  *
- * Implements F32:
- * - Relisted inventory locked in RESERVED_FOR_LISTING state
- * - Absolute exclusion from sellable / available stock queries
- * - Lifecycle synchronization: Quarantine -> Reserved for Listing -> Sold/Delisted
+ * Relisted units stay in RESERVED_FOR_LISTING and are excluded from sellable
+ * stock until they are sold or delisted.
  */
 
 import { eq, and, sql } from "drizzle-orm";

@@ -69,9 +69,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     }
   });
 
-  // ============================================================================
   // 1. DEADLOCK STRESS: 50 BI-DIRECTIONAL TRANSFERS (A -> B vs B -> A)
-  // ============================================================================
   it("executes 50 concurrent bi-directional transfers without PostgreSQL 40P01 deadlocks and maintains zero-sum conservation", async () => {
     const deadlockSku = "SKU-DEADLOCK-TEST";
     await client.query(`DELETE FROM inventory_movements WHERE sku = '${deadlockSku}';`);
@@ -135,9 +133,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     expect(balB.rows[0]?.quantity_on_hand).toBe(50);
   });
 
-  // ============================================================================
-  // 2. CONCURRENT OVERDRAFT STRESS: 10 COMPETING WITHDRAWALS EXCEEDING BALANCE
-  // ============================================================================
   it("prevents negative stock under competing overdrafts: exactly available quantity succeeds and balance never goes negative", async () => {
     const overdraftSku = "SKU-OVERDRAFT-TEST";
     await client.query(`DELETE FROM inventory_movements WHERE sku = '${overdraftSku}';`);
@@ -198,9 +193,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     expect(balB.rows[0]?.quantity_on_hand).toBe(10);
   });
 
-  // ============================================================================
-  // 3. IDEMPOTENCY KEY REPLAY ATTACK UNDER HIGH CONCURRENCY
-  // ============================================================================
   it("enforces single execution and prevents duplicate balance deductions under concurrent replay attacks", async () => {
     const replaySku = "SKU-IDEMPOTENCY-REPLAY-TEST";
     await client.query(`DELETE FROM inventory_movements WHERE sku = '${replaySku}';`);
@@ -263,9 +255,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     expect(movementIds.size).toBe(1);
   });
 
-  // ============================================================================
-  // 4. SERIALIZED UNIT RACE STRESS: CONCURRENT TRANSITION OF SAME UNIT
-  // ============================================================================
   it("strictly enforces single-location constraint when concurrent transactions compete for the same serialized unit", async () => {
     const serializedSku = "SKU-SERIAL-RACE-TEST";
     const unitId = "11112222-3333-4444-5555-666677778888";
@@ -338,9 +327,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     expect(["AVAILABLE", "REPAIR_HOLD"]).toContain(unitRes.rows[0]?.current_state);
   });
 
-  // ============================================================================
-  // 5. BARCODE SCANNER TIMING ADVERSARIAL STRESS
-  // ============================================================================
   describe("Barcode Scanner Keystroke Timing", () => {
     it("distinguishes scanner speed (< 50ms) from human typing (> 50ms) and resets buffer on inter-key pause", async () => {
       let scanResult: any = null;
@@ -393,7 +379,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
       expect(parsed.terminator).toBe("ENTER");
       expect(parsed.hasControlChars).toBe(true);
     });
-
 
   });
 });

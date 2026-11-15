@@ -1,11 +1,12 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import * as argon2 from "argon2";
 import { db } from "@/lib/db";
-import { accounts } from "@/lib/db/schema";
+import { accounts, sessions } from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth/password";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 export async function POST(req: NextRequest) {
   try {
@@ -39,8 +40,8 @@ export async function POST(req: NextRequest) {
     if (!currentPassword) {
       return NextResponse.json({ error: "Current password is required." }, { status: 400 });
     }
-    if (!newPassword || newPassword.length < 8) {
-      return NextResponse.json({ error: "New password must be at least 8 characters." }, { status: 400 });
+    if (!newPassword || newPassword.length < 12) {
+      return NextResponse.json({ error: "New password must be at least 12 characters." }, { status: 400 });
     }
     if (newPassword !== confirmPassword) {
       return NextResponse.json({ error: "New passwords do not match." }, { status: 400 });
@@ -80,14 +81,33 @@ export async function POST(req: NextRequest) {
     // Hash new password with Argon2id
     const newHash = await hashPassword(newPassword);
 
-    // Update password in DB
-    await db
-      .update(accounts)
-      .set({
-        password: newHash,
-        updatedAt: new Date(),
-      })
-      .where(eq(accounts.id, accountRecord.id));
+    // Update the password and drop every other session, keeping this one active.
+    await db.transaction(async (tx) => {
+      await tx
+        .update(accounts)
+        .set({
+          password: newHash,
+          updatedAt: new Date(),
+        })
+        .where(eq(accounts.id, accountRecord.id));
+
+      await tx
+        .delete(sessions)
+        .where(and(eq(sessions.userId, session.userId), ne(sessions.id, session.sessionId)));
+
+      await recordAuditLog(
+        {
+          actorId: session.userId,
+          actorEmail: session.email,
+          actorRole: session.role,
+          action: "USER_PASSWORD_CHANGED",
+          entityType: "USER",
+          entityId: session.userId,
+          newValues: { otherSessionsRevoked: true },
+        },
+        tx
+      );
+    });
 
     return NextResponse.json({
       success: true,

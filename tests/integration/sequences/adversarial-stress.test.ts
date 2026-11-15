@@ -34,9 +34,7 @@ describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {
     }
   });
 
-  // ============================================================================
   // STRESS TEST 1: 100 CONCURRENT TRANSACTIONS (Zero duplicates, zero gaps)
-  // ============================================================================
   it("survives 100 concurrent requests with ZERO duplicates, ZERO gaps, and ZERO deadlocks", async () => {
     const targetYear = 2040;
     const TOTAL_REQUESTS = 100;
@@ -70,11 +68,9 @@ describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {
     }
   }, 30000);
 
-  // ============================================================================
   // STRESS TEST 2: INTERLEAVED ROLLBACKS GAPLESS INVARIANT
   // 60 transactions: 30 randomly abort, 30 succeed.
   // The 30 successful transactions MUST produce sequences exactly 1..30!
-  // ============================================================================
   it("enforces strict gapless invariant when 50% of concurrent transactions abort/rollback", async () => {
     const targetYear = 2041;
     const NUM_TRANSACTIONS = 60;
@@ -122,11 +118,9 @@ describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {
     expect(currentCounter).toBe(expectedCommitted);
   }, 30000);
 
-  // ============================================================================
   // STRESS TEST 3: YEAR ROLLOVER PARTITION ISOLATION UNDER CONCURRENCY
   // Interleaved concurrent requests across multiple years (2042, 2043, 2044)
   // Verify complete partition isolation: no year counter affects another year
-  // ============================================================================
   it("enforces complete partition isolation across concurrent multi-year allocations", async () => {
     const years = [2042, 2043, 2044];
     const COUNT_PER_YEAR = 25;
@@ -163,10 +157,8 @@ describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {
     }
   }, 30000);
 
-  // ============================================================================
   // STRESS TEST 4: getNextRmaNumberWithSelectForUpdate CONCURRENCY
   // Test fallback implementation under 30 concurrent transactions
-  // ============================================================================
   it("getNextRmaNumberWithSelectForUpdate produces gapless sequence under concurrency", async () => {
     const targetYear = 2045;
     const COUNT = 30;
@@ -189,9 +181,7 @@ describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {
     }
   }, 30000);
 
-  // ============================================================================
   // STRESS TEST 5: ADVERSARIAL FORMAT VALIDATION & FUZZING
-  // ============================================================================
   describe("Adversarial Format Validation and Rejection", () => {
     it("rejects invalid, boundary, and injection values across format/parse functions", () => {
       const invalidRmaStrings = [

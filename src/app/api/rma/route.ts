@@ -17,7 +17,7 @@ import {
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
-import { rmaRecords, attachments, inventoryProducts } from "@/lib/db/schema";
+import { rmaRecords, attachments } from "@/lib/db/schema";
 import { verifyUploadedObject } from "@/lib/storage/s3";
 import {
   createRma,
@@ -25,7 +25,7 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 
@@ -59,8 +59,9 @@ const createRmaSchema = z.object({
     .array(
       z.object({
         lineNumber: z.number().int().positive().optional(),
-        sku: z.string().min(1).max(50),
-        itemId: z.string().trim().min(1).max(100),
+        sku: z.string().trim().max(120).optional().nullable(),
+        itemId: z.string().trim().max(100).optional().nullable(),
+        inventoryProductId: z.string().uuid().optional().nullable(),
         title: z.string().min(1).max(255),
         itemPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
         expectedQuantity: z.number().int().positive(),
@@ -237,14 +238,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const requestedSkus = [...new Set(data.lineItems.map((line) => line.sku.trim().toUpperCase()))];
-    const catalogProducts = requestedSkus.length
-      ? await db.select({ sku: inventoryProducts.sku, ebayPriceCents: inventoryProducts.ebayPriceCents })
-          .from(inventoryProducts)
-          .where(inArray(inventoryProducts.sku, requestedSkus))
-      : [];
-    const priceBySku = new Map(catalogProducts.map((product) => [product.sku, product.ebayPriceCents]));
-
     const createInput = {
       ebayAccountId: data.ebayAccountId,
       returnRequestId: data.returnRequestId,
@@ -262,42 +255,47 @@ export async function POST(req: NextRequest) {
       duplicateResolutionNotes: data.duplicateResolutionNotes,
       lineItems: data.lineItems.map((li) => ({
         lineNumber: li.lineNumber,
-        sku: li.sku,
-        itemId: li.itemId,
+        sku: li.sku ?? undefined,
+        itemId: li.itemId ?? undefined,
+        inventoryProductId: li.inventoryProductId ?? null,
         title: li.title,
-        itemPriceCents: priceBySku.has(li.sku.trim().toUpperCase())
-          ? priceBySku.get(li.sku.trim().toUpperCase())
-          : li.itemPriceCents,
+        // Price is snapshotted from the account-specific listing chosen in the form.
+        itemPriceCents: li.itemPriceCents,
         expectedQuantity: li.expectedQuantity,
         lineNotes: li.lineNotes,
       })),
     };
 
-    const result = await createRma(createInput, session);
+    const result = await db.transaction(async (tx) => {
+      const created = await createRma(createInput, session, tx);
 
-    // If a label attachment was uploaded via presigned URL, register attachment record linked to this RMA
-    if (data.labelAttachment) {
-      const [att] = await db
-        .insert(attachments)
-        .values({
-          entityType: "RMA_RECORD",
-          entityId: result.rma.id,
-          fileName: data.labelAttachment.fileName,
-          fileKey: data.labelAttachment.fileKey,
-          mimeType: data.labelAttachment.mimeType,
-          fileSizeBytes: data.labelAttachment.fileSizeBytes,
-          category: "RETURN_LABEL",
-          uploadedBy: session.userId,
-        })
-        .returning();
+      // Register the presigned label attachment in the same transaction so a
+      // failure can't leave a committed return without its label (or vice versa).
+      if (data.labelAttachment) {
+        const [att] = await tx
+          .insert(attachments)
+          .values({
+            entityType: "RMA_RECORD",
+            entityId: created.rma.id,
+            fileName: data.labelAttachment.fileName,
+            fileKey: data.labelAttachment.fileKey,
+            mimeType: data.labelAttachment.mimeType,
+            fileSizeBytes: data.labelAttachment.fileSizeBytes,
+            category: "RETURN_LABEL",
+            uploadedBy: session.userId,
+          })
+          .returning();
 
-      if (att) {
-        await db
-          .update(rmaRecords)
-          .set({ labelAttachmentId: att.id })
-          .where(eq(rmaRecords.id, result.rma.id));
+        if (att) {
+          await tx
+            .update(rmaRecords)
+            .set({ labelAttachmentId: att.id })
+            .where(eq(rmaRecords.id, created.rma.id));
+        }
       }
-    }
+
+      return created;
+    });
 
     return NextResponse.json(
       {

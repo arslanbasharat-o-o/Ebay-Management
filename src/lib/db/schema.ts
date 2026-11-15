@@ -21,10 +21,6 @@ import {
 } from "@/lib/inventory/states";
 import { DISPOSITION_APPROVAL_STATUSES } from "@/lib/disposition/states";
 
-// ==============================================================================
-// 1. POSTGRESQL NATIVE ENUMS (16 DOMAIN ENUMS)
-// ==============================================================================
-
 /**
  * 12-State RMA Return Lifecycle State Machine
  */
@@ -178,10 +174,6 @@ export const discrepancyTypeEnum = pgEnum("discrepancy_type_enum", [
   "DAMAGED_IN_TRANSIT",
 ]);
 
-// ==============================================================================
-// 2. BETTER AUTH TABLES (STRICT BACKWARD COMPATIBILITY)
-// ==============================================================================
-
 /**
  * Core User Table extended with Enterprise RBAC & Security Fields
  */
@@ -319,10 +311,6 @@ export const twoFactorTable = pgTable(
     index("idx_two_factors_secret").on(table.secret),
   ]
 );
-
-// ==============================================================================
-// 3. CORE MASTER DATA TABLES
-// ==============================================================================
 
 /**
  * eBay Seller Accounts
@@ -467,10 +455,6 @@ export const auditLogs = pgTable(
   ]
 );
 
-// ==============================================================================
-// 4. OPERATIONAL DOMAIN TABLES (MILESTONES 2 - 6)
-// ==============================================================================
-
 /**
  * Sequential RMA Number Generator Table (Year Partitioned Row Lock Target)
  */
@@ -544,9 +528,9 @@ export const rmaRecords = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    // R1 / F21: Account-Scoped Duplicate Return Request Protection
+    // One return request ID per account.
     unique("uq_account_return_request").on(table.ebayAccountId, table.returnRequestId),
-    // F40: Global Search Indexes
+    // Search indexes
     index("idx_rma_number").on(table.rmaNumber),
     index("idx_rma_account_id").on(table.ebayAccountId),
     index("idx_rma_order_id").on(table.orderId),
@@ -574,6 +558,10 @@ export const rmaLineItems = pgTable(
     lineNumber: integer("line_number").notNull(),
     sku: text("sku").notNull(),
     itemId: text("item_id"), // eBay Item ID
+    inventoryProductId: uuid("inventory_product_id").references(
+      () => inventoryProducts.id,
+      { onDelete: "set null" }
+    ),
     title: text("title").notNull(),
     itemPriceCents: integer("item_price_cents"),
     isSerialized: boolean("is_serialized").default(true).notNull(),
@@ -594,6 +582,7 @@ export const rmaLineItems = pgTable(
     index("idx_rma_line_rma_id").on(table.rmaId),
     index("idx_rma_line_sku").on(table.sku),
     index("idx_rma_line_item_id").on(table.itemId),
+    index("idx_rma_line_inventory_product").on(table.inventoryProductId),
     // Check constraints: Positive expected, non-negative quantities
     check("chk_line_expected_gt_zero", sql`${table.expectedQuantity} > 0`),
     check("chk_line_item_price_non_negative", sql`${table.itemPriceCents} IS NULL OR ${table.itemPriceCents} >= 0`),
@@ -858,6 +847,43 @@ export const inventoryProducts = pgTable(
   (table) => [
     check("chk_inventory_unit_cost_non_negative", sql`${table.unitCostCents} IS NULL OR ${table.unitCostCents} >= 0`),
     check("chk_inventory_ebay_price_non_negative", sql`${table.ebayPriceCents} IS NULL OR ${table.ebayPriceCents} >= 0`),
+  ]
+);
+
+/**
+ * Per-account eBay listings for a catalog product. One listing per product and
+ * eBay account; the account-specific price lives here rather than on the
+ * product, which only keeps a legacy price fallback.
+ */
+export const inventoryListings = pgTable(
+  "inventory_listings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    inventoryProductId: uuid("inventory_product_id")
+      .notNull()
+      .references(() => inventoryProducts.id, { onDelete: "cascade" }),
+    ebayAccountId: uuid("ebay_account_id")
+      .notNull()
+      .references(() => ebayAccounts.id),
+    ebayItemId: text("ebay_item_id"),
+    listedPriceCents: integer("listed_price_cents"),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdBy: text("created_by").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("uq_inventory_listing_product_account").on(
+      table.inventoryProductId,
+      table.ebayAccountId
+    ),
+    index("idx_listing_product").on(table.inventoryProductId),
+    index("idx_listing_account").on(table.ebayAccountId),
+    index("idx_listing_ebay_item").on(table.ebayItemId),
+    check(
+      "chk_inventory_listing_price_non_negative",
+      sql`${table.listedPriceCents} IS NULL OR ${table.listedPriceCents} >= 0`
+    ),
   ]
 );
 
@@ -1135,6 +1161,24 @@ export const notifications = pgTable(
 export type NotificationRecord = typeof notifications.$inferSelect;
 export type NewNotification = typeof notifications.$inferInsert;
 
+/** Per-user read marks, so a role-wide notification is read independently by each recipient. */
+export const notificationReads = pgTable(
+  "notification_reads",
+  {
+    notificationId: uuid("notification_id")
+      .notNull()
+      .references(() => notifications.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("uq_notification_read_user").on(table.notificationId, table.userId),
+    index("idx_notif_read_user").on(table.userId, table.readAt),
+  ]
+);
+
 export const notificationPreferences = pgTable("notification_preferences", {
   userId: text("user_id")
     .primaryKey()
@@ -1149,4 +1193,3 @@ export const notificationPreferences = pgTable("notification_preferences", {
 });
 
 export type NotificationPreferencesRecord = typeof notificationPreferences.$inferSelect;
-

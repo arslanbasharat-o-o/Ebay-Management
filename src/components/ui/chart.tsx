@@ -59,7 +59,7 @@ export function ChartContainer({
         data-slot="chart"
         data-chart={`chart-${chartId}`}
         className={cn(
-          "relative flex min-w-0 w-full justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border/60 [&_.recharts-layer]:outline-none [&_.recharts-surface]:outline-none",
+          "relative flex min-w-0 w-full justify-center text-xs [&_.recharts-cartesian-axis-tick-value]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border/60 [&_.recharts-layer]:outline-none [&_.recharts-surface]:outline-none",
           className
         )}
         style={{ ...colorVariables, ...style }}

@@ -1,13 +1,9 @@
 /**
- * Adversarial Stress Test Suite: Milestone 4 Disposition Services
+ * Adversarial tests for split disposition.
  *
- * Targets:
- * 1. Conservation of Quantity Invariant Violations (F29)
- * 2. Separation of Duties (SoD) Inspector & Requester Bypass Attempts (F30)
- * 3. Scrap Approver Role Bypass & Unauthorized Write-Offs (F31)
- * 4. Relist Double-Selling Prevention & RESERVED_FOR_LISTING Stock Isolation (F32)
- * 5. Concurrent Double-Approval Race Conditions & Row Locking (F15, F17)
- * 6. Edge Case Generator: Negative, Non-Integer, Missing Metadata & Serial Mismatches
+ * Covers quantity conservation, separation-of-duties bypass attempts, scrap
+ * authorization, relist stock isolation, concurrent double approval, and
+ * invalid input.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
@@ -226,7 +222,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       await pool.query(`
         INSERT INTO ebay_accounts (id, account_name, account_code, seller_username, is_active)
         VALUES ('${advAccountId}', 'ADV-TEST-ACCOUNT', 'ADV-ACC-01', 'adv_seller', true)
-        ON CONFLICT (id) DO NOTHING;
+        ON CONFLICT DO NOTHING;
       `);
 
       // Seed Locations
@@ -454,9 +450,6 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     }
   });
 
-  // ============================================================================
-  // VECTOR 1: CONSERVATION OF QUANTITY INVARIANT VIOLATIONS (F29)
-  // ============================================================================
   describe("Vector 1: Conservation of Quantity Invariant Stress Tests", () => {
     it("rejects split disposition when sum(Q_disp) > Q_received (5 received, 4 restock + 2 scrap = 6)", async () => {
       if (!isDbConnected) return;
@@ -710,9 +703,6 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     });
   });
 
-  // ============================================================================
-  // VECTOR 2: SEPARATION OF DUTIES (SoD) BYPASS ATTEMPTS (F30)
-  // ============================================================================
   describe("Vector 2: Separation of Duties (SoD) Bypass Attempts", () => {
     it("rejects exact match inspector self-approval attempt (HTTP 409 SoD)", async () => {
       if (!isDbConnected) return;
@@ -891,9 +881,6 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     });
   });
 
-  // ============================================================================
-  // VECTOR 3: SCRAP APPROVER ROLE BYPASS (F31)
-  // ============================================================================
   describe("Vector 3: Scrap Approver Role Bypass & Unauthorized Write-Offs", () => {
     it("rejects scrap disposition approval by unauthorized roles (WAREHOUSE_STAFF, RECEIVING, SHIPPING, VIEWER, EBAY_OP, INVENTORY)", async () => {
       if (!isDbConnected) return;
@@ -1011,9 +998,6 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     });
   });
 
-  // ============================================================================
-  // VECTOR 4: RELIST DOUBLE-SELLING PREVENTION STRESS (F32)
-  // ============================================================================
   describe("Vector 4: Relist Double-Selling Prevention & RESERVED_FOR_LISTING Locking", () => {
     it("locks relisted inventory into RESERVED_FOR_LISTING and strictly excludes from getSellableAvailableStock", async () => {
       if (!isDbConnected) return;
@@ -1100,9 +1084,6 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     });
   });
 
-  // ============================================================================
-  // VECTOR 5: CONCURRENT DOUBLE-APPROVAL / RACE CONDITIONS
-  // ============================================================================
   describe("Vector 5: Concurrent Double-Approval / Race Conditions", () => {
     it("handles 5 simultaneous concurrent approvals of the same proposal with strict row locking and idempotency", async () => {
       if (!isDbConnected) return;
@@ -1111,6 +1092,16 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       const concurRmaId = "c000000a-0000-0000-0000-000000000099";
       const concurLineId = "d000000a-0000-0000-0000-000000000099";
       const concurSku = "ADV-CONCUR-SKU";
+
+      // Reset any leftover fixture from an aborted run before reusing these ids.
+      await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id = '${concurLineId}';`);
+      await pool.query(`DELETE FROM disposition_approvals WHERE rma_id = '${concurRmaId}';`);
+      await pool.query(`DELETE FROM inspection_sessions WHERE rma_line_item_id = '${concurLineId}';`);
+      await pool.query(`DELETE FROM physical_receiving_sessions WHERE rma_id = '${concurRmaId}';`);
+      await pool.query(`DELETE FROM inventory_movements WHERE sku = '${concurSku}';`);
+      await pool.query(`DELETE FROM inventory_balances WHERE sku = '${concurSku}';`);
+      await pool.query(`DELETE FROM rma_line_items WHERE id = '${concurLineId}';`);
+      await pool.query(`DELETE FROM rma_records WHERE id = '${concurRmaId}';`);
 
       await pool.query(`
         INSERT INTO rma_records (id, rma_number, ebay_account_id, return_request_id, order_id, buyer_username, status, reason_category, created_by)
@@ -1287,9 +1278,6 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     });
   });
 
-  // ============================================================================
-  // VECTOR 6: EDGE CASES & BOUNDARY CONDITIONS
-  // ============================================================================
   describe("Vector 6: Edge Cases, Missing Metadata & Serialized Constraints", () => {
     it("rejects channels when mandatory channel-specific metadata is missing", async () => {
       if (!isDbConnected) return;

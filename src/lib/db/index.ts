@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { DatabaseError, Pool } from "pg";
 import * as schema from "./schema";
 import * as relations from "./relations";
 import { getRequiredEnv } from "@/lib/config/env";
@@ -17,6 +17,13 @@ export const db = drizzle(pool, {
 
 export type DrizzleDb = typeof db;
 export type DrizzleTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export function isUniqueViolation(error: unknown): boolean {
+  const cause = error instanceof Error && error.cause instanceof DatabaseError
+    ? error.cause
+    : error;
+  return cause instanceof DatabaseError && cause.code === "23505";
+}
 
 export * from "./schema";
 export * from "./relations";

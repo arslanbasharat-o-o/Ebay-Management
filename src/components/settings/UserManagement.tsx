@@ -218,6 +218,18 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     );
   }, [search, users]);
 
+  const openCreateDialog = () => {
+    setCreateForm(EMPTY_CREATE_FORM);
+    setCreateError(null);
+    setCreateOpen(true);
+  };
+
+  const closeCreateDialog = () => {
+    setCreateOpen(false);
+    setCreateForm(EMPTY_CREATE_FORM);
+    setCreateError(null);
+  };
+
   const handleCreate = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setCreateError(null);
@@ -323,13 +335,13 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <CardTitle className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-primary" />
+            <Users className="h-4 w-4 text-primary" aria-hidden="true" />
             User accounts
           </CardTitle>
           <Badge variant="outline">{users.length}</Badge>
         </div>
-        <Button size="sm" onClick={() => { setCreateError(null); setCreateOpen(true); }}>
-          <Plus className="mr-1.5 h-4 w-4" />
+        <Button size="sm" onClick={openCreateDialog}>
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
           Add user
         </Button>
       </CardHeader>
@@ -343,14 +355,14 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
         {loadError && (
           <div role="alert" className="flex flex-col gap-3 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
             <span>{loadError}</span>
-            <Button variant="outline" size="sm" onClick={() => void fetchUsers()}>
+            <Button variant="outline" size="sm" onClick={fetchUsers} isPending={loadingUsers}>
               Try again
             </Button>
           </div>
         )}
 
         <div className="relative max-w-md">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
             aria-label="Search user accounts"
             placeholder="Search by name, email, role, or status"
@@ -422,7 +434,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                             onClick={() => openEdit(user)}
                             aria-label={`Edit ${user.name}`}
                           >
-                            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                            <Pencil className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                             Edit
                           </Button>
                           <Button
@@ -433,7 +445,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                             aria-label={`Reset two-step sign-in for ${user.name}`}
                             title={isCurrentUser ? "Use your profile settings to manage your own sign-in." : undefined}
                           >
-                            <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                            <KeyRound className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                             Reset sign-in
                           </Button>
                         </div>
@@ -447,7 +459,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
         </div>
       </CardContent>
 
-      <Dialog open={createOpen} onOpenChange={(open) => { if (!creating) setCreateOpen(open); }}>
+      <Dialog open={createOpen} onOpenChange={(open) => { if (creating) return; if (open) setCreateOpen(true); else closeCreateDialog(); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add user</DialogTitle>
@@ -540,11 +552,11 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               onChange={(permissionOverrides) => setCreateForm((form) => ({ ...form, permissionOverrides }))}
             />
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateOpen(false)} disabled={creating}>
+              <Button type="button" variant="outline" onClick={closeCreateDialog} disabled={creating}>
                 Cancel
               </Button>
-              <Button type="submit" loading={creating}>
-                {creating ? "Creating…" : "Create account"}
+              <Button type="submit" isPending={creating} loadingText="Creating…">
+                Create account
               </Button>
             </DialogFooter>
           </form>
@@ -622,8 +634,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               <Button type="button" variant="outline" onClick={() => setEditUser(null)} disabled={savingEdit}>
                 Cancel
               </Button>
-              <Button type="submit" loading={savingEdit}>
-                {savingEdit ? "Saving…" : "Save changes"}
+              <Button type="submit" isPending={savingEdit} loadingText="Saving…">
+                Save changes
               </Button>
             </DialogFooter>
           </form>
@@ -647,8 +659,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
             <Button type="button" variant="outline" onClick={() => setResetUser(null)} disabled={resetting}>
               Cancel
             </Button>
-            <Button type="button" variant="destructive" onClick={() => void handleResetTwoStep()} loading={resetting}>
-              {resetting ? "Resetting…" : "Reset sign-in"}
+            <Button type="button" variant="destructive" onClick={handleResetTwoStep} isPending={resetting} loadingText="Resetting…">
+              Reset sign-in
             </Button>
           </DialogFooter>
         </DialogContent>

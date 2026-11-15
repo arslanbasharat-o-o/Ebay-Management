@@ -48,7 +48,7 @@ export default function DispositionQueuePage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div>
           <h1 className="type-page-title">Next steps</h1>
         </div>
@@ -111,7 +111,7 @@ export default function DispositionQueuePage() {
                           <span className="text-sm font-medium text-success">Admin review available</span>
                         ) : rma.isViewerInspector ? (
                           <span className="flex items-center gap-2 text-sm font-medium text-destructive">
-                            <AlertTriangle className="h-4 w-4" /> Needs another reviewer
+                            <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Needs another reviewer
                           </span>
                         ) : (
                           <span className="text-sm font-medium text-success">
@@ -123,7 +123,7 @@ export default function DispositionQueuePage() {
                         <Button asChild size="sm" className="gap-1">
                           <Link href={`/disposition/${rma.id}`}>
                             Choose next step
-                            <ArrowRight className="h-3 w-3" />
+                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           </Link>
                         </Button>
                       </TableCell>

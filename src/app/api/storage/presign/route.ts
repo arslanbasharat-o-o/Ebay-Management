@@ -15,6 +15,7 @@ import {
 import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess, assertEbayAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { assertShipmentLocationAccess } from "@/lib/shipping/engine";
 import { db } from "@/lib/db";
 import { inspectionSessions, inventoryProducts, outboundShipments, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -150,14 +151,17 @@ export async function POST(req: NextRequest) {
           columns: { id: true, ebayAccountId: true },
         });
         if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
-        if (shipment.ebayAccountId && hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
-          assertAccountAccess(session, shipment.ebayAccountId, "upload an attachment for this shipment");
-        } else if (shipment.ebayAccountId && session.assignedAccountIds?.length && !session.assignedAccountIds.includes(shipment.ebayAccountId)) {
-          return NextResponse.json(
-            { error: "You don't have access to this shipment's eBay account." },
-            { status: 403 }
-          );
+        if (shipment.ebayAccountId) {
+          if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
+            assertAccountAccess(session, shipment.ebayAccountId, "upload an attachment for this shipment");
+          } else if (session.assignedAccountIds?.length && !session.assignedAccountIds.includes(shipment.ebayAccountId)) {
+            return NextResponse.json(
+              { error: "You don't have access to this shipment's eBay account." },
+              { status: 403 }
+            );
+          }
         }
+        await assertShipmentLocationAccess(shipment.id, session);
       }
     }
 

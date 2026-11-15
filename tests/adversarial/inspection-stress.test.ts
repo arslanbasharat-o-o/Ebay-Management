@@ -574,9 +574,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
     });
   });
 
-  // ============================================================================
   // Defect photo handling and attachment metadata
-  // ============================================================================
   describe("Suite 2: Defect Photo Handling & Private S3 Metadata Integrity", () => {
     it("persists defect photos with entityType: 'INSPECTION_SESSION' and category: 'DEFECT_PHOTO'", async () => {
       if (!isDbConnected) return;
@@ -725,9 +723,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
     });
   });
 
-  // ============================================================================
   // SUITE 3: MULTI-LINE COMPLETION LIFECYCLE STATE TRANSITIONS
-  // ============================================================================
   describe("Suite 3: Multi-Line Completion Lifecycle State Transitions", () => {
     it("strictly prevents premature transition to AWAITING_DISPOSITION_APPROVAL until ALL lines are inspected", async () => {
       if (!isDbConnected) return;
@@ -907,9 +903,7 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
     });
   });
 
-  // ============================================================================
   // SUITE 4: DOWNSTREAM SEPARATION OF DUTIES (SoD) GUARANTEES
-  // ============================================================================
   describe("Suite 4: Downstream Separation of Duties (SoD) Immutability", () => {
     it("guarantees the physical inspector cannot self-approve split disposition", async () => {
       if (!isDbConnected) return;
