@@ -1,0 +1,12 @@
+# KVM4 has a host-managed Nginx reverse proxy on ports 80/443.
+# Keep app and storage listeners bound to loopback; PostgreSQL and Redis stay
+# private on the Compose network.
+services:
+  web:
+    image: ebay-management-app:1.1.0
+    ports:
+      - "127.0.0.1:23012:3000"
+
+  rustfs:
+    ports:
+      - "127.0.0.1:23013:9000"

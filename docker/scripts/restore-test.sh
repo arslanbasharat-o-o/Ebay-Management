@@ -3,13 +3,13 @@
 # eBay Management - Non-Destructive Restore Validation Script
 # Decrypts latest database backup, restores into an isolated temporary database,
 # validates row counts across core entities and negative stock invariants,
-# verifies MinIO archive integrity, and cleanly tears down.
+# verifies RustFS archive integrity, and cleanly tears down.
 # ==============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
-COMPOSE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
+COMPOSE_BASE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
 
 if [[ -f "${PROJECT_ROOT}/.env" ]]; then
     set -a
@@ -18,8 +18,13 @@ if [[ -f "${PROJECT_ROOT}/.env" ]]; then
     set +a
 fi
 
+COMPOSE_FILE_ARGS=(-f "${COMPOSE_BASE_FILE}")
+if [[ -n "${COMPOSE_OVERRIDE_FILE:-}" ]]; then
+    COMPOSE_FILE_ARGS+=(-f "${COMPOSE_OVERRIDE_FILE}")
+fi
+
 compose() {
-    docker compose --project-directory "${PROJECT_ROOT}" -f "${COMPOSE_FILE}" "$@"
+    docker compose --project-directory "${PROJECT_ROOT}" "${COMPOSE_FILE_ARGS[@]}" "$@"
 }
 
 BACKUP_DIR="${BACKUP_DIR:?Set BACKUP_DIR}"
@@ -47,7 +52,7 @@ if [[ "${EXISTING_TEST_DB}" == "1" ]]; then
 fi
 
 TEMP_RESTORE_DUMP="$(mktemp "${TMPDIR:-/tmp}/restore_validation.XXXXXX")"
-TEMP_RESTORE_MINIO="$(mktemp "${TMPDIR:-/tmp}/restore_minio.XXXXXX")"
+TEMP_RESTORE_RUSTFS="$(mktemp "${TMPDIR:-/tmp}/restore_rustfs.XXXXXX")"
 
 log() {
     echo "[$(date -u +'%Y-%m-%dT%H:%M:%SZ')] [RESTORE-TEST] $1"
@@ -68,7 +73,7 @@ sha256_verify_cmd() {
 
 cleanup() {
     log "Executing teardown and temporary file cleanup..."
-    rm -f "${TEMP_RESTORE_DUMP}" "${TEMP_RESTORE_MINIO}"
+    rm -f "${TEMP_RESTORE_DUMP}" "${TEMP_RESTORE_RUSTFS}"
     if [[ "${TEST_DB_CREATED}" == "1" ]]; then
         compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE ${TEST_DB};" >/dev/null 2>&1 || true
     fi
@@ -163,20 +168,20 @@ if [[ "${TRIGGER_COUNT}" -lt 2 ]]; then
     log "Notice: Audit immutability triggers not yet installed on restored database (found ${TRIGGER_COUNT}/2)."
 fi
 
-# 9. MinIO Backup Decryption and Archive Verification (if present)
-LATEST_MINIO_BACKUP=$(ls -t "${BACKUP_DIR}"/minio_backup_*.tar.gz.enc 2>/dev/null | head -n 1 || true)
-if [[ -n "${LATEST_MINIO_BACKUP}" ]]; then
-    log "Validating MinIO archive: ${LATEST_MINIO_BACKUP}..."
-    if [[ -f "${LATEST_MINIO_BACKUP}.sha256" ]]; then
-        sha256_verify_cmd "${BACKUP_DIR}" "$(basename "${LATEST_MINIO_BACKUP}.sha256")"
+# 9. RustFS backup decryption and archive verification (if present)
+LATEST_RUSTFS_BACKUP=$(ls -t "${BACKUP_DIR}"/rustfs_backup_*.tar.gz.enc 2>/dev/null | head -n 1 || true)
+if [[ -n "${LATEST_RUSTFS_BACKUP}" ]]; then
+    log "Validating RustFS archive: ${LATEST_RUSTFS_BACKUP}..."
+    if [[ -f "${LATEST_RUSTFS_BACKUP}.sha256" ]]; then
+        sha256_verify_cmd "${BACKUP_DIR}" "$(basename "${LATEST_RUSTFS_BACKUP}.sha256")"
     fi
     openssl enc -d -aes-256-cbc -pbkdf2 \
-        -in "${LATEST_MINIO_BACKUP}" \
-        -out "${TEMP_RESTORE_MINIO}" \
+        -in "${LATEST_RUSTFS_BACKUP}" \
+        -out "${TEMP_RESTORE_RUSTFS}" \
         -pass env:BACKUP_ENCRYPTION_KEY
-    
-    tar -tzf "${TEMP_RESTORE_MINIO}" >/dev/null
-    log "MinIO storage archive decryption and tar structure validated successfully."
+
+    tar -tzf "${TEMP_RESTORE_RUSTFS}" >/dev/null
+    log "RustFS storage archive decryption and tar structure validated successfully."
 fi
 
 log "================================================================================"

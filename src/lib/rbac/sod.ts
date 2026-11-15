@@ -5,13 +5,13 @@ export const SOD_POLICY_CATALOG = [
   {
     id: "SOD-01",
     name: "Inspector self-approval",
-    rule: "An inspector cannot approve a disposition they inspected.",
+    rule: "An inspector cannot approve a disposition they inspected; Admin can override this and the override is audited.",
     enforced: true,
   },
   {
     id: "SOD-02",
     name: "Proposer self-approval",
-    rule: "A user cannot approve their own disposition proposal.",
+    rule: "A user cannot approve their own disposition proposal; Admin can override this and the override is audited.",
     enforced: true,
   },
   {

@@ -78,6 +78,7 @@ export default function SplitDispositionReviewPage() {
   const [existingApproval, setExistingApproval] = React.useState<any>(null);
   const [isViewerInspector, setIsViewerInspector] = React.useState(false);
   const [isViewerRequester, setIsViewerRequester] = React.useState(false);
+  const [canAdminSelfApprove, setCanAdminSelfApprove] = React.useState(false);
   const [canPropose, setCanPropose] = React.useState(false);
   const [canApprove, setCanApprove] = React.useState(false);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -247,6 +248,7 @@ export default function SplitDispositionReviewPage() {
           setTargetLocationByChannel(nextTargetLocations);
           setIsViewerInspector(Boolean(json.data?.isViewerInspector));
           setIsViewerRequester(Boolean(json.data?.isViewerRequester));
+          setCanAdminSelfApprove(Boolean(json.data?.canAdminSelfApprove));
           setCanPropose(Boolean(json.data?.canPropose));
           setCanApprove(Boolean(json.data?.canApprove));
           setLineAllocations(nextAllocations);
@@ -468,7 +470,12 @@ export default function SplitDispositionReviewPage() {
   };
 
   const handleApprove = async () => {
-    if (!existingApproval?.id || !canApprove || isOverAllocated || isViewerInspector || isViewerRequester) return;
+    if (
+      !existingApproval?.id ||
+      !canApprove ||
+      isOverAllocated ||
+      ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)
+    ) return;
     try {
       setSubmitting(true);
       setErrorMessage(null);
@@ -610,7 +617,7 @@ export default function SplitDispositionReviewPage() {
         )}
 
         {/* SoD Red Banner Warning */}
-        {isViewerInspector && (
+        {isViewerInspector && !canAdminSelfApprove && (
           <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
@@ -622,13 +629,25 @@ export default function SplitDispositionReviewPage() {
           </div>
         )}
 
-        {isViewerRequester && !isViewerInspector && (
+        {isViewerRequester && !isViewerInspector && !canAdminSelfApprove && (
           <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <div className="font-semibold text-sm">Another approver is needed</div>
               <div className="mt-1 text-sm">
                 You suggested these next steps, so you can&apos;t approve them. Ask another manager to review them.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {canAdminSelfApprove && (isViewerInspector || isViewerRequester) && existingApproval?.status === "PENDING" && (
+          <div className="flex items-start gap-3 rounded-md border border-primary/25 bg-primary/5 p-4 text-foreground">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
+            <div>
+              <div className="text-sm font-semibold">Admin approval is available</div>
+              <div className="mt-1 text-sm text-muted-foreground">
+                You may approve this proposal yourself. The Admin override is recorded in the activity history.
               </div>
             </div>
           </div>
@@ -922,28 +941,30 @@ export default function SplitDispositionReviewPage() {
             </Button>
           ) : existingApproval?.status === "PENDING" && canApprove ? (
             <>
-              <Button
-                variant="outline"
-                onClick={handleReject}
-                disabled={submitting || isViewerInspector || isViewerRequester || !rejectionReason.trim()}
-                loading={submitting}
-                loadingText="Rejecting…"
-                className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-1/3"
-              >
-                Reject suggestion
-              </Button>
+              {!isViewerInspector && !isViewerRequester && (
+                <Button
+                  variant="outline"
+                  onClick={handleReject}
+                  disabled={submitting || !rejectionReason.trim()}
+                  loading={submitting}
+                  loadingText="Rejecting…"
+                  className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-1/3"
+                >
+                  Reject suggestion
+                </Button>
+              )}
               <Button
                 onClick={handleApprove}
-                disabled={submitting || isOverAllocated || isViewerInspector || isViewerRequester}
+                disabled={submitting || isOverAllocated || ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)}
                 loading={submitting}
                 loadingText="Approving…"
                 className="w-full font-semibold sm:w-2/3"
               >
                 {submitting
                   ? "Approving…"
-                  : isViewerInspector
+                  : isViewerInspector && !canAdminSelfApprove
                   ? "You can't approve your own item check"
-                  : isViewerRequester
+                  : isViewerRequester && !canAdminSelfApprove
                   ? "You can't approve your own suggestion"
                   : isOverAllocated
                   ? "Assign the correct number of items first"

@@ -226,7 +226,7 @@ export default function ShippingListPage() {
             <div className="relative w-full md:w-80">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search by shipment number, tracking, or customer"
+                placeholder="Shipment, tracking, or customer"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9 h-9"

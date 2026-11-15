@@ -12,6 +12,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Table,
   TableHeader,
   TableRow,
@@ -27,6 +35,7 @@ import {
   AlertTriangle,
   Clock,
   ShieldCheck,
+  Pencil,
 } from "lucide-react";
 import { format } from "date-fns";
 import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
@@ -39,6 +48,27 @@ import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
+
+type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
+type EditablePriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
+
+interface RmaEditForm {
+  carrier: EditableCarrier;
+  trackingNumber: string;
+  priority: EditablePriority;
+  buyerName: string;
+  buyerEmail: string;
+  internalNotes: string;
+}
+
+const EMPTY_RMA_EDIT_FORM: RmaEditForm = {
+  carrier: "",
+  trackingNumber: "",
+  priority: "NORMAL",
+  buyerName: "",
+  buyerEmail: "",
+  internalNotes: "",
+};
 
 const RMA_PROGRESS_ACTIONS: Partial<
   Record<RmaStatus, Array<{ toStatus: RmaStatus; label: string; reason: string; permissions: Permission[] }>>
@@ -103,6 +133,7 @@ export default function RmaDetailPage() {
   const router = useRouter();
   const authorization = useUserAuthorization();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
+  const canUpdateRma = useUserPermission(PERMISSIONS.RMA_UPDATE);
 
   const [rma, setRma] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -113,6 +144,10 @@ export default function RmaDetailPage() {
   const [closingReceiving, setClosingReceiving] = React.useState(false);
   const [transitioningToStatus, setTransitioningToStatus] = React.useState<RmaStatus | null>(null);
   const [transitionError, setTransitionError] = React.useState<string | null>(null);
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [editForm, setEditForm] = React.useState<RmaEditForm>(EMPTY_RMA_EDIT_FORM);
+  const [savingEdit, setSavingEdit] = React.useState(false);
+  const [editError, setEditError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
 
   const fetchRma = React.useCallback(async () => {
@@ -142,6 +177,52 @@ export default function RmaDetailPage() {
       requestId.current += 1;
     };
   }, [id, fetchRma]);
+
+  const openEditDialog = () => {
+    setEditForm({
+      carrier: rma?.carrier ?? "",
+      trackingNumber: rma?.trackingNumber ?? "",
+      priority: rma?.priority ?? "NORMAL",
+      buyerName: rma?.buyerName ?? "",
+      buyerEmail: rma?.buyerEmail ?? "",
+      internalNotes: rma?.internalNotes ?? "",
+    });
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveRma = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!rma?.id) return;
+
+    try {
+      setSavingEdit(true);
+      setEditError(null);
+      const response = await fetch(`/api/rma/${rma.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          carrier: editForm.carrier || null,
+          trackingNumber: editForm.trackingNumber.trim() || null,
+          priority: editForm.priority,
+          buyerName: editForm.buyerName.trim() || null,
+          buyerEmail: editForm.buyerEmail.trim() || null,
+          internalNotes: editForm.internalNotes.trim() || null,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || "Couldn't save this return. Try again.");
+      }
+
+      setEditOpen(false);
+      await fetchRma();
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "Couldn't save this return. Try again.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -248,6 +329,12 @@ export default function RmaDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {canUpdateRma && (
+                <Button variant="outline" className="gap-2" onClick={openEditDialog}>
+                  <Pencil className="h-4 w-4" />
+                  Edit return
+                </Button>
+              )}
               {isReceivable && canConfirmReceiving && (
                 <Button asChild className="gap-2">
                   <Link href={`/receiving/${rma.id}`}>
@@ -319,8 +406,14 @@ export default function RmaDetailPage() {
           {/* Column 1 & 2: Return Details & Line Items */}
           <div className="md:col-span-2 space-y-6">
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between gap-3">
                 <CardTitle>Return details</CardTitle>
+                {canUpdateRma && (
+                  <Button variant="ghost" size="sm" className="gap-1.5" onClick={openEditDialog}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </Button>
+                )}
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 <div className="min-w-0">
@@ -339,6 +432,13 @@ export default function RmaDetailPage() {
                   <span className="text-xs text-muted-foreground block">Buyer&apos;s eBay name</span>
                   <span className="break-words font-medium">{rma.buyerUsername}</span>
                 </div>
+                {(rma.buyerName || rma.buyerEmail) && (
+                  <div className="min-w-0">
+                    <span className="text-xs text-muted-foreground block">Buyer contact</span>
+                    <span className="block break-words font-medium">{rma.buyerName || "—"}</span>
+                    {rma.buyerEmail && <span className="block break-all text-muted-foreground">{rma.buyerEmail}</span>}
+                  </div>
+                )}
                 <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">Delivery company and tracking</span>
                   <span className="break-all font-mono">
@@ -349,6 +449,16 @@ export default function RmaDetailPage() {
                   <span className="text-xs text-muted-foreground block">Return reason</span>
                   <span>{rma.reasonCategory}</span>
                 </div>
+                <div className="min-w-0">
+                  <span className="text-xs text-muted-foreground block">Priority</span>
+                  <span className="font-medium">{formatDisplayPriority(rma.priority)}</span>
+                </div>
+                {rma.internalNotes && (
+                  <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+                    <span className="text-xs text-muted-foreground block">Internal notes</span>
+                    <span className="whitespace-pre-wrap break-words">{rma.internalNotes}</span>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -492,6 +602,109 @@ export default function RmaDetailPage() {
           </div>
         </div>
       </div>
+
+      <Dialog
+        open={editOpen}
+        onOpenChange={(open) => {
+          if (!savingEdit) setEditOpen(open);
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Edit return details</DialogTitle>
+            <DialogDescription>
+              Changes are saved to the return history. Item counts and inspection results stay in their workflow records.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveRma} className="space-y-4">
+            {editError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                {editError}
+              </p>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="space-y-1.5 text-sm font-medium">
+                Delivery company
+                <select
+                  value={editForm.carrier}
+                  onChange={(event) => setEditForm((form) => ({ ...form, carrier: event.target.value as EditableCarrier }))}
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Not set</option>
+                  <option value="USPS">USPS</option>
+                  <option value="UPS">UPS</option>
+                  <option value="FEDEX">FedEx</option>
+                  <option value="DHL">DHL</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+              <label className="space-y-1.5 text-sm font-medium">
+                Priority
+                <select
+                  value={editForm.priority}
+                  onChange={(event) => setEditForm((form) => ({ ...form, priority: event.target.value as EditablePriority }))}
+                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="LOW">Low</option>
+                  <option value="NORMAL">Normal</option>
+                  <option value="HIGH">High</option>
+                  <option value="URGENT">Urgent</option>
+                </select>
+              </label>
+              <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                Tracking number
+                <Input
+                  value={editForm.trackingNumber}
+                  onChange={(event) => setEditForm((form) => ({ ...form, trackingNumber: event.target.value }))}
+                  maxLength={100}
+                />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium">
+                Buyer name
+                <Input
+                  value={editForm.buyerName}
+                  onChange={(event) => setEditForm((form) => ({ ...form, buyerName: event.target.value }))}
+                  maxLength={100}
+                />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium">
+                Buyer email
+                <Input
+                  type="email"
+                  value={editForm.buyerEmail}
+                  onChange={(event) => setEditForm((form) => ({ ...form, buyerEmail: event.target.value }))}
+                />
+              </label>
+              <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                Internal notes
+                <textarea
+                  value={editForm.internalNotes}
+                  onChange={(event) => setEditForm((form) => ({ ...form, internalNotes: event.target.value }))}
+                  rows={4}
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </label>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)} disabled={savingEdit}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={savingEdit} loadingText="Saving…">
+                Save changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
+}
+
+function formatDisplayPriority(priority?: string | null) {
+  switch (priority) {
+    case "LOW": return "Low";
+    case "HIGH": return "High";
+    case "URGENT": return "Urgent";
+    default: return "Normal";
+  }
 }

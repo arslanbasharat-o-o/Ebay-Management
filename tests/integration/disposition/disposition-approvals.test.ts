@@ -22,6 +22,7 @@ import {
   physicalReceivingSessions,
   physicalReceivingItems,
   inspectionSessions,
+  auditLogs,
   inventoryBalances,
   inventoryMovements,
   serializedUnits,
@@ -80,6 +81,14 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
     assignedLocationIds: [],
   };
 
+  const adminUser: UserSessionContext = {
+    userId: "u0000001-0000-0000-0000-000000000008",
+    role: ROLES.ADMIN,
+    email: "admin.test@txparts.internal",
+    assignedAccountIds: [],
+    assignedLocationIds: [],
+  };
+
   const testRmaId = "c0000004-0000-0000-0000-000000000001";
   const line1NonSerializedId = "d0000004-0000-0000-0000-000000000001";
   const line2SerializedId = "d0000004-0000-0000-0000-000000000002";
@@ -120,7 +129,8 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
           ('${inspectorUser.userId}', 'Inspector Tech', '${inspectorUser.email}', 'WAREHOUSE_STAFF', 'ACTIVE'),
           ('${opsManagerUser.userId}', 'Ops Manager', '${opsManagerUser.email}', 'MANAGER', 'ACTIVE'),
           ('${inventoryCtrlUser.userId}', 'Inventory Controller', '${inventoryCtrlUser.email}', 'MANAGER', 'ACTIVE'),
-          ('${ebayOperatorUser.userId}', 'Ebay Op', '${ebayOperatorUser.email}', 'EBAY_STAFF', 'ACTIVE')
+          ('${ebayOperatorUser.userId}', 'Ebay Op', '${ebayOperatorUser.email}', 'EBAY_STAFF', 'ACTIVE'),
+          ('${adminUser.userId}', 'Admin Test', '${adminUser.email}', 'ADMIN', 'ACTIVE')
         ON CONFLICT (id) DO NOTHING;
       `);
 
@@ -191,7 +201,8 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         INSERT INTO inspection_sessions (id, rma_line_item_id, inspector_id, appearance_grade, functional_status, recommended_disposition, completed_at)
         VALUES
           (gen_random_uuid(), '${line1NonSerializedId}', '${inspectorUser.userId}', 'GRADE_B', 'PASS', 'RESTOCK', now()),
-          (gen_random_uuid(), '${line2SerializedId}', '${inspectorUser.userId}', 'GRADE_A', 'PARTIAL_FAIL', 'SCRAP', now())
+          (gen_random_uuid(), '${line2SerializedId}', '${inspectorUser.userId}', 'GRADE_A', 'PARTIAL_FAIL', 'SCRAP', now()),
+          (gen_random_uuid(), '${line1NonSerializedId}', '${adminUser.userId}', 'GRADE_B', 'PASS', 'RESTOCK', now())
         ON CONFLICT (id) DO NOTHING;
       `);
     } catch (err) {
@@ -214,7 +225,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         await pool.query(`DELETE FROM rma_status_history WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_line_items WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_records WHERE id = '${testRmaId}';`);
-        await pool.query(`DELETE FROM users WHERE id IN ('${inspectorUser.userId}', '${opsManagerUser.userId}', '${inventoryCtrlUser.userId}', '${ebayOperatorUser.userId}');`);
+        await pool.query(`DELETE FROM users WHERE id IN ('${inspectorUser.userId}', '${opsManagerUser.userId}', '${inventoryCtrlUser.userId}', '${ebayOperatorUser.userId}', '${adminUser.userId}');`);
         await pool.query(`DELETE FROM ebay_accounts WHERE id = '${testAccountId}';`);
       } catch (err) {
         console.warn("Cleanup warning:", err);
@@ -261,6 +272,53 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       // Clean up unapproved proposal so subsequent tests can create proposals
       await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
       await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
+    });
+
+    it("allows Admin to self-approve an inspected and proposed disposition and audits both overrides", async () => {
+      if (!isDbConnected) return;
+
+      const proposal = await createDispositionProposal({
+        rmaId: testRmaId,
+        requester: adminUser,
+        items: [
+          {
+            rmaLineItemId: line1NonSerializedId,
+            channel: "RESTOCK",
+            quantity: 1,
+            targetLocationId: binA01Id,
+            conditionGrade: "GRADE_B",
+          },
+        ],
+      });
+
+      const result = await approveDisposition({
+        dispositionApprovalId: proposal.dispositionApprovalId,
+        approver: adminUser,
+        executeMovements: false,
+      });
+
+      expect(result.status).toBe("APPROVED");
+      const [approval] = await db
+        .select()
+        .from(dispositionApprovals)
+        .where(eq(dispositionApprovals.id, proposal.dispositionApprovalId));
+      expect(approval?.approvedBy).toBe(adminUser.userId);
+
+      const [approvalAudit] = await db
+        .select({ metadata: auditLogs.metadata })
+        .from(auditLogs)
+        .where(and(
+          eq(auditLogs.action, "DISPOSITION_APPROVED"),
+          eq(auditLogs.entityId, proposal.dispositionApprovalId),
+        ));
+      expect(approvalAudit?.metadata).toMatchObject({
+        adminSoDOverrides: expect.arrayContaining(["SOD-01", "SOD-02"]),
+      });
+
+      await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
+      await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
+      await pool.query(`DELETE FROM rma_status_history WHERE rma_id = '${testRmaId}';`);
+      await pool.query(`UPDATE rma_records SET status = 'AWAITING_DISPOSITION_APPROVAL' WHERE id = '${testRmaId}';`);
     });
 
     it("enforces F31: Scrap disposition requires dedicated authorized approver (HTTP 403 Forbidden)", async () => {

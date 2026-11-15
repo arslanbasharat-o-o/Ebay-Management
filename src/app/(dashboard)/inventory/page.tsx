@@ -287,7 +287,7 @@ export default function InventoryPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:max-w-sm">
             <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by item or SKU" aria-label="Search inventory" className="pl-9" />
+          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item or SKU" aria-label="Search inventory" className="pl-9" />
           </div>
           <div className="flex flex-wrap gap-2" aria-label="Filter inventory">
             {([

@@ -46,7 +46,7 @@
         header Access-Control-Allow-Origin "https://{$APP_DOMAIN}"
         header Access-Control-Expose-Headers "ETag"
         header Vary "Origin"
-        reverse_proxy minio:9000
+        reverse_proxy rustfs:9000
     }
 
     handle {

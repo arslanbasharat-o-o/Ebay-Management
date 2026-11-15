@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { randomUUID } from "node:crypto";
@@ -21,7 +21,18 @@ function requiredEnv(name) {
 const connectionString = requiredEnv("DATABASE_URL");
 const email = requiredEnv("BOOTSTRAP_ADMIN_EMAIL").trim().toLowerCase();
 const name = requiredEnv("BOOTSTRAP_ADMIN_NAME").trim();
-const password = requiredEnv("BOOTSTRAP_ADMIN_PASSWORD");
+const passwordFile = process.env.BOOTSTRAP_ADMIN_PASSWORD_FILE?.trim();
+const directPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+if (passwordFile && directPassword?.trim()) {
+  throw new Error("Set either BOOTSTRAP_ADMIN_PASSWORD or BOOTSTRAP_ADMIN_PASSWORD_FILE, not both");
+}
+const password = passwordFile
+  ? readFileSync(passwordFile, "utf8").replace(/[\r\n]+$/, "")
+  : requiredEnv("BOOTSTRAP_ADMIN_PASSWORD");
+
+if (!password) {
+  throw new Error("The administrator password must not be empty");
+}
 
 if (!email.includes("@")) {
   throw new Error("BOOTSTRAP_ADMIN_EMAIL must be a valid email address");

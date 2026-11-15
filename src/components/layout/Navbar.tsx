@@ -138,7 +138,7 @@ export function Navbar({
           >
             <span className="flex min-w-0 items-center gap-2.5">
               <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="truncate text-xs">Search returns, item codes, or tracking numbers…</span>
+              <span className="truncate text-xs">Search…</span>
             </span>
             <kbd
               aria-hidden="true"

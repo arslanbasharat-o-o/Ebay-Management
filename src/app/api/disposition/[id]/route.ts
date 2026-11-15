@@ -7,7 +7,7 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { DISPOSITION_CHANNEL_CONFIG } from "@/lib/disposition/engine";
 import { db } from "@/lib/db";
@@ -165,6 +165,7 @@ export async function GET(
           targetLocationsByChannel,
           isViewerInspector,
           isViewerRequester: false,
+          canAdminSelfApprove: session.role === ROLES.ADMIN,
           canPropose,
           canApprove,
         },
@@ -191,6 +192,7 @@ export async function GET(
         targetLocationsByChannel,
         isViewerInspector,
         isViewerRequester,
+        canAdminSelfApprove: session.role === ROLES.ADMIN,
         canPropose,
         canApprove,
       },

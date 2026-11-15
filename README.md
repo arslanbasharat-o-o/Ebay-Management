@@ -25,7 +25,7 @@ An operations web application for multi-account eBay sellers and warehouse elect
 - **Frontend & Server Framework**: Next.js 15 (App Router), React 19, TypeScript
 - **Database**: PostgreSQL 18 with Drizzle ORM (`drizzle-orm`, `drizzle-kit`)
 - **Caching & Locking**: Redis 7 (`ioredis`)
-- **Object Storage**: S3-compatible private storage (MinIO / AWS S3 via `@aws-sdk/client-s3`)
+- **Object Storage**: S3-compatible private storage (RustFS / AWS S3 via `@aws-sdk/client-s3`)
 - **Authentication & Security**: Better Auth, Argon2id, RFC 6238 TOTP (`otplib`, `qrcode`)
 - **Reverse Proxy & TLS**: Caddy 2 with automated Let's Encrypt SSL/TLS certificates
 - **Testing**: Vitest 4, Playwright, Testing Library
@@ -39,7 +39,7 @@ An operations web application for multi-account eBay sellers and warehouse elect
 - `pnpm` `v12.18.x`
 - PostgreSQL `v16+` (or Docker)
 - Redis `v7+` (or Docker)
-- MinIO or AWS S3
+- RustFS or AWS S3
 
 ### Installation & Initialization
 ```bash

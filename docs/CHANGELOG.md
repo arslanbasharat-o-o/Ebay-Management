@@ -2,11 +2,21 @@
 
 Changes are grouped under **Unreleased** until a version is tagged and deployed.
 
+## 1.1.0 — 2026-11-15
+
+### Changed
+
+- Removed the dashboard's inspection and disposition shortcut buttons.
+- Shortened search placeholders across the app to avoid clipped text.
+- Persisted inspection work-area assignments and return them in the inspection queue.
+- Added audit-logged Admin overrides for inspector and proposal self-approval checks.
+- Added authorized edit controls for return details, eBay accounts, suppliers, and work areas.
+
 ## Unreleased
 
 ### Changed
 
-- Browser-facing signed storage URLs can use a public MinIO hostname while server operations stay on the private Docker endpoint.
+- Browser-facing signed storage URLs can use a public RustFS hostname while server operations stay on the private Docker endpoint.
 - Added a dedicated Caddy storage route with app-origin CORS handling and a unique Compose project-name requirement for shared hosts.
 - Standardized the documented package-manager and Vitest versions with the checked-in toolchain.
 - Centralized the RMA transition matrix alongside the canonical RMA statuses.

@@ -19,6 +19,7 @@ import {
   submitInspectionChecklist,
   getRmaInspectionDetails,
   getInspectionQueue,
+  assignInspectionLocation,
   RmaNotReadyForInspectionError,
   UnreceivedLineItemInspectionError,
 } from "@/lib/inspection/engine";
@@ -301,6 +302,12 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
       items: [{ rmaLineItemId: rma.lineItems![0]!.id, quantityReceived: 1 }],
     });
 
+    await assignInspectionLocation({
+      rmaId: rma.id,
+      locationId: inspectionLocationId,
+      actor: inspectorUser,
+    });
+
     // Start inspection session
     const inProgressRma = await startInspectionSession(rma.id, inspectorUser);
     expect(inProgressRma.status).toBe("INSPECTION_IN_PROGRESS");
@@ -310,6 +317,7 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
     const queueItem = queue.find((q) => q.rmaId === rma.id);
     expect(queueItem).toBeDefined();
     expect(queueItem?.status).toBe("INSPECTION_IN_PROGRESS");
+    expect(queueItem?.inspectionLocationId).toBe(inspectionLocationId);
   });
 
   it("RULE 3: Recording inspection session writes checklist details, defect photos, and updates serialized units", async () => {

@@ -181,7 +181,7 @@ export default function InspectionQueuePage() {
             <div className="flex gap-2 w-full md:w-auto">
               <Input
                 aria-label="Search returns to check"
-                placeholder="Return number, account, or tracking number"
+                placeholder="Return, account, or tracking"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full md:w-64"
