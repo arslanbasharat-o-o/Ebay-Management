@@ -7,7 +7,7 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { formatDisplayValue, formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
-import { PageSkeleton } from "@/components/ui/skeleton";
+import { DispositionDetailSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -16,7 +16,16 @@ import {
   CheckCircle2,
   Layers,
   AlertCircle,
+  ArrowLeft,
+  Send,
+  Plus,
+  Minus,
+  RotateCcw,
+  Check,
 } from "lucide-react";
+import { toast } from "sonner";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { cn } from "@/lib/utils";
 
 type DispositionChannel =
   | "RESTOCK"
@@ -46,13 +55,13 @@ const DISPOSITION_CHANNELS = [
 
 // Supplier returns are retained for historical proposals only; new work can't
 // select the channel.
-const SELECTABLE_CHANNELS = [
+const SELECTABLE_CHANNELS: readonly DispositionChannel[] = [
   "RESTOCK",
   "RELIST",
   "REPAIR",
   "SCRAP",
   "HOLD",
-] as const satisfies readonly DispositionChannel[];
+];
 
 const CHANNEL_LABELS: Record<DispositionChannel, string> = {
   RESTOCK: "Return to stock",
@@ -310,6 +319,69 @@ export default function SplitDispositionReviewPage() {
   const hasChannel = (channel: DispositionChannel) =>
     lineItems.some((line: any) => getLineQuantities(line)[channel] > 0);
 
+  const getChannelItemCount = (channel: DispositionChannel) =>
+    lineItems.reduce((acc: number, line: any) => acc + (getLineQuantities(line)[channel] || 0), 0);
+
+  const getLineChannelsToDisplay = (line: any): DispositionChannel[] => {
+    const quantities = getLineQuantities(line);
+    return DISPOSITION_CHANNELS.filter(
+      (ch) => SELECTABLE_CHANNELS.includes(ch) || quantities[ch] > 0
+    );
+  };
+
+  const handleAutoFitLine = (lineId: string, preferredChannel?: DispositionChannel) => {
+    const line = lineItems.find((l: any) => l.id === lineId);
+    if (!line) return;
+    const received = Number(line.receivedQuantity) || 0;
+    const recommended = line.inspectionSessions?.[0]?.recommendedDisposition;
+    const targetChannel: DispositionChannel =
+      preferredChannel ||
+      (SELECTABLE_CHANNELS.includes(recommended) ? recommended : "RESTOCK");
+
+    if (line.isSerialized) {
+      const units = (line.serializedUnits || []).filter(
+        (u: any) => u.currentState === "QUARANTINE" || serializedUnitChannels[line.id]?.[u.id]
+      );
+      const nextUnitChannels: Record<string, DispositionChannel> = {};
+      units.forEach((u: any) => {
+        nextUnitChannels[u.id] = targetChannel;
+      });
+      setSerializedUnitChannels((prev) => ({
+        ...prev,
+        [lineId]: nextUnitChannels,
+      }));
+    } else {
+      const nextQuantities = emptyChannelQuantities();
+      nextQuantities[targetChannel] = received;
+      setLineAllocations((prev) => ({
+        ...prev,
+        [lineId]: nextQuantities,
+      }));
+    }
+  };
+
+  const handleAutoFitAll = () => {
+    for (const line of lineItems) {
+      handleAutoFitLine(line.id);
+    }
+  };
+
+  const handleClearLine = (lineId: string) => {
+    const line = lineItems.find((l: any) => l.id === lineId);
+    if (!line) return;
+    if (line.isSerialized) {
+      setSerializedUnitChannels((prev) => ({
+        ...prev,
+        [lineId]: {},
+      }));
+    } else {
+      setLineAllocations((prev) => ({
+        ...prev,
+        [lineId]: emptyChannelQuantities(),
+      }));
+    }
+  };
+
   const updateLineQuantity = (lineId: string, channel: DispositionChannel, rawValue: string) => {
     const parsedValue = Number.parseInt(rawValue, 10);
     const quantity = Number.isFinite(parsedValue) ? Math.max(0, parsedValue) : 0;
@@ -368,7 +440,7 @@ export default function SplitDispositionReviewPage() {
         const quantities = getLineQuantities(line);
         const inspection = line.inspectionSessions?.[0];
 
-        for (const channel of SELECTABLE_CHANNELS) {
+        for (const channel of DISPOSITION_CHANNELS) {
           const quantity = quantities[channel];
           if (quantity <= 0) continue;
 
@@ -423,10 +495,14 @@ export default function SplitDispositionReviewPage() {
         items,
       });
       setIsViewerRequester(true);
-      setSuccessMessage("Next steps sent for approval. Stock updates after approval.");
+      const successText = "Next steps sent for approval. Stock updates after approval.";
+      setSuccessMessage(successText);
+      toast.success(successText);
     } catch (e: any) {
       console.error("Proposal submission error:", e);
-      setErrorMessage(e.message || "Couldn't send these choices for approval. Try again.");
+      const errText = e.message || "Couldn't send these choices for approval. Try again.";
+      setErrorMessage(errText);
+      toast.error(errText);
     } finally {
       setSubmittingAction(null);
     }
@@ -455,10 +531,13 @@ export default function SplitDispositionReviewPage() {
         throw new Error(err.error || "Couldn't approve these choices. Try again.");
       }
 
+      toast.success("Next steps approved.");
       router.push("/disposition");
     } catch (e: any) {
       console.error("Approval error:", e);
-      setErrorMessage(e.message || "Couldn't approve these choices. Try again.");
+      const errText = e.message || "Couldn't approve these choices. Try again.";
+      setErrorMessage(errText);
+      toast.error(errText);
     } finally {
       setSubmittingAction(null);
     }
@@ -467,7 +546,9 @@ export default function SplitDispositionReviewPage() {
   const handleReject = async () => {
     if (!existingApproval?.id || !canApprove || isViewerInspector || isViewerRequester) return;
     if (!rejectionReason.trim()) {
-      setErrorMessage("Add a reason before rejecting these choices.");
+      const errText = "Add a reason before rejecting these choices.";
+      setErrorMessage(errText);
+      toast.error(errText);
       return;
     }
     try {
@@ -489,10 +570,13 @@ export default function SplitDispositionReviewPage() {
         throw new Error(err.error || "Couldn't reject these choices. Try again.");
       }
 
+      toast.success("Choices rejected.");
       router.push("/disposition");
     } catch (e: any) {
       console.error("Reject error:", e);
-      setErrorMessage(e.message || "Couldn't reject these choices. Try again.");
+      const errText = e.message || "Couldn't reject these choices. Try again.";
+      setErrorMessage(errText);
+      toast.error(errText);
     } finally {
       setSubmittingAction(null);
     }
@@ -501,7 +585,7 @@ export default function SplitDispositionReviewPage() {
   if (loading) {
     return (
       <AppShell>
-        <PageSkeleton label="Loading next steps" variant="detail" />
+        <DispositionDetailSkeleton />
       </AppShell>
     );
   }
@@ -539,13 +623,6 @@ export default function SplitDispositionReviewPage() {
             </p>
           </div>
         </div>
-
-        {errorMessage && (
-          <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
 
         {successMessage && (
           <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
@@ -616,17 +693,21 @@ export default function SplitDispositionReviewPage() {
           </div>
         )}
 
-        <Card className={isOverAllocated ? "border-destructive/40 bg-destructive/5" : ""}>
-          <CardHeader>
+        <Card className={isOverAllocated ? "border-destructive/40" : ""}>
+          <CardHeader className="pb-3">
             <CardTitle className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <span>Choose what happens to each item</span>
-              <span className={`shrink-0 font-mono text-sm tabular-nums ${isOverAllocated ? "text-destructive" : "text-muted-foreground"}`}>
+              <span className={cn(
+                "shrink-0 font-mono text-xs tabular-nums px-2.5 py-1 rounded-md",
+                isOverAllocated
+                  ? "bg-destructive/10 text-destructive font-semibold"
+                  : totalAllocated === receivedQty && receivedQty > 0
+                  ? "bg-success/10 text-success font-semibold"
+                  : "bg-muted text-muted-foreground"
+              )}>
                 {totalAllocated} of {receivedQty} items chosen
               </span>
             </CardTitle>
-            <p className="text-sm text-muted-foreground">
-              The total assigned can&apos;t exceed the number checked in.
-            </p>
           </CardHeader>
           <CardContent className="space-y-4">
             {lineItems.length === 0 && (
@@ -643,26 +724,52 @@ export default function SplitDispositionReviewPage() {
               const availableUnits = (line.serializedUnits || []).filter(
                 (unit: any) => unit.currentState === "QUARANTINE" || serializedUnitChannels[line.id]?.[unit.id]
               );
+              const channelsToDisplay = getLineChannelsToDisplay(line);
 
               return (
-                <section key={line.id} className="space-y-3 rounded-lg border p-4">
+                <section key={line.id} className="space-y-3.5 rounded-xl border border-border/80 p-4 bg-card/40">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h2 className="type-card-title break-words">
                         {line.sku ? `Item ID ${line.sku}` : `Item ${index + 1}`}
                         {line.title ? <span className="ml-2 font-normal text-muted-foreground">{line.title}</span> : null}
                       </h2>
-                      <p className="text-sm text-muted-foreground">
+                      <p className="text-xs text-muted-foreground mt-0.5">
                         Received {received} of {Number(line.expectedQuantity) || 0} expected
                       </p>
                     </div>
-                    <p className={`shrink-0 text-sm font-medium tabular-nums ${overAllocated ? "text-destructive" : "text-muted-foreground"}`}>
-                      {allocated} / {received} assigned
-                    </p>
+                    <div className="flex items-center gap-2">
+                      {overAllocated ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive">
+                          <AlertCircle className="h-3.5 w-3.5" />
+                          {allocated} / {received} assigned ({allocated - received} too many)
+                        </span>
+                      ) : allocated === received && received > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-success/10 px-2 py-1 text-xs font-semibold text-success">
+                          <Check className="h-3.5 w-3.5" />
+                          All {received} assigned
+                        </span>
+                      ) : (
+                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                          {allocated} / {received} assigned
+                        </span>
+                      )}
+                      {!isProposalLocked && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleAutoFitLine(line.id)}
+                          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          Reset to {received}
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   {inspection && (
-                    <div className="rounded-md bg-muted/40 p-3 text-sm">
+                    <div className="rounded-lg bg-muted/40 p-3 text-xs">
                       <div className="flex flex-wrap gap-x-4 gap-y-1">
                         <span>Condition: <strong>{inspection.appearanceGrade ? formatDisplayValue(inspection.appearanceGrade) : "Not recorded"}</strong></span>
                         <span>Does it work?: <strong>{inspection.functionalStatus ? formatDisplayValue(inspection.functionalStatus) : "Not recorded"}</strong></span>
@@ -675,22 +782,23 @@ export default function SplitDispositionReviewPage() {
 
                   {line.isSerialized ? (
                     <div className="space-y-2">
-                      <p className="text-sm font-medium">Choose what happens to each scanned item.</p>
+                      <p className="text-xs font-medium text-muted-foreground">Choose what happens to each scanned item:</p>
                       {availableUnits.length > 0 ? availableUnits.map((unit: any) => (
                         <div key={unit.id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
                           <span className="truncate font-mono text-xs">{unit.serialNumber || "No serial number"}</span>
-                          <select
-                          aria-label={`Next step for ${unit.serialNumber || "this item"}`}
+                          <SearchableSelect
+                            aria-label={`Next step for ${unit.serialNumber || "this item"}`}
                             value={serializedUnitChannels[line.id]?.[unit.id] || ""}
+                            onChange={(val) => updateSerializedChannel(line.id, unit.id, val)}
                             disabled={isProposalLocked || submitting}
-                            onChange={(event) => updateSerializedChannel(line.id, unit.id, event.target.value)}
-                            className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <option value="">Choose a next step</option>
-                            {SELECTABLE_CHANNELS.map((channel) => (
-                              <option key={channel} value={channel}>{CHANNEL_LABELS[channel]}</option>
-                            ))}
-                          </select>
+                            placeholder="Choose a next step"
+                            searchPlaceholder="Search next steps..."
+                            triggerClassName="h-9 text-xs"
+                            options={SELECTABLE_CHANNELS.map((channel) => ({
+                              value: channel,
+                              label: CHANNEL_LABELS[channel],
+                            }))}
+                          />
                         </div>
                       )) : (
                         <p role="alert" className="rounded-md bg-warning/10 p-3 text-sm text-warning">
@@ -698,40 +806,124 @@ export default function SplitDispositionReviewPage() {
                         </p>
                       )}
                     </div>
+                  ) : received === 1 ? (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Assign this item to:
+                      </p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                        {channelsToDisplay.map((channel) => {
+                          const isSelected = quantities[channel] === 1 && allocated === 1;
+                          return (
+                            <button
+                              type="button"
+                              key={channel}
+                              disabled={isProposalLocked || submitting}
+                              onClick={() => {
+                                const next = emptyChannelQuantities();
+                                next[channel] = 1;
+                                setLineAllocations((prev) => ({ ...prev, [line.id]: next }));
+                              }}
+                              className={cn(
+                                "flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-all",
+                                isSelected
+                                  ? "border-primary bg-primary/10 shadow-sm"
+                                  : "border-border hover:border-input hover:bg-muted/30 text-muted-foreground"
+                              )}
+                            >
+                              <div className="flex w-full items-center justify-between">
+                                <span className={cn("text-xs font-semibold", isSelected ? "text-primary" : "text-foreground")}>
+                                  {CHANNEL_LABELS[channel]}
+                                </span>
+                                <span className={cn("h-2 w-2 rounded-full", isSelected ? "bg-primary" : "bg-muted-foreground/30")} />
+                              </div>
+                              <span className="text-[11px] text-muted-foreground">
+                                {isSelected ? "1 assigned" : "0 assigned"}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   ) : (
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {SELECTABLE_CHANNELS.map((channel) => (
-                        <label key={channel} className="space-y-2 text-sm font-medium">
-                          <span>{CHANNEL_LABELS[channel]}</span>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={received}
-                            step={1}
-                            value={quantities[channel]}
-                            disabled={isProposalLocked || submitting || received <= 0}
-                            onChange={(event) => updateLineQuantity(line.id, channel, event.target.value)}
-                            className="font-mono"
-                            aria-label={`Number of items to ${CHANNEL_LABELS[channel].toLowerCase()} for ${line.sku || `item ${index + 1}`}`}
-                          />
-                        </label>
-                      ))}
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                      {channelsToDisplay.map((channel) => {
+                        const qty = quantities[channel] || 0;
+                        const isSelected = qty > 0;
+                        return (
+                          <div
+                            key={channel}
+                            className={cn(
+                              "space-y-2 rounded-lg border p-3 transition-colors",
+                              isSelected ? "border-primary/40 bg-accent/20" : "border-border"
+                            )}
+                          >
+                            <div className="flex items-center justify-between text-xs font-medium">
+                              <span className="text-foreground">{CHANNEL_LABELS[channel]}</span>
+                              <span className="font-mono text-muted-foreground tabular-nums">{qty} assigned</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                disabled={isProposalLocked || submitting || qty <= 0}
+                                onClick={() => updateLineQuantity(line.id, channel, String(qty - 1))}
+                                className="h-8 w-8 shrink-0"
+                                aria-label={`Decrease ${CHANNEL_LABELS[channel]}`}
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </Button>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={received}
+                                step={1}
+                                value={qty}
+                                disabled={isProposalLocked || submitting || received <= 0}
+                                onChange={(event) => updateLineQuantity(line.id, channel, event.target.value)}
+                                className="h-8 text-center font-mono text-xs tabular-nums"
+                                aria-label={`Number of items to ${CHANNEL_LABELS[channel].toLowerCase()} for ${line.sku || `item ${index + 1}`}`}
+                              />
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                disabled={isProposalLocked || submitting || allocated >= received}
+                                onClick={() => updateLineQuantity(line.id, channel, String(qty + 1))}
+                                className="h-8 w-8 shrink-0"
+                                aria-label={`Increase ${CHANNEL_LABELS[channel]}`}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Items chosen</span>
-                      <span>{allocated} / {received}</span>
-                    </div>
+                  <div className="space-y-1.5 pt-1">
                     <div className="h-2 overflow-hidden rounded-full bg-muted">
                       <div
-                        className={`h-full ${overAllocated ? "bg-destructive" : "bg-success"}`}
+                        className={cn(
+                          "h-full transition-all duration-200",
+                          overAllocated ? "bg-destructive" : allocated === received ? "bg-success" : "bg-primary"
+                        )}
                         style={{ width: `${received > 0 ? Math.min(100, (allocated / received) * 100) : 0}%` }}
                       />
                     </div>
                     {overAllocated && (
-                      <p className="text-sm text-destructive">Choose no more than {received} items.</p>
+                      <div className="flex items-center justify-between text-xs text-destructive">
+                        <span>Allocated {allocated} items, but only {received} was checked in.</span>
+                        <button
+                          type="button"
+                          onClick={() => handleAutoFitLine(line.id)}
+                          className="font-medium underline hover:text-destructive/80"
+                        >
+                          Fit to {received}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </section>
@@ -740,107 +932,143 @@ export default function SplitDispositionReviewPage() {
           </CardContent>
         </Card>
 
-        {(hasChannel("RESTOCK") || hasChannel("RELIST") || hasChannel("RETURN_TO_VENDOR") || hasChannel("REPAIR") || hasChannel("SCRAP") || hasChannel("HOLD")) && (
+        {DISPOSITION_CHANNELS.some(hasChannel) && (
           <Card>
-            <CardHeader>
-            <CardTitle>Next-step details</CardTitle>
+            <CardHeader className="pb-3">
+              <CardTitle>Next-step details</CardTitle>
             </CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
+            <CardContent className="space-y-4">
               {DISPOSITION_CHANNELS.filter(hasChannel).map((channel) => {
                 const targetLocations = targetLocationsByChannel[channel] || [];
+                const itemCount = getChannelItemCount(channel);
                 return (
-                  <label key={channel} className="space-y-2 text-sm font-medium">
-                    Work area for {CHANNEL_LABELS[channel].toLowerCase()}
-                    <select
-                      value={targetLocationByChannel[channel] || ""}
-                      disabled={isProposalLocked || submitting || targetLocations.length === 0}
-                      onChange={(event) =>
-                        setTargetLocationByChannel((current) => ({ ...current, [channel]: event.target.value }))
-                      }
-                      className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <option value="">Choose a work area</option>
-                      {targetLocations.map((location) => (
-                        <option key={location.id} value={location.id}>
-                          {formatWarehouseLocationLabel(location)}
-                        </option>
-                      ))}
-                    </select>
-                    {targetLocations.length === 0 && (
-                      <span role="alert" className="block text-xs text-destructive">
-                        No work area is set up for this next step.
-                      </span>
+                  <div key={channel} className="rounded-xl border border-border/70 p-4 space-y-3 bg-card/60">
+                    <div className="flex items-center justify-between border-b border-border/50 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-foreground">{CHANNEL_LABELS[channel]}</span>
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {itemCount} {itemCount === 1 ? "item" : "items"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-foreground">
+                        Work area for {CHANNEL_LABELS[channel].toLowerCase()} <span className="text-destructive">*</span>
+                      </label>
+                      <SearchableSelect
+                        value={targetLocationByChannel[channel] || ""}
+                        onChange={(val) =>
+                          setTargetLocationByChannel((current) => ({ ...current, [channel]: val }))
+                        }
+                        disabled={isProposalLocked || submitting || targetLocations.length === 0}
+                        placeholder={targetLocations.length === 0 ? "No work area configured" : "Choose a work area"}
+                        searchPlaceholder="Search work areas..."
+                        options={targetLocations.map((location) => ({
+                          value: location.id,
+                          label: formatWarehouseLocationLabel(location),
+                        }))}
+                        triggerClassName="h-9 text-xs"
+                      />
+                      {targetLocations.length === 0 && (
+                        <span role="alert" className="block text-xs text-destructive">
+                          No work area is set up for this next step. Please configure one in Settings.
+                        </span>
+                      )}
+                    </div>
+
+                    {channel === "RELIST" && (
+                      <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-medium text-foreground">
+                            eBay account <span className="text-destructive">*</span>
+                          </label>
+                          <Input
+                            value={relistAccountId}
+                            disabled={isProposalLocked || submitting}
+                            onChange={(event) => setRelistAccountId(event.target.value)}
+                            placeholder="eBay account ID or name"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-medium text-foreground">
+                            New eBay item number <span className="text-muted-foreground font-normal">(optional)</span>
+                          </label>
+                          <Input
+                            value={relistNewItemId}
+                            disabled={isProposalLocked || submitting}
+                            onChange={(event) => setRelistNewItemId(event.target.value)}
+                            placeholder="Item listing number"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
                     )}
-                  </label>
+
+                    {channel === "REPAIR" && (
+                      <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-medium text-foreground">
+                            Repair job number <span className="text-destructive">*</span>
+                          </label>
+                          <Input
+                            value={repairWorkOrderId}
+                            disabled={isProposalLocked || submitting}
+                            onChange={(event) => setRepairWorkOrderId(event.target.value)}
+                            placeholder="Work order #"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-medium text-foreground">
+                            Repairer account ID <span className="text-destructive">*</span>
+                          </label>
+                          <Input
+                            value={repairTechnicianId}
+                            disabled={isProposalLocked || submitting}
+                            onChange={(event) => setRepairTechnicianId(event.target.value)}
+                            placeholder="Technician ID"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {channel === "SCRAP" && (
+                      <div className="space-y-1.5 pt-1">
+                        <label className="block text-xs font-medium text-foreground">
+                          Reason for disposal <span className="text-destructive">*</span>
+                        </label>
+                        <textarea
+                          value={scrapReason}
+                          disabled={isProposalLocked || submitting}
+                          onChange={(event) => setScrapReason(event.target.value)}
+                          rows={2}
+                          placeholder="Why is this item being disposed of? (requires supervisor approval)"
+                          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
+                        />
+                      </div>
+                    )}
+
+                    {channel === "HOLD" && (
+                      <div className="space-y-1.5 pt-1">
+                        <label className="block text-xs font-medium text-foreground">
+                          Reason for setting the item aside <span className="text-destructive">*</span>
+                        </label>
+                        <textarea
+                          value={holdReason}
+                          disabled={isProposalLocked || submitting}
+                          onChange={(event) => setHoldReason(event.target.value)}
+                          rows={2}
+                          placeholder="Why is this item being placed on hold?"
+                          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
+                        />
+                      </div>
+                    )}
+                  </div>
                 );
               })}
-              {hasChannel("RELIST") && (
-                <div className="space-y-2 sm:col-span-2 sm:grid sm:grid-cols-2 sm:gap-3 sm:space-y-0">
-                  <label className="space-y-2 text-sm font-medium">
-                    eBay account
-                    <Input
-                      value={relistAccountId}
-                      disabled={isProposalLocked || submitting}
-                      onChange={(event) => setRelistAccountId(event.target.value)}
-                    />
-                  </label>
-                  <label className="space-y-2 text-sm font-medium">
-                    New eBay item number (optional)
-                    <Input
-                      value={relistNewItemId}
-                      disabled={isProposalLocked || submitting}
-                      onChange={(event) => setRelistNewItemId(event.target.value)}
-                    />
-                  </label>
-                </div>
-              )}
-
-              {hasChannel("REPAIR") && (
-                <>
-                  <label className="space-y-2 text-sm font-medium">
-                    Repair job number
-                    <Input
-                      value={repairWorkOrderId}
-                      disabled={isProposalLocked || submitting}
-                      onChange={(event) => setRepairWorkOrderId(event.target.value)}
-                    />
-                  </label>
-                  <label className="space-y-2 text-sm font-medium">
-                    Repairer account ID
-                    <Input
-                      value={repairTechnicianId}
-                      disabled={isProposalLocked || submitting}
-                      onChange={(event) => setRepairTechnicianId(event.target.value)}
-                    />
-                  </label>
-                </>
-              )}
-
-              {hasChannel("SCRAP") && (
-                <label className="space-y-2 text-sm font-medium sm:col-span-2">
-                  Reason for disposal
-                  <textarea
-                    value={scrapReason}
-                    disabled={isProposalLocked || submitting}
-                    onChange={(event) => setScrapReason(event.target.value)}
-                    rows={2}
-                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
-                </label>
-              )}
-
-              {hasChannel("HOLD") && (
-                <label className="space-y-2 text-sm font-medium sm:col-span-2">
-                  Reason for setting the item aside
-                  <textarea
-                    value={holdReason}
-                    disabled={isProposalLocked || submitting}
-                    onChange={(event) => setHoldReason(event.target.value)}
-                    rows={2}
-                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
-                </label>
-              )}
             </CardContent>
           </Card>
         )}
@@ -853,78 +1081,117 @@ export default function SplitDispositionReviewPage() {
               disabled={submitting}
               onChange={(event) => setRejectionReason(event.target.value)}
               rows={2}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
             />
           </label>
         )}
 
-        {/* Actions */}
-        <div className="flex flex-col gap-3 sm:flex-row">
-          {existingApproval?.status === "APPROVED" ? (
+        {errorMessage && (
+          <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {/* Actions Footer */}
+        <div className="space-y-3 pt-2">
+          {/* Allocation Validation Banner */}
+          {isOverAllocated ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-sm text-destructive">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
+                <div>
+                  <p className="font-semibold text-xs sm:text-sm">Too many items assigned</p>
+                  <p className="text-xs text-destructive/90">
+                    Checked in: {receivedQty} {receivedQty === 1 ? "item" : "items"}. Assigned across next steps: {totalAllocated}. Reduce the numbers to continue.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleAutoFitAll}
+                className="shrink-0 border-destructive/40 bg-background text-destructive hover:bg-destructive/10 text-xs"
+              >
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Auto-fit to {receivedQty}
+              </Button>
+            </div>
+          ) : totalAllocated === 0 && lineItems.length > 0 && !isProposalLocked ? (
+            <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-xs text-muted-foreground">
+              <AlertCircle className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span>Assign where each checked-in item should go above to send for approval.</span>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 rounded-xl border border-border bg-card/60 p-4">
             <Button
+              type="button"
               variant="outline"
               onClick={() => router.push("/disposition")}
-              className="w-full"
+              className="w-full sm:w-auto gap-2 text-xs"
             >
-              Return to next steps
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to next steps
             </Button>
-          ) : existingApproval?.status === "PENDING" && canApprove ? (
-            <>
-              {!isViewerInspector && !isViewerRequester && (
+
+            <div className="flex w-full sm:w-auto items-center justify-end gap-3">
+              {existingApproval?.status === "APPROVED" ? (
+                <div className="flex items-center gap-2 text-xs font-medium text-success">
+                  <CheckCircle2 className="h-4 w-4 text-success" />
+                  <span>Next steps approved and stock updated</span>
+                </div>
+              ) : existingApproval?.status === "PENDING" && canApprove ? (
+                <>
+                  {!isViewerInspector && !isViewerRequester && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleReject}
+                      disabled={submitting || !rejectionReason.trim()}
+                      isPending={submittingAction === "reject"}
+                      loadingText="Rejecting…"
+                      className="w-full sm:w-auto border-destructive/40 text-destructive hover:bg-destructive/5 text-xs font-medium"
+                    >
+                      Reject suggestion
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    onClick={handleApprove}
+                    disabled={submitting || isOverAllocated || ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)}
+                    isPending={submittingAction === "approve"}
+                    loadingText="Approving…"
+                    className="w-full sm:w-auto min-w-[170px] text-xs font-semibold"
+                  >
+                    <CheckCircle2 className="mr-1.5 h-4 w-4" />
+                    Approve and update stock
+                  </Button>
+                </>
+              ) : existingApproval?.status === "PENDING" ? (
+                <p className="text-xs text-muted-foreground">
+                  This suggestion is waiting for a manager&apos;s approval.
+                </p>
+              ) : canPropose ? (
                 <Button
-                  variant="outline"
-                  onClick={handleReject}
-                  disabled={submitting || !rejectionReason.trim()}
-                  isPending={submittingAction === "reject"}
-                  loadingText="Rejecting…"
-                  className="w-full border-destructive/40 text-destructive hover:bg-destructive/5 sm:w-1/3"
+                  type="button"
+                  onClick={handleSubmitProposal}
+                  disabled={submitting || isOverAllocated || totalAllocated === 0}
+                  isPending={submittingAction === "propose"}
+                  loadingText="Sending for approval…"
+                  className="w-full sm:w-auto min-w-[170px] text-xs font-semibold"
                 >
-                  Reject suggestion
+                  <Send className="mr-1.5 h-3.5 w-3.5" />
+                  Send for approval
                 </Button>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  You can view these next steps, but you can&apos;t suggest changes.
+                </p>
               )}
-              <Button
-                onClick={handleApprove}
-                disabled={submitting || isOverAllocated || ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)}
-                isPending={submittingAction === "approve"}
-                loadingText="Approving…"
-                className="w-full font-semibold sm:w-2/3"
-              >
-                {submittingAction === "approve"
-                  ? "Approving…"
-                  : isViewerInspector && !canAdminSelfApprove
-                  ? "You can't approve your own item check"
-                  : isViewerRequester && !canAdminSelfApprove
-                  ? "You can't approve your own suggestion"
-                  : isOverAllocated
-                  ? "Assign the correct number of items first"
-                  : "Approve and update stock"}
-              </Button>
-            </>
-          ) : existingApproval?.status === "PENDING" ? (
-            <p className="w-full rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
-              This suggestion is waiting for a manager&apos;s approval.
-            </p>
-          ) : canPropose ? (
-            <Button
-              onClick={handleSubmitProposal}
-              disabled={submitting || isOverAllocated || totalAllocated === 0}
-              isPending={submittingAction === "propose"}
-              loadingText="Sending for approval…"
-              className="w-full font-semibold"
-            >
-              {submittingAction === "propose"
-                ? "Sending for approval…"
-                : isOverAllocated
-                ? "Assign the correct number of items first"
-                : totalAllocated === 0
-                ? "Choose what happens to the items"
-                : "Send for approval"}
-            </Button>
-          ) : (
-            <p className="w-full rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
-              You can view these next steps, but you can&apos;t suggest changes.
-            </p>
-          )}
+            </div>
+          </div>
         </div>
       </div>
     </AppShell>

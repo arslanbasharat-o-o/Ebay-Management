@@ -13,7 +13,7 @@ export function PageBackLink({ href, label, className }: PageBackLinkProps) {
     <Link
       href={href}
       className={cn(
-        "inline-flex w-fit items-center gap-2 rounded-md px-1 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "inline-flex w-fit items-center gap-2 rounded-md px-1 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:outline-none",
         className
       )}
     >

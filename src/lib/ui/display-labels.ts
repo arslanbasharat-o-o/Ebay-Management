@@ -113,9 +113,7 @@ export function formatWarehouseLocationLabel(location: {
   locationType?: string | null;
   zone?: string | null;
 }): string {
-  const purpose = formatDisplayValue(location.locationType || location.zone || "Work area");
-  const code = location.code?.trim();
-  return `${code ? `${code} — ` : ""}${location.name} · ${purpose}`;
+  return location.name;
 }
 
 export function formatActivityReason(reason: string): string {

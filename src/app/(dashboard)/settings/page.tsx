@@ -38,13 +38,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   User,
   Shield,
@@ -219,10 +213,8 @@ export default function SettingsPage() {
   const [creatingLocation, setCreatingLocation] = React.useState(false);
   const [locationCreateError, setLocationCreateError] = React.useState<string | null>(null);
   const [editingLocation, setEditingLocation] = React.useState<WarehouseLocationItem | null>(null);
-  const [newLocCode, setNewLocCode] = React.useState("");
   const [newLocName, setNewLocName] = React.useState("");
   const [newLocPurpose, setNewLocPurpose] = React.useState<WorkAreaPurpose>("RECEIVING");
-  const [newLocBarcode, setNewLocBarcode] = React.useState("");
 
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
@@ -527,16 +519,12 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(editingLocation
           ? {
-              code: newLocCode.trim(),
               name: newLocName.trim(),
-              barcode: newLocBarcode.trim() || `LOC-${newLocCode.trim()}`,
             }
           : {
-              code: newLocCode.trim(),
               name: newLocName.trim(),
               zone: purpose.zone,
               locationType: purpose.locationType,
-              barcode: newLocBarcode.trim() || undefined,
             }),
       });
       const data = await res.json().catch(() => null);
@@ -546,9 +534,7 @@ export default function SettingsPage() {
 
       setOpenAddLocation(false);
       setEditingLocation(null);
-      setNewLocCode("");
       setNewLocName("");
-      setNewLocBarcode("");
       await fetchLocations();
     } catch (err: unknown) {
       setLocationCreateError(err instanceof Error ? err.message : "Couldn't save this work area.");
@@ -560,10 +546,11 @@ export default function SettingsPage() {
   // Filtered locations
   const filteredLocations = locations.filter((loc) => {
     const matchesZone = locationZoneFilter === "ALL" || loc.zone === locationZoneFilter;
+    const search = locationSearch.trim().toLowerCase();
     const matchesSearch =
-      loc.code.toLowerCase().includes(locationSearch.toLowerCase()) ||
-      loc.name.toLowerCase().includes(locationSearch.toLowerCase()) ||
-      loc.barcode.toLowerCase().includes(locationSearch.toLowerCase());
+      !search ||
+      loc.name.toLowerCase().includes(search) ||
+      (WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label.toLowerCase().includes(search) ?? false);
     return matchesZone && matchesSearch;
   });
   const groupedLocations = Array.from(filteredLocations.reduce((groups, location) => {
@@ -978,7 +965,7 @@ export default function SettingsPage() {
                         type="checkbox"
                         checked={soundEnabled}
                         onChange={(e) => setSoundEnabled(e.target.checked)}
-                        className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                         id="sound-toggle"
                       />
                     </div>
@@ -996,7 +983,7 @@ export default function SettingsPage() {
                       type="checkbox"
                       checked={autoSubmitScanner}
                       onChange={(e) => setAutoSubmitScanner(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                       id="auto-submit-toggle"
                     />
                   </div>
@@ -1006,17 +993,20 @@ export default function SettingsPage() {
                     <label htmlFor="scanner-wait" className="text-sm font-medium text-foreground">
                       Wait after each scan
                     </label>
-                    <Select value={scannerDebounce} onValueChange={setScannerDebounce}>
-                      <SelectTrigger id="scanner-wait" className="w-full">
-                        <SelectValue placeholder="Choose a wait time" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="50">50 ms · Fast scanners</SelectItem>
-                        <SelectItem value="100">100 ms · USB scanners</SelectItem>
-                        <SelectItem value="250">250 ms · Bluetooth</SelectItem>
-                        <SelectItem value="500">500 ms · Phone camera</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                      id="scanner-wait"
+                      aria-label="Wait after each scan"
+                      value={scannerDebounce}
+                      onChange={setScannerDebounce}
+                      placeholder="Choose a wait time"
+                      searchPlaceholder="Search wait times..."
+                      options={[
+                        { value: "50", label: "50 ms", description: "Fast scanners" },
+                        { value: "100", label: "100 ms", description: "USB scanners" },
+                        { value: "250", label: "250 ms", description: "Bluetooth" },
+                        { value: "500", label: "500 ms", description: "Phone camera" },
+                      ]}
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -1041,7 +1031,7 @@ export default function SettingsPage() {
                         variant="outline"
                         className={`min-h-16 h-auto w-full flex-col gap-1.5 rounded-lg p-3 text-sm font-medium ${
                           theme === "light"
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
+                            ? "border-primary bg-primary/10 text-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
@@ -1055,7 +1045,7 @@ export default function SettingsPage() {
                         variant="outline"
                         className={`min-h-16 h-auto w-full flex-col gap-1.5 rounded-lg p-3 text-sm font-medium ${
                           theme === "dark"
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
+                            ? "border-primary bg-primary/10 text-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
@@ -1069,7 +1059,7 @@ export default function SettingsPage() {
                         variant="outline"
                         className={`min-h-16 h-auto w-full flex-col gap-1.5 rounded-lg p-3 text-sm font-medium ${
                           theme === "system"
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
+                            ? "border-primary bg-primary/10 text-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
@@ -1090,7 +1080,7 @@ export default function SettingsPage() {
                         variant="outline"
                         className={`min-h-11 h-auto w-full rounded-lg border p-2.5 text-sm font-medium ${
                           tableDensity === "comfortable"
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
+                            ? "border-primary bg-primary/10 text-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
@@ -1103,7 +1093,7 @@ export default function SettingsPage() {
                         variant="outline"
                         className={`min-h-11 h-auto w-full rounded-lg border p-2.5 text-sm font-medium ${
                           tableDensity === "compact"
-                            ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
+                            ? "border-primary bg-primary/10 text-primary"
                             : "border-border hover:bg-muted text-muted-foreground"
                         }`}
                       >
@@ -1117,17 +1107,20 @@ export default function SettingsPage() {
                     <label htmlFor="page-size" className="text-sm font-medium text-foreground">
                       Items per page
                     </label>
-                    <Select value={defaultPageSize} onValueChange={setDefaultPageSize}>
-                      <SelectTrigger id="page-size" className="w-full">
-                        <SelectValue placeholder="Select page size" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="10">10 items</SelectItem>
-                        <SelectItem value="25">25 items</SelectItem>
-                        <SelectItem value="50">50 items</SelectItem>
-                        <SelectItem value="100">100 items</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                      id="page-size"
+                      aria-label="Items per page"
+                      value={defaultPageSize}
+                      onChange={setDefaultPageSize}
+                      placeholder="Select page size"
+                      searchPlaceholder="Search page sizes..."
+                      options={[
+                        { value: "10", label: "10 items" },
+                        { value: "25", label: "25 items" },
+                        { value: "50", label: "50 items" },
+                        { value: "100", label: "100 items" },
+                      ]}
+                    />
                   </div>
 
                   {/* Default Date Range */}
@@ -1135,17 +1128,20 @@ export default function SettingsPage() {
                     <label htmlFor="report-range" className="text-sm font-medium text-foreground">
                       Report date range
                     </label>
-                    <Select value={defaultReportRange} onValueChange={setDefaultReportRange}>
-                      <SelectTrigger id="report-range" className="w-full">
-                        <SelectValue placeholder="Select report date range" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="7d">Last 7 days</SelectItem>
-                        <SelectItem value="30d">Last 30 days</SelectItem>
-                        <SelectItem value="month">Current month</SelectItem>
-                        <SelectItem value="ytd">Year to date</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                      id="report-range"
+                      aria-label="Report date range"
+                      value={defaultReportRange}
+                      onChange={setDefaultReportRange}
+                      placeholder="Select report date range"
+                      searchPlaceholder="Search date ranges..."
+                      options={[
+                        { value: "7d", label: "Last 7 days" },
+                        { value: "30d", label: "Last 30 days" },
+                        { value: "month", label: "Current month" },
+                        { value: "ytd", label: "Year to date" },
+                      ]}
+                    />
                   </div>
                 </CardContent>
               </Card>
@@ -1204,7 +1200,7 @@ export default function SettingsPage() {
                       type="checkbox"
                       checked={notifIntake}
                       onChange={(e) => setNotifIntake(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1221,7 +1217,7 @@ export default function SettingsPage() {
                       type="checkbox"
                       checked={notifDiscrepancy}
                       onChange={(e) => setNotifDiscrepancy(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1238,7 +1234,7 @@ export default function SettingsPage() {
                       type="checkbox"
                       checked={notifApprovals}
                       onChange={(e) => setNotifApprovals(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1255,7 +1251,7 @@ export default function SettingsPage() {
                       type="checkbox"
                       checked={notifShipping}
                       onChange={(e) => setNotifShipping(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1272,7 +1268,7 @@ export default function SettingsPage() {
                       type="checkbox"
                       checked={notifSecurity}
                       onChange={(e) => setNotifSecurity(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -1286,7 +1282,7 @@ export default function SettingsPage() {
                         type="checkbox"
                         checked={channelInApp}
                         onChange={(e) => setChannelInApp(e.target.checked)}
-                        className="h-4 w-4 shrink-0 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        className="h-4 w-4 shrink-0 accent-primary focus:outline-none focus-visible:outline-none"
                       />
                       <div>
                         <p className="text-sm font-medium text-foreground">In the app</p>
@@ -1324,10 +1320,8 @@ export default function SettingsPage() {
                   <Button size="sm" onClick={() => {
                     setEditingLocation(null);
                     setLocationCreateError(null);
-                    setNewLocCode("");
                     setNewLocName("");
                     setNewLocPurpose("RECEIVING");
-                    setNewLocBarcode("");
                     setOpenAddLocation(true);
                   }} className="gap-1.5 shrink-0">
                     <Plus className="h-4 w-4" aria-hidden="true" />
@@ -1342,28 +1336,32 @@ export default function SettingsPage() {
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <Input
                       aria-label="Search work areas"
-                      placeholder="Code, name, or barcode"
+                      placeholder="Search work areas..."
                       value={locationSearch}
                       onChange={(e) => setLocationSearch(e.target.value)}
                       className="pl-9 h-9"
                     />
                   </div>
-                  <Select value={locationZoneFilter} onValueChange={setLocationZoneFilter}>
-                    <SelectTrigger aria-label="Filter work areas" className="h-9 w-full sm:w-56">
-                      <SelectValue placeholder="Filter by area" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ALL">All work areas</SelectItem>
-                      <SelectItem value="RECEIVING">Check-in</SelectItem>
-                      <SelectItem value="INSPECTION">Item checks</SelectItem>
-                      <SelectItem value="AVAILABLE_STOCK">Available stock</SelectItem>
-                      <SelectItem value="REPAIR">Repair</SelectItem>
-                      <SelectItem value="VENDOR_RETURNS">Supplier returns</SelectItem>
-                      <SelectItem value="SCRAP">Disposal</SelectItem>
-                      <SelectItem value="HOLD">Set aside</SelectItem>
-                      <SelectItem value="SHIPPING">Shipping</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    aria-label="Filter work areas"
+                    className="w-full sm:w-56"
+                    triggerClassName="h-9"
+                    value={locationZoneFilter}
+                    onChange={setLocationZoneFilter}
+                    placeholder="Filter by area"
+                    searchPlaceholder="Search areas..."
+                    options={[
+                      { value: "ALL", label: "All work areas" },
+                      { value: "RECEIVING", label: "Check-in" },
+                      { value: "INSPECTION", label: "Item checks" },
+                      { value: "AVAILABLE_STOCK", label: "Available stock" },
+                      { value: "REPAIR", label: "Repair" },
+                      { value: "VENDOR_RETURNS", label: "Supplier returns" },
+                      { value: "SCRAP", label: "Disposal" },
+                      { value: "HOLD", label: "Set aside" },
+                      { value: "SHIPPING", label: "Shipping" },
+                    ]}
+                  />
                 </div>
 
                 {/* Table */}
@@ -1398,7 +1396,6 @@ export default function SettingsPage() {
                                     <Badge variant="outline" className="text-xs">
                                       {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
                                     </Badge>
-                                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">{loc.code} · {loc.barcode || `LOC-${loc.code}`}</p>
                                   </div>
                                 ))}
                               </div>
@@ -1422,9 +1419,7 @@ export default function SettingsPage() {
                                       onClick={() => {
                                         setEditingLocation(loc);
                                         setLocationCreateError(null);
-                                        setNewLocCode(loc.code);
                                         setNewLocName(loc.name);
-                                        setNewLocBarcode(loc.barcode);
                                         setOpenAddLocation(true);
                                       }}
                                       aria-label={`Edit ${group.name} ${WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}`}
@@ -1463,23 +1458,12 @@ export default function SettingsPage() {
                   )}
 
                   <div className="grid gap-1.5">
-                    <label htmlFor="location-code" className="text-sm font-medium text-foreground">Code</label>
-                    <Input
-                      id="location-code"
-                      value={newLocCode}
-                      onChange={(e) => setNewLocCode(e.target.value.toUpperCase())}
-                      placeholder="BIN-A1-02"
-                      required
-                    />
-                  </div>
-
-                  <div className="grid gap-1.5">
                     <label htmlFor="location-name" className="text-sm font-medium text-foreground">Name</label>
                     <Input
                       id="location-name"
                       value={newLocName}
                       onChange={(e) => setNewLocName(e.target.value)}
-                      placeholder="Aisle 1 Storage Bin 02"
+                      placeholder="Work area name"
                       required
                     />
                   </div>
@@ -1495,33 +1479,20 @@ export default function SettingsPage() {
                   ) : (
                     <div className="grid gap-1.5">
                       <label htmlFor="location-purpose" className="text-sm font-medium text-foreground">Purpose</label>
-                      <Select
+                      <SearchableSelect
+                        id="location-purpose"
+                        aria-label="Purpose"
                         value={newLocPurpose}
-                        onValueChange={(value) => setNewLocPurpose(value as WorkAreaPurpose)}
-                      >
-                        <SelectTrigger id="location-purpose">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {Object.entries(WORK_AREA_PURPOSES).map(([value, purpose]) => (
-                            <SelectItem key={value} value={value}>{purpose.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        onChange={(value) => setNewLocPurpose(value as WorkAreaPurpose)}
+                        placeholder="Select purpose"
+                        searchPlaceholder="Search purpose..."
+                        options={Object.entries(WORK_AREA_PURPOSES).map(([value, purpose]) => ({
+                          value,
+                          label: purpose.label,
+                        }))}
+                      />
                     </div>
                   )}
-
-                  <div className="grid gap-1.5">
-                    <label htmlFor="location-barcode" className="text-sm font-medium text-foreground">
-                      Barcode (optional)
-                    </label>
-                    <Input
-                      id="location-barcode"
-                      value={newLocBarcode}
-                      onChange={(e) => setNewLocBarcode(e.target.value.toUpperCase())}
-                      placeholder="Auto-generated"
-                    />
-                  </div>
 
                   <DialogFooter className="pt-2">
                     <Button

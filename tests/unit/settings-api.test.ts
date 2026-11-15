@@ -53,6 +53,7 @@ let existingCheckReturn: any[] = [];
 
 vi.mock("@/lib/db", () => {
   return {
+    isUniqueViolation: vi.fn().mockReturnValue(false),
     db: {
       select: vi.fn().mockImplementation(() => ({
         from: vi.fn().mockImplementation((table: any) => ({
@@ -70,8 +71,11 @@ vi.mock("@/lib/db", () => {
         })),
       })),
       update: vi.fn().mockImplementation(() => ({
-        set: vi.fn().mockImplementation(() => ({
-          where: vi.fn().mockImplementation(() => Promise.resolve({ rowCount: 1 })),
+        set: vi.fn().mockImplementation((val: any) => ({
+          where: vi.fn().mockImplementation(() => ({
+            returning: vi.fn().mockImplementation(() => Promise.resolve([{ id: "b0000001-0000-0000-0000-000000000001", name: "Dock 1 East Side", code: "DOCK-1", barcode: "LOC-DOCK-1", ...val }])),
+            then: (resolve: any, reject: any) => Promise.resolve({ rowCount: 1 }).then(resolve, reject),
+          })),
         })),
       })),
       insert: vi.fn().mockImplementation(() => ({
@@ -83,6 +87,10 @@ vi.mock("@/lib/db", () => {
     },
   };
 });
+
+vi.mock("@/lib/audit/logger", () => ({
+  recordAuditLog: vi.fn().mockResolvedValue({ id: "audit-1" }),
+}));
 
 vi.mock("@/lib/redis", () => ({
   redis: {
@@ -197,13 +205,32 @@ describe("Settings & User API Endpoints", () => {
       expect(json.location.barcode).toBe("LOC-BIN-C3-01");
     });
 
+    it("creates a new warehouse location without code or barcode input", async () => {
+      existingCheckReturn = [];
+      const { POST } = await import("@/app/api/locations/route");
+      const req = new NextRequest("http://localhost:3000/api/locations", {
+        method: "POST",
+        body: JSON.stringify({
+          name: "Main Storage Bin",
+          zone: "AVAILABLE_STOCK",
+          locationType: "AVAILABLE_STOCK",
+        }),
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(201);
+      const json = await res.json();
+      expect(json.success).toBe(true);
+      expect(json.location.name).toBe("Main Storage Bin");
+      expect(json.location.code).toBeDefined();
+      expect(json.location.barcode).toBeDefined();
+    });
+
     it("validates required fields on location creation", async () => {
       const { POST } = await import("@/app/api/locations/route");
       const req = new NextRequest("http://localhost:3000/api/locations", {
         method: "POST",
         body: JSON.stringify({
-          code: "",
-          name: "Missing Code Location",
+          name: "",
           zone: "RECEIVING",
           locationType: "RECEIVING",
         }),
@@ -211,7 +238,24 @@ describe("Settings & User API Endpoints", () => {
       const res = await POST(req);
       expect(res.status).toBe(400);
       const json = await res.json();
-      expect(json.error).toContain("code");
+      expect(json.error).toContain("name");
+    });
+  });
+
+  describe("PATCH /api/locations/[id]", () => {
+    it("updates work area name without requiring code or barcode", async () => {
+      existingCheckReturn = [{ id: "b0000001-0000-0000-0000-000000000001", name: "Dock 1", code: "DOCK-1", barcode: "LOC-DOCK-1" }];
+      const { PATCH } = await import("@/app/api/locations/[id]/route");
+      const req = new NextRequest("http://localhost:3000/api/locations/b0000001-0000-0000-0000-000000000001", {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: "Dock 1 East Side",
+        }),
+      });
+      const res = await PATCH(req, { params: Promise.resolve({ id: "b0000001-0000-0000-0000-000000000001" }) });
+      expect(res.status).toBe(200);
+      const json = await res.json();
+      expect(json.success).toBe(true);
     });
   });
 });

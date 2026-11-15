@@ -11,9 +11,9 @@ import { recordAuditLog } from "@/lib/audit/logger";
 
 import { databaseId } from "@/lib/validation";
 const updateLocationSchema = z.object({
-  code: z.string().trim().min(1, "Enter a code for this work area."),
   name: z.string().trim().min(1, "Enter a name for this work area."),
-  barcode: z.string().trim().min(1, "Enter a barcode for this work area."),
+  code: z.string().trim().optional(),
+  barcode: z.string().trim().optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -38,20 +38,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const [current] = await db.select().from(warehouseLocations).where(eq(warehouseLocations.id, id)).limit(1);
     if (!current) return NextResponse.json({ error: "Couldn't find this work area." }, { status: 404 });
 
-    const code = parsed.data.code.toUpperCase();
-    const barcode = parsed.data.barcode.toUpperCase();
-    const [duplicate] = await db.select({ id: warehouseLocations.id }).from(warehouseLocations)
-      .where(and(ne(warehouseLocations.id, id), or(
-        eq(warehouseLocations.code, code),
-        eq(warehouseLocations.barcode, barcode),
-      )))
-      .limit(1);
-    if (duplicate) return NextResponse.json({ error: "Another work area already uses that code or barcode." }, { status: 409 });
+    const newName = parsed.data.name;
+    const newCode = parsed.data.code?.toUpperCase();
+    const newBarcode = parsed.data.barcode?.toUpperCase();
+
+    if ((newCode && newCode !== current.code) || (newBarcode && newBarcode !== current.barcode)) {
+      const duplicateConditions = [];
+      if (newCode && newCode !== current.code) duplicateConditions.push(eq(warehouseLocations.code, newCode));
+      if (newBarcode && newBarcode !== current.barcode) duplicateConditions.push(eq(warehouseLocations.barcode, newBarcode));
+      const [duplicate] = await db.select({ id: warehouseLocations.id }).from(warehouseLocations)
+        .where(and(ne(warehouseLocations.id, id), or(...duplicateConditions)))
+        .limit(1);
+      if (duplicate) return NextResponse.json({ error: "Another work area already uses that code or barcode." }, { status: 409 });
+    }
 
     const [updated] = await db.update(warehouseLocations).set({
-      code,
-      name: parsed.data.name,
-      barcode,
+      name: newName,
+      ...(newCode ? { code: newCode } : {}),
+      ...(newBarcode ? { barcode: newBarcode } : {}),
       updatedAt: new Date(),
     }).where(eq(warehouseLocations.id, id)).returning();
     if (!updated) return NextResponse.json({ error: "Couldn't save this work area." }, { status: 500 });

@@ -156,12 +156,12 @@ export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 
 export interface ShippingAddress {
   name?: string | null;
-  street1: string;
+  street1?: string | null;
   street2?: string | null;
-  city: string;
-  state: string;
-  postalCode: string;
-  country: string;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  country?: string | null;
   phone?: string | null;
 }
 
@@ -176,8 +176,8 @@ export interface CreateShipmentItemInput {
 export interface CreateShipmentParams {
   ebayAccountId?: string | null;
   externalOrderId?: string | null;
-  customerName: string;
-  shippingAddress: ShippingAddress;
+  customerName?: string | null;
+  shippingAddress?: Partial<ShippingAddress> | null;
   carrier?: Carrier | null;
   trackingNumber?: string | null;
   packageCount?: number;
@@ -331,24 +331,9 @@ export async function createShipmentOrder(
   }
 
   // 2. Input Validation
-  if (!params.customerName || !params.customerName.trim()) {
-    throw new ShippingError("Enter the customer's name.", 400, "MISSING_CUSTOMER_NAME");
-  }
-
-  if (
-    !params.shippingAddress ||
-    !params.shippingAddress.street1?.trim() ||
-    !params.shippingAddress.city?.trim() ||
-    !params.shippingAddress.state?.trim() ||
-    !params.shippingAddress.postalCode?.trim() ||
-    !params.shippingAddress.country?.trim()
-  ) {
-    throw new ShippingError(
-      "Enter a complete shipping address, including street, city, state or province, postal code, and country.",
-      400,
-      "INVALID_SHIPPING_ADDRESS"
-    );
-  }
+  const resolvedCustomerName =
+    params.customerName?.trim() ||
+    (params.externalOrderId?.trim() ? `Order ${params.externalOrderId.trim()}` : "Shipment Order");
 
   if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
     throw new ShippingError("Add at least one item to the shipment.", 400, "EMPTY_LINE_ITEMS");
@@ -474,8 +459,8 @@ export async function createShipmentOrder(
         shipmentNumber,
         ebayAccountId: params.ebayAccountId?.trim() || null,
         externalOrderId: params.externalOrderId?.trim() || null,
-        customerName: params.customerName.trim(),
-        shippingAddress: params.shippingAddress,
+        customerName: resolvedCustomerName,
+        shippingAddress: params.shippingAddress || {},
         carrier: params.carrier || null,
         trackingNumber: params.trackingNumber?.trim() || null,
         status: "PENDING",
@@ -547,7 +532,7 @@ export async function createShipmentOrder(
         newValues: {
           shipmentNumber,
           status: "PENDING",
-          customerName: params.customerName,
+          customerName: resolvedCustomerName,
           itemCount: createdItems.length,
         },
       },

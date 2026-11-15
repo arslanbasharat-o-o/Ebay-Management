@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ContentSkeleton } from "@/components/ui/skeleton";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -658,7 +659,24 @@ export default function InventoryPage() {
         )}
 
         {loading ? (
-          <ContentSkeleton rows={6} label="Loading inventory" />
+          <section aria-label="Inventory items">
+            <Card className="overflow-hidden">
+              <Table caption="Inventory items loading" className="min-w-[48rem] table-fixed">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Item</TableHead>
+                    <TableHead className="w-[8rem] text-right">Stock</TableHead>
+                    <TableHead className="w-[14rem]">Locations</TableHead>
+                    <TableHead className="w-[14rem]">Listings</TableHead>
+                    <TableHead className="w-[4rem] text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableSkeletonRows columns={5} rows={6} label="Loading inventory" />
+                </TableBody>
+              </Table>
+            </Card>
+          </section>
         ) : loadError ? (
           <Card><CardContent className="flex flex-col items-center gap-3 p-10 text-center">
             <p role="alert" className="text-sm text-destructive">{loadError}</p>
@@ -837,7 +855,7 @@ export default function InventoryPage() {
               </label>
               <label className="block space-y-1.5 text-sm font-medium">
                 Description <span className="font-normal text-muted-foreground">(optional)</span>
-                <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+                <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input" />
               </label>
               {canManagePrices && <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1.5 text-sm font-medium">
@@ -908,20 +926,28 @@ export default function InventoryPage() {
                 Quantity
                 <Input type="number" min="1" max="100000" step="1" value={receiptForm.quantity} onChange={(event) => setReceiptForm((current) => ({ ...current, quantity: event.target.value }))} required />
               </label>
-              <label className="block space-y-1.5 text-sm font-medium">
-                Available stock area
-                <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm" value={receiptForm.locationId} onChange={(event) => setReceiptForm((current) => ({ ...current, locationId: event.target.value }))} required disabled={receiptAreas.length === 0}>
-                  <option value="" disabled>Select an area</option>
-                  {receiptAreas.map((area) => <option key={area.id} value={area.id}>{area.code} — {area.name}</option>)}
-                </select>
-              </label>
+              <div className="space-y-1.5">
+                <label className="block text-sm font-medium">Available stock area</label>
+                <SearchableSelect
+                  value={receiptForm.locationId}
+                  onChange={(val) => setReceiptForm((current) => ({ ...current, locationId: val }))}
+                  required
+                  disabled={receiptAreas.length === 0}
+                  placeholder={receiptAreasLoading ? "Loading areas..." : "Select an area"}
+                  searchPlaceholder="Search stock areas..."
+                  options={receiptAreas.map((area) => ({
+                    value: area.id,
+                    label: area.name,
+                  }))}
+                />
+              </div>
               <label className="block space-y-1.5 text-sm font-medium">
                 Reason
                 <Input value={receiptForm.reason} onChange={(event) => setReceiptForm((current) => ({ ...current, reason: event.target.value }))} minLength={5} maxLength={500} required />
               </label>
               <label className="block space-y-1.5 text-sm font-medium">
                 Notes <span className="font-normal text-muted-foreground">(optional)</span>
-                <textarea value={receiptForm.notes} onChange={(event) => setReceiptForm((current) => ({ ...current, notes: event.target.value }))} rows={2} maxLength={1000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+                <textarea value={receiptForm.notes} onChange={(event) => setReceiptForm((current) => ({ ...current, notes: event.target.value }))} rows={2} maxLength={1000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input" />
               </label>
               {receiptError && <p role="alert" className="text-sm text-destructive">{receiptError}</p>}
               {receiptAreas.length === 0 && !receiptAreasLoading && !receiptError && <p role="status" className="text-sm text-muted-foreground">No available stock area found.</p>}
@@ -954,43 +980,46 @@ export default function InventoryPage() {
                     required
                   />
                 </label>
-                <label className="block space-y-1.5 text-sm font-medium">
-                  From available area
-                  <select
-                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-medium">From available area</label>
+                  <SearchableSelect
                     value={adjustForm.sourceLocationId}
-                    onChange={(event) => {
-                      const sourceLocationId = event.target.value;
+                    onChange={(val) => {
                       setAdjustForm((current) => ({
                         ...current,
-                        sourceLocationId,
-                        destinationLocationId: current.destinationLocationId === sourceLocationId ? "" : current.destinationLocationId,
+                        sourceLocationId: val,
+                        destinationLocationId: current.destinationLocationId === val ? "" : current.destinationLocationId,
                       }));
                     }}
                     required
                     disabled={adjustAreasLoading || adjustAreas.length === 0}
-                  >
-                    <option value="" disabled>Select an area</option>
-                    {adjustAreas.map((area) => <option key={area.id} value={area.id}>{area.code} — {area.name}</option>)}
-                  </select>
-                </label>
+                    placeholder={adjustAreasLoading ? "Loading areas..." : "Select an area"}
+                    searchPlaceholder="Search stock areas..."
+                    options={adjustAreas.map((area) => ({
+                      value: area.id,
+                      label: area.name,
+                    }))}
+                  />
+                </div>
               </div>
               {adjustMode === "MOVE" && (
-                <label className="block space-y-1.5 text-sm font-medium">
-                  To available area
-                  <select
-                    className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+                <div className="space-y-1.5">
+                  <label className="block text-sm font-medium">To available area</label>
+                  <SearchableSelect
                     value={adjustForm.destinationLocationId}
-                    onChange={(event) => setAdjustForm((current) => ({ ...current, destinationLocationId: event.target.value }))}
+                    onChange={(val) => setAdjustForm((current) => ({ ...current, destinationLocationId: val }))}
                     required
                     disabled={adjustAreasLoading || adjustAreas.length < 2}
-                  >
-                    <option value="" disabled>Select an area</option>
-                    {adjustAreas.filter((area) => area.id !== adjustForm.sourceLocationId).map((area) => (
-                      <option key={area.id} value={area.id}>{area.code} — {area.name}</option>
-                    ))}
-                  </select>
-                </label>
+                    placeholder={adjustAreasLoading ? "Loading areas..." : "Select an area"}
+                    searchPlaceholder="Search stock areas..."
+                    options={adjustAreas
+                      .filter((area) => area.id !== adjustForm.sourceLocationId)
+                      .map((area) => ({
+                        value: area.id,
+                        label: area.name,
+                      }))}
+                  />
+                </div>
               )}
               <label className="block space-y-1.5 text-sm font-medium">
                 Reason
@@ -1009,7 +1038,7 @@ export default function InventoryPage() {
                   onChange={(event) => setAdjustForm((current) => ({ ...current, notes: event.target.value }))}
                   rows={2}
                   maxLength={1000}
-                  className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
                 />
               </label>
               <p className="text-xs text-muted-foreground">
@@ -1093,12 +1122,21 @@ export default function InventoryPage() {
               ) : (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block space-y-1.5 text-sm font-medium">
-                      eBay account
-                      <select className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm" value={listingForm.ebayAccountId} onChange={(event) => setListingForm((current) => ({ ...current, ebayAccountId: event.target.value }))} required>
-                        {listingAccounts.map((account) => <option key={account.id} value={account.id}>{account.accountName} ({account.accountCode})</option>)}
-                      </select>
-                    </label>
+                    <div className="space-y-1.5">
+                      <label className="block text-sm font-medium">eBay account</label>
+                      <SearchableSelect
+                        value={listingForm.ebayAccountId}
+                        onChange={(val) => setListingForm((current) => ({ ...current, ebayAccountId: val }))}
+                        required
+                        placeholder="Select eBay account"
+                        searchPlaceholder="Search accounts..."
+                        options={listingAccounts.map((account) => ({
+                          value: account.id,
+                          label: account.accountName,
+                          subLabel: account.accountCode,
+                        }))}
+                      />
+                    </div>
                     <label className="block space-y-1.5 text-sm font-medium">
                       eBay item ID <span className="font-normal text-muted-foreground">(optional)</span>
                       <Input value={listingForm.ebayItemId} onChange={(event) => setListingForm((current) => ({ ...current, ebayItemId: event.target.value }))} maxLength={100} />

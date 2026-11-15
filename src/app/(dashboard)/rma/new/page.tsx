@@ -8,6 +8,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Plus, Trash2, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
 
 interface LineItemForm {
@@ -232,12 +233,15 @@ export default function NewRmaPage() {
     setErrorMessage(null);
     if (!ebayAccountId) {
       setErrorMessage("Choose an eBay account before creating the return.");
-      form.querySelector<HTMLSelectElement>("#ebayAccountId")?.focus();
+      document.getElementById("ebayAccountId")?.focus();
       return;
     }
     if (lines.some((line) => line.mode === "catalog" && !line.inventoryProductId)) {
       setErrorMessage("Select a catalog item or switch the line to a custom item.");
-      form.querySelector<HTMLSelectElement>('select[id^="catalog-"]:invalid')?.focus();
+      const invalidIdx = lines.findIndex((line) => line.mode === "catalog" && !line.inventoryProductId);
+      if (invalidIdx >= 0) {
+        document.getElementById(`catalog-${invalidIdx}`)?.focus();
+      }
       return;
     }
     const invalidField = form.querySelector<HTMLElement>(":invalid");
@@ -310,7 +314,7 @@ export default function NewRmaPage() {
             setErrorMessage(null);
           }
         }}
-        className="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-12"
+        className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12"
       >
         <div>
           <h1 className="type-page-title">Create a return</h1>
@@ -361,21 +365,22 @@ export default function NewRmaPage() {
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor="ebayAccountId" className="text-sm font-medium">eBay account</label>
-              <select
+              <SearchableSelect
                 id="ebayAccountId"
-                className="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                name="ebayAccountId"
                 value={ebayAccountId}
-                onChange={(e) => selectAccount(e.target.value)}
+                onChange={(val) => selectAccount(val)}
                 disabled={accountsLoading || accountsUnavailable || accounts.length === 0}
                 required
-              >
-                <option value="">{accountsLoading ? "Loading accounts..." : "Select an account"}</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.accountName} ({account.accountCode})
-                  </option>
-                ))}
-              </select>
+                placeholder={accountsLoading ? "Loading accounts..." : "Select an account"}
+                searchPlaceholder="Search eBay accounts..."
+                options={accounts.map((account) => ({
+                  value: account.id,
+                  label: account.accountName,
+                  subLabel: account.accountCode,
+                }))}
+                className="mt-1"
+              />
               {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load accounts. Reload the page to try again.</p>}
               {!accountsLoading && !accountsUnavailable && accounts.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>}
             </div>
@@ -422,18 +427,23 @@ export default function NewRmaPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-medium">Delivery company</label>
-              <select
-                className="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <label htmlFor="carrier" className="text-sm font-medium">Delivery company</label>
+              <SearchableSelect
+                id="carrier"
+                name="carrier"
                 value={carrier}
-                onChange={(e) => setCarrier(e.target.value)}
-              >
-                <option value="USPS">USPS</option>
-                <option value="UPS">UPS</option>
-                <option value="FEDEX">FedEx</option>
-                <option value="DHL">DHL</option>
-                <option value="OTHER">Other delivery company</option>
-              </select>
+                onChange={(val) => setCarrier(val)}
+                placeholder="Select delivery company"
+                searchPlaceholder="Search delivery company..."
+                options={[
+                  { value: "USPS", label: "USPS" },
+                  { value: "UPS", label: "UPS" },
+                  { value: "FEDEX", label: "FedEx" },
+                  { value: "DHL", label: "DHL" },
+                  { value: "OTHER", label: "Other delivery company" },
+                ]}
+                className="mt-1"
+              />
             </div>
 
             <div>
@@ -528,34 +538,38 @@ export default function NewRmaPage() {
                   </Button>
                 </div>
 
-                <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-6">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-6 lg:grid-cols-12 items-start">
                   {line.mode === "catalog" ? (
-                    <div className="xl:col-span-2">
+                    <div className="sm:col-span-3 lg:col-span-6">
                       <label htmlFor={`catalog-${idx}`} className="text-sm font-medium">Catalog item</label>
-                      <select
+                      <SearchableSelect
                         id={`catalog-${idx}`}
+                        name={`catalog-${idx}`}
                         value={line.inventoryProductId ?? ""}
-                        onChange={(e) => {
-                          const item = catalog.find((entry) => entry.id === e.target.value);
+                        onChange={(val) => {
+                          const item = catalog.find((entry) => entry.id === val);
                           updateLine(idx, item
                             ? { inventoryProductId: item.id, sku: item.sku, title: item.name, ...catalogListingFields(item, ebayAccountId) }
                             : { inventoryProductId: null, sku: "", title: "", itemId: "", unitPriceUsd: "" });
                         }}
-                        required
                         disabled={catalogLoadState.status === "loading"}
-                        className="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="">{catalogLoadState.status === "loading" ? "Loading catalog…" : "Select an item"}</option>
-                        {catalog.map((item) => (
-                          <option key={item.id} value={item.id}>{item.sku} — {item.name}</option>
-                        ))}
-                      </select>
+                        required
+                        placeholder={catalogLoadState.status === "loading" ? "Loading catalog…" : "Select an item"}
+                        searchPlaceholder="Search catalog by SKU or title..."
+                        options={catalog.map((item) => ({
+                          value: item.id,
+                          label: item.name,
+                          subLabel: item.sku,
+                          description: item.description || undefined,
+                        }))}
+                        className="mt-1"
+                      />
                       {catalogLoadState.status === "unavailable" && <p role="status" className="mt-1 text-xs text-destructive">{catalogLoadState.message}</p>}
                       {catalogLoadState.status === "ready" && catalog.length === 0 && <p role="status" className="mt-1 text-xs text-muted-foreground">No items in the catalog. Add a custom item.</p>}
                       {line.sku && <span className="mt-1 block font-mono text-xs text-muted-foreground">{line.sku}</span>}
                     </div>
                   ) : (
-                    <div>
+                    <div className="sm:col-span-2 lg:col-span-4">
                       <label htmlFor={`sku-${idx}`} className="text-sm font-medium">Item ID <span className="font-normal text-muted-foreground">(optional)</span></label>
                       <Input
                         id={`sku-${idx}`}
@@ -567,7 +581,7 @@ export default function NewRmaPage() {
                     </div>
                   )}
 
-                  <div className="sm:col-span-2 xl:col-span-2">
+                  <div className={line.mode === "catalog" ? "sm:col-span-3 lg:col-span-6" : "sm:col-span-4 lg:col-span-8"}>
                     <label htmlFor={`product-title-${idx}`} className="text-sm font-medium">Title or description</label>
                     <Input
                       id={`product-title-${idx}`}
@@ -578,7 +592,7 @@ export default function NewRmaPage() {
                     />
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2 lg:col-span-4">
                     <label htmlFor={`item-id-${idx}`} className="text-sm font-medium">eBay item number <span className="font-normal text-muted-foreground">(optional)</span></label>
                     <Input
                       id={`item-id-${idx}`}
@@ -589,7 +603,7 @@ export default function NewRmaPage() {
                     />
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2 lg:col-span-4">
                     <label htmlFor={`item-quantity-${idx}`} className="text-sm font-medium">Number expected</label>
                     <Input
                       id={`item-quantity-${idx}`}
@@ -602,7 +616,7 @@ export default function NewRmaPage() {
                     />
                   </div>
 
-                  <div>
+                  <div className="sm:col-span-2 lg:col-span-4">
                     <label htmlFor={`item-price-${idx}`} className="text-sm font-medium">Unit price (USD)</label>
                     <Input
                       id={`item-price-${idx}`}

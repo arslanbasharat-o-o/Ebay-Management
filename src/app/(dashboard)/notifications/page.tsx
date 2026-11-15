@@ -10,7 +10,7 @@ import { ArrowRight, Bell, CheckCheck, Clock, RotateCcw, ClipboardCheck, AlertTr
 import { formatDistanceToNow, isValid } from "date-fns";
 import { toast } from "sonner";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { ContentSkeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface NotificationItem {
   id: string;
@@ -185,7 +185,7 @@ export default function NotificationsPage() {
             variant="ghost"
             className={`motion-tab h-auto rounded-md px-3 py-2 text-sm font-medium ${
               activeTab === "all"
-                ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
+                ? "bg-accent text-accent-foreground"
                 : "text-muted-foreground hover:bg-muted"
             }`}
           >
@@ -198,7 +198,7 @@ export default function NotificationsPage() {
             variant="ghost"
             className={`motion-tab h-auto gap-2 rounded-md px-3 py-2 text-sm font-medium ${
               activeTab === "unread"
-                ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
+                ? "bg-accent text-accent-foreground"
                 : "text-muted-foreground hover:bg-muted"
             }`}
           >
@@ -220,7 +220,24 @@ export default function NotificationsPage() {
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <ContentSkeleton rows={5} label="Loading notifications" className="p-6" />
+              <div className="divide-y" role="status" aria-busy="true">
+                <span className="sr-only">Loading notifications</span>
+                {Array.from({ length: 5 }, (_, i) => (
+                  <div key={i} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <Skeleton className="mt-0.5 size-9 shrink-0 rounded-md" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <Skeleton className="h-4 w-24 rounded-full" />
+                          <Skeleton className="h-4 w-44" />
+                        </div>
+                        <Skeleton className="h-3.5 w-3/4" />
+                        <Skeleton className="h-3 w-28" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
                 <p role="alert" className="text-sm text-destructive">{loadError}</p>

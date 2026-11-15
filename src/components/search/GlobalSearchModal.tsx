@@ -96,7 +96,7 @@ export function GlobalSearchModal({ open, onOpenChange }: GlobalSearchModalProps
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search returns, items, or tracking…"
-            className="h-14 border-0 pl-0 pr-16 text-base shadow-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring bg-transparent"
+            className="h-14 border-0 pl-0 pr-16 text-base shadow-none placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none bg-transparent"
             autoFocus
           />
           <div className="absolute right-12 flex items-center gap-1.5">

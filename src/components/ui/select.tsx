@@ -16,7 +16,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "type-ui-control flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2 transition-colors data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring disabled:cursor-not-allowed disabled:opacity-70 [&>span]:line-clamp-1",
+      "type-ui-control flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2 transition-colors data-[placeholder]:text-muted-foreground hover:border-foreground/30 focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input disabled:cursor-not-allowed disabled:opacity-70 [&>span]:line-clamp-1",
       className
     )}
     {...props}
@@ -154,3 +154,5 @@ export {
   SelectScrollUpButton,
   SelectScrollDownButton,
 };
+
+export { SearchableSelect, type SearchableSelectOption, type SearchableSelectProps } from "./searchable-select";

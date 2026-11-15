@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
       })
       .from(warehouseLocations)
       .where(and(...filters))
-      .orderBy(asc(warehouseLocations.code));
+      .orderBy(asc(warehouseLocations.name));
 
     return NextResponse.json({ locations });
   } catch (error: unknown) {
@@ -104,18 +104,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
-    const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const zone = typeof body.zone === "string" ? body.zone.trim().toUpperCase() : "";
     const locationType = typeof body.locationType === "string" ? body.locationType.trim().toUpperCase() : "";
-    const barcode =
-      typeof body.barcode === "string" && body.barcode.trim() !== ""
-        ? body.barcode.trim().toUpperCase()
-        : `LOC-${code}`;
 
-    if (!code) {
-      return NextResponse.json({ error: "Enter a code for this work area." }, { status: 400 });
-    }
     if (!name) {
       return NextResponse.json({ error: "Enter a name for this work area." }, { status: 400 });
     }
@@ -131,6 +123,17 @@ export async function POST(req: NextRequest) {
     if (!warehouseZoneEnum.enumValues.includes(zone as (typeof warehouseZoneEnum.enumValues)[number])) {
       return NextResponse.json({ error: "Choose a valid area." }, { status: 400 });
     }
+
+    let code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+    if (!code) {
+      const slug = name.toUpperCase().replace(/[^A-Z0-9]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 16);
+      const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+      code = slug ? `${slug}-${suffix}` : `LOC-${suffix}`;
+    }
+    const barcode =
+      typeof body.barcode === "string" && body.barcode.trim() !== ""
+        ? body.barcode.trim().toUpperCase()
+        : `LOC-${code}`;
 
     // Check duplicate code or barcode
     const [existing] = await db

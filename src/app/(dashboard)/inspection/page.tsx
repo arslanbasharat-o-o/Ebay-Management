@@ -25,13 +25,7 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 
 interface InspectionLocation {
   id: string;
@@ -256,25 +250,24 @@ export default function InspectionQueuePage() {
                                 Work area for {rma.rmaNumber}
                               </label>
                               <div className="flex w-full gap-2">
-                                <Select
+                                <SearchableSelect
+                                  id={`inspection-bay-${targetId}`}
+                                  aria-label={`Work area for ${rma.rmaNumber}`}
                                   value={selectedBays[targetId] || ""}
-                                  onValueChange={(locationId) => {
+                                  onChange={(locationId) => {
                                     setSelectedBays((current) => ({ ...current, [targetId]: locationId }));
                                     setAssignmentErrors((current) => ({ ...current, [targetId]: "" }));
                                   }}
                                   disabled={locationsLoading || !!locationsError || inspectionLocations.length === 0 || assigningRmaId === targetId}
-                                >
-                                  <SelectTrigger id={`inspection-bay-${targetId}`} aria-label={`Work area for ${rma.rmaNumber}`}>
-                                    <SelectValue placeholder={locationsLoading ? "Loading areas…" : "Select area"} />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {inspectionLocations.map((location) => (
-                                      <SelectItem key={location.id} value={location.id}>
-                                        {formatWarehouseLocationLabel(location)}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                                  placeholder={locationsLoading ? "Loading areas…" : "Select area"}
+                                  searchPlaceholder="Search inspection bays..."
+                                  className="w-full"
+                                  triggerClassName="h-9 text-xs"
+                                  options={inspectionLocations.map((location) => ({
+                                    value: location.id,
+                                    label: formatWarehouseLocationLabel(location),
+                                  }))}
+                                />
                                 <Button
                                   onClick={() => handleAssignBay(targetId)}
                                   disabled={!selectedBays[targetId] || locationsLoading || !!locationsError || assigningRmaId === targetId}

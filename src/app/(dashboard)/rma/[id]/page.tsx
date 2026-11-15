@@ -11,6 +11,7 @@ import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Dialog,
   DialogContent,
@@ -43,7 +44,7 @@ import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
 import { canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { PageSkeleton } from "@/components/ui/skeleton";
+import { RmaDetailSkeleton } from "@/components/ui/skeleton";
 import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
@@ -261,7 +262,7 @@ export default function RmaDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <PageSkeleton label="Loading return" variant="detail" />
+        <RmaDetailSkeleton />
       </AppShell>
     );
   }
@@ -352,8 +353,8 @@ export default function RmaDetailPage() {
                 <h1 className="type-page-title break-all font-mono">{rma.rmaNumber}</h1>
                 <RmaStatusBadge status={rma.status} />
                 {rma.duplicateWarningFlag && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-xs text-warning">
-                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-warning">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Duplicate tracking flagged
                   </span>
                 )}
@@ -672,34 +673,38 @@ export default function RmaDetailPage() {
               </p>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="space-y-1.5 text-sm font-medium">
-                Delivery company
-                <select
+              <div className="space-y-1.5 text-sm font-medium">
+                <span>Delivery company</span>
+                <SearchableSelect
                   value={editForm.carrier}
-                  onChange={(event) => setEditForm((form) => ({ ...form, carrier: event.target.value as EditableCarrier }))}
-                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="">Not set</option>
-                  <option value="USPS">USPS</option>
-                  <option value="UPS">UPS</option>
-                  <option value="FEDEX">FedEx</option>
-                  <option value="DHL">DHL</option>
-                  <option value="OTHER">Other</option>
-                </select>
-              </label>
-              <label className="space-y-1.5 text-sm font-medium">
-                Priority
-                <select
+                  onChange={(val) => setEditForm((form) => ({ ...form, carrier: val as EditableCarrier }))}
+                  placeholder="Select delivery company"
+                  searchPlaceholder="Search delivery company..."
+                  options={[
+                    { value: "", label: "Not set" },
+                    { value: "USPS", label: "USPS" },
+                    { value: "UPS", label: "UPS" },
+                    { value: "FEDEX", label: "FedEx" },
+                    { value: "DHL", label: "DHL" },
+                    { value: "OTHER", label: "Other" },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5 text-sm font-medium">
+                <span>Priority</span>
+                <SearchableSelect
                   value={editForm.priority}
-                  onChange={(event) => setEditForm((form) => ({ ...form, priority: event.target.value as EditablePriority }))}
-                  className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="LOW">Low</option>
-                  <option value="NORMAL">Normal</option>
-                  <option value="HIGH">High</option>
-                  <option value="URGENT">Urgent</option>
-                </select>
-              </label>
+                  onChange={(val) => setEditForm((form) => ({ ...form, priority: val as EditablePriority }))}
+                  placeholder="Select priority"
+                  searchPlaceholder="Search priority..."
+                  options={[
+                    { value: "LOW", label: "Low" },
+                    { value: "NORMAL", label: "Normal" },
+                    { value: "HIGH", label: "High" },
+                    { value: "URGENT", label: "Urgent" },
+                  ]}
+                />
+              </div>
               <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
                 Tracking number
                 <Input
@@ -730,7 +735,7 @@ export default function RmaDetailPage() {
                   value={editForm.internalNotes}
                   onChange={(event) => setEditForm((form) => ({ ...form, internalNotes: event.target.value }))}
                   rows={4}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
                 />
               </label>
             </div>
@@ -782,7 +787,7 @@ export default function RmaDetailPage() {
                 onChange={(event) => setArchiveReason(event.target.value)}
                 rows={3}
                 maxLength={500}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
               />
             </label>
             <DialogFooter>

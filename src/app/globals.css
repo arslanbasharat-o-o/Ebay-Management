@@ -95,7 +95,7 @@
 
     --border: 215 17% 86%;
     --input: 215 12% 51%;
-    --ring: var(--primary);
+    --ring: 215 16% 50%;
 
     /* Keep surfaces gently rounded and controls more squared across every route. */
     --radius: 0.5rem;
@@ -150,7 +150,7 @@
 
     --border: 218 14% 21%;
     --input: 216 11% 48%;
-    --ring: var(--primary);
+    --ring: 216 11% 50%;
 
     --success: 154 37% 63%;
     --success-foreground: 151 48% 10%;
@@ -171,6 +171,12 @@
 
   svg.lucide {
     stroke-width: 1.5;
+  }
+
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   body {
@@ -240,12 +246,19 @@
     background-size: 0.35rem 0.35rem;
   }
 
-  select:focus-visible {
-    border-color: hsl(var(--primary));
-    outline: none;
-    box-shadow:
-      0 0 0 2px hsl(var(--background)),
-      0 0 0 4px hsl(var(--ring));
+  input:focus,
+  input:focus-visible,
+  textarea:focus,
+  textarea:focus-visible,
+  select:focus,
+  select:focus-visible,
+  button[aria-haspopup="listbox"]:focus,
+  button[aria-haspopup="listbox"]:focus-visible {
+    border-color: hsl(var(--input)) !important;
+    outline: none !important;
+    --tw-ring-shadow: none !important;
+    --tw-ring-offset-shadow: none !important;
+    box-shadow: none !important;
   }
 
   select option {
@@ -305,8 +318,24 @@
     background-color: hsl(var(--muted) / 0.48);
   }
 
+  *,
+  *::before,
+  *::after {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus,
   :focus-visible {
-    outline-color: hsl(var(--ring));
+    outline: none !important;
+  }
+
+  svg,
+  svg *,
+  svg:focus,
+  svg:focus-visible,
+  svg *:focus,
+  svg *:focus-visible {
+    outline: none !important;
   }
 
   @keyframes skeleton-sweep {
@@ -569,7 +598,6 @@
   right: 0.5rem;
   margin-left: 0;
   width: auto;
-  border-left: 2px solid hsl(var(--primary));
 }
 
 [data-active-highlight] a[aria-current="page"] {
@@ -730,17 +758,15 @@ form[data-validation-attempted="true"] :is(input, select, textarea):invalid {
   box-shadow: 0 0 0 1px hsl(var(--destructive) / 0.2);
 }
 
-/* Pointer focus stays quiet; keyboard focus keeps the visible ring on each field. */
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
-textarea:focus {
-  border-color: hsl(var(--input));
-}
-
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus:not(:focus-visible),
-textarea:focus:not(:focus-visible),
-select:focus:not(:focus-visible) {
-  outline: none;
-  box-shadow: none;
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  border-color: hsl(var(--input)) !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 @media (max-width: 767px) {

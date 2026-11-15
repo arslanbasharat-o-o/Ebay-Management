@@ -30,8 +30,7 @@ import {
 } from "lucide-react";
 import type { SearchHit, SearchEntityType, SearchIdentifierType } from "@/lib/search/service";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { ContentSkeleton } from "@/components/ui/skeleton";
-import { PageSkeleton } from "@/components/ui/skeleton";
+import { SearchPageSkeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue, formatIdentifierLabel } from "@/lib/ui/display-labels";
 
 function getEntityIcon(type: SearchEntityType) {
@@ -209,7 +208,7 @@ function SearchContent() {
               variant="ghost"
               className={`motion-tab h-auto shrink-0 rounded-md px-3 py-2 text-sm font-medium ${
                 activeType === tab.id
-                  ? "bg-accent text-accent-foreground ring-1 ring-inset ring-primary/15"
+                  ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
@@ -241,7 +240,21 @@ function SearchContent() {
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <ContentSkeleton rows={6} label="Searching records" className="p-6" />
+              <Table caption="Search results loading">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Identifier</TableHead>
+                    <TableHead>Details</TableHead>
+                    <TableHead>Account</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableSkeletonRows columns={6} rows={6} label="Searching records" />
+                </TableBody>
+              </Table>
             ) : searchError ? (
               <div role="alert" className="flex flex-col items-center gap-3 p-12 text-center text-sm text-destructive">
                 <p>{searchError}</p>
@@ -348,7 +361,7 @@ function SearchContent() {
 
 export default function GlobalSearchPage() {
   return (
-    <React.Suspense fallback={<AppShell><PageSkeleton label="Loading search" variant="table" /></AppShell>}>
+    <React.Suspense fallback={<AppShell><SearchPageSkeleton /></AppShell>}>
       <SearchContent />
     </React.Suspense>
   );

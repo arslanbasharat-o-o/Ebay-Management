@@ -33,7 +33,12 @@ import {
   XCircle,
   Box,
   X,
+  Upload,
+  FileText,
+  Check,
 } from "lucide-react";
+import { toast } from "sonner";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccountOption {
@@ -70,11 +75,6 @@ export default function ShippingListPage() {
 
   // Form states for Create Shipment Modal
   const [customerName, setCustomerName] = React.useState("");
-  const [street1, setStreet1] = React.useState("");
-  const [city, setCity] = React.useState("");
-  const [state, setState] = React.useState("");
-  const [postalCode, setPostalCode] = React.useState("");
-  const [country, setCountry] = React.useState("US");
   const [externalOrderId, setExternalOrderId] = React.useState("");
   const [ebayAccountId, setEbayAccountId] = React.useState("");
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
@@ -86,6 +86,16 @@ export default function ShippingListPage() {
   const [inventoryState, setInventoryState] = React.useState<ResourceLoadState>({ status: "loading" });
   const inventoryError = getResourceLoadError(inventoryState);
   const [carrier, setCarrier] = React.useState<string>("USPS");
+  const [trackingNumber, setTrackingNumber] = React.useState("");
+  const [packageCount, setPackageCount] = React.useState(1);
+  const [notes, setNotes] = React.useState("");
+  const [labelAttachment, setLabelAttachment] = React.useState<{
+    fileName: string;
+    fileKey: string;
+    mimeType: string;
+    fileSizeBytes: number;
+  } | null>(null);
+  const [uploadingLabel, setUploadingLabel] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
@@ -176,10 +186,76 @@ export default function ShippingListPage() {
     setLines((current) => (current.length > 1 ? current.filter((_, i) => i !== index) : current));
   };
 
+  const handleLabelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setUploadingLabel(true);
+      setCreateError(null);
+
+      const presignRes = await fetch("/api/storage/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type || "application/pdf",
+          fileSizeBytes: file.size,
+          category: "CARRIER_LABEL",
+          entityType: "SHIPMENT_ORDER",
+        }),
+      });
+
+      if (!presignRes.ok) {
+        const err = await presignRes.json();
+        throw new Error(err.error || "Couldn't prepare the label upload. Try again.");
+      }
+
+      const presignData = await presignRes.json();
+      const { uploadUrl, fileKey } = presignData.data;
+
+      const uploadRes = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || "application/pdf",
+        },
+        body: file,
+      });
+
+      if (!uploadRes.ok) {
+        throw new Error("Couldn't upload the label file. Try again.");
+      }
+
+      setLabelAttachment({
+        fileName: file.name,
+        fileKey,
+        mimeType: file.type || "application/pdf",
+        fileSizeBytes: file.size,
+      });
+      toast.success("Shipping label attached.");
+    } catch (err: any) {
+      const msg = err.message || "Failed to upload label.";
+      setCreateError(msg);
+      toast.error(msg);
+    } finally {
+      setUploadingLabel(false);
+      e.target.value = "";
+    }
+  };
+
   const handleCreateShipment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creating || inventoryState.status !== "ready") return;
     setCreateError(null);
+
+    // Validate line items
+    if (lines.length === 0 || lines.some((l) => !l.sku || l.quantity < 1)) {
+      const msg = "Select an item and enter a quantity for each line.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
     setCreating(true);
 
     try {
@@ -189,16 +265,16 @@ export default function ShippingListPage() {
         body: JSON.stringify({
           ebayAccountId: ebayAccountId || undefined,
           externalOrderId: externalOrderId.trim() || undefined,
-          customerName,
-          shippingAddress: {
-            street1,
-            city,
-            state,
-            postalCode,
-            country,
-          },
-          carrier,
-          items: lines,
+          customerName: customerName.trim() || (externalOrderId.trim() ? `Order ${externalOrderId.trim()}` : "Shipment"),
+          carrier: carrier || undefined,
+          trackingNumber: trackingNumber.trim() || undefined,
+          packageCount: Number(packageCount) || 1,
+          notes: notes.trim() || undefined,
+          labelAttachment: labelAttachment || undefined,
+          items: lines.map((l) => ({
+            sku: l.sku.trim(),
+            quantity: Number(l.quantity),
+          })),
         }),
       });
 
@@ -207,18 +283,22 @@ export default function ShippingListPage() {
         throw new Error(data.error || "Couldn't create the shipment. Try again.");
       }
 
+      toast.success("Shipment order created.");
       setShowCreateModal(false);
       setCustomerName("");
-      setStreet1("");
-      setCity("");
-      setState("");
-      setPostalCode("");
       setExternalOrderId("");
       setEbayAccountId("");
+      setTrackingNumber("");
+      setPackageCount(1);
+      setNotes("");
+      setLabelAttachment(null);
       setLines([emptyLine]);
       fetchShipments();
+      fetchInventory();
     } catch (err: any) {
-      setCreateError(err.message || "Couldn't create the shipment. Try again.");
+      const msg = err.message || "Couldn't create the shipment. Try again.";
+      setCreateError(msg);
+      toast.error(msg);
     } finally {
       setCreating(false);
     }
@@ -227,7 +307,12 @@ export default function ShippingListPage() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "PENDING":
-        return <Badge variant="outline" className="border-border bg-muted text-muted-foreground">Waiting to be gathered</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
+            <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+            Waiting to be gathered
+          </span>
+        );
       case "PICKING":
         return <Badge variant="info">Being gathered</Badge>;
       case "PARTIALLY_PICKED":
@@ -239,7 +324,12 @@ export default function ShippingListPage() {
       case "CANCELLED":
         return <Badge variant="destructive">Canceled</Badge>;
       default:
-        return <Badge variant="outline">{formatDisplayValue(status)}</Badge>;
+        return (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground whitespace-nowrap">
+            <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+            {formatDisplayValue(status)}
+          </span>
+        );
     }
   };
 
@@ -345,7 +435,7 @@ export default function ShippingListPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>Shipment number</TableHead>
-                <TableHead>Customer and destination</TableHead>
+                <TableHead>Order details</TableHead>
                 <TableHead>Items</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Delivery company and tracking</TableHead>
@@ -371,10 +461,12 @@ export default function ShippingListPage() {
                         </Link>
                       </TableCell>
                       <TableCell>
-                        <div className="font-medium text-sm">{shp.customerName}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {shp.shippingAddress?.city}, {shp.shippingAddress?.state}
-                        </div>
+                        <div className="font-medium text-sm">{shp.customerName || shp.externalOrderId || "Shipment"}</div>
+                        {shp.externalOrderId && shp.customerName && (
+                          <div className="text-xs text-muted-foreground font-mono">
+                            Order: {shp.externalOrderId}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="text-xs font-medium">
@@ -432,220 +524,298 @@ export default function ShippingListPage() {
             if (!creating) setShowCreateModal(open);
           }}
         >
-          <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl sm:p-0">
-            <DialogHeader className="shrink-0 px-6 pb-4 pr-14 pt-6">
-                <DialogTitle className="flex items-center gap-2">
-                  <Package className="h-5 w-5 text-primary" aria-hidden="true" />
-                  New shipment
-                </DialogTitle>
+          <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl lg:max-w-5xl w-[96vw] sm:p-0">
+            <DialogHeader className="shrink-0 border-b border-border px-6 py-4 pr-14">
+              <DialogTitle className="flex items-center gap-2">
+                <Package className="h-5 w-5 text-primary" aria-hidden="true" />
+                New shipment
+              </DialogTitle>
             </DialogHeader>
-              <form onSubmit={handleCreateShipment} className="flex min-h-0 flex-1 flex-col">
-                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5">
-                  {createError && (
-                    <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      {createError}
-                    </div>
-                  )}
-
-                  {accountListAvailable && (
-                    <div>
-                      <label htmlFor="shipmentEbayAccount" className="mb-1 block text-sm font-medium">
-                        eBay account
-                      </label>
-                      <select
-                        id="shipmentEbayAccount"
-                        value={ebayAccountId}
-                        onChange={(event) => setEbayAccountId(event.target.value)}
-                        required={requiresAccount}
-                        className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="">No eBay account selected</option>
-                        {accounts.map((account) => (
-                          <option key={account.id} value={account.id}>
-                            {account.accountName} ({account.accountCode})
-                          </option>
-                        ))}
-                      </select>
-                      {accounts.length === 0 && (
-                        <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>
-                      )}
-                    </div>
-                  )}
-                  {accountsUnavailable && (
-                    <p role="alert" className="text-sm text-destructive">
-                      Couldn&apos;t load eBay accounts. Reload the page before linking an account to this shipment.
-                    </p>
-                  )}
-
-                  <div>
-                    <label htmlFor="externalOrderId" className="mb-1 block text-sm font-medium">
-                      eBay order number
-                    </label>
-                    <Input
-                      id="externalOrderId"
-                      value={externalOrderId}
-                      onChange={(event) => setExternalOrderId(event.target.value)}
-                    />
+            <form onSubmit={handleCreateShipment} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5">
+                {createError && (
+                  <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{createError}</span>
                   </div>
+                )}
 
-                  <div>
-                      <label htmlFor="customer-name" className="mb-1 block text-sm font-medium">Customer name *</label>
-                    <Input
-                      id="customer-name"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="col-span-2">
-                      <label htmlFor="street-address" className="mb-1 block text-sm font-medium">Street address *</label>
-                      <Input
-                        id="street-address"
-                        value={street1}
-                        onChange={(e) => setStreet1(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="city" className="mb-1 block text-sm font-medium">City *</label>
-                      <Input
-                        id="city"
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="state" className="mb-1 block text-sm font-medium">State *</label>
-                      <Input
-                        id="state"
-                        value={state}
-                        onChange={(e) => setState(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="postal-code" className="mb-1 block text-sm font-medium">Postal code *</label>
-                      <Input
-                        id="postal-code"
-                        value={postalCode}
-                        onChange={(e) => setPostalCode(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="shipment-carrier" className="mb-1 block text-sm font-medium">Delivery company</label>
-                      <select
-                        id="shipment-carrier"
-                        value={carrier}
-                        onChange={(e) => setCarrier(e.target.value)}
-                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="USPS">USPS</option>
-                        <option value="UPS">UPS</option>
-                        <option value="FEDEX">FedEx</option>
-                        <option value="DHL">DHL</option>
-                        <option value="OTHER">Other</option>
-                      </select>
-                    </div>
-                  </div>
-
-                <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-sm font-medium text-muted-foreground">Items to ship</div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={addLine}
-                        disabled={inventoryState.status !== "ready" || lines.length >= inventory.length || lines.some((line) => !line.sku)}
-                      >
-                        <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
-                        Add item
-                      </Button>
+                {/* 2-Column Responsive Layout */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Column 1: Order & Customer Details */}
+                  <div className="space-y-4">
+                    <div className="border-b border-border pb-1.5">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Order and customer
+                      </span>
                     </div>
 
-                    {inventoryError && (
-                      <div role="alert" className="space-y-2">
-                        <p className="text-sm text-destructive">{inventoryError}</p>
-                        <Button type="button" variant="outline" size="sm" onClick={fetchInventory}>
-                          Try again
-                        </Button>
+                    {accountListAvailable && (
+                      <div>
+                        <label htmlFor="shipmentEbayAccount" className="mb-1 block text-sm font-medium">
+                          eBay account
+                        </label>
+                        <SearchableSelect
+                          id="shipmentEbayAccount"
+                          name="shipmentEbayAccount"
+                          value={ebayAccountId}
+                          onChange={(val) => setEbayAccountId(val)}
+                          placeholder="Select eBay account"
+                          options={[
+                            { value: "", label: "No eBay account selected" },
+                            ...accounts.map((account) => ({
+                              value: account.id,
+                              label: account.accountName,
+                              subLabel: account.accountCode,
+                            })),
+                          ]}
+                          required={requiresAccount}
+                        />
+                        {accounts.length === 0 && (
+                          <p className="mt-1 text-xs text-muted-foreground">No active eBay accounts are available.</p>
+                        )}
                       </div>
                     )}
-                    {inventoryState.status === "ready" && inventory.length === 0 && (
-                      <p className="text-sm text-muted-foreground">
-                        No inventory items have stock available to ship.
+                    {accountsUnavailable && (
+                      <p role="alert" className="text-sm text-destructive">
+                        Couldn&apos;t load eBay accounts. Reload the page before linking an account to this shipment.
                       </p>
                     )}
 
+                    <div>
+                      <label htmlFor="externalOrderId" className="mb-1 block text-sm font-medium">
+                        eBay order number
+                      </label>
+                      <Input
+                        id="externalOrderId"
+                        placeholder="e.g. 14-12345-67890"
+                        value={externalOrderId}
+                        onChange={(event) => setExternalOrderId(event.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="customer-name" className="mb-1 block text-sm font-medium">
+                        Order or customer name
+                      </label>
+                      <Input
+                        id="customer-name"
+                        placeholder="e.g. Order #1234 or Buyer Name"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="package-count" className="mb-1 block text-sm font-medium">Package count</label>
+                        <Input
+                          id="package-count"
+                          type="number"
+                          min="1"
+                          value={packageCount}
+                          onChange={(e) => setPackageCount(parseInt(e.target.value, 10) || 1)}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="shipment-notes" className="mb-1 block text-sm font-medium">Shipping notes</label>
+                        <Input
+                          id="shipment-notes"
+                          placeholder="Optional notes"
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Column 2: Delivery & Shipping Label */}
+                  <div className="space-y-4">
+                    <div className="border-b border-border pb-1.5">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Shipping logistics
+                      </span>
+                    </div>
+
+                    <div>
+                      <label htmlFor="shipment-carrier" className="mb-1 block text-sm font-medium">
+                        Delivery company
+                      </label>
+                      <SearchableSelect
+                        id="shipment-carrier"
+                        name="carrier"
+                        value={carrier}
+                        onChange={(val) => setCarrier(val)}
+                        options={[
+                          { value: "USPS", label: "USPS" },
+                          { value: "UPS", label: "UPS" },
+                          { value: "FEDEX", label: "FedEx" },
+                          { value: "DHL", label: "DHL" },
+                          { value: "OTHER", label: "Other delivery company" },
+                        ]}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="shipment-tracking" className="mb-1 block text-sm font-medium">
+                        Tracking number
+                      </label>
+                      <Input
+                        id="shipment-tracking"
+                        placeholder="e.g. 9400 1000 0000 0000 0000 00"
+                        value={trackingNumber}
+                        onChange={(e) => setTrackingNumber(e.target.value)}
+                        className="font-mono text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-sm font-medium">
+                        Shipping label (optional)
+                      </label>
+                      <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
+                        {labelAttachment ? (
+                          <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 text-xs font-medium text-success sm:flex-nowrap">
+                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 truncate max-w-[200px]">Attached: {labelAttachment.fileName}</span>
+                            <span className="text-muted-foreground">({(labelAttachment.fileSizeBytes / 1024).toFixed(0)} KB)</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-xs text-destructive hover:text-destructive"
+                              onClick={() => setLabelAttachment(null)}
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        ) : (
+                          <label className="flex cursor-pointer flex-col items-center gap-1.5 py-1">
+                            <Upload className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                            <span className="text-xs font-medium">
+                              {uploadingLabel ? "Uploading label…" : "Attach shipping label"}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
+                            <input
+                              type="file"
+                              accept=".pdf,image/png,image/jpeg,image/webp"
+                              className="hidden"
+                              onChange={handleLabelUpload}
+                              disabled={uploadingLabel}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items to Ship Section */}
+                <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                    <div>
+                      <div className="text-sm font-semibold text-foreground">Items to ship</div>
+                      <div className="text-xs text-muted-foreground">Items are reserved from available stock upon creation</div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={addLine}
+                      disabled={inventoryState.status !== "ready" || lines.length >= inventory.length || lines.some((line) => !line.sku)}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                      Add item
+                    </Button>
+                  </div>
+
+                  {inventoryError && (
+                    <div role="alert" className="space-y-2">
+                      <p className="text-sm text-destructive">{inventoryError}</p>
+                      <Button type="button" variant="outline" size="sm" onClick={fetchInventory}>
+                        Try again
+                      </Button>
+                    </div>
+                  )}
+
+                  {inventoryState.status === "ready" && inventory.length === 0 && (
+                    <p className="py-2 text-center text-sm text-muted-foreground">
+                      No inventory items have stock available to ship.
+                    </p>
+                  )}
+
+                  <div className="space-y-2.5">
                     {lines.map((line, index) => {
                       const option = inventory.find((item) => item.sku === line.sku);
                       const takenSkus = lines.filter((_, i) => i !== index).map((other) => other.sku);
                       return (
-                        <div key={index} className="space-y-2">
+                        <div key={index} className="rounded-lg border border-border/70 bg-background/80 p-3 space-y-2">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-muted-foreground">Item {index + 1}</span>
+                            <span className="text-xs font-semibold text-muted-foreground">Item {index + 1}</span>
                             {lines.length > 1 && (
                               <Button
                                 type="button"
                                 variant="ghost"
-                                size="icon"
-                                className="h-7 w-7 text-destructive"
+                                size="sm"
+                                className="h-6 px-2 text-xs text-destructive hover:text-destructive"
                                 onClick={() => removeLine(index)}
                                 aria-label={`Remove item ${index + 1}`}
                               >
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                                Remove
                               </Button>
                             )}
                           </div>
-                          <div className="grid grid-cols-3 gap-3">
-                            <div className="col-span-2">
-                              <label htmlFor={`ship-item-${index}`} className="mb-1 block text-sm font-medium">Inventory item *</label>
-                              <select
+                          <div className="grid grid-cols-12 gap-3 items-end">
+                            <div className="col-span-8 sm:col-span-9">
+                              <label htmlFor={`ship-item-${index}`} className="mb-1 block text-xs font-medium">Inventory item *</label>
+                              <SearchableSelect
                                 id={`ship-item-${index}`}
+                                aria-label="Inventory item"
                                 value={line.sku}
-                                onChange={(event) => {
-                                  const next = inventory.find((item) => item.sku === event.target.value);
+                                onChange={(val) => {
+                                  const next = inventory.find((item) => item.sku === val);
                                   updateLine(index, {
-                                    sku: event.target.value,
+                                    sku: val,
                                     quantity: next ? Math.min(Math.max(1, line.quantity), next.available) : line.quantity,
                                   });
                                 }}
-                                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                required
                                 disabled={inventoryState.status !== "ready"}
-                              >
-                                <option value="">{inventoryState.status === "loading" ? "Loading inventory…" : "Select an item"}</option>
-                                {inventory
-                                  .filter((item) => item.sku === line.sku || !takenSkus.includes(item.sku))
-                                  .map((item) => (
-                                    <option key={item.sku} value={item.sku}>
-                                      {item.sku} — {item.name} ({item.available} available)
-                                    </option>
-                                  ))}
-                              </select>
-                              {option && (
-                                <span className="mt-1 block text-xs text-muted-foreground">
-                                  {option.available} available to ship
-                                </span>
-                              )}
-                            </div>
-                            <div>
-                              <label htmlFor={`ship-qty-${index}`} className="mb-1 block text-sm font-medium">Quantity *</label>
-                              <Input
-                                id={`ship-qty-${index}`}
-                                type="number"
-                                min="1"
-                                max={option?.available}
-                                value={line.quantity}
-                                onChange={(event) => updateLine(index, { quantity: parseInt(event.target.value, 10) || 0 })}
                                 required
-                                disabled={!line.sku}
+                                placeholder={inventoryState.status === "loading" ? "Loading inventory…" : "Select an inventory item"}
+                                searchPlaceholder="Search SKU or name..."
+                                triggerClassName="h-9 text-xs"
+                                options={inventory
+                                  .filter((item) => item.sku === line.sku || !takenSkus.includes(item.sku))
+                                  .map((item) => ({
+                                    value: item.sku,
+                                    label: item.name,
+                                    subLabel: item.sku,
+                                    description: `${item.available} in stock`,
+                                  }))}
                               />
+                            </div>
+                            <div className="col-span-4 sm:col-span-3">
+                              <label htmlFor={`ship-qty-${index}`} className="mb-1 block text-xs font-medium">Quantity *</label>
+                              <div className="flex items-center gap-1.5">
+                                <Input
+                                  id={`ship-qty-${index}`}
+                                  type="number"
+                                  min="1"
+                                  max={option?.available}
+                                  value={line.quantity}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(event) => updateLine(index, { quantity: parseInt(event.target.value, 10) || 0 })}
+                                  required
+                                  disabled={!line.sku}
+                                  className="h-9 text-xs"
+                                />
+                                {option && (
+                                  <span className="shrink-0 text-xs font-medium text-muted-foreground whitespace-nowrap">
+                                    / {option.available}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -653,21 +823,28 @@ export default function ShippingListPage() {
                     })}
                   </div>
                 </div>
+              </div>
 
-                <DialogFooter className="shrink-0 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowCreateModal(false)}
-                    disabled={creating}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" isPending={creating} loadingText="Setting items aside…" disabled={inventoryState.status !== "ready" || inventory.length === 0 || (requiresAccount && !accountListAvailable)}>
-                    Create shipment
-                  </Button>
-                </DialogFooter>
-              </form>
+              <DialogFooter className="shrink-0 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowCreateModal(false)}
+                  disabled={creating}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  isPending={creating}
+                  loadingText="Creating shipment…"
+                  disabled={inventoryState.status !== "ready" || inventory.length === 0 || (requiresAccount && !accountListAvailable)}
+                >
+                  <Package className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  Create shipment
+                </Button>
+              </DialogFooter>
+            </form>
           </DialogContent>
         </Dialog>
       </div>
