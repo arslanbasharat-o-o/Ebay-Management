@@ -1,25 +1,11 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
   ChevronRight,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { Button } from "@/components/ui/button";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { ContentSkeleton, Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -44,13 +30,20 @@ interface DashboardOverviewProps {
   canCreateRma?: boolean;
 }
 
-const ACCOUNT_CHART_CONFIG = {
-  count: { label: "Returns", color: "hsl(var(--primary))" },
-} satisfies ChartConfig;
+const countFormat = new Intl.NumberFormat();
+const shareFormat = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
 
-function shortenAccountName(value: string) {
-  return value.length > 14 ? `…${value.slice(-12)}` : value;
-}
+const dispositionColors: Record<string, string> = {
+  RESTOCK: "var(--ops-chart-green)",
+  RELIST: "var(--primary)",
+  RETURN_TO_VENDOR: "var(--ops-chart-violet)",
+  REPAIR: "var(--ops-chart-cyan)",
+  SCRAP: "var(--destructive)",
+  HOLD: "var(--ops-chart-amber)",
+};
 
 function formatDateTime(value: Date | string) {
   const date = new Date(value);
@@ -110,7 +103,7 @@ export function DashboardOverview({
   canCreateRma = false,
 }: DashboardOverviewProps) {
   const displayCount = (value: number | undefined) =>
-    dataUnavailable ? "—" : new Intl.NumberFormat().format(value ?? 0);
+    dataUnavailable ? "—" : countFormat.format(value ?? 0);
   const metricCards: Array<{
     label: string;
     value: string;
@@ -168,6 +161,10 @@ export function DashboardOverview({
   const maxAccountReturns = Math.max(1, ...accounts.map((account) => account.count));
   const dispositions = [...(metrics?.dispositionSplits ?? [])].sort((a, b) => b.totalUnits - a.totalUnits);
   const dispositionTotal = dispositions.reduce((sum, item) => sum + item.totalUnits, 0);
+  const panelCount = 1 + Number(canViewDispositionMetrics) + Number(canViewInspectionQueue);
+  const panelColumns = panelCount === 3
+    ? "md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr]"
+    : panelCount === 2 ? "md:grid-cols-2" : "";
   const inspectionQueue = canViewInspectionQueue ? queues?.inspector?.readyForInspection ?? [] : [];
   const recentReturns = metrics?.recentActiveRmas ?? [];
 
@@ -187,59 +184,40 @@ export function DashboardOverview({
         ))}
       </section>
 
-      <section className={`grid min-w-0 grid-cols-1 gap-4 ${canViewInspectionQueue ? "lg:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr]" : "lg:grid-cols-2"}`}>
-        <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
+      <section className={`grid min-w-0 grid-cols-1 items-start gap-4 ${panelColumns}`}>
+        <article className="dashboard-panel dashboard-chart-panel min-w-0 rounded-2xl p-4 sm:p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="type-card-title">Returns by eBay account</h2>
           </div>
           {loading ? (
-            <ContentSkeleton rows={4} label="Loading returns by eBay account" className="py-3" />
+            <ContentSkeleton rows={2} label="Loading returns by eBay account" className="py-2" />
           ) : accounts.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">No returns to show.</p>
+            <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Return totals unavailable." : "No returns to show."}</p>
           ) : (
-            <ChartContainer config={ACCOUNT_CHART_CONFIG} className="h-[17rem] min-h-[17rem]">
-              <BarChart
-                accessibilityLayer
-                data={accounts}
-                layout="vertical"
-                margin={{ top: 4, right: 12, left: 0, bottom: 4 }}
-              >
-                <CartesianGrid horizontal={false} strokeDasharray="3 3" />
-                <XAxis
-                  type="number"
-                  allowDecimals={false}
-                  axisLine={false}
-                  tickLine={false}
-                  tickCount={4}
-                  domain={[0, maxAccountReturns]}
-                  tickFormatter={(value: number) => new Intl.NumberFormat().format(value)}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="accountName"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 11 }}
-                  width={144}
-                  interval={0}
-                  tickFormatter={shortenAccountName}
-                />
-                <ChartTooltip cursor={{ fill: "hsl(var(--accent))" }} content={<ChartTooltipContent />} />
-                <Bar
-                  dataKey="count"
-                  name="Returns"
-                  fill="var(--color-count)"
-                  radius={[0, 4, 4, 0]}
-                  maxBarSize={16}
-                  isAnimationActive={false}
-                />
-              </BarChart>
-            </ChartContainer>
+            <ul className="space-y-3.5">
+              {accounts.map((account, index) => (
+                <li key={account.accountName} className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="min-w-0 break-words text-muted-foreground">{account.accountName}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{countFormat.format(account.count)}</span>
+                  </div>
+                  <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-primary/10">
+                    <div
+                      className="dashboard-chart-reveal dashboard-chart-fill h-full rounded-full text-primary"
+                      style={{
+                        width: `${(account.count / maxAccountReturns) * 100}%`,
+                        animationDelay: `${Math.min(index, 2) * 35}ms`,
+                      }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </article>
 
         {canViewDispositionMetrics && (
-          <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
+          <article className="dashboard-panel dashboard-chart-panel min-w-0 rounded-2xl p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="type-card-title">Next steps for items</h2>
               <Link href="/disposition" className="rounded-md text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -247,34 +225,38 @@ export function DashboardOverview({
               </Link>
             </div>
             {loading ? (
-              <ContentSkeleton rows={4} label="Loading next step totals" className="py-2" />
+              <ContentSkeleton rows={2} label="Loading next step totals" className="py-2" />
             ) : dispositionTotal === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">No next steps yet.</p>
+              <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Next step totals unavailable." : "No next steps yet."}</p>
             ) : (
-              <ul className="space-y-3 pt-1">
-                {dispositions.map((item) => (
-                  <li key={item.channel} className="min-w-0 space-y-1.5">
-                    <div className="flex min-w-0 items-center gap-3 text-xs">
-                      <span className="min-w-0 flex-1 truncate text-muted-foreground">{formatDisplayValue(item.channel)}</span>
-                      <span className="shrink-0 font-medium tabular-nums text-foreground">{new Intl.NumberFormat().format(item.totalUnits)}</span>
-                    </div>
-                    <div
-                      role="meter"
-                      aria-label={`${formatDisplayValue(item.channel)} share of next steps`}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={Math.round((item.totalUnits / dispositionTotal) * 100)}
-                      className="h-1.5 overflow-hidden rounded-full bg-muted"
-                    >
-                      <div
+              <>
+                <div aria-hidden="true" className="dashboard-chart-reveal mb-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
+                  {dispositions.map((item) => (
+                    <span
+                      key={item.channel}
+                      className="dashboard-chart-fill h-full"
+                      style={{
+                        width: `${(item.totalUnits / dispositionTotal) * 100}%`,
+                        color: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})`,
+                      }}
+                    />
+                  ))}
+                </div>
+                <ul className="divide-y divide-border/60">
+                  {dispositions.map((item) => (
+                    <li key={item.channel} className="grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-baseline gap-2 py-1.5 text-sm">
+                      <span
                         aria-hidden="true"
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${(item.totalUnits / dispositionTotal) * 100}%` }}
+                        className="h-2 w-2 self-center rounded-sm"
+                        style={{ backgroundColor: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})` }}
                       />
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                      <span className="break-words text-muted-foreground">{formatDisplayValue(item.channel)}</span>
+                      <span className="font-semibold tabular-nums">{countFormat.format(item.totalUnits)}</span>
+                      <span className="text-right text-xs tabular-nums text-muted-foreground">{shareFormat.format(item.totalUnits / dispositionTotal)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </article>
         )}
@@ -288,9 +270,9 @@ export function DashboardOverview({
               </Link>
             </div>
             {loading ? (
-              <ContentSkeleton rows={4} label="Loading item check queue" className="py-2" />
+              <ContentSkeleton rows={2} label="Loading item check queue" className="py-2" />
             ) : inspectionQueue.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No items waiting to be checked.</p>
+              <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Item check queue unavailable." : "No items waiting to be checked."}</p>
             ) : (
               <ul className="divide-y divide-border/80">
                 {inspectionQueue.slice(0, 5).map((item) => (

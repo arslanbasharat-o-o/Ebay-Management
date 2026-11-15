@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.7 — 2026-11-16
+
+- Replaced fixed-height dashboard plots with compact, translucent account bars and a next-step breakdown. Exact counts remain visible on mobile, and the charts respect reduced-motion preferences.
+
 ## 1.2.6 — 2026-11-16
 
 ### Fixed

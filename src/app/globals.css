@@ -742,6 +742,48 @@ select:focus:not(:focus-visible) {
   box-shadow: 0 1px 2px hsl(220 30% 2% / 0.28);
 }
 
+.operations-shell .dashboard-panel.dashboard-chart-panel {
+  background: hsl(var(--card) / 0.45);
+  box-shadow: none;
+}
+
+.dashboard-chart-fill {
+  background: linear-gradient(90deg, color-mix(in srgb, currentColor 64%, transparent), currentColor);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-chart-reveal {
+    transform-origin: left;
+    animation: dashboard-chart-enter var(--motion-deliberate) var(--ease-out) both;
+  }
+
+  @keyframes dashboard-chart-enter {
+    from {
+      opacity: 0;
+      transform: scaleX(0.92);
+    }
+    to {
+      opacity: 1;
+      transform: scaleX(1);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-chart-reveal {
+    animation: dashboard-chart-fade var(--motion-fast) ease-out both;
+  }
+
+  @keyframes dashboard-chart-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
 .dark .operations-shell .dashboard-metric-featured {
   border-color: hsl(var(--primary) / 0.55);
 }
