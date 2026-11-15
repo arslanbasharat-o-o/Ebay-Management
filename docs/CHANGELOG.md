@@ -1,9 +1,173 @@
 # Changelog
 
-## 1.2.8 — 2026-11-16
+## 1.2.22 — 2026-11-16
+
+### Changed
+
+- Streamlined and cleaned local operational demo data down to a single clean return (`RMA-2026-000001` in `ACCEPTED` state), single active eBay account (`Apex Tech Deals`), and single catalog item (`Apple MacBook Pro 14" M3 (512GB Space Gray)`), ready for clean physical check-in and lifecycle walkthroughs.
+- Purged dead code and unused prototype components from the repository:
+  - Removed `src/components/ui/bar-chart-demo.tsx`
+  - Removed `src/components/ui/cue-dot-graph-card.tsx`
+  - Removed `src/components/ui/demo.tsx`
+- Refactored `src/app/(dashboard)/dashboard/page.tsx` into a clean Next.js server redirect to the canonical overview route (`/`).
+- Fortified `AppShell` with fallback `RoleProvider` wrapping so client components consistently receive authorized session context across all top-level and direct URL mounts.
+- Added comprehensive end-to-end browser walkthrough suite (`scripts/test-e2e-browser-walkthrough.ts`) validating all 18 application routes, check-in workstation, inspection station allocation, physical inspection and grading, split disposition approval, inventory restock execution, and outbound logistics with zero errors.
+
+## 1.2.21 — 2026-11-16
 
 ### Fixed
 
+- Redesigned the disposition review and split-allocation page (`/disposition/[id]`):
+  - Fixed action buttons at the bottom: removed dynamic error text (`"Assign the correct number of items first"`) from the button label, replaced full-width desktop buttons with a clean action footer featuring a secondary "Back to next steps" action and properly sized primary action buttons.
+  - Added dedicated allocation validation banners with a one-click "Auto-fit to received" button to instantly resolve over-allocated item counts.
+  - Added 1-click channel assignment chips for single-quantity returns (`received === 1`), eliminating manual number entry errors.
+  - Added decrement/increment stepper buttons (`[-]` / `[+]`) and bound checks for multi-quantity returns.
+  - Restructured the "Next-step details" section into organized, channel-specific cards with item count badges, work area selectors, and channel-specific inputs (eBay accounts, repair jobs, disposal reasons, hold reasons).
+  - Ensured all active channels (including historical vendor returns) remain visible and adjustable in line item allocations.
+
+## 1.2.20 — 2026-11-16
+
+### Fixed
+
+- Overhauled skeleton shadow loading across the entire application so loading states accurately mirror the geometric structure and visual layout of their target pages instead of displaying generic, mismatched placeholders.
+- Added route-specific Next.js `loading.tsx` boundaries for all primary dashboard sections (`/rma`, `/rma/new`, `/rma/[id]`, `/receiving`, `/receiving/[id]`, `/inspection`, `/inspection/[id]`, `/disposition`, `/disposition/[id]`, `/inventory`, `/shipping`, `/shipping/[id]`, `/accounts`, `/reports`, `/notifications`, `/settings`, `/search`), preventing layout mismatch during route transitions.
+- Re-architected `src/components/ui/skeleton.tsx` with dedicated, accessible page layout skeletons (`DashboardOverviewSkeleton`, `RmaTableSkeleton`, `RmaNewSkeleton`, `RmaDetailSkeleton`, `ReceivingQueueSkeleton`, `ReceivingWorkstationSkeleton`, `InspectionQueueSkeleton`, `InspectionDetailSkeleton`, `DispositionQueueSkeleton`, `DispositionDetailSkeleton`, `InventoryPageSkeleton`, `ShippingListSkeleton`, `ShippingDetailSkeleton`, `AccountsPageSkeleton`, `ReportsPageSkeleton`, `NotificationsPageSkeleton`, `SettingsPageSkeleton`, `SearchPageSkeleton`).
+- Upgraded in-page dynamic loading states across `/inventory`, `/accounts`, `/reports`, `/notifications`, and `/search` to preserve full table structures, headers, and column alignments with `TableSkeletonRows` instead of abrupt content collapse.
+- Upgraded dashboard overview panel loading skeletons (`DashboardOverview.tsx`) to match the real widgets: horizontal bar chart skeleton for returns by account, dot matrix grid and breakdown list skeleton for next steps, and concentric radial rings chart skeleton for items to check.
+- Fixed TypeScript channel type variance in disposition detail auto-fit calculations (`/disposition/[id]`).
+
+## 1.2.19 — 2026-11-16
+
+### Changed
+
+- Streamlined physical work area management: removed Code and Barcode inputs from the "Edit work area" and "Add work area" modal dialogs in Settings (`/settings`). Physical work areas are now represented and identified strictly by their descriptive names across all warehouse operations.
+- Backend location endpoints (`POST /api/locations` and `PATCH /api/locations/[id]`) updated to handle name-first work area records, auto-generating slug-based codes and barcodes to preserve database uniqueness and foreign key integrity without burdening operators with technical codes.
+- Modernized dropdown menus across the entire application: eliminated all remaining native `<select>` tags and standard Radix triggers, standardizing on the custom `SearchableSelect` component with typeahead search, unified styling matching input borders, zero blue focus rings, keyboard navigation (Arrow Up/Down, Enter, Esc), and smart viewport-aware popover positioning.
+- Converted dropdown menus across:
+  - Shipping creation and line item selection (`/shipping`)
+  - Shipping package type and carrier dispatch (`/shipping/[id]`)
+  - Inventory receive, transfer, move, and listing management (`/inventory`)
+  - Disposition channel and target work area routing (`/disposition/[id]`)
+  - Inspection bay allocation (`/inspection`)
+  - Report definitions and account filters (`/reports`)
+  - Settings scanners, page sizes, date ranges, and work area purpose selection (`/settings`)
+  - User Management role assignment, status updates, and custom permission overrides (`src/components/settings/UserManagement.tsx`)
+
+## 1.2.18 — 2026-11-16
+
+### Changed
+
+- Completely removed customer address requirements from both frontend and backend shipping workflows:
+  - In the "New shipment" modal dialog (`/shipping`), removed physical street, city, state, and postal code fields; streamlined the dialog to Order details (eBay account, eBay order number, order or customer name, package count, shipping notes) and Shipping logistics (carrier, tracking number, shipping label upload).
+  - In the shipments table (`/shipping`), replaced destination address displays with concise order and customer details.
+  - In the shipment detail page (`/shipping/[id]`), converted the overview card into "Order details", displaying order name, eBay order number, eBay account, and shipping notes without physical address lines.
+  - In the backend shipping engine (`src/lib/shipping/engine.ts`) and API schema (`src/app/api/shipping/route.ts`), removed mandatory address validations, safely defaulting database records to empty payloads while retaining order ID, customer name, tracking, and label associations.
+
+### Fixed
+
+- Comprehensive elimination of lingering blue focus rings, tap highlight borders, and element focus outlines across all project components (inputs, selects, textareas, active sidebar items, filters, and cards).
+- Cleaned up active sidebar navigation indicators, removing thick blue left border strips and ring overlays.
+- Replaced bulky status badge tiles with minimalist inline status indicators with discrete colored dots.
+- Replaced legacy text queues with the clean radial rings chart component for "Items to check" on the dashboard overview.
+- Added missing form state bindings in `/shipping` creation modal for full TypeScript compliance.
+
+## 1.2.17 — 2026-11-16
+
+### Added
+
+- Expanded "New shipment" dialog to a full-width responsive modal (`sm:max-w-4xl lg:max-w-5xl`) with a clean two-column layout for order/customer information and shipping logistics.
+- Integrated carrier tracking number input and pre-signed shipping label attachment upload directly into the shipment creation flow.
+- Added live carrier tracking lookup links (USPS, UPS, FedEx, DHL) and one-click tracking copy to shipment details (`/shipping/[id]`).
+- Added shipping label download/viewing directly from the shipment detail card and dispatch summary.
+- Integrated available inventory balances in local development seeding (`scripts/seed-local-demo.mjs`) for live end-to-end shipment reservation, dispatch deduction, and return restock workflows.
+
+### Fixed
+
+- Resolved narrow, cramped pop-up layout on `/shipping` where fields and item selectors were previously compressed into a single narrow column.
+- Updated `/api/storage/presign` and `/api/shipping` endpoints to support uploading and linking carrier shipping labels during shipment order creation.
+
+## 1.2.16 — 2026-11-16
+
+### Changed
+
+- Simplified work area configuration in Settings: removed the code and barcode input fields from both "Edit work area" and "Add work area" modal dialogs.
+- Cleaned up the physical work area overview table: removed the subordinate code and barcode labels underneath workflow use badges.
+- Updated work area representation across the application so areas are identified directly by their descriptive names across check-in (`/receiving/[id]`), item checks (`/inspection`), next steps (`/disposition/[id]`), and stock intake/transfers (`/inventory`).
+- Updated `POST /api/locations` and `PATCH /api/locations/[id]` endpoints to allow creating and updating work areas with name and purpose only, auto-generating unique codes and barcodes in the database to preserve data integrity and backward compatibility.
+
+## 1.2.15 — 2026-11-16
+
+### Fixed
+
+- Eliminated click focus highlight outlines globally across all SVG graphics, charts, table viewports, tabs, and dashboard cards.
+- Removed `tabIndex={0}` and added `outline-none focus:outline-none select-none` to `RadialRingsChart` SVG elements and arcs, preventing browser focus bounding boxes from appearing when clicking on "Items to check".
+- Cleaned up focus ring classes from `Table` viewports, KPI card links, `NextStepsDotGraph`, `BarChart`, `TabsTrigger`, and navigation buttons.
+
+## 1.2.14 — 2026-11-16
+
+### Fixed
+
+- Completely removed the double blue focus ring (`focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`) and blue highlight across all inputs, textareas, selects, and controls in both light and dark modes.
+- Replaced `--ring` variable definition in `globals.css` with neutral subtle tones instead of `--primary` (blue), preventing any child element from inheriting a blue focus glow.
+- Standardized focus state on `Input`, `SearchableSelect`, and `Select` components to a clean, single neutral border (`border-input`) with zero offset and zero box-shadow.
+
+## 1.2.13 — 2026-11-16
+
+### Fixed
+
+- Eliminated duplicate error alert banners across RMA check-in (`/receiving/[id]`), item check (`/inspection/[id]`), and next steps (`/disposition/[id]`) that previously rendered redundant alerts at both the top and bottom of the pages simultaneously.
+- Standardized workflow feedback through Sonner toast notifications (`AppToaster`), ensuring single, non-duplicative, properly aligned notices at the top-right corner with zero page content displacement or visual jitter.
+- Initialized check-in package count to `1` by default and added field-level validation extraction on `/api/receiving` submissions to prevent generic "Check the form and try again" errors.
+
+### Fixed
+
+- Replaced chunky bordered "CSS tile" status pills across table rows and views with clean, modern inline dot indicators (`size-1.5 rounded-full`) and crisp typography.
+- Standardized `RmaStatusBadge` across `/rma`, `/inspection`, `/receiving`, `/rma/[id]`, and dashboard overviews to use minimalist dot-accented statuses without borders or background tint boxes.
+- Cleaned up status badges in `src/components/ui/badge.tsx` and custom pills in shipping, disposition, receiving, accounts, and user management.
+
+## 1.2.11 — 2026-11-16
+
+### Added
+
+- Added universal custom `SearchableSelect` component (`src/components/ui/searchable-select.tsx` and `components/ui/searchable-select.tsx`) supporting live typeahead filtering, keyboard navigation (Arrow Up/Down, Enter, Esc), custom popovers, checkmark indicators, sub-labels (SKUs/account codes), and standard HTML5 form validation.
+- Populated sample catalog items and listings in the local development database seed (`scripts/seed-local-demo.mjs`) enabling live product searching and auto-fill in intake forms.
+
+### Fixed
+
+- Replaced native OS `<select>` elements with `SearchableSelect` across `/rma/new` (eBay Account, Carrier, Catalog Item), `/rma` (Status filter), `/rma/[id]` (Carrier, Priority), `/inspection/[id]` (Condition, Functionality), and `/receiving/[id]` (Work Area).
+- Completely eliminated OS-level blue selection highlight bars and browser default blue focus outlines by enforcing zero-ring reset and input-matched borders in `globals.css` and `select.tsx`.
+
+## 1.2.10 — 2026-11-16
+
+### Fixed
+
+- Fixed vertical row misalignment and layout jumps in the receiving line check table (`/receiving/[id]`) by establishing consistent vertical centering (`align-middle`) on all primary table cells.
+- Re-architected item count discrepancy notes: when extra or missing items are recorded, a dedicated full-width sub-row seamlessly appears beneath the line item, eliminating cramped 2-line table cells, vertical cell drift, and horizontal column distortions.
+- Balanced receiving table column widths and matched header alignments across `#`, `Still expected`, `Checked in`, and `Difference` columns, removing the disproportionate void in the item name column.
+- Added leading-zero sanitization and auto-select on focus (`onFocus={(e) => e.target.select()}`) to the checked-in quantity field, preventing inputs like `01`.
+- Added contextual error banners adjacent to the submit actions across intake and detail workflows (`/receiving/[id]`, `/inspection/[id]`, `/disposition/[id]`) preventing jarring whole-page layout shifts when validation fails.
+- Removed AI placeholder helper copy beneath the "Check the items" card header in strict accordance with project UI rules.
+
+## 1.2.9 — 2026-11-16
+
+### Added
+
+- Integrated the interactive, accessible `BarChart` component into the Returns by eBay account card on the operations overview dashboard, supporting horizontal bar orientation, entrance motion, and gliding tooltips.
+- Added an interactive concentric radial rings chart (`ItemsToCheckRings` / `RadialRingsChart`) adapted from 21st.dev to the Items to check card on the operations overview dashboard, providing visual queue density across eBay accounts with clean empty-state tracking.
+- Added an animated dot-matrix histogram (`NextStepsDotGraph`) to the Next steps for items card on the operations overview dashboard, providing interactive channel popovers and responsive dot distributions matching warehouse disposition states.
+- Harmonized card grid vertical alignment across operations overview dashboard panels (`items-stretch` flex column layout).
+- Integrated the `cue-dot-graph-card` foundation component in `src/components/ui/` with full TypeScript strictness support.
+- Added demo seed script (`scripts/seed-local-demo.mjs`) for local development testing.
+
+
+### Fixed
+
+- Added horizontal overflow prevention (`max-width: 100%`, `overflow-x: clip`) on the root document elements in `src/app/globals.css` to prevent sideways scrolling and viewport shifting.
+- Modernized top navigation header into a flex layout with fixed non-shrinking branding and controls, preventing brand header truncation ("eBay Management" being crushed or clipped).
+- Expanded Create Return (`/rma/new`) container width to `max-w-[1400px]` matching all intake and detail screens.
+- Re-architected the return line item card grid in `/rma/new` to a balanced 2-row layout (Row 1: item selector and title; Row 2: eBay item number, number expected, unit price) eliminating cramped fields, wrapped labels, and orphaned single inputs.
+- Balanced operations overview dashboard panel grid to `lg:grid-cols-3` with full-width spanning for the third card on tablet viewports (`md:col-span-2 lg:col-span-1`).
+- Removed the thick blue left border indicator and bold weight styling from active sidebar navigation links for a cleaner, consistent visual hierarchy.
 - Propagate user name and email through dashboard layout authorization context so the topbar cleanly displays user identity across all dashboard routes instead of defaulting to generic role labels.
 - Include items with RMA supplier-return and scrap history in the inventory feed when on-hand balances reach zero.
 - Add dedicated Supplier Return and Disposal filter views to the inventory management screen.

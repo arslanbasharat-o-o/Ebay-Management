@@ -12,27 +12,42 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { createShipmentOrder, listShipments, ShippingError } from "@/lib/shipping/engine";
 import { SHIPMENT_STATUSES } from "@/lib/shipping/states";
 import { InsufficientStockError, LedgerError } from "@/lib/inventory/ledger";
+import { db } from "@/lib/db";
+import { attachments, outboundShipments } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 const createShipmentSchema = z.object({
   ebayAccountId: z.string().uuid().optional().nullable(),
   externalOrderId: z.string().optional().nullable(),
-  customerName: z.string().min(1, "Enter the customer's name."),
-  shippingAddress: z.object({
-    name: z.string().optional(),
-    street1: z.string().min(1, "Enter the street address."),
-    street2: z.string().optional().nullable(),
-    city: z.string().min(1, "Enter the city."),
-    state: z.string().min(1, "Enter the state or province."),
-    postalCode: z.string().min(1, "Enter the postal code."),
-    country: z.string().min(1, "Enter the country."),
-    phone: z.string().optional().nullable(),
-  }),
+  customerName: z.string().optional().nullable(),
+  shippingAddress: z
+    .object({
+      name: z.string().optional().nullable(),
+      street1: z.string().optional().nullable(),
+      street2: z.string().optional().nullable(),
+      city: z.string().optional().nullable(),
+      state: z.string().optional().nullable(),
+      postalCode: z.string().optional().nullable(),
+      country: z.string().optional().nullable(),
+      phone: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
   carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
   trackingNumber: z.string().optional().nullable(),
   packageCount: z.number().int().positive().default(1),
   notes: z.string().optional().nullable(),
   idempotencyKey: z.string().optional().nullable(),
+  labelAttachment: z
+    .object({
+      fileName: z.string().min(1).max(255),
+      fileKey: z.string().min(1),
+      mimeType: z.string().min(1),
+      fileSizeBytes: z.number().int().positive(),
+    })
+    .optional()
+    .nullable(),
   items: z
     .array(
       z.object({
@@ -163,6 +178,30 @@ export async function POST(req: NextRequest) {
       actorId: session.userId,
       userContext: session,
     });
+
+    if (data.labelAttachment) {
+      const [att] = await db
+        .insert(attachments)
+        .values({
+          entityType: "SHIPMENT_ORDER",
+          entityId: shipment.id,
+          fileName: data.labelAttachment.fileName,
+          fileKey: data.labelAttachment.fileKey,
+          mimeType: data.labelAttachment.mimeType,
+          fileSizeBytes: data.labelAttachment.fileSizeBytes,
+          category: "CARRIER_LABEL",
+          uploadedBy: session.userId,
+        })
+        .returning();
+
+      if (att) {
+        await db
+          .update(outboundShipments)
+          .set({ shippingLabelAttachmentId: att.id })
+          .where(eq(outboundShipments.id, shipment.id));
+        shipment.shippingLabelAttachmentId = att.id;
+      }
+    }
 
     return NextResponse.json({ success: true, data: shipment }, { status: 201 });
   } catch (error: any) {

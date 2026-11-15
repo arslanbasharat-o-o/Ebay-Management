@@ -4,7 +4,7 @@ import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { ContentSkeleton } from "@/components/ui/skeleton";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -166,7 +166,21 @@ export default function AccountsPage() {
           </CardHeader>
           <CardContent className="p-0">
             {loading ? (
-              <ContentSkeleton rows={5} label="Loading eBay accounts" className="p-6" />
+              <Table caption="eBay accounts loading">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Account name</TableHead>
+                    <TableHead>Code</TableHead>
+                    <TableHead>Seller username</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Returns</TableHead>
+                    <TableHead className="text-right">Created</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableSkeletonRows columns={6} rows={5} label="Loading eBay accounts" />
+                </TableBody>
+              </Table>
             ) : loadError ? (
               <div className="flex flex-col items-center gap-3 p-8 text-center">
                 <p role="alert" className="text-sm text-destructive">{loadError}</p>
@@ -209,13 +223,12 @@ export default function AccountsPage() {
                         </TableCell>
                         <TableCell>
                           {acc.isActive ? (
-                            <Badge variant="success" className="text-xs font-normal">
-                              Active
-                            </Badge>
+                            <Badge variant="success">Active</Badge>
                           ) : (
-                            <Badge variant="outline" className="text-xs font-normal">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                              <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
                               Inactive
-                            </Badge>
+                            </span>
                           )}
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">
@@ -307,7 +320,7 @@ export default function AccountsPage() {
                     type="checkbox"
                     checked={form.isActive}
                     onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))}
-                    className="h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-4 w-4 accent-primary focus:outline-none focus-visible:outline-none"
                   />
                   Account is active
                 </label>

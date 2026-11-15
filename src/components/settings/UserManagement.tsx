@@ -27,13 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Table,
   TableBody,
@@ -132,24 +126,24 @@ function PermissionEditor({
                 return (
                   <div key={permission} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-2">
                     <label htmlFor={id} className="text-xs font-medium">{PERMISSION_LABELS[permission]}</label>
-                    <Select
+                    <SearchableSelect
+                      id={id}
+                      aria-label={`${PERMISSION_LABELS[permission]} access`}
+                      className="w-36 shrink-0"
+                      triggerClassName="h-8 text-xs py-1"
                       value={value[permission] ?? "DEFAULT"}
-                      onValueChange={(effect) => {
+                      onChange={(effect) => {
                         const next = { ...value };
                         if (effect === "DEFAULT") delete next[permission];
                         else next[permission] = effect as "GRANT" | "REVOKE";
                         onChange(next);
                       }}
-                    >
-                      <SelectTrigger id={id} aria-label={`${PERMISSION_LABELS[permission]} access`} className="h-8 w-32 shrink-0">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="DEFAULT">Role default</SelectItem>
-                        <SelectItem value="GRANT">Allow</SelectItem>
-                        <SelectItem value="REVOKE">Block</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      options={[
+                        { value: "DEFAULT", label: "Role default" },
+                        { value: "GRANT", label: "Allow" },
+                        { value: "REVOKE", label: "Block" },
+                      ]}
+                    />
                   </div>
                 );
               })}
@@ -409,9 +403,14 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                         {ROLE_LABELS[user.role] ?? user.role}
                       </TableCell>
                       <TableCell>
-                        <Badge variant={user.status === "ACTIVE" ? "success" : "outline"}>
-                          {user.status === "ACTIVE" ? "Active" : "Inactive"}
-                        </Badge>
+                        {user.status === "ACTIVE" ? (
+                          <Badge variant="success">Active</Badge>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                            <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+                            Inactive
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm">
@@ -497,19 +496,19 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               </div>
               <div className="grid gap-1.5">
                 <label htmlFor="new-user-role" className="text-sm font-medium">Role</label>
-                <Select
+                <SearchableSelect
+                  id="new-user-role"
+                  aria-label="New user role"
                   value={createForm.role}
-                  onValueChange={(role) => setCreateForm((form) => ({ ...form, role: role as Role }))}
-                >
-                  <SelectTrigger id="new-user-role" aria-label="New user role">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ALL_ROLES.filter((role) => canManageAccess || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)).map((role) => (
-                      <SelectItem key={role} value={role}>{ROLE_LABELS[role]}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onChange={(role) => setCreateForm((form) => ({ ...form, role: role as Role }))}
+                  placeholder="Select role"
+                  searchPlaceholder="Search roles..."
+                  options={ALL_ROLES.filter((role) => canManageAccess || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)).map((role) => ({
+                    value: role,
+                    label: ROLE_LABELS[role],
+                    description: ROLE_DESCRIPTIONS[role],
+                  }))}
+                />
               </div>
               <div className="grid gap-1.5">
                 <label className="text-sm font-medium">Role details</label>
@@ -592,35 +591,39 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               <div className="grid gap-1.5">
                 <label htmlFor="edit-user-role" className="text-sm font-medium">Role</label>
                 {canManageAccess ? (
-                  <Select
+                  <SearchableSelect
+                    id="edit-user-role"
+                    aria-label="User role"
                     value={editForm.role}
                     disabled={editUser?.id === currentUserId}
-                    onValueChange={(role) => setEditForm((form) => ({ ...form, role: role as Role }))}
-                  >
-                    <SelectTrigger id="edit-user-role" aria-label="User role"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {ALL_ROLES.map((role) => <SelectItem key={role} value={role}>{ROLE_LABELS[role]}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                    onChange={(role) => setEditForm((form) => ({ ...form, role: role as Role }))}
+                    placeholder="Select role"
+                    searchPlaceholder="Search roles..."
+                    options={ALL_ROLES.map((role) => ({
+                      value: role,
+                      label: ROLE_LABELS[role],
+                      description: ROLE_DESCRIPTIONS[role],
+                    }))}
+                  />
                 ) : (
                   <p className="rounded-md bg-muted/50 px-3 py-2 text-sm">{ROLE_LABELS[editForm.role]}</p>
                 )}
               </div>
               <div className="grid gap-1.5">
                 <label htmlFor="edit-user-status" className="text-sm font-medium">Sign-in access</label>
-                <Select
+                <SearchableSelect
+                  id="edit-user-status"
+                  aria-label="Sign-in access"
                   value={editForm.status}
                   disabled={editUser?.id === currentUserId}
-                  onValueChange={(status) => setEditForm((form) => ({ ...form, status: status as AccountStatus }))}
-                >
-                  <SelectTrigger id="edit-user-status" aria-label="Sign-in access">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ACTIVE">Active</SelectItem>
-                    <SelectItem value="INACTIVE">Inactive</SelectItem>
-                  </SelectContent>
-                </Select>
+                  onChange={(status) => setEditForm((form) => ({ ...form, status: status as AccountStatus }))}
+                  placeholder="Select status"
+                  searchPlaceholder="Search status..."
+                  options={[
+                    { value: "ACTIVE", label: "Active" },
+                    { value: "INACTIVE", label: "Inactive" },
+                  ]}
+                />
               </div>
             </div>
             <PermissionEditor

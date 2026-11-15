@@ -63,9 +63,9 @@ export async function POST(req: NextRequest) {
 
     const { fileName, mimeType, fileSizeBytes, category, entityType, entityId } = parseResult.data;
 
-    if ((category === "CARRIER_LABEL" || category === "PACKING_PHOTO") && !entityId) {
+    if (category === "PACKING_PHOTO" && !entityId) {
       return NextResponse.json(
-        { error: "Choose a shipment before uploading a shipping label." },
+        { error: "Choose a shipment before uploading a packing photo." },
         { status: 400 }
       );
     }
@@ -103,7 +103,9 @@ export async function POST(req: NextRequest) {
           ? PERMISSIONS.RECEIVING_CONFIRM
           : entityType === "INSPECTION_SESSION"
             ? PERMISSIONS.INSPECTION_EXECUTE
-            : PERMISSIONS.SHIPPING_PACK;
+            : entityId
+              ? PERMISSIONS.SHIPPING_PACK
+              : PERMISSIONS.SHIPPING_CREATE_ORDER;
     assertPermission(session, requiredPermission);
 
     if (entityId) {

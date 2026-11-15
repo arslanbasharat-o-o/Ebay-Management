@@ -8,6 +8,7 @@ import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Table,
   TableHeader,
@@ -102,22 +103,24 @@ export default function RmaListPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <select
+            <div className="w-full md:w-56">
+              <SearchableSelect
                 aria-label="Filter returns by status"
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-auto"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="ALL">All statuses</option>
-                <option value="ACCEPTED">Accepted</option>
-                <option value="IN_TRANSIT">In transit</option>
-                <option value="DELIVERED_AWAITING_PHYSICAL_RECEIPT">Ready to check in</option>
-                <option value="RECEIVED">Checked in</option>
-                <option value="INSPECTION_IN_PROGRESS">Being checked</option>
-                <option value="COMPLETED">Complete</option>
-                <option value="CANCELLED">Canceled</option>
-              </select>
+                onChange={(val) => setStatusFilter(val)}
+                placeholder="Filter by status"
+                searchPlaceholder="Search status..."
+                options={[
+                  { value: "ALL", label: "All statuses" },
+                  { value: "ACCEPTED", label: "Accepted" },
+                  { value: "IN_TRANSIT", label: "In transit" },
+                  { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
+                  { value: "RECEIVED", label: "Checked in" },
+                  { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
+                  { value: "COMPLETED", label: "Complete" },
+                  { value: "CANCELLED", label: "Canceled" },
+                ]}
+              />
             </div>
           </CardContent>
         </Card>

@@ -122,26 +122,27 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur-sm transition-colors">
-      <div className="mx-auto grid h-14 w-full max-w-[1680px] grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 sm:px-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)_minmax(0,1fr)] lg:px-6">
+      <div className="mx-auto flex h-14 w-full max-w-[1680px] items-center justify-between gap-4 px-3 sm:px-4 lg:px-6">
         <Link
           href="/"
           aria-label="eBay Management overview"
-          className="flex h-full min-w-0 items-center gap-3 transition-opacity hover:opacity-90"
+          className="flex h-full shrink-0 items-center gap-3 transition-opacity hover:opacity-90"
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <PackageCheck aria-hidden="true" className="h-4 w-4" />
           </span>
-          <span className="hidden min-w-0 truncate text-sm font-semibold tracking-tight text-foreground min-[420px]:inline">
+          <span className="text-sm font-semibold tracking-tight text-foreground">
             eBay Management
           </span>
         </Link>
-        <div className="hidden min-w-0 items-center px-4 lg:flex">
+
+        <div className="hidden min-w-0 flex-1 max-w-lg items-center px-2 lg:flex">
           <Button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search"
             variant="outline"
-            className="h-9 w-full max-w-lg justify-between gap-3 px-3 text-sm"
+            className="h-9 w-full justify-between gap-3 px-3 text-sm"
           >
             <span className="flex min-w-0 items-center gap-2.5">
               <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -175,7 +176,7 @@ export function Navbar({
                 ? `Notifications, ${unreadNotificationCount} unread`
                 : "Notifications"
             }
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus-visible:outline-none"
           >
             <Bell aria-hidden="true" className="h-4 w-4" />
             {unreadNotificationCount !== null && unreadNotificationCount > 0 && (

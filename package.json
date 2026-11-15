@@ -1,6 +1,6 @@
 {
   "name": "ebay-management",
-  "version": "1.2.8",
+  "version": "1.2.22",
   "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=22.0.0",
@@ -27,7 +27,9 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:bootstrap-admin": "node scripts/bootstrap-admin.mjs",
-    "db:verify-sequences": "tsx scripts/verify-rma-sequences.ts"
+    "db:seed-clean": "node scripts/seed-local-demo.mjs",
+    "db:verify-sequences": "tsx scripts/verify-rma-sequences.ts",
+    "test:walkthrough": "tsx --env-file=.env scripts/test-e2e-browser-walkthrough.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.740.0",

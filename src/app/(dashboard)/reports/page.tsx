@@ -14,15 +14,7 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   FileBarChart2,
   Download,
@@ -35,7 +27,7 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { formatReportValue } from "@/lib/ui/display-labels";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { cn } from "@/lib/utils";
-import { ContentSkeleton } from "@/components/ui/skeleton";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 
 interface ReportItem {
@@ -359,27 +351,19 @@ export default function ReportsPage() {
                 <label className="block text-xs font-medium text-muted-foreground">
                   Report
                 </label>
-                <Select value={selectedReportId} onValueChange={(val) => setSelectedReportId(val)}>
-                  <SelectTrigger className="w-full bg-background font-medium" data-testid="report-select-trigger">
-                    <SelectValue placeholder="Select a report" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-80">
-                    {REPORT_CATEGORIES.map((cat) => {
-                      const items = availableReports.filter((r) => r.category === cat.id);
-                      if (items.length === 0) return null;
-                      return (
-                        <SelectGroup key={cat.id}>
-                          <SelectLabel>{cat.label}</SelectLabel>
-                          {items.map((item) => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {formatReportLabel(item.title)}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  data-testid="report-select-trigger"
+                  aria-label="Report"
+                  value={selectedReportId}
+                  onChange={(val) => setSelectedReportId(val)}
+                  placeholder="Select a report"
+                  searchPlaceholder="Search reports..."
+                  options={availableReports.map((item) => ({
+                    value: item.id,
+                    label: formatReportLabel(item.title),
+                    description: REPORT_CATEGORIES.find((cat) => cat.id === item.category)?.label,
+                  }))}
+                />
               </div>
 
               {/* Account Selection */}
@@ -387,19 +371,21 @@ export default function ReportsPage() {
                 <label className="block text-xs font-medium text-muted-foreground">
                   eBay account
                 </label>
-                <Select value={accountId || "ALL"} onValueChange={(val) => setAccountId(val === "ALL" ? "" : val)}>
-                  <SelectTrigger className="w-full bg-background" data-testid="account-select-trigger">
-                    <SelectValue placeholder="All eBay accounts" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-80">
-                    <SelectItem value="ALL">All eBay accounts</SelectItem>
-                    {accounts.map((acc) => (
-                      <SelectItem key={acc.id} value={acc.id}>
-                        {acc.accountName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchableSelect
+                  data-testid="account-select-trigger"
+                  aria-label="eBay account"
+                  value={accountId || "ALL"}
+                  onChange={(val) => setAccountId(val === "ALL" ? "" : val)}
+                  placeholder="All eBay accounts"
+                  searchPlaceholder="Search accounts..."
+                  options={[
+                    { value: "ALL", label: "All eBay accounts" },
+                    ...accounts.map((acc) => ({
+                      value: acc.id,
+                      label: acc.accountName,
+                    })),
+                  ]}
+                />
               </div>
 
               {/* Start Date */}
@@ -465,7 +451,25 @@ export default function ReportsPage() {
           </CardHeader>
           <CardContent className="p-0">
             {running ? (
-              <ContentSkeleton rows={6} label="Loading report results" className="p-6" />
+              <Table caption="Report results loading">
+                <TableHeader>
+                  <TableRow>
+                    {(reportColumns.length > 0
+                      ? reportColumns
+                      : Array.from({ length: 5 }, (_, i) => ({ key: String(i), label: `Column ${i + 1}` }))
+                    ).map((col) => (
+                      <TableHead key={col.key}>{formatReportLabel(col.label)}</TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableSkeletonRows
+                    columns={Math.max(3, reportColumns.length || 5)}
+                    rows={6}
+                    label="Loading report results"
+                  />
+                </TableBody>
+              </Table>
             ) : reportError ? (
               <div role="alert" className="flex flex-col items-center gap-3 p-12 text-center text-sm text-destructive">
                 <p>{reportError}</p>

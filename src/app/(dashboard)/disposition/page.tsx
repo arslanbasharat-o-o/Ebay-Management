@@ -99,12 +99,14 @@ export default function DispositionQueuePage() {
                         {insp?.inspector?.email || "Team member"}
                       </TableCell>
                       <TableCell>
-                        <span className="inline-block px-2 py-0.5 rounded text-xs bg-muted mr-1 font-semibold">
-                          {insp?.appearanceGrade ? formatDisplayValue(insp.appearanceGrade) : "Not recorded"}
-                        </span>
-                        <span className="inline-block px-2 py-0.5 rounded text-xs bg-primary/10 text-primary font-semibold">
-                          {insp?.recommendedDisposition ? formatDisplayValue(insp.recommendedDisposition) : "Not chosen"}
-                        </span>
+                        <div className="flex flex-col gap-0.5 text-xs">
+                          <span className="font-medium text-foreground">
+                            {insp?.appearanceGrade ? formatDisplayValue(insp.appearanceGrade) : "Not recorded"}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {insp?.recommendedDisposition ? formatDisplayValue(insp.recommendedDisposition) : "Not chosen"}
+                          </span>
+                        </div>
                       </TableCell>
                       <TableCell>
                         {rma.canAdminSelfApprove ? (

@@ -1,3 +1,5 @@
+"use client";
+
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +49,7 @@ const Table = React.forwardRef<HTMLTableElement, TableProps>(
         aria-label={`${caption} table`}
         tabIndex={0}
         style={{ containerType: "inline-size" }}
-        className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="relative min-w-0 w-full overflow-x-auto overscroll-x-contain outline-none focus:outline-none focus-visible:outline-none"
       >
         <table
           ref={ref}

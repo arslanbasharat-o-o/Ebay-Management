@@ -9,11 +9,13 @@ import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Camera, ShieldCheck, AlertCircle } from "lucide-react";
+import { toast } from "sonner";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { PageSkeleton } from "@/components/ui/skeleton";
+import { InspectionDetailSkeleton } from "@/components/ui/skeleton";
 
 export default function InspectionDetailPage() {
   const params = useParams();
@@ -122,7 +124,9 @@ export default function InspectionDetailPage() {
       serialVerified === null ||
       !recommendation
     ) {
-      setErrorMessage("Complete each check and choose a next step.");
+      const msg = "Complete each check and choose a next step.";
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
 
@@ -155,14 +159,19 @@ export default function InspectionDetailPage() {
       });
 
       if (res.ok) {
+        toast.success("Item check saved.");
         router.push("/disposition");
       } else {
         const err = await res.json();
-        setErrorMessage(err.error || "Couldn't save the inspection. Try again.");
+        const msg = err.error || "Couldn't save the inspection. Try again.";
+        setErrorMessage(msg);
+        toast.error(msg);
       }
     } catch (e: any) {
       console.error("Submit error:", e);
-      setErrorMessage(e.message || "Couldn't save the item check. Try again.");
+      const msg = e.message || "Couldn't save the item check. Try again.";
+      setErrorMessage(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -171,7 +180,7 @@ export default function InspectionDetailPage() {
   if (loading) {
     return (
       <AppShell>
-        <PageSkeleton label="Loading item check" variant="detail" />
+        <InspectionDetailSkeleton />
       </AppShell>
     );
   }
@@ -208,13 +217,6 @@ export default function InspectionDetailPage() {
             </p>
           </div>
         </div>
-
-        {errorMessage && (
-          <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
 
         {!canExecuteInspection && (
           <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
@@ -297,34 +299,38 @@ export default function InspectionDetailPage() {
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="mb-1 block text-sm font-medium">Condition</label>
-              <select
+              <SearchableSelect
                 value={appearanceGrade}
-                onChange={(e) => setAppearanceGrade(e.target.value)}
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="GRADE_A">Like new</option>
-                <option value="GRADE_B">Light wear</option>
-                <option value="GRADE_C">Visible wear or damage</option>
-                <option value="DEFECTIVE">Damaged</option>
-                <option value="UNTESTED">Not checked</option>
-              </select>
+                onChange={(val) => setAppearanceGrade(val)}
+                placeholder="Select condition"
+                searchPlaceholder="Search condition..."
+                options={[
+                  { value: "GRADE_A", label: "Like new" },
+                  { value: "GRADE_B", label: "Light wear" },
+                  { value: "GRADE_C", label: "Visible wear or damage" },
+                  { value: "DEFECTIVE", label: "Damaged" },
+                  { value: "UNTESTED", label: "Not checked" },
+                ]}
+              />
             </div>
 
             <div>
               <label className="mb-1 block text-sm font-medium">Does it work?</label>
-              <select
+              <SearchableSelect
                 value={functionalStatus}
-                onChange={(e) => {
-                  setFunctionalStatus(e.target.value);
-                  setFunctionalTestPassed(e.target.value === "PASS");
+                onChange={(val) => {
+                  setFunctionalStatus(val);
+                  setFunctionalTestPassed(val === "PASS");
                 }}
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="PASS">Works</option>
-                <option value="PARTIAL_FAIL">Works, with a problem</option>
-                <option value="FAIL">Does not work</option>
-                <option value="UNTESTED">Not checked</option>
-              </select>
+                placeholder="Select functional status"
+                searchPlaceholder="Search functional status..."
+                options={[
+                  { value: "PASS", label: "Works" },
+                  { value: "PARTIAL_FAIL", label: "Works, with a problem" },
+                  { value: "FAIL", label: "Does not work" },
+                  { value: "UNTESTED", label: "Not checked" },
+                ]}
+              />
             </div>
           </CardContent>
         </Card>
@@ -376,9 +382,16 @@ export default function InspectionDetailPage() {
                 value={inspectorNotes}
                 onChange={(e) => setInspectorNotes(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border border-input bg-background p-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-lg border border-input bg-background p-3 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
               />
             </div>
+
+            {errorMessage && (
+              <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
             <Button
               onClick={handleSubmit}

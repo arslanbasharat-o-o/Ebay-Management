@@ -80,7 +80,7 @@ export default function TwoFactorVerifyPage() {
             onChange={(e) =>
               setCode(useBackupCode ? e.target.value : e.target.value.replace(/\D/g, ""))
             }
-            className="w-full rounded-lg border border-input bg-background py-3 text-center font-mono text-2xl tracking-[0.4em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition-colors"
+            className="w-full rounded-lg border border-input bg-background py-3 text-center font-mono text-2xl tracking-[0.4em] text-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input transition-colors"
             required
           />
         </div>
@@ -116,7 +116,7 @@ export default function TwoFactorVerifyPage() {
 
           <Link
             href="/login"
-            className="inline-flex items-center justify-center gap-1 pt-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center justify-center gap-1 pt-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:outline-none"
           >
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />
             Back to sign in

@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Badge } from "@/components/ui/badge";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { cn } from "@/lib/utils";
 
 export type RmaStatus =
   | "DRAFT"
@@ -20,67 +20,96 @@ export type RmaStatus =
 
 const STATUS_CONFIG: Record<
   RmaStatus,
-  { label: string; className: string }
+  { label: string; dot: string; text?: string }
 > = {
   DRAFT: {
     label: "Draft",
-    className: "bg-muted text-muted-foreground border-border",
+    dot: "bg-muted-foreground",
+    text: "text-muted-foreground",
   },
   ACCEPTED: {
     label: "Accepted",
-    className: "bg-info/10 text-info border-info/20",
+    dot: "bg-info",
+    text: "text-foreground",
   },
   AWAITING_SHIPMENT: {
     label: "Waiting for shipment",
-    className: "bg-muted text-muted-foreground border-border",
+    dot: "bg-muted-foreground",
+    text: "text-muted-foreground",
   },
   IN_TRANSIT: {
     label: "On the way",
-    className: "bg-info/10 text-info border-info/20",
+    dot: "bg-info",
+    text: "text-foreground",
   },
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: {
     label: "Ready to check in",
-    className: "bg-warning/10 text-warning border-warning/20",
+    dot: "bg-warning",
+    text: "text-foreground",
   },
   RECEIVED: {
     label: "Checked in",
-    className: "bg-info/10 text-info border-info/20",
+    dot: "bg-info",
+    text: "text-foreground",
   },
   INSPECTION_IN_PROGRESS: {
     label: "Being checked",
-    className: "bg-info/10 text-info border-info/20",
+    dot: "bg-info",
+    text: "text-foreground",
   },
   AWAITING_DISPOSITION_APPROVAL: {
     label: "Waiting for approval",
-    className: "bg-warning/10 text-warning border-warning/20",
+    dot: "bg-warning",
+    text: "text-foreground",
   },
   APPROVED_FOR_PROCESSING: {
     label: "Approved",
-    className: "bg-success/10 text-success border-success/20",
+    dot: "bg-success",
+    text: "text-foreground",
   },
   PROCESSING: {
     label: "In progress",
-    className: "bg-info/10 text-info border-info/20",
+    dot: "bg-info",
+    text: "text-foreground",
   },
   COMPLETED: {
     label: "Complete",
-    className: "bg-success/10 text-success border-success/20",
+    dot: "bg-success",
+    text: "text-foreground",
   },
   CANCELLED: {
     label: "Canceled",
-    className: "bg-destructive/10 text-destructive border-destructive/20",
+    dot: "bg-destructive",
+    text: "text-muted-foreground",
   },
 };
 
-export function RmaStatusBadge({ status }: { status: RmaStatus | string }) {
+export function RmaStatusBadge({
+  status,
+  className,
+}: {
+  status: RmaStatus | string;
+  className?: string;
+}) {
   const config = STATUS_CONFIG[status as RmaStatus] || {
     label: formatDisplayValue(status),
-    className: "bg-muted text-muted-foreground border-border",
+    dot: "bg-muted-foreground",
+    text: "text-foreground",
   };
 
   return (
-    <Badge variant="outline" className={`rounded-md font-medium ${config.className}`}>
-      {config.label}
-    </Badge>
+    <span
+      className={cn(
+        "inline-flex items-center gap-2 text-xs font-medium whitespace-nowrap",
+        config.text,
+        className
+      )}
+    >
+      <span
+        className={cn("size-1.5 shrink-0 rounded-full", config.dot)}
+        aria-hidden="true"
+      />
+      <span>{config.label}</span>
+    </span>
   );
 }

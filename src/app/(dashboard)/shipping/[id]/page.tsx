@@ -32,14 +32,38 @@ import {
   Send,
   ShieldCheck,
   Upload,
+  ExternalLink,
+  Copy,
+  FileText,
 } from "lucide-react";
+import { toast } from "sonner";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
-import { PageSkeleton } from "@/components/ui/skeleton";
+import { ShippingDetailSkeleton } from "@/components/ui/skeleton";
+
+function getCarrierTrackingUrl(carrier: string | null | undefined, tracking: string | null | undefined) {
+  if (!tracking?.trim()) return null;
+  const clean = tracking.trim();
+  const upperCarrier = (carrier || "").toUpperCase();
+  if (upperCarrier.includes("USPS")) {
+    return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(clean)}`;
+  }
+  if (upperCarrier.includes("UPS")) {
+    return `https://www.ups.com/track?tracknum=${encodeURIComponent(clean)}`;
+  }
+  if (upperCarrier.includes("FEDEX")) {
+    return `https://www.fedex.com/fedextrack/?trknbr=${encodeURIComponent(clean)}`;
+  }
+  if (upperCarrier.includes("DHL")) {
+    return `https://www.dhl.com/en/express/tracking.html?AWB=${encodeURIComponent(clean)}`;
+  }
+  return null;
+}
 
 export default function ShippingWorkstationDetailPage() {
   const params = useParams();
@@ -346,7 +370,7 @@ export default function ShippingWorkstationDetailPage() {
   if (loading && !shipment) {
     return (
       <AppShell>
-        <PageSkeleton label="Loading shipment" variant="detail" />
+        <ShippingDetailSkeleton />
       </AppShell>
     );
   }
@@ -477,30 +501,40 @@ export default function ShippingWorkstationDetailPage() {
           ))}
         </ol>
 
-        {/* Customer & Address Overview */}
+        {/* Order Details Overview */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card className="col-span-1 md:col-span-2">
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                Customer and order
+                Order details
               </CardTitle>
             </CardHeader>
-            <CardContent className="text-sm space-y-1">
-              <div className="font-medium">{shipment.customerName}</div>
-              <div className="text-muted-foreground">{shipment.shippingAddress?.street1}</div>
-              {shipment.shippingAddress?.street2 && (
-                <div className="text-muted-foreground">{shipment.shippingAddress?.street2}</div>
-              )}
-              <div className="text-muted-foreground">
-                {shipment.shippingAddress?.city}, {shipment.shippingAddress?.state}{" "}
-                {shipment.shippingAddress?.postalCode} {shipment.shippingAddress?.country}
-              </div>
-              {shipment.externalOrderId && (
-                <div className="pt-1 text-xs text-muted-foreground">
-                  eBay order number: <span className="font-mono font-medium">{shipment.externalOrderId}</span>
+            <CardContent className="text-sm space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <span className="block text-xs text-muted-foreground">Order / Customer name</span>
+                  <span className="font-medium text-foreground">{shipment.customerName || "—"}</span>
                 </div>
-              )}
+                {shipment.externalOrderId && (
+                  <div>
+                    <span className="block text-xs text-muted-foreground">eBay order number</span>
+                    <span className="font-mono font-medium text-foreground">{shipment.externalOrderId}</span>
+                  </div>
+                )}
+                {shipment.ebayAccount?.accountName && (
+                  <div>
+                    <span className="block text-xs text-muted-foreground">eBay account</span>
+                    <span className="font-medium text-foreground">{shipment.ebayAccount.accountName}</span>
+                  </div>
+                )}
+                {shipment.notes && (
+                  <div>
+                    <span className="block text-xs text-muted-foreground">Shipping notes</span>
+                    <span className="text-foreground">{shipment.notes}</span>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
 
@@ -511,19 +545,61 @@ export default function ShippingWorkstationDetailPage() {
                 Delivery details
               </CardTitle>
             </CardHeader>
-            <CardContent className="text-sm space-y-1.5">
+            <CardContent className="text-sm space-y-2">
               <div>
                 <span className="block text-xs text-muted-foreground">Delivery company</span>
                 <span className="font-medium">{shipment.carrier || "Not chosen"}</span>
               </div>
               <div>
                 <span className="block text-xs text-muted-foreground">Tracking number</span>
-                <span className="font-mono text-sm font-medium tabular-nums">
-                  {shipment.trackingNumber || "Not added yet"}
-                </span>
+                {shipment.trackingNumber ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <span className="font-mono text-sm font-medium tabular-nums">{shipment.trackingNumber}</span>
+                    {getCarrierTrackingUrl(shipment.carrier, shipment.trackingNumber) && (
+                      <a
+                        href={getCarrierTrackingUrl(shipment.carrier, shipment.trackingNumber)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                      >
+                        Track <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(shipment.trackingNumber);
+                        toast.success("Tracking number copied.");
+                      }}
+                      className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 ml-1"
+                      title="Copy tracking number"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-sm text-muted-foreground">Not added yet</span>
+                )}
               </div>
+
+              {shipment.shippingLabelAttachment?.viewUrl && (
+                <div className="pt-2 border-t border-border">
+                  <span className="block text-xs text-muted-foreground mb-1">Shipping label</span>
+                  <a
+                    href={shipment.shippingLabelAttachment.viewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                  >
+                    <FileText className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+                    <span className="truncate max-w-[170px]">{shipment.shippingLabelAttachment.fileName || "View label"}</span>
+                    <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0 ml-auto" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+
               {shipment.dispatchedAt && (
-                <div className="text-xs tabular-nums text-muted-foreground">
+                <div className="text-xs tabular-nums text-muted-foreground pt-1">
                   Sent on: {new Date(shipment.dispatchedAt).toLocaleString()}
                 </div>
               )}
@@ -610,13 +686,13 @@ export default function ShippingWorkstationDetailPage() {
                         <TableCell className="font-mono font-medium">{item.sku}</TableCell>
                         <TableCell className="text-sm">
                           {item.isSerialized ? (
-                            <Badge variant="outline" className="border-primary/20 bg-primary/10 text-primary">
+                            <span className="text-xs font-mono text-primary">
                               Serial number
-                            </Badge>
+                            </span>
                           ) : (
-                            <Badge variant="outline" className="text-muted-foreground">
+                            <span className="text-xs font-mono text-muted-foreground">
                               Item ID
-                            </Badge>
+                            </span>
                           )}
                         </TableCell>
                         <TableCell className="text-right font-medium tabular-nums">{item.requestedQuantity}</TableCell>
@@ -634,7 +710,10 @@ export default function ShippingWorkstationDetailPage() {
                               <Clock className="h-3 w-3" aria-hidden="true" /> Some items gathered
                             </Badge>
                           ) : (
-                            <Badge variant="outline">Not gathered yet</Badge>
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                              <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+                              Not gathered yet
+                            </span>
                           )}
                         </TableCell>
                         {canPick && shipmentCanBePicked && (
@@ -724,18 +803,21 @@ export default function ShippingWorkstationDetailPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="mb-1 block text-sm font-medium">Package type *</label>
-                      <select
+                      <SearchableSelect
+                        aria-label="Package type"
                         value={boxType}
-                        onChange={(e) => setBoxType(e.target.value)}
+                        onChange={(val) => setBoxType(val)}
                         disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="Small Box">Small Box (8x6x4 in)</option>
-                        <option value="Medium Box">Medium Box (12x9x6 in)</option>
-                        <option value="Large Box">Large Box (16x12x8 in)</option>
-                        <option value="Padded Mailer">Padded Mailer</option>
-                        <option value="Custom Box">Custom Box</option>
-                      </select>
+                        placeholder="Select package type"
+                        searchPlaceholder="Search package types..."
+                        options={[
+                          { value: "Small Box", label: "Small Box", description: "8×6×4 in" },
+                          { value: "Medium Box", label: "Medium Box", description: "12×9×6 in" },
+                          { value: "Large Box", label: "Large Box", description: "16×12×8 in" },
+                          { value: "Padded Mailer", label: "Padded Mailer", description: "Bubble envelope" },
+                          { value: "Custom Box", label: "Custom Box", description: "Custom dimensions" },
+                        ]}
+                      />
                     </div>
 
                     <div>
@@ -834,18 +916,40 @@ export default function ShippingWorkstationDetailPage() {
 
             <CardContent className="p-4 space-y-4">
               {shipment.status === "DISPATCHED" ? (
-                <div className="space-y-2 rounded-md border border-success/20 bg-success/5 p-4 text-success">
+                <div className="space-y-3 rounded-md border border-success/20 bg-success/5 p-4 text-success">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                     Shipment sent
                   </div>
-                  <div className="space-y-1 text-sm">
-                    <div>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold">Delivery company:</span> {shipment.carrier} •{" "}
-                      <span className="font-medium font-mono">Tracking:</span> {shipment.trackingNumber}
+                      <span className="font-medium font-mono">Tracking:</span> {shipment.trackingNumber || "None"}
+                      {getCarrierTrackingUrl(shipment.carrier, shipment.trackingNumber) && (
+                        <a
+                          href={getCarrierTrackingUrl(shipment.carrier, shipment.trackingNumber)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs underline font-medium text-success"
+                        >
+                          Track online <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
                     </div>
-                    <div>
-                      Items in this shipment are marked as shipped.
+                    {shipment.shippingLabelAttachment?.viewUrl && (
+                      <div>
+                        <a
+                          href={shipment.shippingLabelAttachment.viewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-success underline"
+                        >
+                          <FileText className="h-3.5 w-3.5" /> View shipping label ({shipment.shippingLabelAttachment.fileName})
+                        </a>
+                      </div>
+                    )}
+                    <div className="text-xs text-muted-foreground">
+                      Items in this shipment are marked as shipped and inventory balances updated.
                     </div>
                   </div>
                 </div>
@@ -855,18 +959,21 @@ export default function ShippingWorkstationDetailPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="mb-1 block text-sm font-medium">Delivery company *</label>
-                      <select
+                      <SearchableSelect
+                        aria-label="Delivery company"
                         value={carrier}
-                        onChange={(e) => setCarrier(e.target.value)}
+                        onChange={(val) => setCarrier(val)}
                         disabled={!shipmentCanBeDispatched || dispatchLoading}
-                        className="h-10 w-full rounded-lg border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="USPS">USPS</option>
-                        <option value="UPS">UPS</option>
-                        <option value="FEDEX">FedEx</option>
-                        <option value="DHL">DHL</option>
-                        <option value="OTHER">Other</option>
-                      </select>
+                        placeholder="Select delivery company"
+                        searchPlaceholder="Search carriers..."
+                        options={[
+                          { value: "USPS", label: "USPS" },
+                          { value: "UPS", label: "UPS" },
+                          { value: "FEDEX", label: "FedEx" },
+                          { value: "DHL", label: "DHL" },
+                          { value: "OTHER", label: "Other" },
+                        ]}
+                      />
                     </div>
 
                     <div>

@@ -228,11 +228,25 @@ describe("Settings Page UI", () => {
     fireEvent.click(locationsTab);
 
     const dockRow = await screen.findByRole("row", { name: /Primary Receiving Dock/ });
-    expect(dockRow.textContent).toContain("DOCK-01");
+    expect(dockRow.textContent).toContain("Primary Receiving Dock");
+    expect(dockRow.textContent).toContain("Check-in");
+    expect(dockRow.textContent).not.toContain("DOCK-01");
     const stockRow = screen.getByRole("row", { name: /Aisle 1 Bin A/ });
-    expect(stockRow.textContent).toContain("BIN-A1");
-    expect(screen.getByRole("button", { name: "Edit Primary Receiving Dock Check-in" })).toBeDefined();
+    expect(stockRow.textContent).toContain("Aisle 1 Bin A");
+    expect(stockRow.textContent).toContain("Available stock");
+    expect(stockRow.textContent).not.toContain("BIN-A1");
+
+    const editBtn = screen.getByRole("button", { name: "Edit Primary Receiving Dock Check-in" });
+    expect(editBtn).toBeDefined();
     expect(screen.getByText("Add work area")).toBeDefined();
+
+    // Open edit dialog and verify code & barcode fields are absent
+    fireEvent.click(editBtn);
+    expect(await screen.findByRole("heading", { name: "Edit work area" })).toBeDefined();
+    expect(screen.getByLabelText("Name")).toBeDefined();
+    expect(screen.queryByLabelText("Code")).toBeNull();
+    expect(screen.queryByLabelText(/Barcode/i)).toBeNull();
+    expect(screen.getByText("Save changes")).toBeDefined();
   });
 
   it("allows switching to App status and viewing health and approval rules", async () => {

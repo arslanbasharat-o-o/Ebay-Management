@@ -6,6 +6,9 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BarChart } from "@/components/ui/bar-chart";
+import { ItemsToCheckRings } from "@/components/dashboard/ItemsToCheckRings";
+import { NextStepsDotGraph } from "@/components/dashboard/NextStepsDotGraph";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { ContentSkeleton, Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -86,7 +89,7 @@ function MetricCard({
     </article>
   );
   return href ? (
-    <Link href={href} aria-label={`${label}: ${loading ? "loading" : value}`} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+    <Link href={href} aria-label={`${label}: ${loading ? "loading" : value}`} className="block rounded-xl outline-none focus:outline-none focus-visible:outline-none">
       {card}
     </Link>
   ) : card;
@@ -163,7 +166,7 @@ export function DashboardOverview({
   const dispositionTotal = dispositions.reduce((sum, item) => sum + item.totalUnits, 0);
   const panelCount = 1 + Number(canViewDispositionMetrics) + Number(canViewInspectionQueue);
   const panelColumns = panelCount === 3
-    ? "md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr]"
+    ? "md:grid-cols-2 lg:grid-cols-3"
     : panelCount === 2 ? "md:grid-cols-2" : "";
   const inspectionQueue = canViewInspectionQueue ? queues?.inspector?.readyForInspection ?? [] : [];
   const recentReturns = metrics?.recentActiveRmas ?? [];
@@ -184,111 +187,145 @@ export function DashboardOverview({
         ))}
       </section>
 
-      <section className={`grid min-w-0 grid-cols-1 items-start gap-4 ${panelColumns}`}>
-        <article className="dashboard-panel dashboard-chart-panel min-w-0 rounded-2xl p-4 sm:p-5">
+      <section className={`grid min-w-0 grid-cols-1 items-stretch gap-4 ${panelColumns}`}>
+        <article className="dashboard-panel dashboard-chart-panel flex h-full min-w-0 flex-col rounded-2xl p-4 sm:p-5">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="type-card-title">Returns by eBay account</h2>
           </div>
-          {loading ? (
-            <ContentSkeleton rows={2} label="Loading returns by eBay account" className="py-2" />
-          ) : accounts.length === 0 ? (
-            <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Return totals unavailable." : "No returns to show."}</p>
-          ) : (
-            <ul className="space-y-3.5">
-              {accounts.map((account, index) => (
-                <li key={account.accountName} className="space-y-2">
-                  <div className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="min-w-0 break-words text-muted-foreground">{account.accountName}</span>
-                    <span className="shrink-0 font-semibold tabular-nums">{countFormat.format(account.count)}</span>
+          <div className="flex-1">
+            {loading ? (
+              <div className="space-y-3 py-2" role="status" aria-busy="true">
+                <span className="sr-only">Loading returns by eBay account</span>
+                {[80, 55, 40, 25].map((width, idx) => (
+                  <div key={idx} className="flex items-center gap-3">
+                    <Skeleton className="h-3.5 w-24 shrink-0" />
+                    <div className="flex-1">
+                      <Skeleton className="h-6 rounded-md" style={{ width: `${width}%` }} />
+                    </div>
+                    <Skeleton className="h-3.5 w-7 shrink-0" />
                   </div>
-                  <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-primary/10">
-                    <div
-                      className="dashboard-chart-reveal dashboard-chart-fill h-full rounded-full text-primary"
-                      style={{
-                        width: `${(account.count / maxAccountReturns) * 100}%`,
-                        animationDelay: `${Math.min(index, 2) * 35}ms`,
-                      }}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+                ))}
+              </div>
+            ) : accounts.length === 0 ? (
+              <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Return totals unavailable." : "No returns to show."}</p>
+            ) : (
+              <BarChart
+                orientation="horizontal"
+                data={accounts.map((a) => a.count)}
+                labels={accounts.map((a) => a.accountName)}
+                name="Returns"
+                showValues={true}
+                color="hsl(var(--primary))"
+                radius={4}
+              />
+            )}
+          </div>
         </article>
 
         {canViewDispositionMetrics && (
-          <article className="dashboard-panel dashboard-chart-panel min-w-0 rounded-2xl p-4 sm:p-5">
+          <article className="dashboard-panel dashboard-chart-panel flex h-full min-w-0 flex-col rounded-2xl p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="type-card-title">Next steps for items</h2>
-              <Link href="/disposition" className="rounded-md text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link href="/disposition" className="rounded-md text-xs font-medium text-primary hover:underline focus:outline-none focus-visible:outline-none">
                 View next steps
               </Link>
             </div>
-            {loading ? (
-              <ContentSkeleton rows={2} label="Loading next step totals" className="py-2" />
-            ) : dispositionTotal === 0 ? (
-              <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Next step totals unavailable." : "No next steps yet."}</p>
-            ) : (
-              <>
-                <div aria-hidden="true" className="dashboard-chart-reveal mb-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
-                  {dispositions.map((item) => (
-                    <span
-                      key={item.channel}
-                      className="dashboard-chart-fill h-full"
-                      style={{
-                        width: `${(item.totalUnits / dispositionTotal) * 100}%`,
-                        color: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})`,
-                      }}
-                    />
-                  ))}
+            <div className="flex-1">
+              {loading ? (
+                <div className="space-y-3.5 py-1" role="status" aria-busy="true">
+                  <span className="sr-only">Loading next step totals</span>
+                  <div className="grid grid-cols-12 gap-1 py-1">
+                    {Array.from({ length: 48 }, (_, i) => (
+                      <Skeleton key={i} className="aspect-square w-full rounded-xs opacity-70" />
+                    ))}
+                  </div>
+                  <Skeleton className="h-2.5 w-full rounded-full" />
+                  <div className="divide-y divide-border/60">
+                    {Array.from({ length: 3 }, (_, i) => (
+                      <div key={i} className="flex items-center justify-between gap-3 py-1.5">
+                        <div className="flex items-center gap-2">
+                          <Skeleton className="h-2 w-2 rounded-xs shrink-0" />
+                          <Skeleton className="h-3.5 w-24" />
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="h-3.5 w-8" />
+                          <Skeleton className="h-3 w-10" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <ul className="divide-y divide-border/60">
-                  {dispositions.map((item) => (
-                    <li key={item.channel} className="grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-baseline gap-2 py-1.5 text-sm">
+              ) : dispositionTotal === 0 ? (
+                <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Next step totals unavailable." : "No next steps yet."}</p>
+              ) : (
+                <>
+                  <NextStepsDotGraph
+                    dispositions={dispositions}
+                    totalUnits={dispositionTotal}
+                    dispositionColors={dispositionColors}
+                    className="mb-3"
+                  />
+                  <div aria-hidden="true" className="dashboard-chart-reveal mb-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
+                    {dispositions.map((item) => (
                       <span
-                        aria-hidden="true"
-                        className="h-2 w-2 self-center rounded-sm"
-                        style={{ backgroundColor: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})` }}
+                        key={item.channel}
+                        className="dashboard-chart-fill h-full"
+                        style={{
+                          width: `${(item.totalUnits / dispositionTotal) * 100}%`,
+                          color: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})`,
+                        }}
                       />
-                      <span className="break-words text-muted-foreground">{formatDisplayValue(item.channel)}</span>
-                      <span className="font-semibold tabular-nums">{countFormat.format(item.totalUnits)}</span>
-                      <span className="text-right text-xs tabular-nums text-muted-foreground">{shareFormat.format(item.totalUnits / dispositionTotal)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+                    ))}
+                  </div>
+                  <ul className="divide-y divide-border/60">
+                    {dispositions.map((item) => (
+                      <li key={item.channel} className="grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-baseline gap-2 py-1.5 text-sm">
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 self-center rounded-sm"
+                          style={{ backgroundColor: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})` }}
+                        />
+                        <span className="break-words text-muted-foreground">{formatDisplayValue(item.channel)}</span>
+                        <span className="font-semibold tabular-nums">{countFormat.format(item.totalUnits)}</span>
+                        <span className="text-right text-xs tabular-nums text-muted-foreground">{shareFormat.format(item.totalUnits / dispositionTotal)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
           </article>
         )}
 
         {canViewInspectionQueue && (
-          <article className="dashboard-panel min-w-0 rounded-2xl p-4 sm:p-5">
+          <article className="dashboard-panel flex h-full min-w-0 flex-col rounded-2xl p-4 sm:p-5 md:col-span-2 lg:col-span-1">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="type-card-title">Items to check</h2>
-              <Link href="/inspection" aria-label="Open item checks" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link href="/inspection" aria-label="Open item checks" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:outline-none">
                 <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </div>
-            {loading ? (
-              <ContentSkeleton rows={2} label="Loading item check queue" className="py-2" />
-            ) : inspectionQueue.length === 0 ? (
-              <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Item check queue unavailable." : "No items waiting to be checked."}</p>
-            ) : (
-              <ul className="divide-y divide-border/80">
-                {inspectionQueue.slice(0, 5).map((item) => (
-                  <li key={item.id}>
-                    <Link href={`/inspection/${item.id}`} className="flex min-w-0 items-center gap-3 py-3 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      <span className="h-7 w-1 shrink-0 rounded-full bg-primary" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-semibold text-foreground">{item.rmaNumber}</span>
-                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{item.accountName || "eBay account"}</span>
-                      </span>
-                      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="flex-1">
+              {loading ? (
+                <div className="flex flex-1 items-center justify-center py-4" role="status" aria-busy="true">
+                  <span className="sr-only">Loading item check queue</span>
+                  <div className="relative flex size-44 items-center justify-center rounded-full border-8 border-muted/60">
+                    <div className="flex size-32 items-center justify-center rounded-full border-8 border-muted/50">
+                      <div className="flex size-20 items-center justify-center rounded-full border-8 border-muted/40">
+                        <div className="flex flex-col items-center justify-center">
+                          <Skeleton className="h-6 w-10" />
+                          <Skeleton className="mt-1 h-2.5 w-12" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : dataUnavailable && inspectionQueue.length === 0 ? (
+                <p className="py-2 text-sm text-muted-foreground">Item check queue unavailable.</p>
+              ) : (
+                <ItemsToCheckRings queue={inspectionQueue} />
+              )}
+            </div>
           </article>
         )}
       </section>
@@ -306,7 +343,28 @@ export function DashboardOverview({
 
         <div className="space-y-2 p-3 sm:hidden">
           {loading ? (
-            <ContentSkeleton rows={3} label="Loading recent returns" className="p-2 py-4" />
+            <div className="space-y-2 p-1" role="status" aria-busy="true">
+              <span className="sr-only">Loading recent returns</span>
+              {Array.from({ length: 3 }, (_, idx) => (
+                <article key={idx} className="rounded-xl border border-border/80 bg-background/50 p-3 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-4 w-28" />
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Skeleton className="h-3 w-12" />
+                      <Skeleton className="h-3.5 w-24" />
+                    </div>
+                    <div className="space-y-1">
+                      <Skeleton className="h-3 w-12" />
+                      <Skeleton className="h-3.5 w-24" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-3 w-28" />
+                </article>
+              ))}
+            </div>
           ) : recentReturns.length === 0 ? (
             <div className="px-2 py-7 text-center">
               <p className="text-sm text-muted-foreground">No open returns.</p>
@@ -319,7 +377,7 @@ export function DashboardOverview({
           ) : recentReturns.map((item) => (
             <article key={item.id} className="rounded-xl border border-border/80 bg-background/50 p-3">
               <div className="flex min-w-0 items-center justify-between gap-2">
-                <Link href={`/rma/${item.id}`} className="truncate text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Link href={`/rma/${item.id}`} className="truncate text-xs font-semibold text-primary hover:underline focus:outline-none focus-visible:outline-none">
                   {item.rmaNumber}
                 </Link>
                 <RmaStatusBadge status={item.status} />

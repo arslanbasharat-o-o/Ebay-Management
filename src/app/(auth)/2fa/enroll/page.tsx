@@ -156,7 +156,7 @@ export default function TwoFactorEnrollPage() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 transition-colors"
+                className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input transition-colors"
                 required
               />
               <Button
@@ -265,7 +265,7 @@ export default function TwoFactorEnrollPage() {
                 maxLength={6}
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
-                className="w-full rounded-lg border border-input bg-background py-2.5 text-center font-mono text-2xl tracking-[0.4em] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="w-full rounded-lg border border-input bg-background py-2.5 text-center font-mono text-2xl tracking-[0.4em] text-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
                 autoComplete="one-time-code"
                 required
               />
@@ -345,7 +345,7 @@ export default function TwoFactorEnrollPage() {
               type="checkbox"
               checked={codesSavedConfirmed}
               onChange={(e) => setCodesSavedConfirmed(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="mt-0.5 h-4 w-4 rounded border-input accent-primary focus:outline-none focus-visible:outline-none"
             />
             <span>
               I saved these backup codes somewhere safe.

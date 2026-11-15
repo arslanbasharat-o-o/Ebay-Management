@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
-import { useUserAuthorization } from "./RoleContext";
+import { useUserAuthorization, RoleProvider } from "./RoleContext";
 import { SidebarContext, SidebarProvider } from "./SidebarContext";
 import { ROLES, type Role } from "@/lib/rbac/roles";
 import type { Permission } from "@/lib/rbac/roles";
@@ -58,14 +58,26 @@ function AppShellInner({
 
 export function AppShell(props: AppShellProps) {
   const existingSidebar = React.useContext(SidebarContext);
+  const existingAuth = useUserAuthorization();
+
+  let content = <AppShellInner {...props} />;
 
   if (!existingSidebar) {
-    return (
-      <SidebarProvider defaultCollapsed>
-        <AppShellInner {...props} />
-      </SidebarProvider>
+    content = <SidebarProvider defaultCollapsed>{content}</SidebarProvider>;
+  }
+
+  if (!existingAuth && props.userRole && Object.values(ROLES).includes(props.userRole as Role)) {
+    content = (
+      <RoleProvider
+        role={props.userRole as Role}
+        permissions={props.userPermissions}
+        userName={props.userName}
+        userEmail={props.userEmail}
+      >
+        {content}
+      </RoleProvider>
     );
   }
 
-  return <AppShellInner {...props} />;
+  return content;
 }

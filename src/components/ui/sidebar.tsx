@@ -270,15 +270,13 @@ export function SidebarLink({
       aria-label={!open ? link.label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group/sidebar relative flex items-center overflow-hidden rounded-md border-l-2 text-sm font-normal transition-colors duration-[var(--motion-fast)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "group/sidebar relative flex items-center overflow-hidden rounded-md text-sm font-normal transition-colors duration-[var(--motion-fast)] focus:outline-none focus-visible:outline-none",
         open
           ? "h-9 w-full justify-start gap-2.5 px-2.5"
-          : "mx-auto h-9 w-9 justify-center border-transparent px-0",
+          : "mx-auto h-9 w-9 justify-center px-0",
         active
-          ? open
-            ? "border-primary bg-accent font-medium text-accent-foreground"
-            : "bg-accent font-medium text-accent-foreground ring-1 ring-primary/30"
-          : "border-transparent text-secondary-foreground hover:bg-muted",
+          ? "bg-accent text-accent-foreground"
+          : "text-secondary-foreground hover:bg-muted",
         className
       )}
       {...props}

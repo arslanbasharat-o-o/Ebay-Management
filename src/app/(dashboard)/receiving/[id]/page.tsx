@@ -13,6 +13,7 @@ import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCa
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Table,
   TableHeader,
@@ -23,9 +24,10 @@ import {
 } from "@/components/ui/table";
 import { type PackageCondition } from "@/lib/receiving/session";
 import { AlertCircle, Check, ShieldAlert } from "lucide-react";
+import { toast } from "sonner";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { PageSkeleton } from "@/components/ui/skeleton";
+import { ReceivingWorkstationSkeleton } from "@/components/ui/skeleton";
 
 interface SerializedEntry {
   serialNumber: string;
@@ -54,7 +56,6 @@ export default function ReceivingWorkstationPage() {
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const [submitting, setSubmitting] = React.useState(false);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
   const [loadRetry, setLoadRetry] = React.useState(0);
 
@@ -64,7 +65,7 @@ export default function ReceivingWorkstationPage() {
   const [locationsLoadState, setLocationsLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const locationsLoading = locationsLoadState.status === "loading";
   const locationsUnavailable = locationsLoadState.status === "unavailable" || locationsLoadState.status === "restricted";
-  const [packageCount, setPackageCount] = React.useState<number | "">("");
+  const [packageCount, setPackageCount] = React.useState<number | "">(1);
   const [packageCondition, setPackageCondition] = React.useState<PackageCondition | "">("");
   const [receivingNotes, setReceivingNotes] = React.useState("");
   const [closureReason, setClosureReason] = React.useState("");
@@ -195,17 +196,19 @@ export default function ReceivingWorkstationPage() {
   };
 
   const handleConfirmReceiving = async () => {
-    if (!rma) return;
+    if (!rma || submitting) return;
     if (!receivingLocationId) {
-      setErrorMessage("Choose a work area before checking in the package.");
+      toast.error("Choose a work area before checking in the package.");
+      document.getElementById("receivingLocationId")?.focus();
       return;
     }
     if (packageCount === "" || !Number.isInteger(packageCount) || packageCount < 1) {
-      setErrorMessage("Enter how many packages arrived.");
+      toast.error("Enter how many packages arrived.");
+      document.getElementById("packageCount")?.focus();
       return;
     }
     if (!packageCondition) {
-      setErrorMessage("Choose the package condition before checking it in.");
+      toast.error("Choose the package condition before checking it in.");
       return;
     }
     const lineWithUnexplainedDifference = rma.lineItems?.find((line: any) => {
@@ -214,7 +217,7 @@ export default function ReceivingWorkstationPage() {
       return quantityReceived !== expectedRemaining && !discrepancyReasons[line.id]?.trim();
     });
     if (lineWithUnexplainedDifference) {
-      setErrorMessage(`Add a reason for the quantity difference on item ${lineWithUnexplainedDifference.lineNumber}.`);
+      toast.error(`Add a reason for the quantity difference on item ${lineWithUnexplainedDifference.lineNumber}.`);
       return;
     }
     const lineWithMissingSerial = rma.lineItems?.find((line: any) => {
@@ -225,12 +228,11 @@ export default function ReceivingWorkstationPage() {
       return serials.length !== quantityReceived || serials.some((entry) => !entry.serialNumber?.trim());
     });
     if (lineWithMissingSerial) {
-      setErrorMessage(`Enter a serial number for each unit received on item ${lineWithMissingSerial.lineNumber}.`);
+      toast.error(`Enter a serial number for each unit received on item ${lineWithMissingSerial.lineNumber}.`);
       return;
     }
     try {
       setSubmitting(true);
-      setErrorMessage(null);
 
       const itemsPayload = rma.lineItems.map((line: any) => {
         const qtyReceived = receivedQtys[line.id] ?? 0;
@@ -268,30 +270,37 @@ export default function ReceivingWorkstationPage() {
       });
 
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
+      if (!res.ok) {
+        const errorMsg = json.details?.fieldErrors
+          ? Object.entries(json.details.fieldErrors)
+              .map(([field, errs]) => `${field}: ${(errs as string[]).join(", ")}`)
+              .join("; ") || json.error
+          : json.error || "Couldn't finish check-in. Try again.";
+        throw new Error(errorMsg);
+      }
 
+      toast.success("Check-in saved.");
       router.push(`/rma/${rma.id}`);
     } catch (err: any) {
-      setErrorMessage(err.message);
+      toast.error(err.message || "Couldn't finish check-in. Try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleCloseReceiving = async () => {
-    if (!rma) return;
+    if (!rma || submitting) return;
     const remainingQuantity = (rma.lineItems || []).reduce(
       (sum: number, line: any) =>
         sum + Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0)),
       0
     );
     if (remainingQuantity > 0 && !closureReason.trim()) {
-      setErrorMessage("Add a reason for finishing check-in with items still expected.");
+      toast.error("Add a reason for finishing check-in with items still expected.");
       return;
     }
     try {
       setSubmitting(true);
-      setErrorMessage(null);
       const res = await fetch("/api/receiving/close", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -299,9 +308,10 @@ export default function ReceivingWorkstationPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
+      toast.success("Check-in finished.");
       router.push(`/rma/${rma.id}`);
     } catch (err: any) {
-      setErrorMessage(err.message || "Couldn't finish check-in. Try again.");
+      toast.error(err.message || "Couldn't finish check-in. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -309,12 +319,11 @@ export default function ReceivingWorkstationPage() {
 
   const handleReopenLegacyReceiving = async () => {
     if (!legacyReopenReason.trim()) {
-      setErrorMessage("Tell us why this earlier check-in needs to be reopened.");
+      toast.error("Tell us why this earlier check-in needs to be reopened.");
       return;
     }
     try {
       setLegacyReopening(true);
-      setErrorMessage(null);
       const res = await fetch("/api/receiving/reopen-legacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -322,9 +331,10 @@ export default function ReceivingWorkstationPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Couldn't reopen this check-in. Try again.");
+      toast.success("Check-in reopened.");
       router.push(`/rma/${rma.id}`);
     } catch (err: any) {
-      setErrorMessage(err.message || "Couldn't reopen this check-in. Try again.");
+      toast.error(err.message || "Couldn't reopen this check-in. Try again.");
     } finally {
       setLegacyReopening(false);
     }
@@ -333,7 +343,7 @@ export default function ReceivingWorkstationPage() {
   if (loading) {
     return (
       <AppShell>
-        <PageSkeleton label="Loading check-in details" variant="detail" />
+        <ReceivingWorkstationSkeleton />
       </AppShell>
     );
   }
@@ -431,13 +441,6 @@ export default function ReceivingWorkstationPage() {
           </div>
         </div>
 
-        {errorMessage && (
-          <div className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
         {!canConfirmReceiving && (
           <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
             You can view this check-in, but you can&apos;t add items, finish it, or reopen it.
@@ -454,21 +457,20 @@ export default function ReceivingWorkstationPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="receivingLocationId" className="block text-sm font-medium">Work area</label>
-                <select
+                <SearchableSelect
                   id="receivingLocationId"
-                  className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  name="receivingLocationId"
                   value={receivingLocationId}
-                  onChange={(e) => setReceivingLocationId(e.target.value)}
+                  onChange={(val) => setReceivingLocationId(val)}
                   disabled={locationsLoading || locationsUnavailable || receivingLocations.length === 0}
                   required
-                >
-                  <option value="">{locationsLoading ? "Loading areas..." : "Choose an area"}</option>
-                  {receivingLocations.map((location) => (
-                    <option key={location.id} value={location.id}>
-                      {formatWarehouseLocationLabel(location)}
-                    </option>
-                  ))}
-                </select>
+                  placeholder={locationsLoading ? "Loading areas..." : "Choose an area"}
+                  searchPlaceholder="Search work areas..."
+                  options={receivingLocations.map((location) => ({
+                    value: location.id,
+                    label: formatWarehouseLocationLabel(location),
+                  }))}
+                />
                 {locationsUnavailable && <p role="alert" className="text-sm text-destructive">Couldn&apos;t load work areas. Reload the page to try again.</p>}
                 {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="text-sm text-muted-foreground">No work areas are available.</p>}
               </div>
@@ -513,27 +515,26 @@ export default function ReceivingWorkstationPage() {
         <Card>
           <CardHeader className="pb-4">
             <CardTitle>Check the items</CardTitle>
-            <p className="text-sm text-muted-foreground">Count only the units physically in the package.</p>
           </CardHeader>
-          <Table caption="Items checked in for this return" className="table-fixed min-w-[60rem]">
+          <Table caption="Items checked in for this return" className="min-w-[60rem]">
             <colgroup>
-              <col className="w-14" />
+              <col className="w-16" />
+              <col className="w-48" />
               <col className="w-44" />
-              <col className="w-44" />
-              <col />
-              <col className="w-28" />
+              <col className="min-w-[16rem]" />
               <col className="w-32" />
-              <col className="w-72" />
+              <col className="w-36" />
+              <col className="w-44" />
             </colgroup>
             <TableHeader>
               <TableRow>
-                <TableHead className="text-right">#</TableHead>
+                <TableHead className="text-center">#</TableHead>
                 <TableHead>Item ID</TableHead>
                 <TableHead>eBay item number</TableHead>
                 <TableHead>Item name</TableHead>
-                <TableHead className="text-right">Still expected</TableHead>
+                <TableHead className="text-center">Still expected</TableHead>
                 <TableHead className="text-center">Checked in</TableHead>
-                <TableHead>Difference</TableHead>
+                <TableHead className="text-center">Difference</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -545,7 +546,7 @@ export default function ReceivingWorkstationPage() {
                 return (
                   <React.Fragment key={line.id}>
                     <TableRow>
-                      <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{line.lineNumber}</TableCell>
+                      <TableCell className="text-center font-mono tabular-nums text-muted-foreground">{line.lineNumber}</TableCell>
                       <TableCell className="font-mono text-sm font-medium">
                         <span className="block truncate" title={line.sku}>{line.sku}</span>
                       </TableCell>
@@ -555,49 +556,67 @@ export default function ReceivingWorkstationPage() {
                       <TableCell className="text-sm">
                         <span className="block break-words" title={line.title}>{line.title}</span>
                       </TableCell>
-                      <TableCell className="text-right font-medium tabular-nums">{expectedRemaining}</TableCell>
+                      <TableCell className="text-center font-medium tabular-nums">{expectedRemaining}</TableCell>
                       <TableCell className="text-center tabular-nums">
                         <Input
                           type="number"
                           min="0"
                           inputMode="numeric"
                           aria-label={`Units checked in for item ${line.lineNumber}`}
-                          className="mx-auto h-10 w-24 text-center text-sm font-medium tabular-nums"
+                          className="mx-auto h-9 w-24 text-center text-sm font-medium tabular-nums"
                           value={received}
-                          onChange={(e) =>
-                            updateReceivedQty(line.id, parseInt(e.target.value, 10) || 0, isSerialized)
-                          }
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => {
+                            const cleaned = e.target.value.replace(/^0+(?=\d)/, "");
+                            updateReceivedQty(line.id, parseInt(cleaned, 10) || 0, isSerialized);
+                          }}
                         />
                       </TableCell>
-                      <TableCell className="py-3 align-top">
-                        <div className="flex flex-col gap-2 pt-2.5">
-                          {diff === 0 ? (
-                            <span className="inline-flex items-center gap-1.5 text-sm text-success">
-                              <Check aria-hidden="true" className="size-3.5" />
-                              Counts match
-                            </span>
-                          ) : diff < 0 ? (
-                            <span className="text-sm font-medium text-warning">Missing {Math.abs(diff)}</span>
-                          ) : (
-                            <span className="text-sm font-medium text-destructive">Extra +{diff}</span>
-                          )}
-                          {diff !== 0 && (
+                      <TableCell className="text-center">
+                        {diff === 0 ? (
+                          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-success">
+                            <Check aria-hidden="true" className="size-3.5" />
+                            Counts match
+                          </span>
+                        ) : diff < 0 ? (
+                          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-warning">
+                            <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+                            Missing {Math.abs(diff)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-destructive">
+                            <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
+                            Extra +{diff}
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+
+                    {diff !== 0 && (
+                      <TableRow className="border-t-0 bg-muted/20 hover:bg-muted/30">
+                        <TableCell colSpan={7} className="py-2.5 px-4">
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <div className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-foreground">
+                              <AlertCircle className={`size-3.5 ${diff > 0 ? "text-destructive" : "text-warning"}`} aria-hidden="true" />
+                              <span>Reason for {diff > 0 ? `extra +${diff}` : `missing ${Math.abs(diff)}`} item:</span>
+                            </div>
                             <Input
                               aria-label={`Why the item count differs for item ${line.lineNumber}`}
                               value={discrepancyReasons[line.id] || ""}
-                              placeholder="Reason for difference"
+                              placeholder="Explain why the physical count differs from expected"
                               onChange={(event) =>
                                 setDiscrepancyReasons((current) => ({
                                   ...current,
                                   [line.id]: event.target.value,
                                 }))
                               }
-                              className="h-10 w-full text-sm"
+                              className="h-8 max-w-xl text-xs bg-background"
+                              required
                             />
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
 
                     {isSerialized && received > 0 && (
                       <TableRow className="bg-muted/30">
