@@ -100,16 +100,12 @@ export function RmaStatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-2 text-xs font-medium whitespace-nowrap",
+        "inline-flex items-center text-xs font-medium whitespace-nowrap",
         config.text,
         className
       )}
     >
-      <span
-        className={cn("size-1.5 shrink-0 rounded-full", config.dot)}
-        aria-hidden="true"
-      />
-      <span>{config.label}</span>
+      {config.label}
     </span>
   );
 }

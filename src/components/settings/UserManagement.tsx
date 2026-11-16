@@ -406,8 +406,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                         {user.status === "ACTIVE" ? (
                           <Badge variant="success">Active</Badge>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                            <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+                          <span className="inline-flex items-center text-xs font-medium text-muted-foreground">
                             Inactive
                           </span>
                         )}

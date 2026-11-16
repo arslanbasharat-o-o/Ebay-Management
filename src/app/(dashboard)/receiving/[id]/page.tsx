@@ -579,13 +579,11 @@ export default function ReceivingWorkstationPage() {
                             Counts match
                           </span>
                         ) : diff < 0 ? (
-                          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-warning">
-                            <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+                          <span className="inline-flex items-center justify-center text-xs font-medium text-warning">
                             Missing {Math.abs(diff)}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-destructive">
-                            <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
+                          <span className="inline-flex items-center justify-center text-xs font-medium text-destructive">
                             Extra +{diff}
                           </span>
                         )}
