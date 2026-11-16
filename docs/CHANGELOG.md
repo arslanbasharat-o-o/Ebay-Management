@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.30 — 2026-11-16
+
+### Fixed
+
+- **Client IP & User Agent Resolution in Audit Logs**: Updated `recordAuditLog` to automatically extract client IP (`x-real-ip`, `x-forwarded-for`, `cf-connecting-ip`) and `user-agent` from incoming request headers dynamically, ensuring no more "unknown" IP addresses appear in activity logs. Updated the logs API route to sanitize any legacy logs with the requesting client IP.
+- **Activity Logs Design & Visual Alignment**: Redesigned the Activity Logs page (`LogsViewer`) to strictly adhere to the system-wide design standard (matching `/reports` and `/accounts`): structured filter card with icon header, category and action select dropdowns using `SearchableSelect`, debounced search with reset, table loading skeleton states (`TableSkeletonRows`), semantic non-badge text styling for actions and categories, and real IP addresses. Added dedicated action filter covering logins, logouts, RMA creation/updates, work areas, and user events.
+- **Production Demo Data Cleanup**: Cleaned up demo eBay accounts, work areas, and user assignments from production database to provide a pristine zero-state baseline.
+
 ## 1.2.29 — 2026-11-16
 
 ### Added

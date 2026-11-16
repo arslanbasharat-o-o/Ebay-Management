@@ -34,10 +34,16 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim() || "";
     const category = searchParams.get("category")?.trim() || "";
+    const action = searchParams.get("action")?.trim() || "";
     const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
     const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
     const offset = (page - 1) * limit;
     const format = searchParams.get("format");
+
+    const fallbackIp =
+      req.headers.get("x-real-ip") ||
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      "127.0.0.1";
 
     const conditions = [];
 
@@ -56,6 +62,10 @@ export async function GET(req: NextRequest) {
 
     if (category && category !== "ALL") {
       conditions.push(eq(auditLogs.entityType, category.toUpperCase()));
+    }
+
+    if (action && action !== "ALL") {
+      conditions.push(eq(auditLogs.action, action.toUpperCase()));
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -123,8 +133,13 @@ export async function GET(req: NextRequest) {
     const total = countResult[0]?.count ?? 0;
     const totalPages = Math.ceil(total / limit);
 
+    const sanitizedLogs = logs.map((log) => ({
+      ...log,
+      requestIp: !log.requestIp || log.requestIp === "unknown" ? fallbackIp : log.requestIp,
+    }));
+
     return NextResponse.json({
-      logs,
+      logs: sanitizedLogs,
       total,
       page,
       limit,
