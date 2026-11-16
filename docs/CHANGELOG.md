@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.27 — 2026-11-16
+
+### Fixed
+
+- **Sidebar Active Highlight Ghost Glitch**: Eliminated legacy absolute highlight span (`.sidebar-active-highlight`) and its manual DOM-measuring `translateY` layout effect in `DesktopSidebar`. The floating span previously detached upon scrolling and floated over adjacent section headers (such as "Preferences"). Active navigation state is now cleanly anchored directly onto each `SidebarLink` with accessible styling (`bg-accent text-accent-foreground font-semibold shadow-2xs border border-primary/20`) that stays in sync with navigation and scrolling.
+
+
 ## 1.2.26 — 2026-11-16
 
 ### Fixed
