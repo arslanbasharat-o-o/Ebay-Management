@@ -63,6 +63,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
         title: "Activity logs",
         href: "/logs",
         icon: ScrollText,
+        permission: PERMISSIONS.AUDIT_LOG_VIEW,
       },
     ],
   },

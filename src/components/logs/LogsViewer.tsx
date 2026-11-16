@@ -16,6 +16,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -68,7 +69,9 @@ const ACTIONS = [
   { value: "USER_UPDATED", label: "User updated" },
 ];
 
-export function LogsViewer() {
+export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
+  const Heading = embedded ? "h2" : "h1";
+  const filterId = React.useId();
   const [logs, setLogs] = React.useState<AuditLog[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -95,6 +98,9 @@ export function LogsViewer() {
       if (actionFilter && actionFilter !== "ALL") params.set("action", actionFilter);
 
       const res = await fetch(`/api/logs?${params.toString()}`);
+      if (res.status === 403) {
+        throw new Error("You don’t have permission to view activity logs.");
+      }
       if (!res.ok) {
         throw new Error("Failed to load activity logs.");
       }
@@ -206,11 +212,11 @@ export function LogsViewer() {
   return (
     <div className="space-y-6">
       {/* Top Header Actions */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="type-page-title">Activity logs</h1>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <Heading className={embedded ? "type-section-title" : "type-page-title"}>
+          Activity logs
+        </Heading>
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -263,10 +269,11 @@ export function LogsViewer() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {/* Search Input */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-muted-foreground">Search</label>
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-search`}>Search</label>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" aria-hidden="true" />
                 <Input
+                  id={`${filterId}-search`}
                   type="text"
                   placeholder="User, action, target, or IP..."
                   value={search}
@@ -294,8 +301,10 @@ export function LogsViewer() {
 
             {/* Category Filter using SearchableSelect */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-muted-foreground">Category</label>
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-category-trigger`}>Category</label>
               <SearchableSelect
+                id={`${filterId}-category`}
+                aria-label="Category"
                 value={category}
                 onChange={(val) => {
                   setCategory(val);
@@ -309,8 +318,10 @@ export function LogsViewer() {
 
             {/* Action Filter using SearchableSelect */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-muted-foreground">Action</label>
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-action-trigger`}>Action</label>
               <SearchableSelect
+                id={`${filterId}-action`}
+                aria-label="Action"
                 value={actionFilter}
                 onChange={(val) => {
                   setActionFilter(val);
@@ -326,8 +337,8 @@ export function LogsViewer() {
       </Card>
 
       {/* Logs Table Card */}
-      <Card>
-        <CardHeader className="pb-3 border-b border-border/60 px-5 py-3.5 flex flex-row items-center justify-between">
+      <Card className="min-w-0 overflow-hidden">
+        <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-3.5">
           <CardTitle className="flex items-center gap-2 text-foreground">
             <span>Recorded logs</span>
             <span className="font-mono text-sm font-normal text-muted-foreground">{totalLogs}</span>
@@ -358,7 +369,7 @@ export function LogsViewer() {
             </Table>
           ) : logs.length === 0 ? (
             <div className="p-12 text-center text-sm text-muted-foreground">
-              <p>{hasActiveFilters ? "No activity logs match your search. Adjust or reset your filters." : "No activity logs recorded."}</p>
+              <p>{hasActiveFilters ? "No activity logs match your filters." : "No activity logs recorded."}</p>
             </div>
           ) : (
             <Table caption="Activity and audit logs">
@@ -381,7 +392,7 @@ export function LogsViewer() {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col">
-                        <span className="text-sm font-medium text-foreground">{log.actorEmail}</span>
+                        <span className="max-w-60 truncate text-sm font-medium text-foreground" title={log.actorEmail}>{log.actorEmail}</span>
                         <span className="text-xs text-muted-foreground font-mono">{log.actorRole}</span>
                       </div>
                     </TableCell>
@@ -397,7 +408,7 @@ export function LogsViewer() {
                       {log.entityId}
                     </TableCell>
                     <TableCell className="font-mono text-xs text-foreground font-medium">
-                      {log.requestIp}
+                      {log.requestIp && log.requestIp !== "unknown" ? log.requestIp : "Unknown"}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button
@@ -419,7 +430,7 @@ export function LogsViewer() {
 
           {/* Pagination Footer */}
           {totalPages > 1 && (
-            <div className="border-t border-border/60 px-5 py-3 flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 px-5 py-3">
               <span className="text-xs text-muted-foreground">
                 Page {page} of {totalPages}
               </span>
@@ -455,10 +466,11 @@ export function LogsViewer() {
                 <Shield className="size-4 text-primary" aria-hidden="true" />
                 <span>Log entry details</span>
               </DialogTitle>
+              <DialogDescription className="sr-only">Recorded activity and associated data</DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 text-sm">
-              <div className="grid grid-cols-2 gap-4 rounded-lg border border-border/60 bg-muted/20 p-3 font-mono text-xs">
+              <div className="grid gap-4 break-words rounded-lg border border-border/60 bg-muted/20 p-3 font-mono text-xs sm:grid-cols-2">
                 <div>
                   <span className="text-muted-foreground block">Action:</span>
                   <span className="font-semibold text-foreground">{selectedLog.action}</span>
@@ -477,7 +489,9 @@ export function LogsViewer() {
                 </div>
                 <div>
                   <span className="text-muted-foreground block">IP Address:</span>
-                  <span className="text-foreground font-semibold">{selectedLog.requestIp}</span>
+                  <span className="text-foreground font-semibold">
+                    {selectedLog.requestIp && selectedLog.requestIp !== "unknown" ? selectedLog.requestIp : "Unknown"}
+                  </span>
                 </div>
                 <div>
                   <span className="text-muted-foreground block">Log ID:</span>

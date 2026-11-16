@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AppShell } from "@/components/layout/AppShell";
 import { LogsViewer } from "@/components/logs/LogsViewer";
 
 export const metadata: Metadata = {
@@ -8,12 +9,10 @@ export const metadata: Metadata = {
 
 export default function LogsPage() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="type-page-title">Activity logs</h1>
+    <AppShell>
+      <div className="mx-auto w-full max-w-[1680px]">
+        <LogsViewer />
       </div>
-
-      <LogsViewer />
-    </div>
+    </AppShell>
   );
 }

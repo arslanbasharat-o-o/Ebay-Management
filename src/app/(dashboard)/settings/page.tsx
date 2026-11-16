@@ -232,7 +232,7 @@ export default function SettingsPage() {
   const canViewLocations = useUserPermission(PERMISSIONS.LOCATION_VIEW);
   const canManageUsers = useUserPermission(PERMISSIONS.USER_MANAGE);
   const canViewOperations = useUserPermission(PERMISSIONS.USER_VIEW);
-  const canViewLogs = canManageUsers || canViewOperations;
+  const canViewLogs = useUserPermission(PERMISSIONS.AUDIT_LOG_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const settingsTabCount = 3 + Number(canViewLocations) + Number(canViewOperations) + Number(canManageUsers) + Number(canViewLogs);
   const settingsTabColumns = {
@@ -1755,7 +1755,7 @@ export default function SettingsPage() {
 
           {canViewLogs && (
             <TabsContent value="logs" className="space-y-5 pt-1">
-              <LogsViewer />
+              <LogsViewer embedded />
             </TabsContent>
           )}
         </Tabs>
