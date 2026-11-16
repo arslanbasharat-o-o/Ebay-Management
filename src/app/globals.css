@@ -589,35 +589,6 @@
   }
 }
 
-.sidebar-active-highlight {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  margin-left: -1.125rem;
-  width: 2.25rem;
-  height: 2.25rem;
-  pointer-events: none;
-  border: 1px solid hsl(var(--primary) / 0.3);
-  border-radius: calc(var(--radius) - 2px);
-  background: color-mix(in srgb, hsl(var(--card)), hsl(var(--primary)) 12%);
-}
-
-[data-sidebar-open="true"] > .sidebar-active-highlight {
-  left: 0.5rem;
-  right: 0.5rem;
-  margin-left: 0;
-  width: auto;
-}
-
-[data-active-highlight] a[aria-current="page"] {
-  background-color: transparent;
-  border-color: transparent;
-  --tw-ring-color: transparent;
-}
-
-[data-active-highlight] a[aria-current="page"]:focus-visible {
-  --tw-ring-color: hsl(var(--ring));
-}
 
 [data-sonner-toaster].app-toaster[data-sonner-theme] {
   --border-radius: var(--radius);

@@ -150,8 +150,8 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
                   onClick={onNavigate}
                   className={cn(
                     isCollapsed
-                      ? "mx-auto size-9 justify-center px-0"
-                      : "h-9 w-full gap-2.5 px-2.5"
+                      ? "mx-auto size-11 min-h-[44px] min-w-[44px] justify-center px-0"
+                      : "h-11 min-h-[44px] w-full gap-3 px-3"
                   )}
                 />
               );

@@ -14,10 +14,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-// Pages can remount the shell. Keep the last selected link so the new rail
-// can measure where its highlight should start in its own layout.
-let previousDesktopHref: string | null = null;
-
 interface SidebarContextValue {
   open: boolean;
   setOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -85,57 +81,9 @@ export function DesktopSidebar({
 }) {
   const { open, setOpen, animate } = useSidebar();
   const reduceMotion = useReducedMotion();
-  const railRef = React.useRef<HTMLElement>(null);
-  const highlightRef = React.useRef<HTMLSpanElement>(null);
-  const slideRef = React.useRef<Animation | null>(null);
-
-  React.useLayoutEffect(() => {
-    const rail = railRef.current;
-    const highlight = highlightRef.current;
-    if (!rail || !highlight || !rail.clientWidth) return;
-
-    const active = rail.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
-    if (!active) {
-      slideRef.current?.cancel();
-      highlight.hidden = true;
-      delete rail.dataset.activeHighlight;
-      return;
-    }
-
-    const railTop = rail.getBoundingClientRect().top;
-    const getTop = (element: Element) =>
-      element.getBoundingClientRect().top - railTop + rail.scrollTop;
-    const previous = Array.from(rail.querySelectorAll("a")).find(
-      (link) => link.getAttribute("href") === previousDesktopHref
-    );
-    const changingLink = previous !== active && !!previous;
-    const from = !highlight.hidden && slideRef.current?.playState === "running"
-      ? getTop(highlight)
-      : previous ? getTop(previous) : getTop(active);
-    const to = getTop(active);
-    const targetTransform = `translateY(${to}px)`;
-    if (previous === active && !highlight.hidden && highlight.style.transform === targetTransform) return;
-
-    slideRef.current?.cancel();
-    highlight.style.transform = targetTransform;
-    highlight.hidden = false;
-    rail.dataset.activeHighlight = "true";
-    previousDesktopHref = active.getAttribute("href");
-
-    if (changingLink && from !== to && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      slideRef.current = highlight.animate?.(
-        [{ transform: `translateY(${from}px)` }, { transform: targetTransform }],
-        {
-          duration: MOTION_TOKENS.duration.deliberate * 1000,
-          easing: `cubic-bezier(${MOTION_TOKENS.ease.join(", ")})`,
-        }
-      ) ?? null;
-    }
-  }, [children, open]);
 
   return (
     <motion.aside
-      ref={railRef}
       data-sidebar-open={open}
       initial={false}
       animate={{ width: animate ? (open ? 256 : 64) : 256 }}
@@ -158,7 +106,6 @@ export function DesktopSidebar({
       )}
       {...props}
     >
-      <span ref={highlightRef} className="sidebar-active-highlight" aria-hidden="true" hidden />
       {children}
     </motion.aside>
   );
@@ -276,8 +223,8 @@ export function SidebarLink({
           ? "h-11 min-h-[44px] w-full justify-start gap-3 px-3"
           : "mx-auto h-11 w-11 min-h-[44px] min-w-[44px] justify-center px-0",
         active
-          ? "bg-accent text-accent-foreground font-semibold shadow-soft"
-          : "text-secondary-foreground hover:bg-muted hover:text-foreground",
+          ? "bg-accent text-accent-foreground font-semibold shadow-2xs border border-primary/20"
+          : "text-secondary-foreground hover:bg-muted hover:text-foreground border border-transparent",
         className
       )}
       {...props}
