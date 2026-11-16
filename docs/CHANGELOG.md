@@ -1,6 +1,25 @@
 # Changelog
 
-## 1.2.22 — 2026-11-16
+## 1.2.23 — 2026-11-16
+
+### Added
+
+- In-page document, shipping label, and photo preview system (`DocumentPreviewModal` and `FilePreviewCard`), eliminating all external window openings (`target="_blank"`) across RMA details, shipments, check-in, inspection, and inventory.
+- Full-featured warehouse preview modal with zoom controls (50% to 300%), 90° rotation for sideways labels, 1:1 view reset, direct document/label printing with 4×6 thermal and 8.5×11 sheet formatting, and secure local downloading.
+- Authenticated inline attachment serving route (`GET /api/storage/attachment/[id]`) with session verification, entity RBAC checks, S3 streaming, ETag HTTP caching (`304 Not Modified`), and persistent URLs that resolve 15-minute token expiration limitations.
+- Workstation settings in Settings (`/settings`): added "Labels and photos" configuration for default shipping label print formats (4×6 thermal vs. 8.5×11 standard sheet), default preview sizing, and high-resolution rendering, persisted to workstation local storage.
+- Next.js image optimization settings in `next.config.ts` supporting AVIF and WebP modern image formats, device responsive breakpoints, 24-hour cache TTL, inline content disposition, and SVG security sandboxing.
+
+### Changed
+
+- Replaced external link buttons with interactive in-page `FilePreviewCard` and preview dialog triggers across:
+  - Return management details (`/rma/[id]`)
+  - Shipment packing and dispatch tracking (`/shipping/[id]`)
+  - Outbound shipment creation dialog (`/shipping`)
+  - Return intake registration form (`/rma/new`)
+  - Receiving and inspection photo capture (`PhotoCapture.tsx`)
+  - Inventory item catalog table and edit dialog (`/inventory`)
+- Updated S3 presigner (`generatePresignedViewUrl`) with `ResponseContentDisposition: "inline"` to guarantee browsers render files inline rather than triggering automatic file downloads.
 
 ### Changed
 

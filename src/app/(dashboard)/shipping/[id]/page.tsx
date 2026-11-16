@@ -36,6 +36,8 @@ import {
   Copy,
   FileText,
 } from "lucide-react";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useBarcodeScanner } from "@/lib/scanner/barcode";
@@ -97,6 +99,7 @@ export default function ShippingWorkstationDetailPage() {
   const [shippingLabelAttachmentId, setShippingLabelAttachmentId] = React.useState<string | null>(null);
   const [labelUploading, setLabelUploading] = React.useState(false);
   const [labelUploadError, setLabelUploadError] = React.useState<string | null>(null);
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
 
   // Dispatch Form States
   const [carrier, setCarrier] = React.useState("USPS");
@@ -585,16 +588,24 @@ export default function ShippingWorkstationDetailPage() {
               {shipment.shippingLabelAttachment?.viewUrl && (
                 <div className="pt-2 border-t border-border">
                   <span className="block text-xs text-muted-foreground mb-1">Shipping label</span>
-                  <a
-                    href={shipment.shippingLabelAttachment.viewUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
-                  >
-                    <FileText className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-                    <span className="truncate max-w-[170px]">{shipment.shippingLabelAttachment.fileName || "View label"}</span>
-                    <ExternalLink className="h-3 w-3 text-muted-foreground shrink-0 ml-auto" aria-hidden="true" />
-                  </a>
+                  <FilePreviewCard
+                    file={{
+                      url: shipment.shippingLabelAttachment.viewUrl,
+                      fileName: shipment.shippingLabelAttachment.fileName || "Shipping label",
+                      mimeType: shipment.shippingLabelAttachment.mimeType,
+                      fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                      category: "CARRIER_LABEL",
+                    }}
+                    onPreview={() =>
+                      setPreviewFile({
+                        url: shipment.shippingLabelAttachment!.viewUrl!,
+                        fileName: shipment.shippingLabelAttachment!.fileName || "Shipping label",
+                        mimeType: shipment.shippingLabelAttachment!.mimeType,
+                        fileSizeBytes: shipment.shippingLabelAttachment!.fileSizeBytes,
+                        category: "CARRIER_LABEL",
+                      })
+                    }
+                  />
                 </div>
               )}
 
@@ -938,14 +949,24 @@ export default function ShippingWorkstationDetailPage() {
                     </div>
                     {shipment.shippingLabelAttachment?.viewUrl && (
                       <div>
-                        <a
-                          href={shipment.shippingLabelAttachment.viewUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-success underline"
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setPreviewFile({
+                              url: shipment.shippingLabelAttachment!.viewUrl!,
+                              fileName: shipment.shippingLabelAttachment!.fileName || "Shipping label",
+                              mimeType: shipment.shippingLabelAttachment!.mimeType,
+                              fileSizeBytes: shipment.shippingLabelAttachment!.fileSizeBytes,
+                              category: "CARRIER_LABEL",
+                            })
+                          }
+                          className="h-7 gap-1.5 px-2.5 text-xs font-medium"
                         >
-                          <FileText className="h-3.5 w-3.5" /> View shipping label ({shipment.shippingLabelAttachment.fileName})
-                        </a>
+                          <FileText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                          <span>Preview shipping label</span>
+                        </Button>
                       </div>
                     )}
                     <div className="text-xs text-muted-foreground">
@@ -1090,6 +1111,12 @@ export default function ShippingWorkstationDetailPage() {
           </Dialog>
         )}
       </div>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </AppShell>
   );
 }

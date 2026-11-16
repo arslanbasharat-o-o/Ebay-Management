@@ -69,17 +69,10 @@ export async function GET(
       ),
     });
 
-    const photosWithUrls = await Promise.all(
-      photoAttachments.map(async (att) => {
-        try {
-          const bucket = resolveBucketName("photos");
-          const viewUrl = await generatePresignedViewUrl(bucket, att.fileKey);
-          return { ...att, viewUrl };
-        } catch {
-          return { ...att, viewUrl: null };
-        }
-      })
-    );
+    const photosWithUrls = photoAttachments.map((att) => ({
+      ...att,
+      viewUrl: `/api/storage/attachment/${att.id}`,
+    }));
 
     return NextResponse.json({
       success: true,

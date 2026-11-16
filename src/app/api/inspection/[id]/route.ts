@@ -39,24 +39,15 @@ export async function GET(
     // Check if ID matches an RMA or an Inspection Session
     try {
       const rmaDetails = await getRmaInspectionDetails(id, session);
-      // Resolve photos with presigned URLs
-      const enrichedLineItems = await Promise.all(
-        rmaDetails.lineItems.map(async (item) => {
-          if (!item.defectPhotos || item.defectPhotos.length === 0) return item;
-          const photosWithUrls = await Promise.all(
-            item.defectPhotos.map(async (photo) => {
-              try {
-                const bucket = resolveBucketName("photos");
-                const viewUrl = await generatePresignedViewUrl(bucket, photo.fileKey);
-                return { ...photo, viewUrl };
-              } catch {
-                return { ...photo, viewUrl: null };
-              }
-            })
-          );
-          return { ...item, defectPhotos: photosWithUrls };
-        })
-      );
+      // Resolve persistent attachment view URLs
+      const enrichedLineItems = rmaDetails.lineItems.map((item) => {
+        if (!item.defectPhotos || item.defectPhotos.length === 0) return item;
+        const photosWithUrls = item.defectPhotos.map((photo) => ({
+          ...photo,
+          viewUrl: `/api/storage/attachment/${photo.id}`,
+        }));
+        return { ...item, defectPhotos: photosWithUrls };
+      });
 
       return NextResponse.json({
         success: true,
@@ -69,17 +60,10 @@ export async function GET(
       if (e.code === "RMA_NOT_FOUND") {
         // Try inspection session by ID
         const sessionDetails = await getInspectionSessionById(id, session);
-        const photosWithUrls = await Promise.all(
-          sessionDetails.photos.map(async (photo) => {
-            try {
-              const bucket = resolveBucketName("photos");
-              const viewUrl = await generatePresignedViewUrl(bucket, photo.fileKey);
-              return { ...photo, viewUrl };
-            } catch {
-              return { ...photo, viewUrl: null };
-            }
-          })
-        );
+        const photosWithUrls = sessionDetails.photos.map((photo) => ({
+          ...photo,
+          viewUrl: `/api/storage/attachment/${photo.id}`,
+        }));
         return NextResponse.json({
           success: true,
           data: {

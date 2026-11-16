@@ -35,5 +35,6 @@ describe("browser-facing S3 presigned URLs", () => {
     expect(new URL(upload.uploadUrl).pathname).toMatch(/^\/rma-labels\//);
     expect(new URL(viewUrl).origin).toBe("https://storage.example.test");
     expect(new URL(viewUrl).pathname).toMatch(/^\/rma-labels\//);
+    expect(new URL(viewUrl).searchParams.get("response-content-disposition")).toBe("inline");
   });
 });

@@ -31,7 +31,6 @@ import {
 import {
   PackageCheck,
   FileText,
-  ExternalLink,
   AlertCircle,
   AlertTriangle,
   Archive,
@@ -39,6 +38,8 @@ import {
   ShieldCheck,
   Pencil,
 } from "lucide-react";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
@@ -155,6 +156,7 @@ export default function RmaDetailPage() {
   const [archiveReason, setArchiveReason] = React.useState("");
   const [archiving, setArchiving] = React.useState(false);
   const [archiveError, setArchiveError] = React.useState<string | null>(null);
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const requestId = React.useRef(0);
 
   const fetchRma = React.useCallback(async () => {
@@ -574,33 +576,25 @@ export default function RmaDetailPage() {
                 ) : (
                   <div className="space-y-2">
                     {rma.attachments.map((att: any) => (
-                      <div
+                      <FilePreviewCard
                         key={att.id}
-                        className="flex flex-col items-start justify-between gap-3 rounded-md border bg-muted/20 p-3 sm:flex-row sm:items-center"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <div className="break-all text-sm font-medium">{att.fileName}</div>
-                            <div className="text-xs tabular-nums text-muted-foreground">
-                              {(att.category === "RETURN_LABEL" ? "Return label" : att.category === "CARRIER_LABEL" ? "Shipping label" : att.category === "DEFECT_PHOTO" ? "Item photo" : "Package photo")} · {(att.fileSizeBytes / 1024).toFixed(0)} KB
-                            </div>
-                          </div>
-                        </div>
-                        {att.viewUrl ? (
-                          <a
-                            href={att.viewUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-                          >
-                            <span>View or download file</span>
-                            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                          </a>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">File preview unavailable</span>
-                        )}
-                      </div>
+                        file={{
+                          url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                          fileName: att.fileName,
+                          mimeType: att.mimeType,
+                          fileSizeBytes: att.fileSizeBytes,
+                          category: att.category,
+                        }}
+                        onPreview={() =>
+                          setPreviewFile({
+                            url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                            fileName: att.fileName,
+                            mimeType: att.mimeType,
+                            fileSizeBytes: att.fileSizeBytes,
+                            category: att.category,
+                          })
+                        }
+                      />
                     ))}
                   </div>
                 )}
@@ -807,6 +801,12 @@ export default function RmaDetailPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </AppShell>
   );
 }

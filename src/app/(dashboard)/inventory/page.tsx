@@ -42,7 +42,9 @@ import {
   Tag,
   Upload,
   X,
+  Eye,
 } from "lucide-react";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 
 type StockLocation = {
   locationId: string;
@@ -157,6 +159,7 @@ export default function InventoryPage() {
   const listingRequestId = React.useRef(0);
   const [listingError, setListingError] = React.useState<string | null>(null);
   const fileInputRefs = React.useRef<Record<string, HTMLInputElement | null>>({});
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const loadError = getResourceLoadError(loadState);
   const loading = loadState.status === "loading";
 
@@ -714,8 +717,32 @@ export default function InventoryPage() {
                           <div className="flex min-w-0 items-center gap-3">
                             <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50">
                               {item.imageUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={item.imageUrl} alt="" width={40} height={40} loading="lazy" className="h-full w-full object-cover" />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewFile({
+                                      url: item.imageUrl!,
+                                      fileName: `${item.name} (${item.sku})`,
+                                      category: "INVENTORY_ITEM",
+                                    })
+                                  }
+                                  title={`Preview photo of ${item.name}`}
+                                  className="group relative flex size-full items-center justify-center overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.name}
+                                    width={40}
+                                    height={40}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="size-full object-cover transition-transform group-hover:scale-110"
+                                  />
+                                  <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
+                                    <Eye className="size-3.5 text-white" aria-hidden="true" />
+                                  </div>
+                                </button>
                               ) : (
                                 <Package aria-hidden="true" className="size-4 text-muted-foreground" />
                               )}
@@ -1161,6 +1188,12 @@ export default function InventoryPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </AppShell>
   );
 }
