@@ -244,11 +244,11 @@ export function SearchableSelect({
         aria-label={ariaLabel || selectedOption?.label || placeholder}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
         className={cn(
-          "flex h-11 min-h-[44px] w-full items-center justify-between rounded-lg border border-border/70 bg-background px-3.5 py-2.5 text-base text-left transition-all duration-[var(--motion-fast)]",
-          "hover:border-foreground/30",
+          "flex h-11 min-h-[44px] w-full items-center justify-between rounded-lg border border-input bg-card px-3.5 py-2.5 text-base text-left shadow-2xs transition-colors duration-[var(--motion-fast)]",
+          "hover:border-foreground/40",
           "focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20",
           "disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60",
-          "dark:border-white/10 dark:bg-card dark:hover:border-white/20",
+          "dark:border-input dark:bg-card dark:hover:border-foreground/40",
           !selectedOption && "text-muted-foreground/80",
           triggerClassName
         )}

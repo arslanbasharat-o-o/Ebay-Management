@@ -96,7 +96,7 @@ export default function LoginPage() {
               autoCorrect="off"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-11 min-h-[44px] w-full rounded-lg border border-border/70 bg-background py-2.5 pl-11 pr-4 text-base text-foreground placeholder:text-muted-foreground/80 focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 transition-all dark:border-white/10 dark:bg-card"
+              className="h-11 min-h-[44px] w-full rounded-lg border border-input bg-card py-2.5 pl-11 pr-4 text-base text-foreground shadow-2xs placeholder:text-muted-foreground/70 hover:border-foreground/40 focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 transition-all dark:border-input dark:bg-card dark:hover:border-foreground/40"
             />
           </div>
         </div>
@@ -118,7 +118,7 @@ export default function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="h-11 min-h-[44px] w-full rounded-lg border border-border/70 bg-background py-2.5 pl-11 pr-12 text-base text-foreground placeholder:text-muted-foreground/80 focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 transition-all dark:border-white/10 dark:bg-card"
+              className="h-11 min-h-[44px] w-full rounded-lg border border-input bg-card py-2.5 pl-11 pr-12 text-base text-foreground shadow-2xs placeholder:text-muted-foreground/70 hover:border-foreground/40 focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 transition-all dark:border-input dark:bg-card dark:hover:border-foreground/40"
             />
             <Button
               type="button"
