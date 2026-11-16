@@ -100,7 +100,7 @@ export function SearchableSelect({
         const rect = containerRef.current.getBoundingClientRect();
         const spaceBelow = window.innerHeight - rect.bottom;
         const spaceAbove = rect.top;
-        if (spaceBelow < 260 && spaceAbove > 260) {
+        if (spaceBelow < 280 && spaceAbove > 220) {
           setOpenUpward(true);
         } else {
           setOpenUpward(false);
@@ -208,7 +208,7 @@ export function SearchableSelect({
   return (
     <div
       ref={containerRef}
-      className={cn("relative w-full", className)}
+      className={cn("relative w-full", isOpen ? "z-50" : "z-auto", className)}
       onKeyDown={handleKeyDown}
     >
       {/* Hidden select for HTML5 form validation, submission, and test compatibility */}
