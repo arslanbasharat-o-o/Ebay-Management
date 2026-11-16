@@ -688,7 +688,7 @@ export default function InventoryPage() {
         ) : filteredItems.length === 0 ? (
           <Card><CardContent className="flex flex-col items-center gap-3 p-12 text-center">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Boxes className="size-6" aria-hidden="true" /></span>
-            <p className="font-semibold">{items.length ? "No items match this view." : "No inventory items yet."}</p>
+            <p className="font-semibold">{items.length ? "No items match this view. Adjust your filter or search terms." : "No inventory items recorded yet. Add an item or complete a restock disposition."}</p>
             {!items.length && canManage && <Button onClick={() => openCreateDialog()}><Plus className="mr-2 size-4" aria-hidden="true" />Add your first item</Button>}
           </CardContent></Card>
         ) : (

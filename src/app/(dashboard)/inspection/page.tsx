@@ -218,7 +218,7 @@ export default function InspectionQueuePage() {
               ) : filtered.length === 0 ? (
                 <TableStateRow colSpan={6} className="text-sm text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-success" />
-                  No returns need an item check.
+                  No returns need an item check. Check in incoming parcels in Receiving to queue items for inspection.
                 </TableStateRow>
               ) : (
                 filtered.map((rma) => {

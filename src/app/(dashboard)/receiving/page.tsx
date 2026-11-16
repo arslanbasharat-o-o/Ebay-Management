@@ -172,7 +172,7 @@ export default function ReceivingQueuePage() {
               ) : queue.length === 0 ? (
                 <TableStateRow colSpan={6} className="text-sm text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-success" />
-                  No returns are ready to check in.
+                  No returns are waiting to be checked in. Scan an incoming tracking number or return label to receive a parcel.
                 </TableStateRow>
               ) : (
                 queue.map((rma) => {

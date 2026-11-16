@@ -480,7 +480,7 @@ export default function ReportsPage() {
             ) : reportData.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
                 <FileBarChart2 className="h-8 w-8 mx-auto mb-2 opacity-40 text-muted-foreground" aria-hidden="true" />
-                <p>No results for these filters.</p>
+                <p>No results for these filters. Change your date range or report type, then run report again.</p>
               </div>
             ) : (
               <Table caption="Report results">

@@ -96,6 +96,17 @@ export default function NotificationsPage() {
     markingReadIdsRef.current = pending;
     setMarkingReadIds(pending);
 
+    // Optimistic UI update: Snapshot previous state and update UI immediately
+    const previousNotifications = notifications;
+    const previousUnreadCount = unreadCount;
+
+    setNotifications((prev) => activeTab === "unread"
+      ? prev.filter((n) => n.id !== id)
+      : prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+    window.dispatchEvent(new Event("notifications:updated"));
+
     try {
       const res = await fetch("/api/notifications", {
         method: "PATCH",
@@ -106,14 +117,12 @@ export default function NotificationsPage() {
       if (!res.ok || data?.success !== true) {
         throw new Error(data?.error || "Couldn't mark this notification as read. Try again.");
       }
-      setNotifications((prev) => activeTab === "unread"
-        ? prev.filter((n) => n.id !== id)
-        : prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n))
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
-      window.dispatchEvent(new Event("notifications:updated"));
     } catch (err) {
+      // Rollback on server failure
       console.error("Mark read error:", err);
+      setNotifications(previousNotifications);
+      setUnreadCount(previousUnreadCount);
+      window.dispatchEvent(new Event("notifications:updated"));
       toast.error(err instanceof Error ? err.message : "Couldn't mark this notification as read. Try again.");
     } finally {
       const pendingAfterRequest = new Set(markingReadIdsRef.current);
@@ -128,6 +137,17 @@ export default function NotificationsPage() {
     markingAllReadRef.current = true;
     setMarkingAllRead(true);
 
+    // Optimistic UI update: snapshot and mark all immediately
+    const previousNotifications = notifications;
+    const previousUnreadCount = unreadCount;
+
+    setNotifications((prev) => activeTab === "unread"
+      ? []
+      : prev.map((n) => ({ ...n, readAt: new Date().toISOString() }))
+    );
+    setUnreadCount(0);
+    window.dispatchEvent(new Event("notifications:updated"));
+
     try {
       const res = await fetch("/api/notifications", {
         method: "PATCH",
@@ -138,15 +158,13 @@ export default function NotificationsPage() {
       if (!res.ok || data?.success !== true) {
         throw new Error(data?.error || "Couldn't mark notifications as read. Try again.");
       }
-      setNotifications((prev) => activeTab === "unread"
-        ? []
-        : prev.map((n) => ({ ...n, readAt: new Date().toISOString() }))
-      );
-      setUnreadCount(0);
-      window.dispatchEvent(new Event("notifications:updated"));
       toast.success("All notifications marked as read.");
     } catch (err) {
+      // Rollback on server failure
       console.error("Mark all as read error:", err);
+      setNotifications(previousNotifications);
+      setUnreadCount(previousUnreadCount);
+      window.dispatchEvent(new Event("notifications:updated"));
       toast.error(err instanceof Error ? err.message : "Couldn't mark notifications as read. Try again.");
     } finally {
       markingAllReadRef.current = false;
@@ -246,7 +264,7 @@ export default function NotificationsPage() {
             ) : notifications.length === 0 ? (
               <div className="p-12 text-center">
                 <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-40" aria-hidden="true" />
-                <p className="font-medium text-sm">You&apos;re all caught up.</p>
+                <p className="font-medium text-sm">You&apos;re all caught up. New alerts for approvals, low stock, and returns will appear here.</p>
               </div>
             ) : (
               <div className="divide-y">

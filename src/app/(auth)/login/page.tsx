@@ -58,34 +58,34 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
+    <div className="rounded-2xl border border-border/60 bg-card p-6 text-card-foreground shadow-soft sm:p-8 dark:border-white/10 dark:shadow-none">
       <div className="mb-6 text-center">
         <h1 className="type-auth-title">Sign in</h1>
       </div>
 
       {/* Error Alert */}
       {errorMessage && (
-        <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-          <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span>{errorMessage}</span>
+        <div role="alert" className="mb-6 flex items-center gap-2.5 rounded-xl border border-destructive/20 bg-destructive/10 p-3.5 text-base font-medium text-destructive">
+          <AlertTriangle aria-hidden="true" className="h-5 w-5 shrink-0 self-center" />
+          <span className="line-prose">{errorMessage}</span>
         </div>
       )}
       {sessionEnded && !errorMessage && (
-        <div role="status" className="mb-5 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
+        <div role="status" className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-base font-medium text-foreground">
           Your session has ended. Sign in again to continue.
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-5">
         <div>
           <label
-            className="mb-1.5 block text-sm font-medium text-foreground"
+            className="mb-1.5 block text-base font-semibold text-foreground"
             htmlFor="email"
           >
             Work email
           </label>
           <div className="relative">
-            <Mail aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Mail aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground pointer-events-none" />
             <input
               id="email"
               name="email"
@@ -96,20 +96,20 @@ export default function LoginPage() {
               autoCorrect="off"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input transition-colors"
+              className="h-11 min-h-[44px] w-full rounded-lg border border-border/70 bg-background py-2.5 pl-11 pr-4 text-base text-foreground placeholder:text-muted-foreground/80 focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 transition-all dark:border-white/10 dark:bg-card"
             />
           </div>
         </div>
 
         <div>
           <label
-            className="mb-1.5 block text-sm font-medium text-foreground"
+            className="mb-1.5 block text-base font-semibold text-foreground"
             htmlFor="password"
           >
             Password
           </label>
           <div className="relative">
-            <Lock aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+            <Lock aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground pointer-events-none" />
             <input
               id="password"
               name="password"
@@ -118,20 +118,20 @@ export default function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input transition-colors"
+              className="h-11 min-h-[44px] w-full rounded-lg border border-border/70 bg-background py-2.5 pl-11 pr-12 text-base text-foreground placeholder:text-muted-foreground/80 focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 transition-all dark:border-white/10 dark:bg-card"
             />
             <Button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              variant="icon"
+              variant="ghost"
               size="icon"
-              className="absolute right-1.5 top-1.5 size-8 rounded-md text-muted-foreground hover:text-foreground"
+              className="absolute right-1 top-1/2 -translate-y-1/2 size-10 min-w-[40px] min-h-[40px] rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               {showPassword ? (
-                <EyeOff className="h-4 w-4" aria-hidden="true" />
+                <EyeOff className="h-5 w-5 self-center" aria-hidden="true" />
               ) : (
-                <Eye className="h-4 w-4" aria-hidden="true" />
+                <Eye className="h-5 w-5 self-center" aria-hidden="true" />
               )}
             </Button>
           </div>
@@ -142,7 +142,7 @@ export default function LoginPage() {
           isPending={loading}
           loadingText="Signing in…"
           fullWidth
-          className="mt-2 h-11 px-4"
+          className="mt-2 h-11 min-h-[44px] px-4 font-semibold"
         >
           Sign in
         </Button>

@@ -244,11 +244,12 @@ export function SearchableSelect({
         aria-label={ariaLabel || selectedOption?.label || placeholder}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
         className={cn(
-          "flex h-10 w-full items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-sm text-left transition-colors",
+          "flex h-11 min-h-[44px] w-full items-center justify-between rounded-lg border border-border/70 bg-background px-3.5 py-2.5 text-base text-left transition-all duration-[var(--motion-fast)]",
           "hover:border-foreground/30",
-          "focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input",
-          "disabled:cursor-not-allowed disabled:opacity-60",
-          !selectedOption && "text-muted-foreground",
+          "focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20",
+          "disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60",
+          "dark:border-white/10 dark:bg-card dark:hover:border-white/20",
+          !selectedOption && "text-muted-foreground/80",
           triggerClassName
         )}
       >
@@ -261,7 +262,7 @@ export function SearchableSelect({
             <span className="truncate">{placeholder}</span>
           )}
           {selectedOption?.subLabel && (
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-medium text-muted-foreground">
               {selectedOption.subLabel}
             </span>
           )}
@@ -281,7 +282,7 @@ export function SearchableSelect({
           role="listbox"
           tabIndex={-1}
           className={cn(
-            "absolute left-0 z-50 w-full min-w-[240px] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg animate-in fade-in-0 zoom-in-95 duration-100",
+            "absolute left-0 z-50 w-full min-w-[240px] overflow-hidden rounded-xl border border-border/60 bg-popover text-popover-foreground shadow-soft-lg animate-in fade-in-0 zoom-in-95 duration-100 dark:border-white/10 dark:shadow-none p-1",
             openUpward
               ? "bottom-[calc(100%+4px)] origin-bottom"
               : "top-[calc(100%+4px)] origin-top",
@@ -289,8 +290,8 @@ export function SearchableSelect({
           )}
         >
           {/* Search Header */}
-          <div className="flex items-center gap-2 border-b border-border/80 px-3 py-2 bg-muted/20">
-            <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2 bg-muted/20 rounded-t-lg">
+            <Search className="h-4 w-4 shrink-0 text-muted-foreground self-center" aria-hidden="true" />
             <input
               ref={searchInputRef}
               type="text"
@@ -301,7 +302,7 @@ export function SearchableSelect({
               }}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
-              className="h-7 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+              className="h-9 min-h-[36px] w-full bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             {searchQuery && (
               <button
@@ -310,10 +311,10 @@ export function SearchableSelect({
                   setSearchQuery("");
                   searchInputRef.current?.focus();
                 }}
-                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="flex size-7 min-w-[28px] min-h-[28px] items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Clear search"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4 self-center" />
               </button>
             )}
           </div>
@@ -321,10 +322,10 @@ export function SearchableSelect({
           {/* Options List */}
           <div
             ref={optionsListRef}
-            className="max-h-60 overflow-y-auto p-1 text-sm focus:outline-none"
+            className="max-h-60 overflow-y-auto p-1 focus:outline-none"
           >
             {filteredOptions.length === 0 ? (
-              <div className="py-6 text-center text-xs text-muted-foreground">
+              <div className="py-6 text-center text-sm text-muted-foreground line-prose mx-auto">
                 {emptyText}
               </div>
             ) : (
@@ -341,9 +342,9 @@ export function SearchableSelect({
                     onClick={() => !opt.disabled && handleSelect(opt.value)}
                     onMouseEnter={() => setHighlightedIndex(index)}
                     className={cn(
-                      "flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-sm transition-colors",
+                      "flex min-h-[44px] cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-base transition-colors",
                       isHighlighted && "bg-accent/60 text-accent-foreground",
-                      isSelected && "bg-accent text-accent-foreground font-medium",
+                      isSelected && "bg-accent text-accent-foreground font-semibold",
                       opt.disabled && "cursor-not-allowed opacity-50"
                     )}
                   >
@@ -353,20 +354,20 @@ export function SearchableSelect({
                           {opt.label}
                         </span>
                         {opt.subLabel && (
-                          <span className="shrink-0 rounded bg-muted/80 px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
+                          <span className="shrink-0 rounded bg-muted/80 px-1.5 py-0.5 font-mono text-xs font-normal text-muted-foreground">
                             {opt.subLabel}
                           </span>
                         )}
                       </div>
                       {opt.description && (
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground line-prose">
                           {opt.description}
                         </p>
                       )}
                     </div>
 
                     {isSelected && (
-                      <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                      <Check className="h-4 w-4 shrink-0 text-primary self-center" aria-hidden="true" />
                     )}
                   </div>
                 );
