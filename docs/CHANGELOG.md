@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.26 — 2026-11-16
+
+### Fixed
+
+- **Input & Select Field Borders**: Fixed critical CSS token syntax error where `--border` contained `/ 0.65`, causing double-slash syntax errors in Tailwind opacity utilities (`hsl(var(--border) / 0.70)` -> invalid CSS) which stripped borders across inputs, selects, cards, tabs, and tables. Cleaned `--border` to raw HSL triplets (`215 16% 82%` light / `220 14% 24%` dark) and `--input` (`215 16% 74%` light / `220 14% 30%` dark).
+- **Visible Input Boundaries**: Updated `Input`, `SelectTrigger`, and `SearchableSelect` components to use `border border-input bg-card shadow-2xs` with high-contrast hover and focus states, guaranteeing crisp, visible boundaries against card surfaces in both light and dark themes.
+- **Label CSS Bleed & Dropzone Formatting**: Scoped global form label layout styles using `:where(label[for]:not(.sr-only))` to prevent overriding utility classes on wrapper labels. Restructured the return shipping label dropzone in `rma/new` with explicit flex column layout and discrete text blocks to prevent upload copy concatenation (`Add return label` vs `PDF, PNG, JPEG, or WebP · max 10 MB`).
+- **RMA Creation Empty States & Onboarding**: Added actionable navigation link to `/accounts` when no eBay accounts are active on `/rma/new`, and auto-switched item line mode to custom item when inventory catalog has zero products.
+- **Production Baseline Environment**: Seeded active baseline eBay account (`Apex Tech Deals`, `ATD`) and core warehouse routing locations (`REC-01`, `INSP-A`, `STK-A1`, `SCRAP-01`) in production database with 0 inventory records and 0 returns.
+
+
 ## 1.2.25 — 2026-11-16
 
 ### Performance & Scalability

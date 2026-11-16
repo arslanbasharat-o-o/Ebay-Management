@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ResourceLoadState } from "@/lib/ui/resource-state";
@@ -139,6 +140,18 @@ export default function NewRmaPage() {
       mounted = false;
     };
   }, []);
+
+  React.useEffect(() => {
+    if (catalogLoadState.status === "ready" && catalog.length === 0) {
+      setLines((prev) =>
+        prev.map((line) =>
+          line.mode === "catalog" && !line.inventoryProductId
+            ? { ...line, mode: "custom" }
+            : line
+        )
+      );
+    }
+  }, [catalogLoadState.status, catalog.length]);
 
   const addLine = () => {
     setLines((prev) => [...prev, newLine(prev.length + 1)]);
@@ -380,7 +393,15 @@ export default function NewRmaPage() {
                 className="mt-1"
               />
               {accountsUnavailable && <p role="alert" className="mt-1 text-sm text-destructive">Couldn&apos;t load accounts. Reload the page to try again.</p>}
-              {!accountsLoading && !accountsUnavailable && accounts.length === 0 && <p className="mt-1 text-sm text-muted-foreground">No active eBay accounts are available.</p>}
+              {!accountsLoading && !accountsUnavailable && accounts.length === 0 && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  No active eBay accounts available.{" "}
+                  <Link href="/accounts" className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80">
+                    Add an account
+                  </Link>{" "}
+                  to start creating returns.
+                </p>
+              )}
             </div>
 
             <div>
@@ -480,16 +501,16 @@ export default function NewRmaPage() {
                     />
                   </div>
                 ) : (
-                    <label className="flex cursor-pointer flex-col items-center gap-2">
-                    <Upload className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                    <span className="text-sm font-medium">
+                  <label className="flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 py-2 text-center">
+                    <Upload className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+                    <span className="block text-sm font-semibold text-foreground">
                       {uploadingLabel ? "Uploading…" : "Add return label"}
                     </span>
-                    <span className="text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
+                    <span className="block text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
                     <input
                       type="file"
                       accept=".pdf,image/png,image/jpeg,image/webp"
-                      className="hidden"
+                      className="sr-only"
                       onChange={handleLabelUpload}
                       disabled={uploadingLabel}
                     />
@@ -577,7 +598,14 @@ export default function NewRmaPage() {
                         className="mt-1"
                       />
                       {catalogLoadState.status === "unavailable" && <p role="status" className="mt-1 text-xs text-destructive">{catalogLoadState.message}</p>}
-                      {catalogLoadState.status === "ready" && catalog.length === 0 && <p role="status" className="mt-1 text-xs text-muted-foreground">No items in the catalog. Add a custom item.</p>}
+                      {catalogLoadState.status === "ready" && catalog.length === 0 && (
+                        <p role="status" className="mt-1 text-xs text-muted-foreground">
+                          No items in the catalog. Switch to custom item or{" "}
+                          <Link href="/inventory" className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80">
+                            add products in inventory
+                          </Link>.
+                        </p>
+                      )}
                       {line.sku && <span className="mt-1 block font-mono text-xs text-muted-foreground">{line.sku}</span>}
                     </div>
                   ) : (
