@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.31 — 2026-11-16
+
+### Fixed
+
+- Restored shared navigation and page gutters on Activity logs. Matched Reports and Settings styling, contained horizontal table scrolling, and improved filters and log details on narrow screens.
+- Enforced the activity history permission for navigation and API access, including CSV exports. Entries with missing IPs display as unknown.
+
 ## 1.2.30 — 2026-11-16
 
 ### Fixed

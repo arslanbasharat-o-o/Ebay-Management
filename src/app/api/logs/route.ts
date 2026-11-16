@@ -4,6 +4,8 @@ import { desc, ilike, or, and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
+import { hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 async function getSession(req: NextRequest) {
   let sessionToken =
@@ -30,6 +32,9 @@ export async function GET(req: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!hasPermission(session, PERMISSIONS.AUDIT_LOG_VIEW)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get("search")?.trim() || "";
@@ -39,11 +44,6 @@ export async function GET(req: NextRequest) {
     const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
     const offset = (page - 1) * limit;
     const format = searchParams.get("format");
-
-    const fallbackIp =
-      req.headers.get("x-real-ip") ||
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      "127.0.0.1";
 
     const conditions = [];
 
@@ -133,13 +133,8 @@ export async function GET(req: NextRequest) {
     const total = countResult[0]?.count ?? 0;
     const totalPages = Math.ceil(total / limit);
 
-    const sanitizedLogs = logs.map((log) => ({
-      ...log,
-      requestIp: !log.requestIp || log.requestIp === "unknown" ? fallbackIp : log.requestIp,
-    }));
-
     return NextResponse.json({
-      logs: sanitizedLogs,
+      logs,
       total,
       page,
       limit,
