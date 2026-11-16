@@ -8,28 +8,34 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "type-ui-control relative inline-flex min-w-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-lg transition-[color,background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98] motion-reduce:active:scale-100 data-[pending=true]:cursor-wait",
+  "type-ui-control relative inline-flex min-w-0 min-h-[44px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-transparent font-semibold transition-[color,background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98] motion-reduce:active:scale-100 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed data-[pending=true]:cursor-wait [&>svg]:shrink-0 [&>svg]:self-center",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-button-primary-hover",
-        primary: "bg-primary text-primary-foreground hover:bg-button-primary-hover",
+        default:
+          "bg-primary text-primary-foreground shadow-[0_2px_8px_-2px_rgba(15,23,42,0.12)] hover:bg-button-primary-hover active:shadow-none",
+        primary:
+          "bg-primary text-primary-foreground shadow-[0_2px_8px_-2px_rgba(15,23,42,0.12)] hover:bg-button-primary-hover active:shadow-none",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-button-destructive-hover",
+          "bg-destructive text-destructive-foreground shadow-[0_2px_8px_-2px_rgba(225,29,72,0.15)] hover:bg-button-destructive-hover active:shadow-none",
         outline:
-          "border border-input bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground",
+          "border-border/70 bg-card text-card-foreground hover:bg-accent/60 hover:text-accent-foreground hover:border-foreground/25",
         secondary:
-          "border border-input bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground",
-        ghost: "text-foreground hover:bg-accent hover:text-accent-foreground",
-        icon: "text-foreground hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
-        success: "bg-success text-success-foreground hover:bg-button-success-hover",
+          "border-border/60 bg-secondary text-secondary-foreground hover:bg-accent/70 hover:text-accent-foreground",
+        ghost:
+          "text-foreground hover:bg-accent/50 hover:text-accent-foreground",
+        icon:
+          "text-foreground hover:bg-accent/50 hover:text-accent-foreground",
+        link:
+          "text-primary underline-offset-4 hover:underline p-0 min-h-0 h-auto",
+        success:
+          "bg-success text-success-foreground shadow-[0_2px_8px_-2px_rgba(22,101,52,0.15)] hover:bg-button-success-hover active:shadow-none",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-lg px-3",
-        lg: "h-10 rounded-lg px-8",
-        icon: "size-9 rounded-lg p-0",
+        default: "min-h-[44px] h-11 px-5 py-2.5 text-base",
+        sm: "min-h-[44px] h-11 px-4 py-2 text-sm",
+        lg: "min-h-[44px] h-12 px-8 py-3 text-base",
+        icon: "size-11 min-w-[44px] min-h-[44px] p-0",
       },
     },
     defaultVariants: {

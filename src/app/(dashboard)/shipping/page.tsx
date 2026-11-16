@@ -414,7 +414,7 @@ export default function ShippingListPage() {
               <Box aria-hidden="true" className="h-8 w-8 text-muted-foreground/50" />
               <div className="space-y-1">
                 <h2 className="font-medium text-foreground">
-                  {hasActiveFilters ? "No shipments match these filters." : "No shipments yet."}
+                  {hasActiveFilters ? "No shipments match these filters. Clear filters to view all outbound parcels." : "No shipments created yet. Route inspected returns to shipping or create an outbound shipment."}
                 </h2>
               </div>
               {hasActiveFilters ? (

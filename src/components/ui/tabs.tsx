@@ -13,7 +13,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-10 items-center justify-start rounded-lg bg-muted p-1 text-muted-foreground overflow-x-auto",
+      "inline-flex h-12 min-h-[48px] items-center justify-start rounded-xl border border-border/50 bg-muted p-1 text-muted-foreground overflow-x-auto dark:border-white/10 dark:bg-card",
       className
     )}
     {...props}
@@ -28,7 +28,12 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "type-ui-control inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 transition-colors focus:outline-none focus-visible:outline-none disabled:pointer-events-none disabled:opacity-70 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+      "type-ui-control inline-flex min-h-[40px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-base font-semibold transition-all duration-[var(--motion-fast)]",
+      "hover:text-foreground",
+      "focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
+      "disabled:pointer-events-none disabled:opacity-50",
+      "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-soft dark:data-[state=active]:bg-accent dark:data-[state=active]:text-accent-foreground",
+      "[&>svg]:shrink-0 [&>svg]:self-center",
       className
     )}
     {...props}

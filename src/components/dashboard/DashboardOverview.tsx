@@ -367,7 +367,7 @@ export function DashboardOverview({
             </div>
           ) : recentReturns.length === 0 ? (
             <div className="px-2 py-7 text-center">
-              <p className="text-sm text-muted-foreground">No open returns.</p>
+              <p className="text-sm text-muted-foreground">No open returns. Create a return to begin tracking parcels.</p>
               {canCreateRma && (
                 <Button asChild variant="outline" size="sm" className="mt-3">
                   <Link href="/rma/new">Create return</Link>
@@ -415,7 +415,7 @@ export function DashboardOverview({
               ) : recentReturns.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-10 text-center">
-                    <p className="text-sm text-muted-foreground">No open returns.</p>
+                    <p className="text-sm text-muted-foreground">No open returns. Create a return to begin tracking parcels.</p>
                     {canCreateRma && (
                       <Button asChild variant="outline" size="sm" className="mt-3">
                         <Link href="/rma/new">Create return</Link>

@@ -83,7 +83,7 @@ export default function DispositionQueuePage() {
               ) : queue.length === 0 ? (
                 <TableStateRow colSpan={6} className="text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-6 w-6 text-success" />
-                  No returns are waiting for a next step.
+                  No returns are waiting for a next step. Complete inspections to route items into stock, return to buyer, or scrap.
                 </TableStateRow>
               ) : (
                 queue.map((rma) => {

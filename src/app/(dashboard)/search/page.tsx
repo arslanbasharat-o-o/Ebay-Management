@@ -83,10 +83,17 @@ function SearchContent() {
   const loading = searchState.status === "loading";
   const searchError = getResourceLoadError(searchState);
   const requestId = React.useRef(0);
+  const abortControllerRef = React.useRef<AbortController | null>(null);
 
   const performSearch = React.useCallback(
     async (q: string, t: SearchEntityType | "ALL", p: number) => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
       const currentRequestId = ++requestId.current;
+
       if (!q.trim()) {
         setHits([]);
         setTotalHits(0);
@@ -103,16 +110,19 @@ function SearchContent() {
         params.set("page", String(p));
         params.set("limit", "20");
 
-        const res = await fetch(`/api/search?${params.toString()}`);
+        const res = await fetch(`/api/search?${params.toString()}`, {
+          signal: controller.signal,
+        });
         const json = await res.json().catch(() => null);
         if (!res.ok) throw new Error(json?.error || "Couldn't complete the search. Try again.");
-        if (currentRequestId !== requestId.current) return;
+        if (currentRequestId !== requestId.current || controller.signal.aborted) return;
         setHits(Array.isArray(json?.hits) ? json.hits : []);
         setTotalHits(json?.totalHits || 0);
         setTotalPages(json?.totalPages || 1);
         if (json?.page && json.page !== p) setPage(json.page);
         setSearchState({ status: "ready" });
-      } catch (err) {
+      } catch (err: any) {
+        if (err?.name === "AbortError" || controller.signal.aborted) return;
         console.error("Search fetch error:", err);
         if (currentRequestId !== requestId.current) return;
         setHits([]);
@@ -270,7 +280,7 @@ function SearchContent() {
             ) : hits.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
                 <Search className="h-8 w-8 mx-auto mb-2 opacity-50" aria-hidden="true" />
-                <p>Nothing matched your search.</p>
+                <p>Nothing matched your search. Try searching by return ID, tracking number, item code, or serial number.</p>
               </div>
             ) : (
               <Table caption="Search results">

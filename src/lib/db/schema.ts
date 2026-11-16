@@ -847,6 +847,8 @@ export const inventoryProducts = pgTable(
   (table) => [
     check("chk_inventory_unit_cost_non_negative", sql`${table.unitCostCents} IS NULL OR ${table.unitCostCents} >= 0`),
     check("chk_inventory_ebay_price_non_negative", sql`${table.ebayPriceCents} IS NULL OR ${table.ebayPriceCents} >= 0`),
+    index("idx_inventory_products_name").on(table.name),
+    index("idx_inventory_products_created").on(table.createdAt),
   ]
 );
 

@@ -152,7 +152,7 @@ export default function RmaListPage() {
                 </TableStateRow>
               ) : rmas.length === 0 ? (
                 <TableStateRow colSpan={8} className="text-sm text-muted-foreground">
-                  No returns match these filters.
+                  No returns match these filters. Clear filters or create a return to begin.
                 </TableStateRow>
               ) : (
                 rmas.map((rma) => (

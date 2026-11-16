@@ -111,41 +111,33 @@ export default function NewRmaPage() {
   React.useEffect(() => {
     let mounted = true;
 
-    void fetch("/api/accounts")
-      .then((response) => {
-        if (!response.ok) throw new Error("Couldn't load the eBay accounts. Try again.");
-        return response.json();
+    Promise.all([
+      fetch("/api/accounts").then(async (res) => {
+        if (!res.ok) throw new Error("Couldn't load the eBay accounts. Try again.");
+        return res.json();
+      }),
+      fetch("/api/inventory/catalog").then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || "Couldn't load the item catalog.");
+        return data;
+      }),
+    ])
+      .then(([accountsData, catalogData]) => {
+        if (!mounted) return;
+        setAccounts(((accountsData as any)?.accounts || []).filter((account: any) => account.isActive));
+        setAccountsLoadState({ status: "ready" });
+        setCatalog(Array.isArray((catalogData as any)?.data) ? (catalogData as any).data : []);
+        setCatalogLoadState({ status: "ready" });
       })
-      .then((data: { accounts?: EbayAccountOption[] }) => {
-        if (mounted) {
-          setAccounts((data.accounts || []).filter((account) => account.isActive));
-          setAccountsLoadState({ status: "ready" });
-        }
-      })
-      .catch(() => {
-        if (mounted) setAccountsLoadState({ status: "unavailable" });
+      .catch((error: Error) => {
+        if (!mounted) return;
+        setAccountsLoadState({ status: "unavailable" });
+        setCatalogLoadState({ status: "unavailable", message: error.message });
       });
 
     return () => {
       mounted = false;
     };
-  }, []);
-
-  React.useEffect(() => {
-    let mounted = true;
-    void fetch("/api/inventory/catalog")
-      .then(async (response) => {
-        const data = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(data?.error || "Couldn't load the item catalog.");
-        if (mounted) {
-          setCatalog(Array.isArray(data?.data) ? data.data : []);
-          setCatalogLoadState({ status: "ready" });
-        }
-      })
-      .catch((error: Error) => {
-        if (mounted) setCatalogLoadState({ status: "unavailable", message: error.message });
-      });
-    return () => { mounted = false; };
   }, []);
 
   const addLine = () => {

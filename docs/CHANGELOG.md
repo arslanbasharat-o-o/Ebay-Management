@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.2.25 — 2026-11-16
+
+### Performance & Scalability
+
+- **Brotli & Gzip Compression**: Enabled Next.js automatic response compression (`compress: true`).
+- **CDN & Browser Caching**: Added immutable cache headers (`public, max-age=31536000, immutable`) for static assets, scripts, images, and fonts in `next.config.ts`.
+- **Image Optimization**: Enabled AVIF and WebP image formats with responsive breakpoints, `loading="lazy"`, and `decoding="async"`.
+- **Eliminated N+1 Queries**: Resolved N+1 query in `GET /api/accounts` by replacing per-account queries with parallel SQL batch `GROUP BY` aggregations.
+- **Database Query Indexing**: Added btree indexes to `inventory_products` (`idx_inventory_products_name`, `idx_inventory_products_created`).
+- **Redis Query Caching**: Added `src/lib/cache/redis-cache.ts` (`getOrSetCache`, `invalidateCachePattern`) with automatic serialization and graceful offline fallback, integrated into dashboard and system API routes.
+- **Request Deduplication & Abort Signals**: Added `src/lib/api/request-dedup.ts` for in-flight promise sharing and integrated `AbortController` request cancellation on search pages.
+- **Search Debouncing**: Created `src/lib/ui/use-debounce.ts` providing `useDebounce` and `useDebouncedCallback` for responsive input filtering without main-thread blocking.
+- **Network Call Timeouts**: Created `src/lib/api/fetch-with-timeout.ts` wrapping fetch with `AbortSignal.timeout` to prevent socket starvation and hung connections.
+- **Background Job Queue**: Added Redis-backed job queue `src/lib/queue/background-jobs.ts` (`enqueueJob`, `processNextJob`) for non-blocking task offloading.
+- **Token Streaming Utility**: Added `src/lib/ai/stream-response.ts` (`streamTextResponse`, `streamSSEResponse`) for token-by-token Web ReadableStream streaming.
+- **Optimistic UI Updates**: Implemented optimistic state updates with rollback on failure for notification reading and batch actions.
+- **Parallel Independent Requests**: Combined independent sequential fetches in RMA creation and inventory forms into unified `Promise.all` requests.
+- **List Virtualization**: Created `src/lib/ui/use-virtual-list.ts` for DOM windowing of large inventory and table datasets.
+- **Self-Hosted Font Optimization**: Restricted self-hosted Inter font to required weights (400, 500, 600, 700) with `display: 'swap'`.
+- **OpenTelemetry & Web Vitals**: Added `src/instrumentation.ts`, Server-Timing request tracer `src/lib/telemetry/tracer.ts`, and client Core Web Vitals telemetry tracker `src/lib/telemetry/web-vitals.ts`.
+
+## 1.2.24 — 2026-11-16
+
+### Changed
+
+- Implemented comprehensive 17-point design system updates across global styles and UI components:
+  - **4px Spacing Grid**: All component padding, gaps, and heights strictly adhere to 4px multiples.
+  - **16px Minimum Body Text**: Body copy, form inputs, select options, and dropdown items standardized to `text-base` (`1rem`) with `1.5` line height to prevent iOS zoom and maximize legibility.
+  - **44px Tap Targets**: Standardized all buttons, inputs, select triggers, dropdown rows, dialog close buttons, tabs triggers, and sidebar navigation links to `min-h-[44px]`.
+  - **Concentric Radii**: Implemented $R_{inner} = \max(0, R_{outer} - P)$ across cards, dropdown menus, select popovers, and navigation tabs.
+  - **High Contrast & Bold Typography**: Upgraded labels, table headers, buttons, cards, and status badges to `font-semibold` / `font-bold` with WCAG AA $\ge 4.5:1$ contrast.
+  - **Hairline Borders & Soft Shadows**: Replaced heavy grey borders with subtle hairline borders (`border-border/60` / `dark:border-white/10`) and diffused low-opacity shadows (`shadow-soft`).
+  - **Dark Mode Elevation**: Replaced harsh color inversions with elevated tonal surface layers (background $\rightarrow$ card $\rightarrow$ popover).
+  - **Action-Oriented Empty States**: Updated empty state rows across `/rma`, `/receiving`, `/inspection`, `/disposition`, `/inventory`, `/shipping`, `/accounts`, `/search`, `/notifications`, `/reports`, and dashboard to provide concise single-statement guidance on what to do next without redundant titles or descriptions.
+  - **Form Field Error Remediation**: Created `FormField`, `FormLabel`, and inline error helpers with centered alert icons displaying actionable fix guidance adjacent to form fields.
+  - **Distinct Interactive States**: Refined hover, focus-visible (`ring-2 ring-primary/20`), active, disabled, and loading states for inputs, selects, buttons, and links.
+
 ## 1.2.23 — 2026-11-16
 
 ### Added

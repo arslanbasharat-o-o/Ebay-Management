@@ -270,18 +270,19 @@ export function SidebarLink({
       aria-label={!open ? link.label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "group/sidebar relative flex items-center overflow-hidden rounded-md text-sm font-normal transition-colors duration-[var(--motion-fast)] focus:outline-none focus-visible:outline-none",
+        "group/sidebar relative flex items-center overflow-hidden rounded-lg text-base font-medium transition-all duration-[var(--motion-fast)]",
+        "focus:outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
         open
-          ? "h-9 w-full justify-start gap-2.5 px-2.5"
-          : "mx-auto h-9 w-9 justify-center px-0",
+          ? "h-11 min-h-[44px] w-full justify-start gap-3 px-3"
+          : "mx-auto h-11 w-11 min-h-[44px] min-w-[44px] justify-center px-0",
         active
-          ? "bg-accent text-accent-foreground"
-          : "text-secondary-foreground hover:bg-muted",
+          ? "bg-accent text-accent-foreground font-semibold shadow-soft"
+          : "text-secondary-foreground hover:bg-muted hover:text-foreground",
         className
       )}
       {...props}
     >
-      <span aria-hidden="true" className="flex shrink-0 items-center justify-center">
+      <span aria-hidden="true" className="flex shrink-0 items-center justify-center self-center [&>svg]:self-center">
         {link.icon}
       </span>
       <motion.span
@@ -292,7 +293,7 @@ export function SidebarLink({
         }}
         transition={{ duration: reduceMotion ? 0 : MOTION_TOKENS.duration.fast, ease: MOTION_TOKENS.ease }}
         aria-hidden={!open}
-        className="min-w-0 overflow-hidden whitespace-nowrap text-sm"
+        className="min-w-0 overflow-hidden whitespace-nowrap text-base"
       >
         {link.label}
       </motion.span>

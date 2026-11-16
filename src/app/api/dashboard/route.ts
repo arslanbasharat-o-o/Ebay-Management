@@ -2,6 +2,7 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getManagementDashboardMetrics, getRoleWorkQueues } from "@/lib/dashboard/service";
+import { getOrSetCache } from "@/lib/cache/redis-cache";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import type { Role } from "@/lib/rbac/roles";
 
@@ -60,25 +61,27 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const view = searchParams.get("view") || "all";
+    const cacheKey = `dashboard:${session.role}:${session.userId}:${view}`;
 
-    if (view === "metrics") {
-      const metrics = await getManagementDashboardMetrics(session);
-      return NextResponse.json({ metrics });
-    }
-    if (view === "queues") {
-      const queues = await getRoleWorkQueues(session);
-      return NextResponse.json({ queues });
-    }
+    const data = await getOrSetCache(cacheKey, 15, async () => {
+      if (view === "metrics") {
+        const metrics = await getManagementDashboardMetrics(session);
+        return { metrics };
+      }
+      if (view === "queues") {
+        const queues = await getRoleWorkQueues(session);
+        return { queues };
+      }
 
-    const [metrics, queues] = await Promise.all([
-      getManagementDashboardMetrics(session),
-      getRoleWorkQueues(session),
-    ]);
+      const [metrics, queues] = await Promise.all([
+        getManagementDashboardMetrics(session),
+        getRoleWorkQueues(session),
+      ]);
 
-    return NextResponse.json({
-      metrics,
-      queues,
+      return { metrics, queues };
     });
+
+    return NextResponse.json(data);
   } catch (error: any) {
     console.error("Dashboard API error:", error);
     return NextResponse.json(

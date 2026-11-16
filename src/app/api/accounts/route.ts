@@ -85,49 +85,54 @@ export async function GET(req: NextRequest) {
       whereClause = inArray(ebayAccounts.id, assigned);
     }
 
-    // Query accounts with RMA stats
-    const accountsList = await db
-      .select({
-        id: ebayAccounts.id,
-        accountName: ebayAccounts.accountName,
-        accountCode: ebayAccounts.accountCode,
-        sellerUsername: ebayAccounts.sellerUsername,
-        isActive: ebayAccounts.isActive,
-        notes: ebayAccounts.notes,
-        createdAt: ebayAccounts.createdAt,
-      })
-      .from(ebayAccounts)
-      .where(whereClause)
-      .orderBy(desc(ebayAccounts.createdAt));
+    // Query accounts with RMA stats (N+1 query fixed: aggregated in 2 parallel batch group-by queries instead of 2 queries per account)
+    const [accountsList, rmaStatsList, operatorStatsList] = await Promise.all([
+      db
+        .select({
+          id: ebayAccounts.id,
+          accountName: ebayAccounts.accountName,
+          accountCode: ebayAccounts.accountCode,
+          sellerUsername: ebayAccounts.sellerUsername,
+          isActive: ebayAccounts.isActive,
+          notes: ebayAccounts.notes,
+          createdAt: ebayAccounts.createdAt,
+        })
+        .from(ebayAccounts)
+        .where(whereClause)
+        .orderBy(desc(ebayAccounts.createdAt)),
+      db
+        .select({
+          ebayAccountId: rmaRecords.ebayAccountId,
+          totalRmas: count(),
+          activeRmas: sql<number>`count(case when ${notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])} then 1 end)::int`,
+          completedRmas: sql<number>`count(case when ${eq(rmaRecords.status, RMA_STATUS_COMPLETED)} then 1 end)::int`,
+        })
+        .from(rmaRecords)
+        .groupBy(rmaRecords.ebayAccountId),
+      db
+        .select({
+          ebayAccountId: userEbayAccountAssignments.ebayAccountId,
+          operatorCount: count(),
+        })
+        .from(userEbayAccountAssignments)
+        .groupBy(userEbayAccountAssignments.ebayAccountId),
+    ]);
 
-    // For each account, compute stats
-    const results = await Promise.all(
-      accountsList.map(async (acc) => {
-        const [rmaStats] = await db
-          .select({
-            totalRmas: count(),
-            activeRmas: sql<number>`count(case when ${notInArray(rmaRecords.status, [...TERMINAL_RMA_STATUSES])} then 1 end)::int`,
-            completedRmas: sql<number>`count(case when ${eq(rmaRecords.status, RMA_STATUS_COMPLETED)} then 1 end)::int`,
-          })
-          .from(rmaRecords)
-          .where(eq(rmaRecords.ebayAccountId, acc.id));
+    const rmaStatsMap = new Map(rmaStatsList.map((s) => [s.ebayAccountId, s]));
+    const operatorStatsMap = new Map(operatorStatsList.map((o) => [o.ebayAccountId, o.operatorCount]));
 
-        const [operatorStats] = await db
-          .select({
-            operatorCount: count(),
-          })
-          .from(userEbayAccountAssignments)
-          .where(eq(userEbayAccountAssignments.ebayAccountId, acc.id));
+    const results = accountsList.map((acc) => {
+      const rmaStats = rmaStatsMap.get(acc.id);
+      const opCount = operatorStatsMap.get(acc.id) ?? 0;
 
-        return {
-          ...acc,
-          totalRmas: Number(rmaStats?.totalRmas ?? 0),
-          activeRmas: Number(rmaStats?.activeRmas ?? 0),
-          completedRmas: Number(rmaStats?.completedRmas ?? 0),
-          operatorCount: Number(operatorStats?.operatorCount ?? 0),
-        };
-      })
-    );
+      return {
+        ...acc,
+        totalRmas: Number(rmaStats?.totalRmas ?? 0),
+        activeRmas: Number(rmaStats?.activeRmas ?? 0),
+        completedRmas: Number(rmaStats?.completedRmas ?? 0),
+        operatorCount: Number(opCount),
+      };
+    });
 
     return NextResponse.json({ accounts: results });
   } catch (error: any) {
