@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.28 — 2026-11-16
+
+### Fixed
+
+- **Dropdown Menu Clipping Across Reports & Dashboards**: Removed `overflow-hidden` on the report filter panel card in `src/app/(dashboard)/reports/page.tsx`, replacing it with `relative z-20` and `rounded-t-2xl` on `CardHeader`. This prevents nested select popovers from being clipped horizontally by ancestor card bounds.
+- **SearchableSelect Layering & Adaptive Flipping**: Elevated `SearchableSelect` container z-index dynamically to `z-50` when open (`isOpen ? "z-50" : "z-auto"`), ensuring active dropdowns layer cleanly over sibling cards and inputs. Adjusted upward flip detection (`spaceBelow < 280 && spaceAbove > 220`) so dropdowns near viewport or card bottoms smoothly flip upward to prevent truncation.
+
 ## 1.2.27 — 2026-11-16
 
 ### Fixed

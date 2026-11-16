@@ -291,8 +291,8 @@ export default function ReportsPage() {
         </div>
 
         {/* Controls & Filter Panel */}
-        <Card className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs print:hidden">
-          <CardHeader className="border-b border-border/60 bg-muted/20 px-5 py-3.5">
+        <Card className="relative z-20 rounded-2xl border border-border/70 bg-card shadow-xs print:hidden">
+          <CardHeader className="rounded-t-2xl border-b border-border/60 bg-muted/20 px-5 py-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-foreground">
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20">
