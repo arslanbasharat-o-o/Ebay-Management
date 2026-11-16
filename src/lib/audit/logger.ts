@@ -60,6 +60,29 @@ export async function recordAuditLog(
     : null;
   const diff = computeDiff(sanitizedOld, sanitizedNew);
 
+  let requestIp = input.requestIp;
+  let userAgent = input.userAgent;
+
+  if (!requestIp || requestIp === "unknown" || !userAgent || userAgent === "unknown") {
+    try {
+      const { headers } = await import("next/headers");
+      const h = await headers();
+      if (!requestIp || requestIp === "unknown") {
+        const xReal = h.get("x-real-ip");
+        const xForwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim();
+        const cfConnecting = h.get("cf-connecting-ip");
+        requestIp = xReal || xForwarded || cfConnecting || "127.0.0.1";
+      }
+      if (!userAgent || userAgent === "unknown") {
+        userAgent = h.get("user-agent") || "unknown";
+      }
+    } catch {
+      // In background jobs, seed scripts, or test contexts where headers() is not available
+      requestIp = requestIp && requestIp !== "unknown" ? requestIp : "127.0.0.1";
+      userAgent = userAgent && userAgent !== "unknown" ? userAgent : "internal";
+    }
+  }
+
   const payload = {
     actorId: input.actorId ?? "SYSTEM",
     actorEmail: input.actorEmail ?? "SYSTEM",
@@ -71,8 +94,8 @@ export async function recordAuditLog(
     newValues: sanitizedNew,
     diff: diff,
     metadata: sanitizedMeta,
-    requestIp: input.requestIp ?? "unknown",
-    userAgent: input.userAgent ?? "unknown",
+    requestIp: requestIp,
+    userAgent: userAgent,
   };
 
   const client = tx ?? db;

@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Download, RefreshCw, Search, Shield, X, Eye } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Download, Eye, Filter, RefreshCw, Search, Shield, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -20,6 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { useDebounce } from "@/lib/ui/use-debounce";
 
@@ -47,7 +48,24 @@ const CATEGORIES = [
   { value: "INVENTORY", label: "Inventory" },
   { value: "SHIPPING", label: "Shipping" },
   { value: "LOCATION", label: "Work areas" },
+  { value: "WAREHOUSE_LOCATION", label: "Work areas" },
   { value: "USER", label: "Users & accounts" },
+];
+
+const ACTIONS = [
+  { value: "ALL", label: "All actions" },
+  { value: "USER_LOGIN", label: "Login" },
+  { value: "USER_LOGOUT", label: "Logout" },
+  { value: "CREATE_RMA", label: "Create return" },
+  { value: "UPDATE_RMA", label: "Update return" },
+  { value: "RECEIVE_ITEM", label: "Receive item" },
+  { value: "COMPLETE_INSPECTION", label: "Inspection complete" },
+  { value: "APPROVE_DISPOSITION", label: "Approve disposition" },
+  { value: "DISPATCH_SHIPMENT", label: "Dispatch shipment" },
+  { value: "LOCATION_UPDATED", label: "Update work area" },
+  { value: "CREATE_LOCATION", label: "Create work area" },
+  { value: "USER_CREATED", label: "User created" },
+  { value: "USER_UPDATED", label: "User updated" },
 ];
 
 export function LogsViewer() {
@@ -56,6 +74,7 @@ export function LogsViewer() {
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
   const [category, setCategory] = React.useState("ALL");
+  const [actionFilter, setActionFilter] = React.useState("ALL");
   const [page, setPage] = React.useState(1);
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalLogs, setTotalLogs] = React.useState(0);
@@ -73,6 +92,7 @@ export function LogsViewer() {
       });
       if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
       if (category && category !== "ALL") params.set("category", category);
+      if (actionFilter && actionFilter !== "ALL") params.set("action", actionFilter);
 
       const res = await fetch(`/api/logs?${params.toString()}`);
       if (!res.ok) {
@@ -87,48 +107,81 @@ export function LogsViewer() {
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, category]);
+  }, [page, debouncedSearch, category, actionFilter]);
 
   React.useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
 
+  const handleResetFilters = () => {
+    setSearch("");
+    setCategory("ALL");
+    setActionFilter("ALL");
+    setPage(1);
+  };
+
   const handleExportCsv = () => {
     const params = new URLSearchParams({ format: "csv" });
     if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
     if (category && category !== "ALL") params.set("category", category);
+    if (actionFilter && actionFilter !== "ALL") params.set("action", actionFilter);
     window.location.href = `/api/logs?${params.toString()}`;
   };
 
   const formatAction = (action: string) => {
     switch (action) {
       case "USER_LOGIN":
-        return <span className="font-semibold text-success">Login</span>;
+        return <span className="font-medium text-success">Login</span>;
       case "USER_LOGOUT":
-        return <span className="font-semibold text-muted-foreground">Logout</span>;
+        return <span className="font-medium text-muted-foreground">Logout</span>;
       case "CREATE_RMA":
-        return <span className="font-semibold text-primary">Create return</span>;
+        return <span className="font-medium text-primary">Return created</span>;
       case "UPDATE_RMA":
-        return <span className="font-semibold text-info">Update return</span>;
+        return <span className="font-medium text-info">Return updated</span>;
       case "RECEIVE_ITEM":
       case "PHYSICAL_RECEIVE":
-        return <span className="font-semibold text-info">Receive item</span>;
+        return <span className="font-medium text-info">Item received</span>;
       case "COMPLETE_INSPECTION":
-        return <span className="font-semibold text-success">Inspection complete</span>;
+        return <span className="font-medium text-success">Inspection complete</span>;
       case "APPROVE_DISPOSITION":
-        return <span className="font-semibold text-success">Disposition approved</span>;
+        return <span className="font-medium text-success">Disposition approved</span>;
       case "DISPATCH_SHIPMENT":
-        return <span className="font-semibold text-success">Shipped</span>;
+        return <span className="font-medium text-success">Shipment dispatched</span>;
       case "CREATE_LOCATION":
-        return <span className="font-semibold text-primary">Create work area</span>;
+        return <span className="font-medium text-primary">Work area created</span>;
+      case "LOCATION_UPDATED":
       case "UPDATE_LOCATION":
-        return <span className="font-semibold text-info">Update work area</span>;
+        return <span className="font-medium text-foreground">Work area updated</span>;
       case "CREATE_ACCOUNT":
-        return <span className="font-semibold text-primary">Create account</span>;
+        return <span className="font-medium text-primary">Account created</span>;
       case "UPDATE_ACCOUNT":
-        return <span className="font-semibold text-info">Update account</span>;
+        return <span className="font-medium text-info">Account updated</span>;
+      case "USER_CREATED":
+        return <span className="font-medium text-primary">User created</span>;
+      case "USER_UPDATED":
+        return <span className="font-medium text-foreground">User updated</span>;
       default:
         return <span className="font-medium text-foreground">{formatDisplayValue(action)}</span>;
+    }
+  };
+
+  const formatCategory = (category: string) => {
+    switch (category) {
+      case "AUTH":
+        return "Sign-in";
+      case "WAREHOUSE_LOCATION":
+      case "LOCATION":
+        return "Work area";
+      case "RMA":
+        return "Return";
+      case "INVENTORY":
+        return "Inventory";
+      case "SHIPPING":
+        return "Shipping";
+      case "USER":
+        return "User";
+      default:
+        return formatDisplayValue(category);
     }
   };
 
@@ -148,82 +201,125 @@ export function LogsViewer() {
     }
   };
 
+  const hasActiveFilters = Boolean(search.trim()) || category !== "ALL" || actionFilter !== "ALL";
+
   return (
-    <div className="space-y-4">
-      {/* Controls & Filter Panel */}
-      <Card>
-        <CardContent className="p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+    <div className="space-y-6">
+      {/* Top Header Actions */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="type-page-title">Activity logs</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleExportCsv}
+            disabled={loading || totalLogs === 0}
+            className="gap-2"
+          >
+            <Download className="size-4" />
+            Export CSV
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            onClick={fetchLogs}
+            disabled={loading}
+            title="Refresh logs"
+            aria-label="Refresh logs"
+          >
+            <RefreshCw className="size-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Controls & Filter Panel Card */}
+      <Card className="rounded-2xl border border-border/70 bg-card shadow-xs">
+        <CardHeader className="rounded-t-2xl border-b border-border/60 bg-muted/20 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-foreground">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/20">
+                <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+              <span>Filter logs</span>
+            </CardTitle>
+
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleResetFilters}
+                className="h-auto rounded-md px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+              >
+                Reset filters
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="p-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" aria-hidden="true" />
-              <Input
-                type="text"
-                placeholder="Search by user, action, ID, or IP..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                className="pl-9 pr-9"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-muted-foreground">Search</label>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  type="text"
+                  placeholder="User, action, target, or IP..."
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
                     setPage(1);
                   }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="size-4" />
-                </button>
-              )}
+                  className="pl-9 pr-9"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setPage(1);
+                    }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    aria-label="Clear search"
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Category Selector */}
-            <div className="flex items-center gap-2">
-              <select
+            {/* Category Filter using SearchableSelect */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-muted-foreground">Category</label>
+              <SearchableSelect
                 value={category}
-                onChange={(e) => {
-                  setCategory(e.target.value);
+                onChange={(val) => {
+                  setCategory(val);
                   setPage(1);
                 }}
-                className="type-ui-copy flex h-11 min-h-[44px] rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground shadow-2xs hover:border-foreground/40 focus:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
-                aria-label="Filter by category"
-              >
-                {CATEGORIES.map((cat) => (
-                  <option key={cat.value} value={cat.value}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
+                placeholder="All categories"
+                searchPlaceholder="Search categories..."
+                options={CATEGORIES}
+              />
+            </div>
 
-              {/* Refresh Button */}
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={fetchLogs}
-                disabled={loading}
-                title="Refresh logs"
-                aria-label="Refresh logs"
-              >
-                <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-              </Button>
-
-              {/* Export Button */}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleExportCsv}
-                disabled={loading || totalLogs === 0}
-                className="gap-2"
-              >
-                <Download className="size-4" />
-                <span className="hidden md:inline">Export CSV</span>
-              </Button>
+            {/* Action Filter using SearchableSelect */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-muted-foreground">Action</label>
+              <SearchableSelect
+                value={actionFilter}
+                onChange={(val) => {
+                  setActionFilter(val);
+                  setPage(1);
+                }}
+                placeholder="All actions"
+                searchPlaceholder="Search actions..."
+                options={ACTIONS}
+              />
             </div>
           </div>
         </CardContent>
@@ -231,87 +327,97 @@ export function LogsViewer() {
 
       {/* Logs Table Card */}
       <Card>
-        <CardHeader className="border-b border-border/60 px-5 py-3.5 flex flex-row items-center justify-between">
-          <CardTitle className="flex items-center gap-2 text-foreground text-base">
-            <Shield className="size-4 text-primary" aria-hidden="true" />
+        <CardHeader className="pb-3 border-b border-border/60 px-5 py-3.5 flex flex-row items-center justify-between">
+          <CardTitle className="flex items-center gap-2 text-foreground">
             <span>Recorded logs</span>
+            <span className="font-mono text-sm font-normal text-muted-foreground">{totalLogs}</span>
           </CardTitle>
-          <span className="text-xs text-muted-foreground tabular-nums font-mono">
-            {totalLogs} {totalLogs === 1 ? "entry" : "entries"}
-          </span>
         </CardHeader>
         <CardContent className="p-0">
           {error ? (
-            <div className="p-8 text-center text-sm text-destructive" role="alert">
-              {error}
+            <div className="flex flex-col items-center gap-3 p-8 text-center" role="alert">
+              <p className="text-sm text-destructive">{error}</p>
+              <Button variant="outline" size="sm" onClick={fetchLogs}>Try again</Button>
             </div>
-          ) : loading && logs.length === 0 ? (
-            <div className="p-12 text-center text-sm text-muted-foreground">
-              Loading activity logs...
-            </div>
+          ) : loading ? (
+            <Table caption="Activity logs loading">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[180px]">Timestamp</TableHead>
+                  <TableHead>User</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead>Target ID</TableHead>
+                  <TableHead>IP address</TableHead>
+                  <TableHead className="w-[80px] text-right">Details</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableSkeletonRows columns={7} rows={6} label="Loading activity logs" />
+              </TableBody>
+            </Table>
           ) : logs.length === 0 ? (
-            <div className="p-12 text-center">
-              <p className="text-sm font-medium text-muted-foreground">No activity logs recorded.</p>
+            <div className="p-12 text-center text-sm text-muted-foreground">
+              <p>{hasActiveFilters ? "No activity logs match your search. Adjust or reset your filters." : "No activity logs recorded."}</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table caption="Activity and audit logs">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[180px]">Timestamp</TableHead>
-                    <TableHead>User</TableHead>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Target ID</TableHead>
-                    <TableHead className="hidden lg:table-cell">IP address</TableHead>
-                    <TableHead className="w-[60px] text-right">Details</TableHead>
+            <Table caption="Activity and audit logs">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[180px]">Timestamp</TableHead>
+                  <TableHead>User</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead>Target ID</TableHead>
+                  <TableHead>IP address</TableHead>
+                  <TableHead className="w-[80px] text-right">Details</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {logs.map((log) => (
+                  <TableRow key={log.id} className="hover:bg-muted/40 transition-colors">
+                    <TableCell className="font-mono text-xs text-muted-foreground whitespace-nowrap">
+                      {formatDate(log.createdAt)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span className="text-sm font-medium text-foreground">{log.actorEmail}</span>
+                        <span className="text-xs text-muted-foreground font-mono">{log.actorRole}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {formatAction(log.action)}
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {formatCategory(log.entityType)}
+                      </span>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs max-w-[140px] truncate" title={log.entityId}>
+                      {log.entityId}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-foreground font-medium">
+                      {log.requestIp}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedLog(log)}
+                        className="gap-1.5 h-8 px-2.5 text-xs"
+                        aria-label={`View details for log ${log.id}`}
+                      >
+                        <Eye className="size-3.5" />
+                        View
+                      </Button>
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {logs.map((log) => (
-                    <TableRow key={log.id} className="hover:bg-muted/40 transition-colors">
-                      <TableCell className="font-mono text-xs text-muted-foreground whitespace-nowrap">
-                        {formatDate(log.createdAt)}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-foreground">{log.actorEmail}</span>
-                          <span className="text-xs text-muted-foreground font-mono">{log.actorRole}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {formatAction(log.action)}
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-xs font-mono font-medium text-muted-foreground">
-                          {log.entityType}
-                        </span>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs max-w-[140px] truncate" title={log.entityId}>
-                        {log.entityId}
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell font-mono text-xs text-muted-foreground">
-                        {log.requestIp}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setSelectedLog(log)}
-                          title="View details"
-                          aria-label={`View details for log ${log.id}`}
-                        >
-                          <Eye className="size-4" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                ))}
+              </TableBody>
+            </Table>
           )}
 
-          {/* Pagination */}
+          {/* Pagination Footer */}
           {totalPages > 1 && (
             <div className="border-t border-border/60 px-5 py-3 flex items-center justify-between">
               <span className="text-xs text-muted-foreground">
@@ -371,7 +477,7 @@ export function LogsViewer() {
                 </div>
                 <div>
                   <span className="text-muted-foreground block">IP Address:</span>
-                  <span className="text-foreground">{selectedLog.requestIp}</span>
+                  <span className="text-foreground font-semibold">{selectedLog.requestIp}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground block">Log ID:</span>
