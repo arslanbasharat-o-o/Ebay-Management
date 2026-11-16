@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.29 — 2026-11-16
+
+### Added
+
+- **Activity & Audit Logs Feature**: Created authoritative activity logs system tracking user logins, logouts, RMA creation, receiving, inspection, disposition approvals, shipping, and settings modifications.
+- **Dedicated Logs Interface & Settings Integration**: Added `/logs` dashboard route with search, category filtering, log detail inspector, pagination, and CSV export. Added "Logs" tab to Settings page and "Activity logs" item to sidebar navigation under Accounts & reports.
+- **Auth Session Lifecycle Hooks**: Added Better Auth database hooks to automatically record `USER_LOGIN` and `USER_LOGOUT` events with IP addresses and user agents into `audit_logs`.
+
+### Fixed
+
+- **Dropdown Menu Clipping in Modals**: Portaled `SearchableSelect` popovers directly into `document.body` with fixed viewport positioning and automatic scroll/resize tracking. This completely prevents dropdown popovers from being clipped or truncated by dialog modals, cards, or overflow containers.
+- **CSS Status Tiles & Dots Removal**: Replaced pill/tile status boxes and colored indicator dots across `Badge`, `RmaStatusBadge`, eBay accounts, user management, shipping, and receiving tables with clean, accessible, semantic text typography.
+
 ## 1.2.28 — 2026-11-16
 
 ### Fixed

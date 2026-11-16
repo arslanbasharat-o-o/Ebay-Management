@@ -314,8 +314,7 @@ export default function ShippingListPage() {
     switch (status) {
       case "PENDING":
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground whitespace-nowrap">
-            <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+          <span className="inline-flex items-center text-xs font-medium text-muted-foreground whitespace-nowrap">
             Waiting to be gathered
           </span>
         );
@@ -331,8 +330,7 @@ export default function ShippingListPage() {
         return <Badge variant="destructive">Canceled</Badge>;
       default:
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground whitespace-nowrap">
-            <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+          <span className="inline-flex items-center text-xs font-medium text-foreground whitespace-nowrap">
             {formatDisplayValue(status)}
           </span>
         );

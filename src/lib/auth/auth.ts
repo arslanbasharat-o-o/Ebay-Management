@@ -79,6 +79,67 @@ export const auth = betterAuth({
       enabled: false, // Always validate server-side against DB and Redis
     },
   },
+
+  databaseHooks: {
+    session: {
+      create: {
+        after: async (session) => {
+          try {
+            const user = await db.query.users.findFirst({
+              where: (u, { eq }) => eq(u.id, session.userId),
+            });
+            if (user) {
+              const { recordAuditLog } = await import("@/lib/audit/logger");
+              await recordAuditLog({
+                actorId: user.id,
+                actorEmail: user.email,
+                actorRole: user.role,
+                action: "USER_LOGIN",
+                entityType: "AUTH",
+                entityId: user.id,
+                metadata: {
+                  sessionId: session.id,
+                },
+                requestIp: session.ipAddress || "unknown",
+                userAgent: session.userAgent || "unknown",
+              });
+            }
+          } catch (e) {
+            console.error("[AUTH_HOOK] Failed to record login audit log:", e);
+          }
+        },
+      },
+      delete: {
+        before: async (session) => {
+          try {
+            if (session?.userId) {
+              const user = await db.query.users.findFirst({
+                where: (u, { eq }) => eq(u.id, session.userId),
+              });
+              if (user) {
+                const { recordAuditLog } = await import("@/lib/audit/logger");
+                await recordAuditLog({
+                  actorId: user.id,
+                  actorEmail: user.email,
+                  actorRole: user.role,
+                  action: "USER_LOGOUT",
+                  entityType: "AUTH",
+                  entityId: user.id,
+                  metadata: {
+                    sessionId: session.id,
+                  },
+                  requestIp: session.ipAddress || "unknown",
+                  userAgent: session.userAgent || "unknown",
+                });
+              }
+            }
+          } catch (e) {
+            console.error("[AUTH_HOOK] Failed to record logout audit log:", e);
+          }
+        },
+      },
+    },
+  },
 });
 
 export type Auth = typeof auth;

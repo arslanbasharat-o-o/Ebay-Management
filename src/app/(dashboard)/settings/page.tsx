@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { UserManagement } from "@/components/settings/UserManagement";
@@ -67,7 +68,9 @@ import {
   ShieldAlert,
   FileCheck2,
   Image as ImageIcon,
+  ScrollText,
 } from "lucide-react";
+import { LogsViewer } from "@/components/logs/LogsViewer";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
@@ -229,14 +232,16 @@ export default function SettingsPage() {
   const canViewLocations = useUserPermission(PERMISSIONS.LOCATION_VIEW);
   const canManageUsers = useUserPermission(PERMISSIONS.USER_MANAGE);
   const canViewOperations = useUserPermission(PERMISSIONS.USER_VIEW);
+  const canViewLogs = canManageUsers || canViewOperations;
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
-  const settingsTabCount = 3 + Number(canViewLocations) + Number(canViewOperations) + Number(canManageUsers);
+  const settingsTabCount = 3 + Number(canViewLocations) + Number(canViewOperations) + Number(canManageUsers) + Number(canViewLogs);
   const settingsTabColumns = {
     3: "lg:grid-cols-3",
     4: "lg:grid-cols-4",
     5: "lg:grid-cols-5",
     6: "lg:grid-cols-6",
-  }[settingsTabCount as 3 | 4 | 5 | 6];
+    7: "lg:grid-cols-7",
+  }[settingsTabCount as 3 | 4 | 5 | 6 | 7];
 
   // A remembered tab can outlive a permission change; fall back to Profile.
   React.useEffect(() => {
@@ -244,8 +249,9 @@ export default function SettingsPage() {
     if (canViewLocations) allowed.push("locations");
     if (canViewOperations) allowed.push("system");
     if (canManageUsers) allowed.push("users");
+    if (canViewLogs) allowed.push("logs");
     if (!allowed.includes(activeTab)) setActiveTab("profile");
-  }, [activeTab, canViewLocations, canViewOperations, canManageUsers, setActiveTab]);
+  }, [activeTab, canViewLocations, canViewOperations, canManageUsers, canViewLogs, setActiveTab]);
 
   // 1. Fetch Profile
   const fetchProfile = React.useCallback(async () => {
@@ -652,6 +658,15 @@ export default function SettingsPage() {
               >
                 <Users className="h-4 w-4" aria-hidden="true" />
                 <span>Users</span>
+              </TabsTrigger>
+            )}
+            {canViewLogs && (
+              <TabsTrigger
+                value="logs"
+                className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
+              >
+                <ScrollText className="h-4 w-4" aria-hidden="true" />
+                <span>Logs</span>
               </TabsTrigger>
             )}
           </TabsList>
@@ -1598,16 +1613,14 @@ export default function SettingsPage() {
                 <CardContent className="p-4 flex items-center justify-between">
                   <div className="space-y-1">
                     <p className="text-sm font-medium text-muted-foreground">App data</p>
-                    <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      <span
-                        className={`inline-block h-2 w-2 rounded-full ${
-                          systemData?.services.database === "healthy"
-                            ? "bg-success"
-                            : systemData?.services.database === "unhealthy"
-                              ? "bg-destructive"
-                              : "bg-muted-foreground/40"
-                        }`}
-                      />
+                    <p className={cn(
+                      "text-sm font-semibold",
+                      systemData?.services.database === "healthy"
+                        ? "text-success"
+                        : systemData?.services.database === "unhealthy"
+                          ? "text-destructive"
+                          : "text-muted-foreground"
+                    )}>
                       {systemData?.services.database === "healthy"
                         ? "Online"
                         : systemData?.services.database === "unhealthy"
@@ -1623,16 +1636,14 @@ export default function SettingsPage() {
                 <CardContent className="p-4 flex items-center justify-between">
                   <div className="space-y-1">
                     <p className="text-sm font-medium text-muted-foreground">Sign-in</p>
-                    <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      <span
-                        className={`inline-block h-2 w-2 rounded-full ${
-                          systemData?.services.redis === "healthy"
-                            ? "bg-success"
-                            : systemData?.services.redis === "unhealthy"
-                              ? "bg-destructive"
-                              : "bg-muted-foreground/40"
-                        }`}
-                      />
+                    <p className={cn(
+                      "text-sm font-semibold",
+                      systemData?.services.redis === "healthy"
+                        ? "text-success"
+                        : systemData?.services.redis === "unhealthy"
+                          ? "text-destructive"
+                          : "text-muted-foreground"
+                    )}>
                       {systemData?.services.redis === "healthy"
                         ? "Online"
                         : systemData?.services.redis === "unhealthy"
@@ -1739,6 +1750,12 @@ export default function SettingsPage() {
           {canManageUsers && (
             <TabsContent value="users" className="space-y-5 pt-1">
               <UserManagement currentUserId={profile?.id} canManageAccess={currentRole === ROLES.ADMIN} />
+            </TabsContent>
+          )}
+
+          {canViewLogs && (
+            <TabsContent value="logs" className="space-y-5 pt-1">
+              <LogsViewer />
             </TabsContent>
           )}
         </Tabs>
