@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Camera, Trash2, Upload, Loader2, Image as ImageIcon } from "lucide-react";
+import { Camera, Trash2, Upload, Loader2, Image as ImageIcon, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 
 export interface CapturedPhoto {
   fileName: string;
@@ -27,6 +28,7 @@ export function PhotoCapture({
 }: PhotoCaptureProps) {
   const [uploading, setUploading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -112,24 +114,60 @@ export function PhotoCapture({
         {photos.map((photo, idx) => (
           <div
             key={idx}
-            className="relative group border border-border rounded-lg p-3 bg-card flex items-center gap-3 max-w-[240px]"
+            className="relative group border border-border rounded-lg p-2.5 bg-card flex items-center gap-2.5 max-w-[260px]"
           >
             {photo.previewUrl ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={photo.previewUrl}
-                alt={photo.fileName}
-                width={48}
-                height={48}
-                loading="lazy"
-                decoding="async"
-                className="h-12 w-12 object-cover rounded-md"
-              />
+              <button
+                type="button"
+                onClick={() =>
+                  setPreviewFile({
+                    url: photo.previewUrl!,
+                    fileName: photo.fileName,
+                    mimeType: photo.mimeType,
+                    fileSizeBytes: photo.fileSizeBytes,
+                    category: entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO",
+                  })
+                }
+                title={`Preview ${photo.fileName}`}
+                className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-border group-hover:border-primary/50 transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photo.previewUrl}
+                  alt={photo.fileName}
+                  width={48}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                />
+                <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <Eye className="h-4 w-4 text-white" aria-hidden="true" />
+                </div>
+              </button>
             ) : (
-              <ImageIcon className="h-6 w-6 text-muted-foreground shrink-0" aria-hidden="true" />
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40">
+                <ImageIcon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+              </div>
             )}
-            <div className="overflow-hidden">
-              <div className="text-xs font-medium truncate">{photo.fileName}</div>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  if (photo.previewUrl) {
+                    setPreviewFile({
+                      url: photo.previewUrl,
+                      fileName: photo.fileName,
+                      mimeType: photo.mimeType,
+                      fileSizeBytes: photo.fileSizeBytes,
+                      category: entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO",
+                    });
+                  }
+                }}
+                className="block text-left text-xs font-medium truncate hover:text-primary hover:underline focus:outline-none"
+              >
+                {photo.fileName}
+              </button>
               <div className="text-xs tabular-nums text-muted-foreground">
                 {(photo.fileSizeBytes / 1024).toFixed(0)} KB
               </div>
@@ -177,6 +215,12 @@ export function PhotoCapture({
           />
         </label>
       </div>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </div>
   );
 }

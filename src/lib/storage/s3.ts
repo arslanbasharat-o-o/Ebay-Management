@@ -284,6 +284,7 @@ export async function verifyUploadedObject(params: {
 
 /**
  * Generates a short-lived pre-signed GET URL for securely viewing private labels and photos.
+ * Ensures ResponseContentDisposition is inline so browsers view images and PDFs instead of forcing download.
  */
 export async function generatePresignedViewUrl(
   bucket: string,
@@ -294,9 +295,53 @@ export async function generatePresignedViewUrl(
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: fileKey,
+    ResponseContentDisposition: "inline",
   });
 
   return await getSignedUrl(client, command, { expiresIn: expiresInSeconds });
+}
+
+export interface StorageObjectPayload {
+  stream: ReadableStream;
+  contentType: string;
+  contentLength: number;
+  etag?: string;
+}
+
+/**
+ * Directly retrieves an object stream from S3 storage for internal streaming and proxying.
+ */
+export async function getStorageObject(
+  bucket: string,
+  fileKey: string
+): Promise<StorageObjectPayload | null> {
+  try {
+    const client = getS3Client();
+    const result = await client.send(
+      new GetObjectCommand({
+        Bucket: bucket,
+        Key: fileKey,
+        ResponseContentDisposition: "inline",
+      })
+    );
+
+    if (!result.Body) return null;
+
+    const stream =
+      typeof (result.Body as any).transformToWebStream === "function"
+        ? (result.Body as any).transformToWebStream()
+        : (result.Body as any);
+
+    return {
+      stream,
+      contentType: result.ContentType || "application/octet-stream",
+      contentLength: result.ContentLength || 0,
+      etag: result.ETag,
+    };
+  } catch (err) {
+    console.warn(`[Storage] Could not fetch object ${fileKey} from bucket ${bucket}:`, err);
+    return null;
+  }
 }
 
 /**

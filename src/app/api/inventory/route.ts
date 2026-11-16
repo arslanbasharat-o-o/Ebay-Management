@@ -221,14 +221,10 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const inventory = await Promise.all(Array.from(bySku.values()).map(async (item) => {
+    const inventory = Array.from(bySku.values()).map((item) => {
       const image = item.productId ? imagesByProduct.get(item.productId) : undefined;
       if (image) {
-        try {
-          item.imageUrl = await generatePresignedViewUrl(resolveBucketName("photos"), image.fileKey);
-        } catch {
-          item.imageUrl = null;
-        }
+        item.imageUrl = `/api/storage/attachment/${image.id}`;
       }
       const disposition = dispositionBySku.get(item.sku);
       return {
@@ -237,7 +233,7 @@ export async function GET(req: NextRequest) {
         scrappedQuantity: disposition?.scrapped ?? 0,
         locations: Array.from(item.locations.values()).sort((a, b) => a.name.localeCompare(b.name)),
       };
-    }));
+    });
 
     return NextResponse.json({ data: inventory });
   } catch (error) {

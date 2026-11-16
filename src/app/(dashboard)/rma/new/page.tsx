@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Plus, Trash2, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { FilePreviewCard } from "@/components/ui/file-preview-card";
 
 interface LineItemForm {
   lineNumber: number;
@@ -94,7 +96,9 @@ export default function NewRmaPage() {
     fileKey: string;
     mimeType: string;
     fileSizeBytes: number;
+    previewUrl?: string;
   } | null>(null);
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
 
   // Duplicate Tracking Override state
   const [duplicateWarning, setDuplicateWarning] = React.useState<string | null>(null);
@@ -212,11 +216,13 @@ export default function NewRmaPage() {
         throw new Error("Couldn't upload the label. Try again.");
       }
 
+      const previewUrl = URL.createObjectURL(file);
       setLabelAttachment({
         fileName: file.name,
         fileKey,
         mimeType: file.type || "application/pdf",
         fileSizeBytes: file.size,
+        previewUrl,
       });
     } catch (err: any) {
       setErrorMessage(err.message);
@@ -460,12 +466,26 @@ export default function NewRmaPage() {
               <label className="text-sm font-medium">Return shipping label</label>
               <div className="mt-1 flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
                 {labelAttachment ? (
-                  <div className="flex min-w-0 flex-wrap items-center justify-center gap-3 text-sm font-medium text-success sm:flex-nowrap">
-                    <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 break-all">Attached: {labelAttachment.fileName} ({(labelAttachment.fileSizeBytes / 1024).toFixed(0)} KB)</span>
-                    <Button className="shrink-0" variant="ghost" size="sm" onClick={() => setLabelAttachment(null)}>
-                      Remove
-                    </Button>
+                  <div className="w-full">
+                    <FilePreviewCard
+                      file={{
+                        url: labelAttachment.previewUrl || "",
+                        fileName: labelAttachment.fileName,
+                        mimeType: labelAttachment.mimeType,
+                        fileSizeBytes: labelAttachment.fileSizeBytes,
+                        category: "RETURN_LABEL",
+                      }}
+                      onPreview={() =>
+                        setPreviewFile({
+                          url: labelAttachment.previewUrl || "",
+                          fileName: labelAttachment.fileName,
+                          mimeType: labelAttachment.mimeType,
+                          fileSizeBytes: labelAttachment.fileSizeBytes,
+                          category: "RETURN_LABEL",
+                        })
+                      }
+                      onRemove={() => setLabelAttachment(null)}
+                    />
                   </div>
                 ) : (
                     <label className="flex cursor-pointer flex-col items-center gap-2">
@@ -644,6 +664,12 @@ export default function NewRmaPage() {
           </Button>
         </div>
       </form>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </AppShell>
   );
 }

@@ -39,6 +39,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccountOption {
@@ -94,8 +96,10 @@ export default function ShippingListPage() {
     fileKey: string;
     mimeType: string;
     fileSizeBytes: number;
+    previewUrl?: string;
   } | null>(null);
   const [uploadingLabel, setUploadingLabel] = React.useState(false);
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
@@ -226,11 +230,13 @@ export default function ShippingListPage() {
         throw new Error("Couldn't upload the label file. Try again.");
       }
 
+      const previewUrl = URL.createObjectURL(file);
       setLabelAttachment({
         fileName: file.name,
         fileKey,
         mimeType: file.type || "application/pdf",
         fileSizeBytes: file.size,
+        previewUrl,
       });
       toast.success("Shipping label attached.");
     } catch (err: any) {
@@ -675,19 +681,26 @@ export default function ShippingListPage() {
                       </label>
                       <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
                         {labelAttachment ? (
-                          <div className="flex min-w-0 flex-wrap items-center justify-center gap-2 text-xs font-medium text-success sm:flex-nowrap">
-                            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span className="min-w-0 truncate max-w-[200px]">Attached: {labelAttachment.fileName}</span>
-                            <span className="text-muted-foreground">({(labelAttachment.fileSizeBytes / 1024).toFixed(0)} KB)</span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-6 px-2 text-xs text-destructive hover:text-destructive"
-                              onClick={() => setLabelAttachment(null)}
-                            >
-                              Remove
-                            </Button>
+                          <div className="w-full">
+                            <FilePreviewCard
+                              file={{
+                                url: labelAttachment.previewUrl || "",
+                                fileName: labelAttachment.fileName,
+                                mimeType: labelAttachment.mimeType,
+                                fileSizeBytes: labelAttachment.fileSizeBytes,
+                                category: "CARRIER_LABEL",
+                              }}
+                              onPreview={() =>
+                                setPreviewFile({
+                                  url: labelAttachment.previewUrl || "",
+                                  fileName: labelAttachment.fileName,
+                                  mimeType: labelAttachment.mimeType,
+                                  fileSizeBytes: labelAttachment.fileSizeBytes,
+                                  category: "CARRIER_LABEL",
+                                })
+                              }
+                              onRemove={() => setLabelAttachment(null)}
+                            />
                           </div>
                         ) : (
                           <label className="flex cursor-pointer flex-col items-center gap-1.5 py-1">
@@ -848,6 +861,12 @@ export default function ShippingListPage() {
           </DialogContent>
         </Dialog>
       </div>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </AppShell>
   );
 }

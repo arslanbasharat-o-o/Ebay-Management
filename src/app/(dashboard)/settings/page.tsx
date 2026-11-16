@@ -66,6 +66,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   FileCheck2,
+  Image as ImageIcon,
 } from "lucide-react";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLES, type Role } from "@/lib/rbac/roles";
@@ -191,6 +192,9 @@ export default function SettingsPage() {
   const [tableDensity, setTableDensity] = React.useState<"comfortable" | "compact">("comfortable");
   const [defaultPageSize, setDefaultPageSize] = React.useState("25");
   const [defaultReportRange, setDefaultReportRange] = React.useState("30d");
+  const [labelFormat, setLabelFormat] = React.useState<"thermal-4x6" | "standard-8.5x11">("thermal-4x6");
+  const [previewZoomMode, setPreviewZoomMode] = React.useState<"fit" | "original">("fit");
+  const [highQualityPhotos, setHighQualityPhotos] = React.useState(true);
   const [preferencesSaved, setPreferencesSaved] = React.useState(false);
 
   // Notification Preferences state
@@ -313,6 +317,15 @@ export default function SettingsPage() {
         }
         if (typeof parsed.defaultPageSize === "string") setDefaultPageSize(parsed.defaultPageSize);
         if (typeof parsed.defaultReportRange === "string") setDefaultReportRange(parsed.defaultReportRange);
+        if (parsed.labelFormat === "standard-8.5x11" || parsed.labelFormat === "thermal-4x6") {
+          setLabelFormat(parsed.labelFormat);
+        }
+        if (parsed.previewZoomMode === "fit" || parsed.previewZoomMode === "original") {
+          setPreviewZoomMode(parsed.previewZoomMode);
+        }
+        if (typeof parsed.highQualityPhotos === "boolean") {
+          setHighQualityPhotos(parsed.highQualityPhotos);
+        }
       }
     } catch {
       // Ignore JSON parse errors
@@ -451,6 +464,9 @@ export default function SettingsPage() {
           tableDensity,
           defaultPageSize,
           defaultReportRange,
+          labelFormat,
+          previewZoomMode,
+          highQualityPhotos,
         })
       );
       setPreferencesSaved(true);
@@ -467,6 +483,9 @@ export default function SettingsPage() {
     setTableDensity("comfortable");
     setDefaultPageSize("25");
     setDefaultReportRange("30d");
+    setLabelFormat("thermal-4x6");
+    setPreviewZoomMode("fit");
+    setHighQualityPhotos(true);
     try {
       localStorage.removeItem("ebay_workstation_settings");
       setPreferencesSaved(true);
@@ -1141,6 +1160,64 @@ export default function SettingsPage() {
                         { value: "month", label: "Current month" },
                         { value: "ytd", label: "Year to date" },
                       ]}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Labels and Photos */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <ImageIcon className="h-4 w-4 text-primary" aria-hidden="true" />
+                    Labels and photos
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label htmlFor="label-format" className="text-sm font-medium text-foreground">
+                      Shipping label format
+                    </label>
+                    <SearchableSelect
+                      id="label-format"
+                      aria-label="Shipping label format"
+                      value={labelFormat}
+                      onChange={(v) => setLabelFormat(v as any)}
+                      placeholder="Select label format"
+                      options={[
+                        { value: "thermal-4x6", label: "4×6 Thermal label" },
+                        { value: "standard-8.5x11", label: "8.5×11 Standard sheet" },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="preview-zoom" className="text-sm font-medium text-foreground">
+                      Default preview sizing
+                    </label>
+                    <SearchableSelect
+                      id="preview-zoom"
+                      aria-label="Default preview sizing"
+                      value={previewZoomMode}
+                      onChange={(v) => setPreviewZoomMode(v as any)}
+                      placeholder="Select default zoom"
+                      options={[
+                        { value: "fit", label: "Fit to window" },
+                        { value: "original", label: "100% Actual size" },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                    <label htmlFor="hq-photos-toggle" className="text-sm font-medium text-foreground">
+                      High-resolution photos
+                    </label>
+                    <input
+                      id="hq-photos-toggle"
+                      type="checkbox"
+                      checked={highQualityPhotos}
+                      onChange={(e) => setHighQualityPhotos(e.target.checked)}
+                      className="h-4 w-4 rounded border-input"
                     />
                   </div>
                 </CardContent>

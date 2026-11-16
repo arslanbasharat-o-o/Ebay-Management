@@ -87,14 +87,10 @@ export async function GET(
         ),
       });
       if (attachment) {
-        try {
-          shippingLabelAttachment = {
-            ...attachment,
-            viewUrl: await generatePresignedViewUrl(resolveBucketName("labels"), attachment.fileKey),
-          };
-        } catch {
-          shippingLabelAttachment = { ...attachment, viewUrl: null };
-        }
+        shippingLabelAttachment = {
+          ...attachment,
+          viewUrl: `/api/storage/attachment/${attachment.id}`,
+        };
       }
     }
 

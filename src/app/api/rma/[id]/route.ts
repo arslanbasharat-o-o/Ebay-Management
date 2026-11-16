@@ -77,7 +77,7 @@ export async function GET(
 
     assertRmaReadAccess(session, rma.ebayAccountId);
 
-    // Fetch related attachments and generate fresh pre-signed GET URLs
+    // Fetch related attachments and set persistent inline view URLs
     const entityAttachments = await db.query.attachments.findMany({
       where: and(
         eq(attachments.entityType, "RMA_RECORD"),
@@ -85,20 +85,10 @@ export async function GET(
       ),
     });
 
-    const attachmentsWithUrls = await Promise.all(
-      entityAttachments.map(async (att) => {
-        try {
-          const bucket =
-            att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL"
-              ? resolveBucketName("labels")
-              : resolveBucketName("photos");
-          const viewUrl = await generatePresignedViewUrl(bucket, att.fileKey);
-          return { ...att, viewUrl };
-        } catch {
-          return { ...att, viewUrl: null };
-        }
-      })
-    );
+    const attachmentsWithUrls = entityAttachments.map((att) => ({
+      ...att,
+      viewUrl: `/api/storage/attachment/${att.id}`,
+    }));
 
     return NextResponse.json({
       success: true,
