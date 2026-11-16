@@ -6,11 +6,7 @@ function getBaseUrl(): string {
     return window.location.origin;
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (!baseUrl) {
-    throw new Error("Missing required environment variable: NEXT_PUBLIC_APP_URL");
-  }
-  return baseUrl;
+  return process.env.NEXT_PUBLIC_APP_URL || "https://ebay.txparts.io";
 }
 
 if (typeof document !== "undefined") {
