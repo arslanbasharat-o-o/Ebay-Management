@@ -3,6 +3,7 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import {
+  Building2,
   Boxes,
   ClipboardCheck,
   FileBarChart2,
@@ -53,6 +54,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     label: "Accounts & reports",
     items: [
       { title: "eBay accounts", href: "/accounts", icon: Users2, permission: PERMISSIONS.EBAY_ACCOUNT_VIEW },
+      { title: "Suppliers", href: "/vendors", icon: Building2, permission: PERMISSIONS.VENDOR_VIEW },
       {
         title: "Reports",
         href: "/reports",
@@ -188,7 +190,7 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
       setOpen={setOpen}
       animate={!forceExpanded}
     >
-      <SidebarBody currentPage={activeItem?.title}>
+      <SidebarBody>
         {navigation}
       </SidebarBody>
     </SidebarMotion>

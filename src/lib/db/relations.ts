@@ -12,6 +12,7 @@ import {
   externalVendors,
   rmaSequences,
   rmaRecords,
+  rmaTrackingEvents,
   rmaLineItems,
   rmaStatusHistory,
   physicalReceivingSessions,
@@ -132,6 +133,7 @@ export const userWarehouseLocationAssignmentsRelations = relations(
 
 export const externalVendorsRelations = relations(externalVendors, ({ many }) => ({
   dispositionItems: many(dispositionItems),
+  outboundShipments: many(outboundShipments),
 }));
 
 export const rmaSequencesRelations = relations(rmaSequences, ({ many }) => ({
@@ -155,6 +157,15 @@ export const rmaRecordsRelations = relations(rmaRecords, ({ one, many }) => ({
   statusHistory: many(rmaStatusHistory),
   receivingSessions: many(physicalReceivingSessions),
   dispositionApprovals: many(dispositionApprovals),
+  trackingEvents: many(rmaTrackingEvents),
+  outboundShipments: many(outboundShipments),
+}));
+
+export const rmaTrackingEventsRelations = relations(rmaTrackingEvents, ({ one }) => ({
+  rmaRecord: one(rmaRecords, {
+    fields: [rmaTrackingEvents.rmaId],
+    references: [rmaRecords.id],
+  }),
 }));
 
 export const rmaLineItemsRelations = relations(rmaLineItems, ({ one, many }) => ({
@@ -245,10 +256,11 @@ export const dispositionApprovalsRelations = relations(
       relationName: "dispositionApprover",
     }),
     items: many(dispositionItems),
+    outboundShipments: many(outboundShipments),
   })
 );
 
-export const dispositionItemsRelations = relations(dispositionItems, ({ one }) => ({
+export const dispositionItemsRelations = relations(dispositionItems, ({ one, many }) => ({
   dispositionApproval: one(dispositionApprovals, {
     fields: [dispositionItems.dispositionApprovalId],
     references: [dispositionApprovals.id],
@@ -273,6 +285,7 @@ export const dispositionItemsRelations = relations(dispositionItems, ({ one }) =
     fields: [dispositionItems.vendorId],
     references: [externalVendors.id],
   }),
+  outboundShipmentItems: many(outboundShipmentItems),
   scrapAuthorizer: one(users, {
     fields: [dispositionItems.scrapAuthorizedBy],
     references: [users.id],
@@ -370,6 +383,18 @@ export const outboundShipmentsRelations = relations(outboundShipments, ({ one, m
     references: [users.id],
     relationName: "shipmentDispatcher",
   }),
+  vendor: one(externalVendors, {
+    fields: [outboundShipments.vendorId],
+    references: [externalVendors.id],
+  }),
+  rmaRecord: one(rmaRecords, {
+    fields: [outboundShipments.rmaId],
+    references: [rmaRecords.id],
+  }),
+  dispositionApproval: one(dispositionApprovals, {
+    fields: [outboundShipments.dispositionApprovalId],
+    references: [dispositionApprovals.id],
+  }),
   items: many(outboundShipmentItems),
 }));
 
@@ -379,6 +404,10 @@ export const outboundShipmentItemsRelations = relations(
     shipment: one(outboundShipments, {
       fields: [outboundShipmentItems.shipmentId],
       references: [outboundShipments.id],
+    }),
+    sourceDispositionItem: one(dispositionItems, {
+      fields: [outboundShipmentItems.sourceDispositionItemId],
+      references: [dispositionItems.id],
     }),
     picks: many(shipmentPicks),
   })

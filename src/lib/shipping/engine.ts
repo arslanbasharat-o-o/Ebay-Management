@@ -5,11 +5,12 @@
  * stock, dispatch deducts it, and cancellation releases it.
  */
 
-import { eq, and, sql, inArray, notInArray, exists, notExists, desc } from "drizzle-orm";
+import { eq, and, or, sql, inArray, notInArray, exists, notExists, desc } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   outboundShipments,
   outboundShipmentItems,
+  dispositionItems,
   shipmentPicks,
   inventoryBalances,
   inventoryMovements,
@@ -250,6 +251,10 @@ export interface ShipmentWithItems {
   id: string;
   shipmentNumber: string;
   ebayAccountId: string | null;
+  purpose: "ORDER" | "SUPPLIER_RETURN";
+  vendorId: string | null;
+  rmaId: string | null;
+  dispositionApprovalId: string | null;
   externalOrderId: string | null;
   customerName: string;
   shippingAddress: any;
@@ -278,8 +283,11 @@ export interface ShipmentWithItems {
     createdAt: Date;
     updatedAt: Date;
     picks?: Array<any>;
+    sourceDispositionItem?: any;
   }>;
   ebayAccount?: any;
+  vendor?: any;
+  rmaRecord?: any;
   createdByUser?: any;
   dispatchedByUser?: any;
 }
@@ -591,11 +599,15 @@ export async function verifyPickItem(
       .for("update");
     const shipment = lockedShipment ? await tx.query.outboundShipments.findFirst({
       where: eq(outboundShipments.id, params.shipmentId),
-      with: { items: { with: { picks: true } } },
+      with: { items: { with: { picks: true, sourceDispositionItem: true } } },
     }) : undefined;
 
     if (!shipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
+    }
+    const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
+    if (isSupplierReturn && shipment.status === "DRAFT") {
+      throw new InvalidShipmentStateError("Add the supplier-provided return label before warehouse picking.");
     }
 
     assertShipmentActionAllowed(
@@ -652,8 +664,11 @@ export async function verifyPickItem(
         );
       }
 
-      // 2. State eligibility guard: Must be AVAILABLE or RESERVED_FOR_SHIPMENT
-      if (sUnit.currentState !== "AVAILABLE" && sUnit.currentState !== "RESERVED_FOR_SHIPMENT") {
+      // Supplier returns stay in their return staging state until dispatch.
+      const validUnitState = isSupplierReturn
+        ? sUnit.currentState === "VENDOR_RETURN_PENDING"
+        : sUnit.currentState === "AVAILABLE" || sUnit.currentState === "RESERVED_FOR_SHIPMENT";
+      if (!validUnitState) {
         throw new InvalidPickBarcodeError(
           "This item can't be shipped right now."
         );
@@ -666,7 +681,12 @@ export async function verifyPickItem(
           item.sku.toUpperCase() === sUnit.sku.toUpperCase() &&
           item.pickedQuantity < item.requestedQuantity
       );
-      if (candidateItems.length > 0 && sUnit.currentLocationId) {
+      if (candidateItems.length > 0 && sUnit.currentLocationId && isSupplierReturn) {
+        targetItem = candidateItems.find((item) =>
+          item.sourceDispositionItem?.targetLocationId?.toLowerCase() ===
+          sUnit.currentLocationId?.toLowerCase()
+        );
+      } else if (candidateItems.length > 0 && sUnit.currentLocationId) {
         const reservations = await tx
           .select()
           .from(inventoryMovements)
@@ -757,8 +777,12 @@ export async function verifyPickItem(
     }
 
     // 5. Determine picking location
-    let reservation = targetReservation;
-    if (!reservation) {
+    let reservedLocationId: string | null | undefined;
+    if (isSupplierReturn) {
+      reservedLocationId = targetItem.sourceDispositionItem?.targetLocationId;
+    } else {
+      let reservation = targetReservation;
+      if (!reservation) {
       const reservations = await tx
         .select()
         .from(inventoryMovements)
@@ -773,8 +797,9 @@ export async function verifyPickItem(
       reservation = reservations.find((movement) =>
         movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${targetItem.id}:`)
       );
+      }
+      reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
     }
-    const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
     if (!reservedLocationId) {
       throw new ShippingError("Couldn't find the work area for this item. Reload and try again.", 400);
     }
@@ -921,11 +946,19 @@ export async function confirmPickLines(
       .where(eq(outboundShipments.id, params.shipmentId))
       .for("update");
     const shipment = lockedShipment ? await tx.query.outboundShipments.findFirst({
-      where: eq(outboundShipments.id, params.shipmentId), with: { items: true },
+      where: eq(outboundShipments.id, params.shipmentId),
+      with: { items: { with: { sourceDispositionItem: true } } },
     }) : undefined;
 
     if (!shipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
+    }
+    if (params.userContext) {
+      await assertShipmentLocationAccess(shipment.id, params.userContext, tx);
+    }
+    const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
+    if (isSupplierReturn && shipment.status === "DRAFT") {
+      throw new InvalidShipmentStateError("Add the supplier-provided return label before warehouse picking.");
     }
 
     assertShipmentActionAllowed(
@@ -947,25 +980,33 @@ export async function confirmPickLines(
         throw new SerializedScanRequiredError(item.sku);
       }
 
-      const reservations = await tx
-        .select()
-        .from(inventoryMovements)
-        .where(
-          and(
-            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            eq(inventoryMovements.sourceReferenceId, shipment.id),
-            eq(inventoryMovements.sku, item.sku),
-            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
-          )
+      let reservedLocationId: string | null | undefined;
+      if (isSupplierReturn) {
+        reservedLocationId = item.sourceDispositionItem?.targetLocationId;
+      } else {
+        const reservations = await tx
+          .select()
+          .from(inventoryMovements)
+          .where(
+            and(
+              eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+              eq(inventoryMovements.sourceReferenceId, shipment.id),
+              eq(inventoryMovements.sku, item.sku),
+              eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+            )
+          );
+        const reservation = reservations.find((movement) =>
+          movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${item.id}:`)
         );
-      const reservation = reservations.find((movement) =>
-        movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${item.id}:`)
-      );
-      const reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
+        reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
+      }
       if (!reservedLocationId) {
         throw new ShippingError(`Couldn't find the work area for ${item.sku}. Reload and try again.`, 400);
       }
-      const pickLocationId = pickInput.locationId || reservedLocationId;
+      if (pickInput.locationId && pickInput.locationId.toLowerCase() !== reservedLocationId.toLowerCase()) {
+        throw new ShippingError("Choose the work area set aside for this shipment.", 400, "PICK_LOCATION_MISMATCH");
+      }
+      const pickLocationId = reservedLocationId;
       const [location] = await tx
         .select()
         .from(warehouseLocations)
@@ -1048,7 +1089,10 @@ export async function confirmPickLines(
             );
           }
 
-          if (sUnit.currentState !== "AVAILABLE" && sUnit.currentState !== "RESERVED_FOR_SHIPMENT") {
+          const isValidUnitState = isSupplierReturn
+            ? sUnit.currentState === "VENDOR_RETURN_PENDING"
+            : sUnit.currentState === "AVAILABLE" || sUnit.currentState === "RESERVED_FOR_SHIPMENT";
+          if (!isValidUnitState) {
             throw new InvalidPickBarcodeError(
               "This item can't be shipped right now."
             );
@@ -1360,7 +1404,7 @@ export async function confirmDispatch(
       where: eq(outboundShipments.id, params.shipmentId),
       with: {
         items: {
-          with: { picks: true },
+          with: { picks: true, sourceDispositionItem: true },
         },
       },
     });
@@ -1369,7 +1413,7 @@ export async function confirmDispatch(
       throw new ShipmentNotFoundError(params.shipmentId);
     }
 
-    // 6. Execute outbound ledger deduction: RESERVED_FOR_SHIPMENT -> SHIPPED
+    // 6. Execute outbound ledger deduction.
     for (const item of shipment.items) {
       const quantityToDeduct = item.packedQuantity > 0 ? item.packedQuantity : item.pickedQuantity;
       if (quantityToDeduct <= 0) continue;
@@ -1378,6 +1422,37 @@ export async function confirmDispatch(
       const serializedUnitIds = item.picks
         ?.map((p) => p.serializedUnitId)
         .filter((id): id is string => Boolean(id)) || [];
+
+      if (shipment.purpose === "SUPPLIER_RETURN") {
+        const dispositionItem = item.sourceDispositionItem;
+        const locationId = dispositionItem?.targetLocationId;
+        if (!dispositionItem || !locationId) {
+          throw new ShippingError(`Couldn't find the supplier-return work area for ${item.sku}.`, 409, "INVALID_SUPPLIER_RETURN_SOURCE");
+        }
+        if (item.isSerialized && serializedUnitIds.length !== quantityToDeduct) {
+          throw new ShippingError(`Scan each serialized ${item.sku} item before dispatch.`, 409, "INCOMPLETE_SERIALIZED_PICK");
+        }
+
+        await executeInventoryMovement(
+          {
+            sku: item.sku,
+            quantity: item.isSerialized ? serializedUnitIds.length : quantityToDeduct,
+            sourceLocationId: locationId,
+            sourceState: "VENDOR_RETURN_PENDING",
+            destinationLocationId: locationId,
+            destinationState: "SHIPPED",
+            movementType: "RTV_TRANSFER",
+            sourceReferenceType: "VENDOR_RETURN",
+            sourceReferenceId: dispositionItem.id,
+            actorId: params.actorId,
+            reason: `Supplier return dispatch via ${params.carrier} tracking: ${cleanTracking}`,
+            idempotencyKey: `RTV_DISPATCH:${shipment.id}:${item.id}`,
+            serializedUnitIds: item.isSerialized ? serializedUnitIds : undefined,
+          },
+          tx
+        );
+        continue;
+      }
 
       if (serializedUnitIds.length > 0) {
         // Group serialized units by their currentLocationId
@@ -1538,6 +1613,9 @@ export async function cancelShipment(
 
     if (!lockedShipment) {
       throw new ShipmentNotFoundError(params.shipmentId);
+    }
+    if (lockedShipment.purpose === "SUPPLIER_RETURN") {
+      throw new InvalidShipmentStateError("An approved supplier return can't be canceled from shipping.");
     }
     if (params.userContext) {
       await assertShipmentLocationAccess(lockedShipment.id, params.userContext, tx);
@@ -1708,9 +1786,12 @@ export async function getShipmentById(
       items: {
         with: {
           picks: true,
+          sourceDispositionItem: { with: { targetLocation: true } },
         },
       },
       ebayAccount: true,
+      vendor: true,
+      rmaRecord: true,
       createdByUser: true,
       dispatchedByUser: true,
     },
@@ -1747,12 +1828,21 @@ export async function assertShipmentLocationAccess(
       eq(inventoryMovements.sourceReferenceId, shipmentId),
       eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
     ));
+  const supplierReturnLocations = await client
+    .select({ locationId: dispositionItems.targetLocationId })
+    .from(outboundShipmentItems)
+    .innerJoin(dispositionItems, eq(outboundShipmentItems.sourceDispositionItemId, dispositionItems.id))
+    .innerJoin(outboundShipments, eq(outboundShipmentItems.shipmentId, outboundShipments.id))
+    .where(and(
+      eq(outboundShipmentItems.shipmentId, shipmentId),
+      eq(outboundShipments.purpose, "SUPPLIER_RETURN")
+    ));
   const picks = await client
     .select({ locationId: shipmentPicks.locationId })
     .from(shipmentPicks)
     .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
     .where(eq(outboundShipmentItems.shipmentId, shipmentId));
-  const locations = [...reservations, ...picks].map((row) => row.locationId);
+  const locations = [...reservations, ...supplierReturnLocations, ...picks].map((row) => row.locationId);
   if (locations.length === 0 || locations.some((locationId) => !locationId || !assigned.includes(locationId))) {
     throw new ForbiddenError("You don't have access to this shipment's work area.");
   }
@@ -1806,6 +1896,15 @@ export async function listShipments(
             eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
             eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
           ));
+        const supplierReturnLocations = db
+          .select({ id: outboundShipmentItems.id })
+          .from(outboundShipmentItems)
+          .innerJoin(dispositionItems, eq(outboundShipmentItems.sourceDispositionItemId, dispositionItems.id))
+          .where(and(
+            eq(outboundShipmentItems.shipmentId, outboundShipments.id),
+            eq(outboundShipments.purpose, "SUPPLIER_RETURN"),
+            inArray(dispositionItems.targetLocationId, assigned)
+          ));
         const outOfScopeReservations = db
           .select({ id: inventoryMovements.id })
           .from(inventoryMovements)
@@ -1823,7 +1922,21 @@ export async function listShipments(
             eq(outboundShipmentItems.shipmentId, outboundShipments.id),
             notInArray(shipmentPicks.locationId, assigned)
           ));
-        conditions.push(exists(reservations), notExists(outOfScopeReservations), notExists(outOfScopePicks));
+        const outOfScopeSupplierLocations = db
+          .select({ id: outboundShipmentItems.id })
+          .from(outboundShipmentItems)
+          .innerJoin(dispositionItems, eq(outboundShipmentItems.sourceDispositionItemId, dispositionItems.id))
+          .where(and(
+            eq(outboundShipmentItems.shipmentId, outboundShipments.id),
+            eq(outboundShipments.purpose, "SUPPLIER_RETURN"),
+            notInArray(dispositionItems.targetLocationId, assigned)
+          ));
+        conditions.push(
+          or(exists(reservations), exists(supplierReturnLocations))!,
+          notExists(outOfScopeReservations),
+          notExists(outOfScopeSupplierLocations),
+          notExists(outOfScopePicks)
+        );
       }
     }
   }
@@ -1853,6 +1966,7 @@ export async function listShipments(
       items: {
         with: {
           picks: true,
+          sourceDispositionItem: { with: { targetLocation: true } },
         },
       },
       ebayAccount: true,

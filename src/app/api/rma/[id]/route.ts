@@ -16,10 +16,11 @@ import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { registerRmaTracking } from "@/lib/tracking/17track";
 
 const updateRmaSchema = z.object({
   carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
-  trackingNumber: z.string().max(100).optional().nullable(),
+  trackingNumber: z.string().trim().max(100).optional().nullable(),
   priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).optional(),
   buyerName: z.string().max(100).optional().nullable(),
   buyerEmail: z.string().email().optional().nullable(),
@@ -68,6 +69,7 @@ export async function GET(
             receivingLocation: true,
           },
         },
+        trackingEvents: true,
       },
     });
 
@@ -89,11 +91,15 @@ export async function GET(
       ...att,
       viewUrl: `/api/storage/attachment/${att.id}`,
     }));
+    const trackingEvents = [...rma.trackingEvents].sort((left, right) =>
+      new Date(right.eventAt ?? right.receivedAt).getTime() - new Date(left.eventAt ?? left.receivedAt).getTime()
+    );
 
     return NextResponse.json({
       success: true,
       data: {
         ...rma,
+        trackingEvents,
         attachments: attachmentsWithUrls,
       },
     });
@@ -160,6 +166,25 @@ export async function PATCH(
       .where(eq(rmaRecords.id, id))
       .returning();
 
+    const trackingChanged = updates.trackingNumber !== undefined &&
+      (updates.trackingNumber ?? "").trim().toUpperCase() !== (rma.trackingNumber ?? "").trim().toUpperCase();
+    const carrierChanged = updates.carrier !== undefined && updates.carrier !== rma.carrier;
+    if (trackingChanged || carrierChanged) {
+      if (updatedRma?.trackingNumber) {
+        await registerRmaTracking(updatedRma.id, updatedRma.trackingNumber);
+      } else if (trackingChanged) {
+        await db.update(rmaRecords).set({
+          trackingStatus: null,
+          trackingStatusDetail: null,
+          trackingEventAt: null,
+          trackingUpdatedAt: null,
+          trackingRegisteredAt: null,
+          trackingRegistrationError: null,
+          updatedAt: new Date(),
+        }).where(eq(rmaRecords.id, id));
+      }
+    }
+
     await recordAuditLog({
       actorId: session.userId,
       actorEmail: session.email,
@@ -178,7 +203,8 @@ export async function PATCH(
       newValues: updates,
     });
 
-    return NextResponse.json({ success: true, data: updatedRma });
+    const currentRma = await db.query.rmaRecords.findFirst({ where: eq(rmaRecords.id, id) });
+    return NextResponse.json({ success: true, data: currentRma ?? updatedRma });
   } catch (error: any) {
     console.error("[PATCH /api/rma/[id]] Error:", error);
     return NextResponse.json(

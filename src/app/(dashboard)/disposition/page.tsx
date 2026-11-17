@@ -18,8 +18,15 @@ import { ArrowRight, AlertTriangle, CheckCircle } from "lucide-react";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 
 export default function DispositionQueuePage() {
+  const role = useUserRole();
+  const hasProposalPermission = useUserPermission(PERMISSIONS.DISPOSITION_PROPOSE);
+  const hasReviewPermission = useUserPermission(PERMISSIONS.DISPOSITION_APPROVE);
+  const canPropose = role === ROLES.EBAY_STAFF && hasProposalPermission;
+  const canReview = role === ROLES.ADMIN && hasReviewPermission;
   const [queue, setQueue] = React.useState<any[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
@@ -56,17 +63,18 @@ export default function DispositionQueuePage() {
         <Card>
           <CardHeader>
             <CardTitle>
-              Waiting for approval <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{loadError ? "—" : queue.length}</span>
+              {canPropose ? "Waiting for an eBay decision" : canReview ? "Waiting for Admin review" : "Next steps"}
+              <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{loadError ? "—" : queue.length}</span>
             </CardTitle>
           </CardHeader>
-          <Table caption="Returns waiting for a next step">
+          <Table caption={canPropose ? "Returns waiting for an eBay decision" : "Returns waiting for Admin review"}>
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
                 <TableHead>eBay account</TableHead>
                 <TableHead>Checked by</TableHead>
-                <TableHead>Condition and suggested next step</TableHead>
-                <TableHead>Approval</TableHead>
+                <TableHead>Condition</TableHead>
+                <TableHead>{canPropose ? "Decision" : "Review"}</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
@@ -83,7 +91,11 @@ export default function DispositionQueuePage() {
               ) : queue.length === 0 ? (
                 <TableStateRow colSpan={6} className="text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-6 w-6 text-success" />
-                  No returns are waiting for a next step. Complete inspections to route items into stock, return to buyer, or scrap.
+                  {canPropose
+                    ? "No returns are waiting for an eBay decision."
+                    : canReview
+                      ? "No eBay proposals are waiting for Admin review."
+                      : "No next-step work is assigned to your role."}
                 </TableStateRow>
               ) : (
                 queue.map((rma) => {
@@ -96,7 +108,7 @@ export default function DispositionQueuePage() {
                       </TableCell>
                       <TableCell>{rma.ebayAccount?.accountName || "eBay account"}</TableCell>
                       <TableCell className="text-sm">
-                        {insp?.inspector?.email || "Team member"}
+                        {insp?.inspector?.name || insp?.inspector?.email || "Team member"}
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-col gap-0.5 text-xs">
@@ -104,12 +116,14 @@ export default function DispositionQueuePage() {
                             {insp?.appearanceGrade ? formatDisplayValue(insp.appearanceGrade) : "Not recorded"}
                           </span>
                           <span className="text-muted-foreground">
-                            {insp?.recommendedDisposition ? formatDisplayValue(insp.recommendedDisposition) : "Not chosen"}
+                            Item checks complete
                           </span>
                         </div>
                       </TableCell>
                       <TableCell>
-                        {rma.canAdminSelfApprove ? (
+                        {canPropose ? (
+                          <span className="text-sm font-medium text-foreground">Decision needed</span>
+                        ) : rma.canAdminSelfApprove ? (
                           <span className="text-sm font-medium text-success">Admin review available</span>
                         ) : rma.isViewerInspector ? (
                           <span className="flex items-center gap-2 text-sm font-medium text-destructive">
@@ -124,7 +138,7 @@ export default function DispositionQueuePage() {
                       <TableCell className="text-right">
                         <Button asChild size="sm" className="gap-1">
                           <Link href={`/disposition/${rma.id}`}>
-                            Choose next step
+                            {canPropose ? "Choose next steps" : "Review proposal"}
                             <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           </Link>
                         </Button>

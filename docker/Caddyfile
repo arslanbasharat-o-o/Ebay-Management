@@ -36,7 +36,7 @@
     handle @storage_preflight {
         header Access-Control-Allow-Origin "https://{$APP_DOMAIN}"
         header Access-Control-Allow-Methods "GET, PUT, HEAD, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type"
+        header Access-Control-Allow-Headers "Content-Type, x-amz-meta-uploaded-by, x-amz-meta-original-filename, x-amz-meta-entity-type, x-amz-meta-entity-id, x-amz-meta-attachment-category"
         header Access-Control-Max-Age "3600"
         respond 204
     }

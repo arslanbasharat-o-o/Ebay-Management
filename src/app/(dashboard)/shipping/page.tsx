@@ -216,18 +216,16 @@ export default function ShippingListPage() {
       }
 
       const presignData = await presignRes.json();
-      const { uploadUrl, fileKey } = presignData.data;
+      const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
 
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
-        headers: {
-          "Content-Type": file.type || "application/pdf",
-        },
+        headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
         body: file,
       });
 
       if (!uploadRes.ok) {
-        throw new Error("Couldn't upload the label file. Try again.");
+        throw new Error(`Couldn't upload the label file (storage returned ${uploadRes.status}). Try again.`);
       }
 
       const previewUrl = URL.createObjectURL(file);
@@ -706,7 +704,7 @@ export default function ShippingListPage() {
                             <span className="text-xs font-medium">
                               {uploadingLabel ? "Uploading label…" : "Attach shipping label"}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
+                            <span className="text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
                             <input
                               type="file"
                               accept=".pdf,image/png,image/jpeg,image/webp"

@@ -64,7 +64,12 @@ export function Navbar({
     const refreshUnreadCount = async () => {
       try {
         const response = await fetch("/api/notifications?unread=true&limit=1");
-        if (!response.ok) return;
+        if (!response.ok) {
+          if (response.status === 401 && active) {
+            window.location.assign("/login?reason=session-ended");
+          }
+          return;
+        }
         const data = await response.json();
         if (active && Number.isFinite(data?.unreadCount)) {
           setUnreadNotificationCount(Math.max(0, data.unreadCount));
@@ -157,7 +162,7 @@ export function Navbar({
           </Button>
         </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2 max-[400px]:gap-0">
           <Button
             type="button"
             variant="ghost"
@@ -182,7 +187,7 @@ export function Navbar({
             {unreadNotificationCount !== null && unreadNotificationCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground ring-2 ring-background"
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold leading-none text-primary-foreground ring-2 ring-background"
               >
                 {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
               </span>
@@ -209,11 +214,11 @@ export function Navbar({
                     <span data-testid="user-name" className="max-w-[11rem] truncate text-xs font-semibold text-foreground">
                       {userName || formattedRole}
                     </span>
-                    <span className="max-w-[11rem] truncate text-[11px] text-muted-foreground">
+                    <span className="max-w-[11rem] truncate text-xs text-muted-foreground">
                       {userName ? formattedRole : userEmail}
                     </span>
                   </div>
-                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground opacity-60" aria-hidden="true" />
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground opacity-60 max-[400px]:hidden" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56 p-1.5">

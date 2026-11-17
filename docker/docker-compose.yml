@@ -50,6 +50,7 @@ services:
       - S3_BUCKET_PHOTOS=${S3_BUCKET_PHOTOS:-}
       - S3_REGION=${S3_REGION:?Set S3_REGION}
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-false}
+      - TRACKING_17TRACK_API_KEY=${TRACKING_17TRACK_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy

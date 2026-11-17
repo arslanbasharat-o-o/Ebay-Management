@@ -149,6 +149,10 @@ export function assertTransitionPermissionAuthorization(
   targetStatus: RmaStatus,
   user: UserSessionContext
 ): void {
+  if (targetStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") {
+    throw new ForbiddenError("Carrier tracking advances this return to check-in automatically.");
+  }
+
   const requiredPermissions = TRANSITION_PERMISSION_RULES[targetStatus];
   if (requiredPermissions && !requiredPermissions.some((permission) => hasPermission(user, permission))) {
     throw new ForbiddenError("You don't have permission to move this return to the next step.");

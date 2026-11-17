@@ -11,6 +11,10 @@ export const pool = new Pool({
   connectionTimeoutMillis: 5000,
 });
 
+pool.on("error", (error) => {
+  console.warn("[Database] Idle connection ended unexpectedly:", error);
+});
+
 export const db = drizzle(pool, {
   schema: { ...schema, ...relations },
 });

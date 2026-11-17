@@ -251,7 +251,7 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
       expect(sessions.length).toBe(0);
     });
 
-    it("1.2: Carrier delivery update rejects invalid lifecycle states (e.g. DRAFT, CANCELLED)", async () => {
+    it("1.2: Carrier delivery advances a draft to check-in but cannot revive a cancelled return", async () => {
       if (!isDbConnected) return;
 
       const rmaIdDraft = "c0000002-1111-0000-0000-000000000002";
@@ -260,13 +260,12 @@ describe("ADVERSARIAL STRESS CHALLENGE: Physical Receiving, Carrier Decoupling &
         { id: lineIdDraft, lineNumber: 1, sku: skuBattery, isSerialized: false, expectedQuantity: 5 },
       ]);
 
-      await expect(
-        handleCarrierDeliveryUpdate({
-          rmaId: rmaIdDraft,
-          trackingNumber: "1ZADV999DRAFT01",
-          carrier: "UPS",
-        })
-      ).rejects.toThrow(InvalidRmaStateForReceivingError);
+      const deliveredDraft = await handleCarrierDeliveryUpdate({
+        rmaId: rmaIdDraft,
+        trackingNumber: "1ZADV999DRAFT01",
+        carrier: "UPS",
+      });
+      expect(deliveredDraft.status).toBe("DELIVERED_AWAITING_PHYSICAL_RECEIPT");
 
       const rmaIdCancelled = "c0000002-1111-0000-0000-000000000003";
       const lineIdCancelled = "d0000002-1111-0000-0000-000000000003";

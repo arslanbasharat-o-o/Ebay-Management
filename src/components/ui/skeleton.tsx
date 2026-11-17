@@ -685,7 +685,7 @@ export function InspectionDetailSkeleton() {
 
 /**
  * Disposition Queue Skeleton
- * Matches /disposition: Title, Waiting for approval card, Table.
+ * Matches /disposition: Title, role-specific decision queue card, Table.
  */
 export function DispositionQueueSkeleton() {
   return (

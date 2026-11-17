@@ -10,11 +10,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { db } from "@/lib/db";
-import { attachments, outboundShipments, rmaRecords } from "@/lib/db/schema";
+import {
+  attachments,
+  outboundShipments,
+  physicalReceivingSessions,
+  rmaLineItems,
+  rmaRecords,
+  inspectionSessions,
+} from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { getStorageObject, resolveBucketName, generatePresignedViewUrl } from "@/lib/storage/s3";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 
 async function getSession(req: NextRequest) {
   const testUserId = req.headers.get("x-user-id");
@@ -91,6 +99,25 @@ export async function GET(
           return NextResponse.json({ error: "You are not assigned to this shipment's eBay account." }, { status: 403 });
         }
       }
+    } else if (attachment.entityType === "INSPECTION_SESSION") {
+      const [scope] = await db
+        .select({ ebayAccountId: rmaRecords.ebayAccountId })
+        .from(inspectionSessions)
+        .innerJoin(rmaLineItems, eq(inspectionSessions.rmaLineItemId, rmaLineItems.id))
+        .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
+        .where(eq(inspectionSessions.id, attachment.entityId))
+        .limit(1);
+      if (!scope) return NextResponse.json({ error: "File not found." }, { status: 404 });
+      assertRmaReadAccess(session, scope.ebayAccountId, "view this inspection photo");
+    } else if (attachment.entityType === "RECEIVING_SESSION") {
+      const [scope] = await db
+        .select({ ebayAccountId: rmaRecords.ebayAccountId })
+        .from(physicalReceivingSessions)
+        .innerJoin(rmaRecords, eq(physicalReceivingSessions.rmaId, rmaRecords.id))
+        .where(eq(physicalReceivingSessions.id, attachment.entityId))
+        .limit(1);
+      if (!scope) return NextResponse.json({ error: "File not found." }, { status: 404 });
+      assertRmaReadAccess(session, scope.ebayAccountId, "view this check-in photo");
     }
 
     // Check client HTTP cache (ETag)
@@ -116,7 +143,7 @@ export async function GET(
         headers.set("Content-Length", String(attachment.fileSizeBytes || storageObj.contentLength));
       }
       headers.set("Content-Disposition", `inline; filename="${safeFileName}"`);
-      headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+      headers.set("Cache-Control", "private, max-age=86400, stale-while-revalidate=604800");
       headers.set("ETag", attachment.id);
       headers.set("X-Content-Type-Options", "nosniff");
 

@@ -990,6 +990,7 @@ export async function confirmPhysicalReceiving(
         message: `${rma.rmaNumber} has ${discrepantItems.length} item line(s) with a quantity or condition discrepancy.`,
         linkUrl: `/receiving/${rma.id}`,
         roles: [ROLES.MANAGER, ROLES.ADMIN],
+        actorName: params.actor.name,
       }, tx);
     }
 

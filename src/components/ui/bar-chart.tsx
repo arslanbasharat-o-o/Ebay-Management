@@ -418,7 +418,7 @@ function BarChart({
                 aria-hidden="true"
                 data-slot="bar-chart-value"
                 className={cn(
-                  "text-muted-foreground pointer-events-none absolute font-mono text-[11px] leading-none whitespace-nowrap tabular-nums transition-opacity motion-reduce:!opacity-100 motion-reduce:!transition-none",
+                  "text-muted-foreground pointer-events-none absolute font-mono text-xs leading-none whitespace-nowrap tabular-nums transition-opacity motion-reduce:!opacity-100 motion-reduce:!transition-none",
                   entrance === "armed" && "opacity-0",
                 )}
                 style={{
@@ -476,7 +476,7 @@ function BarChart({
           {ticks.map((tick) => (
             <span
               key={tick}
-              className="text-muted-foreground absolute top-0 -translate-x-1/2 text-[11px] leading-none whitespace-nowrap tabular-nums"
+              className="text-muted-foreground absolute top-0 -translate-x-1/2 text-xs leading-none whitespace-nowrap tabular-nums"
               style={{ left: `${(bars[tick]!.center / width) * 100}%` }}
             >
               {labels?.[tick]}

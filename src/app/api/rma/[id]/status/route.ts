@@ -75,6 +75,16 @@ export async function POST(
 
     const { toStatus, reason, notes } = parseResult.data;
 
+    if (toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") {
+      return NextResponse.json(
+        {
+          error: "Carrier tracking advances this return to check-in automatically.",
+          code: "CARRIER_TRACKING_REQUIRED",
+        },
+        { status: 409 }
+      );
+    }
+
     assertPermission(
       session,
       toStatus === "ACCEPTED" ? PERMISSIONS.RMA_ACCEPT : PERMISSIONS.RMA_TRANSITION

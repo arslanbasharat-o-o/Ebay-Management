@@ -28,6 +28,7 @@ import {
 import { eq, and, sql, desc, or, ilike } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
+import { registerRmaTracking } from "@/lib/tracking/17track";
 
 const RMA_LIST_STATUSES = ["ALL", ...RMA_STATUSES] as const;
 
@@ -297,11 +298,18 @@ export async function POST(req: NextRequest) {
       return created;
     });
 
+    if (result.rma.trackingNumber) {
+      await registerRmaTracking(result.rma.id, result.rma.trackingNumber);
+    }
+    const currentRma = await db.query.rmaRecords.findFirst({
+      where: eq(rmaRecords.id, result.rma.id),
+    });
+
     return NextResponse.json(
       {
         success: true,
         data: {
-          ...result.rma,
+          ...(currentRma ?? result.rma),
           lineItems: result.lineItems,
           duplicateWarningTriggered: result.duplicateWarningTriggered,
         },

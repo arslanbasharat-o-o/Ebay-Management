@@ -3,8 +3,8 @@
  *
  * Inspection starts only after receiving is closed. Submitting a checklist
  * records grading and functional results, advances the RMA to
- * AWAITING_DISPOSITION_APPROVAL, updates serialized units, and records the
- * inspector so disposition approval can enforce separation of duties.
+ * AWAITING_DISPOSITION_APPROVAL, and records the inspector so disposition
+ * approval can enforce separation of duties.
  */
 
 import { eq, and, or, sql, inArray, exists, notExists, like, isNotNull } from "drizzle-orm";
@@ -42,7 +42,6 @@ import { isInspectionLineItemComplete } from "./states";
 import {
   type CosmeticGrade,
   type FunctionalStatus,
-  type DispositionChannel,
 } from "./types";
 
 export interface PhotoAttachmentInput {
@@ -64,9 +63,9 @@ export interface SubmitInspectionParams {
   functionalStatus: FunctionalStatus;
   functionalTestPassed: boolean;
   inspectionDetails: Record<string, unknown>;
-  // Recommendation
-  recommendedDisposition: DispositionChannel;
   inspectorNotes?: string | null;
+  /** @deprecated Legacy internal callers may still supply this; inspection no longer chooses disposition. */
+  recommendedDisposition?: "RESTOCK" | "RELIST" | "RETURN_TO_VENDOR" | "REPAIR" | "SCRAP" | "HOLD" | null;
   // Photos
   photoAttachments?: PhotoAttachmentInput[];
   // Serialized units to update
@@ -574,7 +573,6 @@ export async function submitInspectionChecklist(
     functionalStatus,
     functionalTestPassed,
     inspectionDetails,
-    recommendedDisposition,
     inspectorNotes,
     photoAttachments,
     serializedUnitIds,
@@ -643,7 +641,6 @@ export async function submitInspectionChecklist(
         functionalStatus,
         functionalTestPassed,
         inspectionDetails,
-        recommendedDisposition,
         inspectorNotes: inspectorNotes?.trim() ?? null,
         completedAt: new Date(),
       })
@@ -739,7 +736,6 @@ export async function submitInspectionChecklist(
           itemId: lineItem.itemId,
           appearanceGrade,
           functionalStatus,
-          recommendedDisposition,
           photoCount: savedAttachments.length,
         },
         metadata: {
@@ -794,17 +790,20 @@ export async function submitInspectionChecklist(
         rmaId: rma.id,
         toStatus: "AWAITING_DISPOSITION_APPROVAL",
         actorId: actor.userId,
-        reason: `All ${receivedItems.length} received line item(s) inspected by ${actor.email}. Inspection recommendations submitted for supervisor disposition approval.`,
-        actorUser: actor,
+        reason: `All ${receivedItems.length} received line item(s) inspected by ${actor.name || actor.email}. Ready for eBay staff to choose the next step.`,
+        // The inspection action was authorized above. This automatic status
+        // handoff is part of that completed check; warehouse staff do not
+        // gain permission to manually approve or propose dispositions.
       }, tx);
       finalRmaStatus = "AWAITING_DISPOSITION_APPROVAL";
       await publishWorkflowNotification({
         category: "APPROVALS",
         type: "INSPECTION_COMPLETED",
-        title: "Next steps need approval",
-        message: `${rma.rmaNumber} has completed item checks and is ready for manager review.`,
+        title: "Item checks ready for review",
+        message: `${rma.rmaNumber} has completed item checks and is ready for eBay account review.`,
         linkUrl: `/disposition/${rma.id}`,
-        roles: [ROLES.MANAGER, ROLES.ADMIN],
+        roles: [ROLES.EBAY_STAFF],
+        actorName: actor.name,
         excludeUserId: actor.userId,
       }, tx);
     }

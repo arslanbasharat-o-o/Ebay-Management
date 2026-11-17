@@ -247,7 +247,7 @@ export function DocumentPreviewModal({
                   <h2 className="truncate text-sm font-semibold text-foreground">
                     {file.fileName}
                   </h2>
-                  <span className="shrink-0 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                  <span className="shrink-0 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                     {categoryLabel}
                   </span>
                 </div>

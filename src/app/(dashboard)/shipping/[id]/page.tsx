@@ -40,7 +40,7 @@ import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { useBarcodeScanner } from "@/lib/scanner/barcode";
+import { useBarcodeScanner } from "@/lib/scanner/barcode-scanner";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
@@ -76,6 +76,7 @@ export default function ShippingWorkstationDetailPage() {
   const canPack = useUserPermission(PERMISSIONS.SHIPPING_PACK);
   const canDispatch = useUserPermission(PERMISSIONS.SHIPPING_DISPATCH);
   const canCancel = useUserPermission(PERMISSIONS.SHIPPING_CANCEL);
+  const canSubmitDisposition = useUserPermission(PERMISSIONS.DISPOSITION_PROPOSE);
 
   const [shipment, setShipment] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -164,10 +165,10 @@ export default function ShippingWorkstationDetailPage() {
 
       const uploaded = await fetch(presignData.data.uploadUrl, {
         method: "PUT",
-        headers: { "Content-Type": mimeType },
+        headers: presignData.data.uploadHeaders || { "Content-Type": mimeType },
         body: file,
       });
-      if (!uploaded.ok) throw new Error("Couldn't upload the shipping label. Try again.");
+      if (!uploaded.ok) throw new Error(`Couldn't upload the shipping label (storage returned ${uploaded.status}). Try again.`);
 
       const registerRes = await fetch(`/api/shipping/${id}/label`, {
         method: "POST",
@@ -185,7 +186,11 @@ export default function ShippingWorkstationDetailPage() {
       setShippingLabelAttachmentId(registerData.data.attachmentId);
       await fetchShipment();
     } catch (uploadError: any) {
-      setLabelUploadError(uploadError.message || "Couldn't upload the shipping label. Try again.");
+      setLabelUploadError(
+        uploadError?.name === "TypeError"
+          ? "Couldn't reach secure file storage. Check the connection and try again."
+          : uploadError.message || "Couldn't upload the shipping label. Try again."
+      );
     } finally {
       setLabelUploading(false);
       e.target.value = "";
@@ -203,7 +208,8 @@ export default function ShippingWorkstationDetailPage() {
   React.useEffect(() => {
     if (
       shipment &&
-      canPerformShipmentAction(shipment.status, "PICK")
+      canPerformShipmentAction(shipment.status, "PICK") &&
+      !(shipment.purpose === "SUPPLIER_RETURN" && shipment.status === "DRAFT")
     ) {
       scanInputRef.current?.focus();
     }
@@ -214,7 +220,11 @@ export default function ShippingWorkstationDetailPage() {
     onScan: async (scanned) => {
       const code = scanned.cleanedValue;
       if (!code || pickLoading) return;
-      if (!shipment || !canPerformShipmentAction(shipment.status, "PICK")) {
+      if (
+        !shipment ||
+        !canPerformShipmentAction(shipment.status, "PICK") ||
+        (shipment.purpose === "SUPPLIER_RETURN" && shipment.status === "DRAFT")
+      ) {
         return;
       }
 
@@ -402,7 +412,9 @@ export default function ShippingWorkstationDetailPage() {
   const isPartiallyPicked = totalPick > 0 && !isFullyPicked;
   const isPacked = shipment.status === "PACKED" || shipment.status === "DISPATCHED";
   const isDispatched = shipment.status === "DISPATCHED";
-  const shipmentCanBePicked = canPerformShipmentAction(shipment.status, "PICK");
+  const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
+  const awaitingSupplierLabel = isSupplierReturn && shipment.status === "DRAFT";
+  const shipmentCanBePicked = !awaitingSupplierLabel && canPerformShipmentAction(shipment.status, "PICK");
   const shipmentCanBePacked = canPerformShipmentAction(shipment.status, "PACK");
   const shipmentCanBeDispatched = canPerformShipmentAction(shipment.status, "DISPATCH");
   const shipmentCanBeCancelled = canPerformShipmentAction(shipment.status, "CANCEL");
@@ -456,12 +468,8 @@ export default function ShippingWorkstationDetailPage() {
                   {formatDisplayValue(shipment.status)}
                 </Badge>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Order for <span className="font-medium text-foreground">{shipment.customerName}</span> ·{" "}
-                Created {new Date(shipment.createdAt).toLocaleString()}
-              </p>
             </div>
-            {canCancel && shipmentCanBeCancelled && shipment.status !== "CANCELLED" && (
+            {canCancel && !isSupplierReturn && shipmentCanBeCancelled && shipment.status !== "CANCELLED" && (
               <Button
                 variant="outline"
                 size="sm"
@@ -475,42 +483,91 @@ export default function ShippingWorkstationDetailPage() {
           </div>
         </div>
 
-        <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-4 sm:gap-x-0">
-          {progressSteps.map((step, index) => (
-            <li
-              key={step.label}
-              aria-current={step.state === "active" ? "step" : undefined}
-              className={`flex min-w-0 items-center gap-2 border-b-2 px-2 py-3 text-sm ${
-                step.state === "active"
-                  ? "border-primary text-foreground"
-                  : step.state === "complete"
-                  ? "border-transparent text-secondary-foreground"
-                  : "border-transparent text-muted-foreground"
-              }`}
-            >
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs ${
+        {!awaitingSupplierLabel && (
+          <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-4 sm:gap-x-0">
+            {progressSteps.map((step, index) => (
+              <li
+                key={step.label}
+                aria-current={step.state === "active" ? "step" : undefined}
+                className={`flex min-w-0 items-center gap-2 border-b-2 px-2 py-3 text-sm ${
                   step.state === "active"
-                    ? "border-primary bg-primary text-primary-foreground"
+                    ? "border-primary text-foreground"
                     : step.state === "complete"
-                    ? "border-border bg-muted text-foreground"
-                    : "border-border bg-background text-muted-foreground"
+                    ? "border-transparent text-secondary-foreground"
+                    : "border-transparent text-muted-foreground"
                 }`}
               >
-                {step.state === "complete" ? <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> : index + 1}
-              </span>
-              <span className="truncate">{step.label}</span>
-            </li>
-          ))}
-        </ol>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs ${
+                    step.state === "active"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : step.state === "complete"
+                      ? "border-border bg-muted text-foreground"
+                      : "border-border bg-background text-muted-foreground"
+                  }`}
+                >
+                  {step.state === "complete" ? <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> : index + 1}
+                </span>
+                <span className="truncate">{step.label}</span>
+              </li>
+            ))}
+          </ol>
+        )}
 
-        {/* Order Details Overview */}
+        {awaitingSupplierLabel && (
+          <Card>
+            <CardHeader className="py-3">
+              <CardTitle className="flex items-center gap-2">
+                <Upload className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                Supplier return label
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {canSubmitDisposition ? (
+                <>
+                  <Input
+                    id="supplier-return-label"
+                    aria-label="Supplier-provided return label"
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={handleCarrierLabelUpload}
+                    disabled={labelUploading || !!shippingLabelAttachmentId}
+                  />
+                  {labelUploading && <p className="text-muted-foreground">Uploading label…</p>}
+                  {labelUploadError && <p role="alert" className="text-destructive">{labelUploadError}</p>}
+                </>
+              ) : (
+                <p>This shipment is waiting for its supplier-provided label.</p>
+              )}
+              {shipment.shippingLabelAttachment?.viewUrl && (
+                <FilePreviewCard
+                  file={{
+                    url: shipment.shippingLabelAttachment.viewUrl,
+                    fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
+                    mimeType: shipment.shippingLabelAttachment.mimeType,
+                    fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                    category: "CARRIER_LABEL",
+                  }}
+                  onPreview={() => setPreviewFile({
+                    url: shipment.shippingLabelAttachment.viewUrl,
+                    fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
+                    mimeType: shipment.shippingLabelAttachment.mimeType,
+                    fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                    category: "CARRIER_LABEL",
+                  })}
+                />
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Shipment Details */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card className="col-span-1 md:col-span-2">
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                Order details
+                {isSupplierReturn ? "Supplier details" : "Order details"}
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm space-y-2">
@@ -523,6 +580,26 @@ export default function ShippingWorkstationDetailPage() {
                   <div>
                     <span className="block text-xs text-muted-foreground">eBay order number</span>
                     <span className="font-mono font-medium text-foreground">{shipment.externalOrderId}</span>
+                  </div>
+                )}
+                {isSupplierReturn && shipment.vendor?.contactPerson && (
+                  <div>
+                    <span className="block text-xs text-muted-foreground">Supplier contact</span>
+                    <span className="font-medium text-foreground">{shipment.vendor.contactPerson}</span>
+                  </div>
+                )}
+                {isSupplierReturn && shipment.rmaRecord?.rmaNumber && (
+                  <div>
+                    <span className="block text-xs text-muted-foreground">RMA number</span>
+                    <Link href={`/rma/${shipment.rmaRecord.id}`} className="font-mono font-medium text-primary hover:underline">
+                      {shipment.rmaRecord.rmaNumber}
+                    </Link>
+                  </div>
+                )}
+                {isSupplierReturn && shipment.shippingAddress?.street1 && (
+                  <div>
+                    <span className="block text-xs text-muted-foreground">Supplier address</span>
+                    <span className="font-medium text-foreground">{shipment.shippingAddress.street1}</span>
                   </div>
                 )}
                 {shipment.ebayAccount?.accountName && (
@@ -619,7 +696,7 @@ export default function ShippingWorkstationDetailPage() {
         </div>
 
         {/* Picking */}
-        {shipment.status !== "CANCELLED" && (
+        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (
           <Card className="border-primary/20">
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
@@ -766,7 +843,7 @@ export default function ShippingWorkstationDetailPage() {
         )}
 
         {/* Packing */}
-        {shipment.status !== "CANCELLED" && (
+        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (
           <Card className={(!isFullyPicked || !shipmentCanBePacked) && !isPacked ? "opacity-75 border-border" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
@@ -906,7 +983,7 @@ export default function ShippingWorkstationDetailPage() {
         )}
 
         {/* Dispatch */}
-        {shipment.status !== "CANCELLED" && (
+        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (
           <Card className={!shipmentCanBeDispatched && !isDispatched ? "opacity-75" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">

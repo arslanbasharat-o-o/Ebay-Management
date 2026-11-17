@@ -206,19 +206,17 @@ export default function NewRmaPage() {
       }
 
       const presignData = await presignRes.json();
-      const { uploadUrl, fileKey } = presignData.data;
+      const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
 
       // 2. Direct PUT to S3 / MinIO
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
-        headers: {
-          "Content-Type": file.type || "application/pdf",
-        },
+        headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
         body: file,
       });
 
       if (!uploadRes.ok) {
-        throw new Error("Couldn't upload the label. Try again.");
+        throw new Error(`Couldn't upload the label (storage returned ${uploadRes.status}). Try again.`);
       }
 
       const previewUrl = URL.createObjectURL(file);
