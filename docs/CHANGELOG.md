@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.33 — 2026-11-17
+
+### Fixed
+
+- Merged duplicate Work areas filters and matched Activity log categories and actions to recorded events.
+
 ## 1.2.32 — 2026-11-17
 
 ### Fixed

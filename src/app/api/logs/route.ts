@@ -1,11 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { desc, ilike, or, and, eq, sql } from "drizzle-orm";
+import { desc, ilike, or, and, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+
+const categoryTypes: Record<string, string[]> = {
+  RMA: ["RMA", "RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "DISPOSITION_APPROVAL"],
+  INVENTORY: ["INVENTORY", "INVENTORY_ITEM", "INVENTORY_MOVEMENT"],
+  SHIPPING: ["SHIPPING", "SHIPMENT_ORDER"],
+  LOCATION: ["LOCATION", "WAREHOUSE_LOCATION"],
+  USER: ["USER", "EBAY_ACCOUNT"],
+};
+
+const legacyActions: Record<string, string> = {
+  RMA_CREATE: "CREATE_RMA",
+  RMA_UPDATED: "UPDATE_RMA",
+  PHYSICAL_RECEIVING_CONFIRMED: "RECEIVE_ITEM",
+  INSPECTION_SUBMITTED: "COMPLETE_INSPECTION",
+  DISPOSITION_APPROVED: "APPROVE_DISPOSITION",
+  SHIPMENT_DISPATCHED: "DISPATCH_SHIPMENT",
+};
 
 async function getSession(req: NextRequest) {
   let sessionToken =
@@ -61,11 +78,14 @@ export async function GET(req: NextRequest) {
     }
 
     if (category && category !== "ALL") {
-      conditions.push(eq(auditLogs.entityType, category.toUpperCase()));
+      const key = category.toUpperCase();
+      conditions.push(inArray(auditLogs.entityType, Object.hasOwn(categoryTypes, key) ? categoryTypes[key]! : [key]));
     }
 
     if (action && action !== "ALL") {
-      conditions.push(eq(auditLogs.action, action.toUpperCase()));
+      const key = action.toUpperCase();
+      const legacy = Object.hasOwn(legacyActions, key) ? legacyActions[key] : undefined;
+      conditions.push(inArray(auditLogs.action, legacy ? [key, legacy] : [key]));
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;

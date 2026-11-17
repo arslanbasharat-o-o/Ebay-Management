@@ -217,7 +217,7 @@ test.describe("Tier 1: Features F08 & F09 - Five-role RBAC & Account Scoping", (
 
     // Verify assigned accounts appear on RMA creation form or account picker
     for (const acc of operator.assignedAccounts || []) {
-      const accountOption = page.locator(`select#ebayAccountId option[value="${acc}"]`);
+      const accountOption = page.locator(`select[name="ebayAccountId"] option[value="${acc}"]`);
       await expect(accountOption).toBeAttached({ timeout: 10000 });
     }
   });
