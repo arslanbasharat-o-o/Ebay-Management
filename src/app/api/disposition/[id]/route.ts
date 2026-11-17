@@ -12,6 +12,7 @@ import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { DISPOSITION_CHANNEL_CONFIG } from "@/lib/disposition/engine";
 import { db } from "@/lib/db";
 import {
+  externalVendors,
   dispositionApprovals,
   dispositionItems,
   rmaRecords,
@@ -20,8 +21,50 @@ import {
   warehouseLocations,
   ebayAccounts,
   users,
+  attachments,
 } from "@/lib/db/schema";
-import { asc, eq, desc } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+
+async function withInspectionPhotos<T extends { lineItems?: any[] }>(rma: T): Promise<T> {
+  const inspectionSessions = (rma.lineItems || []).flatMap((line: any) => line.inspectionSessions || []);
+  const sessionIds = inspectionSessions.map((inspection: any) => inspection.id).filter(Boolean);
+  if (sessionIds.length === 0) return rma;
+
+  const photos = await db
+    .select({
+      id: attachments.id,
+      fileName: attachments.fileName,
+      mimeType: attachments.mimeType,
+      fileSizeBytes: attachments.fileSizeBytes,
+      category: attachments.category,
+      entityId: attachments.entityId,
+    })
+    .from(attachments)
+    .where(and(
+      eq(attachments.entityType, "INSPECTION_SESSION"),
+      eq(attachments.category, "DEFECT_PHOTO"),
+      inArray(attachments.entityId, sessionIds),
+    ))
+    .orderBy(asc(attachments.createdAt));
+
+  const photosBySession = new Map<string, typeof photos>();
+  for (const photo of photos) {
+    const existing = photosBySession.get(photo.entityId) || [];
+    existing.push(photo);
+    photosBySession.set(photo.entityId, existing);
+  }
+
+  return {
+    ...rma,
+    lineItems: (rma.lineItems || []).map((line: any) => ({
+      ...line,
+      inspectionSessions: (line.inspectionSessions || []).map((inspection: any) => ({
+        ...inspection,
+        photos: photosBySession.get(inspection.id) || [],
+      })),
+    })),
+  };
+}
 
 async function getTargetLocationsByChannel() {
   const activeLocations = await db
@@ -48,6 +91,37 @@ async function getTargetLocationsByChannel() {
   );
 }
 
+async function getProposalOptions(session: Awaited<ReturnType<typeof validateAndTouchSession>>) {
+  if (!session) return { ebayAccounts: [], vendors: [] };
+
+  const accountScope = hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)
+    ? undefined
+    : session.assignedAccountIds.length > 0
+      ? inArray(ebayAccounts.id, session.assignedAccountIds)
+      : sql`1 = 0`;
+  const [accounts, vendors] = await Promise.all([
+    db
+      .select({
+        id: ebayAccounts.id,
+        name: ebayAccounts.accountName,
+        code: ebayAccounts.accountCode,
+      })
+      .from(ebayAccounts)
+      .where(and(eq(ebayAccounts.isActive, true), accountScope))
+      .orderBy(asc(ebayAccounts.accountName)),
+    db
+      .select({
+        id: externalVendors.id,
+        name: externalVendors.vendorName,
+        code: externalVendors.vendorCode,
+      })
+      .from(externalVendors)
+      .where(eq(externalVendors.isActive, true))
+      .orderBy(asc(externalVendors.vendorName)),
+  ]);
+  return { ebayAccounts: accounts, vendors };
+}
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -68,8 +142,12 @@ export async function GET(
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
-    const canPropose = hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
-    const canApprove = hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
+    const canPropose =
+      session.role === ROLES.EBAY_STAFF &&
+      hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
+    const canApprove =
+      session.role === ROLES.ADMIN && hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
+    const proposalOptions = canPropose ? await getProposalOptions(session) : { ebayAccounts: [], vendors: [] };
 
     // 1. Try to find disposition approval by approval id
     let approval = await db.query.dispositionApprovals.findFirst({
@@ -150,6 +228,7 @@ export async function GET(
 
       assertRmaReadAccess(session, rma.ebayAccountId);
       const targetLocationsByChannel = await getTargetLocationsByChannel();
+      const rmaWithPhotos = await withInspectionPhotos(rma);
 
       // Check SoD for viewer
       const inspectorIds = rma.lineItems.flatMap((l) =>
@@ -160,9 +239,10 @@ export async function GET(
       return NextResponse.json({
         success: true,
         data: {
-          rma,
+          rma: rmaWithPhotos,
           approval: null,
           targetLocationsByChannel,
+          ...proposalOptions,
           isViewerInspector,
           isViewerRequester: false,
           canAdminSelfApprove: session.role === ROLES.ADMIN,
@@ -183,13 +263,15 @@ export async function GET(
     );
     assertRmaReadAccess(session, approval.rmaRecord.ebayAccountId);
     const targetLocationsByChannel = await getTargetLocationsByChannel();
+    const rmaWithPhotos = await withInspectionPhotos(approval.rmaRecord);
 
     return NextResponse.json({
       success: true,
       data: {
-        approval,
-        rma: approval.rmaRecord,
+        approval: { ...approval, rmaRecord: rmaWithPhotos },
+        rma: rmaWithPhotos,
         targetLocationsByChannel,
+        ...proposalOptions,
         isViewerInspector,
         isViewerRequester,
         canAdminSelfApprove: session.role === ROLES.ADMIN,

@@ -7,13 +7,14 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { attachments, outboundShipments } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { verifyUploadedObject, ALLOWED_LABEL_MIME_TYPES } from "@/lib/storage/s3";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
 import { z } from "zod";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
 
 const shipmentIdSchema = z.string().uuid();
 const registerLabelSchema = z.object({
@@ -39,13 +40,16 @@ export async function POST(
 
     const session = await validateAndTouchSession(sessionToken);
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
-    assertPermission(session, PERMISSIONS.SHIPPING_PACK);
-
     const shipment = await db.query.outboundShipments.findFirst({
       where: eq(outboundShipments.id, id),
-      columns: { id: true, ebayAccountId: true, status: true },
+      columns: { id: true, ebayAccountId: true, status: true, purpose: true, shipmentNumber: true },
     });
     if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
+    const isSupplierLabelSubmission = shipment.purpose === "SUPPLIER_RETURN" && shipment.status === "DRAFT";
+    assertPermission(
+      session,
+      isSupplierLabelSubmission ? PERMISSIONS.DISPOSITION_PROPOSE : PERMISSIONS.SHIPPING_PACK
+    );
     if (!canPerformShipmentAction(shipment.status, "UPLOAD_LABEL")) {
       return NextResponse.json({ error: "This shipment is no longer being packed, so you can't add a label." }, { status: 409 });
     }
@@ -109,8 +113,26 @@ export async function POST(
 
     await db
       .update(outboundShipments)
-      .set({ shippingLabelAttachmentId: attachment.id, updatedAt: new Date() })
+      .set({
+        shippingLabelAttachmentId: attachment.id,
+        ...(isSupplierLabelSubmission
+          ? { status: "PENDING" as const, notes: "Supplier-provided return label attached." }
+          : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(outboundShipments.id, shipment.id));
+
+    if (isSupplierLabelSubmission) {
+      await publishWorkflowNotification({
+        category: "SHIPPING",
+        type: "SUPPLIER_RETURN_LABEL_ADDED",
+        title: "Supplier return ready to pick",
+        message: `${shipment.shipmentNumber} has a supplier-provided label and is ready for warehouse picking.`,
+        linkUrl: `/shipping/${shipment.id}`,
+        roles: [ROLES.WAREHOUSE_STAFF],
+        actorName: session.name,
+      });
+    }
 
     return NextResponse.json({
       success: true,

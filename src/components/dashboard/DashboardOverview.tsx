@@ -8,7 +8,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { BarChart } from "@/components/ui/bar-chart";
 import { ItemsToCheckRings } from "@/components/dashboard/ItemsToCheckRings";
-import { NextStepsDotGraph } from "@/components/dashboard/NextStepsDotGraph";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { ContentSkeleton, Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -259,12 +258,6 @@ export function DashboardOverview({
                 <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Next step totals unavailable." : "No next steps yet."}</p>
               ) : (
                 <>
-                  <NextStepsDotGraph
-                    dispositions={dispositions}
-                    totalUnits={dispositionTotal}
-                    dispositionColors={dispositionColors}
-                    className="mb-3"
-                  />
                   <div aria-hidden="true" className="dashboard-chart-reveal mb-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
                     {dispositions.map((item) => (
                       <span
@@ -285,7 +278,9 @@ export function DashboardOverview({
                           className="h-2 w-2 self-center rounded-sm"
                           style={{ backgroundColor: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})` }}
                         />
-                        <span className="break-words text-muted-foreground">{formatDisplayValue(item.channel)}</span>
+                        <span className="break-words text-muted-foreground">
+                          {item.channel === "RESTOCK" ? "Previously restocked" : formatDisplayValue(item.channel)}
+                        </span>
                         <span className="font-semibold tabular-nums">{countFormat.format(item.totalUnits)}</span>
                         <span className="text-right text-xs tabular-nums text-muted-foreground">{shareFormat.format(item.totalUnits / dispositionTotal)}</span>
                       </li>

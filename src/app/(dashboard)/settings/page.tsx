@@ -684,7 +684,7 @@ export default function SettingsPage() {
                 </CardHeader>
                 <CardContent className="space-y-4 text-sm">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-foreground shadow-xs">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-base font-semibold text-primary-foreground shadow-xs">
                       {(profile?.name?.[0] || profile?.email?.[0] || "U").toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">

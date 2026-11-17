@@ -357,14 +357,14 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
         ).toThrow(ForbiddenError);
       });
 
-      it("permits Operations Manager and Super Admin to approve positive scrap quantities", () => {
+      it("permits only Super Admin to approve positive scrap quantities", () => {
         expect(() =>
           assertScrapApprovalAuthorized({
             approver: opsManager,
             hasScrapDisposition: true,
             scrapQuantity: 10,
           })
-        ).not.toThrow();
+        ).toThrow(ForbiddenError);
 
         expect(() =>
           assertScrapApprovalAuthorized({
@@ -380,7 +380,7 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
             hasScrapDisposition: true,
             scrapQuantity: undefined,
           })
-        ).not.toThrow();
+        ).toThrow(ForbiddenError);
       });
 
       it("allows scrapQuantity of 0 without raising SoD violation (zero write-off)", () => {

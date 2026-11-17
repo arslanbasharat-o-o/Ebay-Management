@@ -1,7 +1,7 @@
 /**
  * Warehouse Inspection API Route
  * GET /api/inspection: Get inspection queue
- * POST /api/inspection: Submit inspection findings, grading, photos, and disposition recommendation
+ * POST /api/inspection: Submit inspection findings, grading, and photos
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -27,14 +27,6 @@ const submitInspectionSchema = z.object({
   functionalStatus: z.enum(["PASS", "FAIL", "PARTIAL_FAIL", "UNTESTED"]),
   functionalTestPassed: z.boolean(),
   inspectionDetails: z.record(z.string(), z.unknown()).default({}),
-  recommendedDisposition: z.enum([
-    "RESTOCK",
-    "RELIST",
-    "RETURN_TO_VENDOR",
-    "REPAIR",
-    "SCRAP",
-    "HOLD",
-  ]),
   inspectorNotes: z.string().optional().nullable(),
   photoAttachments: z
     .array(
@@ -165,7 +157,6 @@ export async function POST(req: NextRequest) {
       functionalStatus: data.functionalStatus,
       functionalTestPassed: data.functionalTestPassed,
       inspectionDetails: data.inspectionDetails,
-      recommendedDisposition: data.recommendedDisposition,
       inspectorNotes: data.inspectorNotes,
       photoAttachments: data.photoAttachments ?? undefined,
       serializedUnitIds: data.serializedUnitIds,

@@ -264,7 +264,7 @@ export default function NotificationsPage() {
             ) : notifications.length === 0 ? (
               <div className="p-12 text-center">
                 <Bell className="h-8 w-8 text-muted-foreground mx-auto mb-2 opacity-40" aria-hidden="true" />
-                <p className="font-medium text-sm">You&apos;re all caught up. New alerts for approvals, low stock, and returns will appear here.</p>
+                <p className="font-medium text-sm">No notifications.</p>
               </div>
             ) : (
               <div className="divide-y">

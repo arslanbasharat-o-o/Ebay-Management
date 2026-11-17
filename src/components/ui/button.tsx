@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "type-ui-control relative inline-flex min-w-0 min-h-[44px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-transparent font-semibold transition-[color,background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98] motion-reduce:active:scale-100 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed data-[pending=true]:cursor-wait [&>svg]:shrink-0 [&>svg]:self-center",
+  "type-ui-control relative inline-flex min-w-0 min-h-[44px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-transparent font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.98] motion-reduce:active:scale-100 disabled:opacity-50 disabled:pointer-events-none disabled:cursor-not-allowed data-[pending=true]:cursor-wait [&>svg]:shrink-0 [&>svg]:self-center",
   {
     variants: {
       variant: {

@@ -7,12 +7,12 @@ import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCa
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Camera, ShieldCheck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { InspectionDetailSkeleton } from "@/components/ui/skeleton";
@@ -21,8 +21,8 @@ export default function InspectionDetailPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
-  const role = useUserRole();
   const canExecuteInspection = useUserPermission(PERMISSIONS.INSPECTION_EXECUTE);
+  const [previewPhoto, setPreviewPhoto] = React.useState<DocumentPreviewFile | null>(null);
 
   const [rma, setRma] = React.useState<any>(null);
   const [selectedLineId, setSelectedLineId] = React.useState<string>("");
@@ -41,7 +41,6 @@ export default function InspectionDetailPage() {
   const [appearanceGrade, setAppearanceGrade] = React.useState("UNTESTED");
   const [functionalStatus, setFunctionalStatus] = React.useState("UNTESTED");
   const [functionalTestPassed, setFunctionalTestPassed] = React.useState(false);
-  const [recommendation, setRecommendation] = React.useState("");
   const [inspectorNotes, setInspectorNotes] = React.useState("");
   const [photos, setPhotos] = React.useState<CapturedPhoto[]>([]);
 
@@ -52,7 +51,6 @@ export default function InspectionDetailPage() {
     setAppearanceGrade("UNTESTED");
     setFunctionalStatus("UNTESTED");
     setFunctionalTestPassed(false);
-    setRecommendation("");
     setInspectorNotes("");
     setPhotos([]);
   }, []);
@@ -79,11 +77,18 @@ export default function InspectionDetailPage() {
         const details = json.data;
         // The inspection endpoint returns { rma, ebayAccount, lineItems, ... }.
         // Keep the related data alongside the RMA for the workstation form.
+        const sessionLineItem = details?.lineItem && details?.session
+          ? {
+              ...details.lineItem,
+              inspectionSession: { ...details.session, inspector: details.inspector },
+              defectPhotos: details.photos ?? [],
+            }
+          : null;
         const rmaData = details?.rma
           ? {
               ...details.rma,
               ebayAccount: details.ebayAccount,
-              lineItems: details.lineItems ?? [],
+              lineItems: details.lineItems ?? (sessionLineItem ? [sessionLineItem] : []),
             }
           : details;
         if (!rmaData?.id) throw new Error("Couldn't find the inspection details for this return.");
@@ -115,16 +120,31 @@ export default function InspectionDetailPage() {
     (line: any) => (line.receivedQuantity ?? 0) > 0
   );
   const activeLine = inspectableLineItems.find((l: any) => l.id === selectedLineId);
+  const inspectionIsOpen = rma?.status === "RECEIVED" || rma?.status === "INSPECTION_IN_PROGRESS";
+
+  const formatInspectionValue = (value: string | null | undefined) => {
+    if (!value) return "Not recorded";
+    const labels: Record<string, string> = {
+      GRADE_A: "Like new",
+      GRADE_B: "Light wear",
+      GRADE_C: "Visible wear or damage",
+      DEFECTIVE: "Damaged",
+      UNTESTED: "Not checked",
+      PASS: "Works",
+      PARTIAL_FAIL: "Works, with a problem",
+      FAIL: "Does not work",
+    };
+    return labels[value] ?? value.replaceAll("_", " ").toLowerCase();
+  };
 
   const handleSubmit = async () => {
     if (!activeLine) return;
     if (
       skuVerified === null ||
       itemIdVerified === null ||
-      serialVerified === null ||
-      !recommendation
+      serialVerified === null
     ) {
-      const msg = "Complete each check and choose a next step.";
+      const msg = "Complete each check before saving.";
       setErrorMessage(msg);
       toast.error(msg);
       return;
@@ -147,7 +167,6 @@ export default function InspectionDetailPage() {
           functionalStatus,
           functionalTestPassed,
           inspectionDetails: {},
-          recommendedDisposition: recommendation,
           inspectorNotes,
           photoAttachments: photos.map((p) => ({
             fileName: p.fileName,
@@ -160,7 +179,7 @@ export default function InspectionDetailPage() {
 
       if (res.ok) {
         toast.success("Item check saved.");
-        router.push("/disposition");
+        router.push("/inspection");
       } else {
         const err = await res.json();
         const msg = err.error || "Couldn't save the inspection. Try again.";
@@ -218,12 +237,99 @@ export default function InspectionDetailPage() {
           </div>
         </div>
 
-        {!canExecuteInspection && (
+        {!inspectionIsOpen ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Item check results</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">Item checks are closed for this return.</p>
+              {inspectableLineItems.length === 0 ? (
+                <p className="text-sm">No received items are available for item checks.</p>
+              ) : (
+                inspectableLineItems.map((line: any, index: number) => {
+                  const inspection = line.inspectionSession;
+                  const photos = Array.isArray(line.defectPhotos) ? line.defectPhotos : [];
+                  return (
+                    <section key={line.id} className="space-y-3 rounded-lg border border-border p-4">
+                      <div>
+                        <p className="text-xs font-mono text-muted-foreground">
+                          {line.itemId || line.sku || `Item ${index + 1}`}
+                        </p>
+                        <h2 className="mt-1 text-sm font-semibold sm:text-base">{line.title || "Returned item"}</h2>
+                      </div>
+                      {inspection ? (
+                        <>
+                          <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
+                            <div>
+                              <dt className="text-xs text-muted-foreground">Condition</dt>
+                              <dd className="mt-1 font-medium">{formatInspectionValue(inspection.appearanceGrade)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-muted-foreground">Function</dt>
+                              <dd className="mt-1 font-medium">{formatInspectionValue(inspection.functionalStatus)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-muted-foreground">Item ID check</dt>
+                              <dd className="mt-1 font-medium">{inspection.skuVerified ? "Match" : "Doesn't match"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-muted-foreground">eBay item number check</dt>
+                              <dd className="mt-1 font-medium">{inspection.itemIdVerified ? "Match" : "Doesn't match"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs text-muted-foreground">Serial number check</dt>
+                              <dd className="mt-1 font-medium">{inspection.serialVerified ? "Match" : "Doesn't match"}</dd>
+                            </div>
+                          </dl>
+                          {inspection.inspectorNotes && (
+                            <p className="border-t border-border pt-3 text-sm text-muted-foreground">
+                              {inspection.inspectorNotes}
+                            </p>
+                          )}
+                          <div className="border-t border-border pt-3">
+                            <h3 className="mb-2 text-xs font-medium text-muted-foreground">Item photos</h3>
+                            {photos.length === 0 ? (
+                              <p className="text-sm text-muted-foreground">No inspection photos uploaded.</p>
+                            ) : (
+                              <div className="flex flex-wrap gap-2">
+                                {photos.map((photo: any) => (
+                                  <Button
+                                    key={photo.id}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setPreviewPhoto({
+                                      url: photo.viewUrl || `/api/storage/attachment/${photo.id}`,
+                                      fileName: photo.fileName,
+                                      mimeType: photo.mimeType,
+                                      fileSizeBytes: photo.fileSizeBytes,
+                                      category: "DEFECT_PHOTO",
+                                    })}
+                                  >
+                                    {photo.fileName || "View photo"}
+                                  </Button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">No completed item check is recorded.</p>
+                      )}
+                    </section>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+        ) : !canExecuteInspection ? (
           <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
             You can view this item check, but you can&apos;t enter or save results.
           </p>
-        )}
+        ) : null}
 
+        {inspectionIsOpen && (
         <fieldset disabled={!canExecuteInspection} className="contents">
         {/* Line Selector */}
         {inspectableLineItems.length > 1 && (
@@ -348,33 +454,17 @@ export default function InspectionDetailPage() {
               photos={photos}
               onChange={setPhotos}
               entityType="INSPECTION_SESSION"
+              disabled={!canExecuteInspection}
             />
           </CardContent>
         </Card>
 
-        {/* 5. Recommendation & Submission */}
+        {/* 5. Notes & Submission */}
         <Card>
           <CardHeader>
-            <CardTitle>
-              Suggested next step
-            </CardTitle>
+            <CardTitle>Notes</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-              {["RESTOCK", "RELIST", "RETURN_TO_VENDOR", "REPAIR", "SCRAP", "HOLD"].map((ch) => (
-                <Button
-                  key={ch}
-                  type="button"
-                  variant={recommendation === ch ? "default" : "outline"}
-                  size="sm"
-                  className="h-auto min-h-8 whitespace-normal text-center text-sm leading-tight"
-                  onClick={() => setRecommendation(ch)}
-                >
-                  {ch === "RESTOCK" ? "Return to stock" : ch === "RELIST" ? "List on eBay" : ch === "RETURN_TO_VENDOR" ? "Send back to supplier" : ch === "REPAIR" ? "Repair" : ch === "SCRAP" ? "Dispose" : "Set aside"}
-                </Button>
-              ))}
-            </div>
-
             <div>
               <label htmlFor="inspector-notes" className="mb-1 block text-sm font-medium">Notes about these items</label>
               <textarea
@@ -404,6 +494,12 @@ export default function InspectionDetailPage() {
           </CardContent>
         </Card>
         </fieldset>
+        )}
+        <DocumentPreviewModal
+          file={previewPhoto}
+          isOpen={Boolean(previewPhoto)}
+          onClose={() => setPreviewPhoto(null)}
+        />
       </div>
     </AppShell>
   );

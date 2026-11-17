@@ -7,7 +7,7 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { SoDViolationError } from "@/lib/rbac/sod";
 import {
   approveDisposition,
@@ -50,6 +50,9 @@ export async function POST(
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
+    if (session.role !== ROLES.ADMIN) {
+      return NextResponse.json({ error: "Only Admins can approve or reject item decisions." }, { status: 403 });
+    }
     assertPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
 
     const body = await req.json().catch(() => ({}));

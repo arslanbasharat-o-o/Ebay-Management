@@ -558,11 +558,11 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
         opsManagerContext
       );
 
-      // Valid from DRAFT are ONLY: ACCEPTED, CANCELLED
+      // Carrier tracking can advance a delivered return to check-in, but an
+      // operator cannot set that state through the generic transition API.
       const illegalFromDraft: RmaStatus[] = [
         "AWAITING_SHIPMENT",
         "IN_TRANSIT",
-        "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
         "RECEIVED",
         "INSPECTION_IN_PROGRESS",
         "AWAITING_DISPOSITION_APPROVAL",
@@ -582,6 +582,16 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
           })
         ).rejects.toThrow(InvalidRmaTransitionError);
       }
+
+      await expect(
+        transitionRmaStatus({
+          rmaId: rma.id,
+          toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+          actorId: opsManagerContext.userId,
+          reason: "Manual delivery status should not bypass carrier tracking.",
+          actorUser: opsManagerContext,
+        })
+      ).rejects.toThrow(ForbiddenError);
     });
 
     it("rejects all 11 transitions out of terminal state COMPLETED", async () => {
@@ -693,13 +703,10 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
         opsManagerContext
       );
 
-      // Walk to AWAITING_DISPOSITION_APPROVAL
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "ACCEPTED", actorId: opsManagerContext.userId, reason: "Approved", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "IN_TRANSIT", actorId: opsManagerContext.userId, reason: "Transit", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", actorId: opsManagerContext.userId, reason: "Delivered", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "RECEIVED", actorId: opsManagerContext.userId, reason: "Docked", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "INSPECTION_IN_PROGRESS", actorId: opsManagerContext.userId, reason: "Inspecting", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "AWAITING_DISPOSITION_APPROVAL", actorId: opsManagerContext.userId, reason: "Submitted", actorUser: opsManagerContext });
+      // Seed the approval state so this test isolates the authorization check.
+      await db.update(rmaRecords)
+        .set({ status: "AWAITING_DISPOSITION_APPROVAL" })
+        .where(eq(rmaRecords.id, rma.id));
 
       // Inspector attempts to self-approve -> MUST throw ForbiddenError
       await expect(
@@ -733,10 +740,10 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
         opsManagerContext
       );
 
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "ACCEPTED", actorId: opsManagerContext.userId, reason: "Accepted", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "IN_TRANSIT", actorId: opsManagerContext.userId, reason: "In transit", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", actorId: opsManagerContext.userId, reason: "Delivered", actorUser: opsManagerContext });
-      await transitionRmaStatus({ rmaId: rma.id, toStatus: "RECEIVED", actorId: opsManagerContext.userId, reason: "Received on dock", actorUser: opsManagerContext });
+      // Seed the post-receipt state so this test isolates cancellation access.
+      await db.update(rmaRecords)
+        .set({ status: "RECEIVED" })
+        .where(eq(rmaRecords.id, rma.id));
 
       // Operator A attempts to cancel physically received RMA -> MUST throw ForbiddenError
       await expect(

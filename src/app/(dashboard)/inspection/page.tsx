@@ -17,7 +17,7 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { useBarcodeScanner } from "@/lib/scanner/barcode";
+import { useBarcodeScanner } from "@/lib/scanner/barcode-scanner";
 import { Barcode, ArrowRight, CheckCircle } from "lucide-react";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";

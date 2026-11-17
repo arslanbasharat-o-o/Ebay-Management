@@ -1,14 +1,12 @@
 /**
  * Split disposition approval and inventory movement.
  *
- * A proposal allocates each received line across six channels (restock, relist,
- * vendor return, repair, scrap, hold) and must stay within the received
- * quantity. Approval enforces separation of duties, requires an authorized
- * approver for scrap, and moves stock through the inventory ledger in the same
- * transaction.
+ * eBay staff propose a next step (relist, supplier return, or dispose) and an
+ * Admin approves it. Approval enforces separation of duties and moves stock
+ * through the inventory ledger in the same transaction.
  */
 
-import { eq, and, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { eq, and, asc, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -24,7 +22,10 @@ import {
   physicalReceivingItems,
   inventoryProducts,
   inventoryListings,
+  outboundShipments,
+  outboundShipmentItems,
 } from "@/lib/db/schema";
+import { getNextShipmentNumber } from "@/lib/db/sequences";
 import {
   executeInventoryMovement,
   type InventoryMovementRecord,
@@ -96,10 +97,10 @@ export const DISPOSITION_CHANNEL_CONFIG: Record<DispositionChannel, ChannelMappi
     description: "Restock unit into available warehouse stock after passing inspection grading",
   },
   RELIST: {
-    targetState: "RESERVED_FOR_LISTING",
-    movementType: "RELIST_RESERVED",
+    targetState: "AVAILABLE",
+    movementType: "RESTOCK_AVAILABLE",
     allowedZones: ["AVAILABLE_STOCK", "ZONE-STORAGE"],
-    description: "Lock unit in Reserved for Listing to prevent double-selling on eBay",
+    description: "Return the listed item to available warehouse stock",
   },
   RETURN_TO_VENDOR: {
     targetState: "VENDOR_RETURN_PENDING",
@@ -134,7 +135,7 @@ export interface DispositionItemInput {
   rmaLineItemId: string;
   channel: DispositionChannel | "VENDOR_RETURN"; // Accept VENDOR_RETURN as alias for RETURN_TO_VENDOR
   quantity: number;
-  targetLocationId: string;
+  targetLocationId?: string;
   sourceLocationId?: string; // Optional: overrides default quarantine intake location
   conditionGrade?: CosmeticGrade;
   serializedUnitIds?: string[]; // Mandatory for serialized items
@@ -443,14 +444,14 @@ export function validateChannelMetadata(
       if (!item.relistEbayAccountId || !item.relistEbayAccountId.trim()) {
         throw new MissingChannelMetadataError("RELIST", "relistEbayAccountId", "Choose the eBay account where these items will be listed again.");
       }
+      if (!item.relistNewItemId || !item.relistNewItemId.trim()) {
+        throw new MissingChannelMetadataError("RELIST", "relistNewItemId", "Enter the new eBay item number.");
+      }
       break;
 
     case "RETURN_TO_VENDOR":
       if (!item.vendorId || !item.vendorId.trim()) {
         throw new MissingChannelMetadataError("RETURN_TO_VENDOR", "vendorId", "Choose a supplier for these items.");
-      }
-      if (!item.vendorRmaNumber || !item.vendorRmaNumber.trim()) {
-        throw new MissingChannelMetadataError("RETURN_TO_VENDOR", "vendorRmaNumber", "Enter the supplier return number.");
       }
       break;
 
@@ -480,9 +481,9 @@ export function validateChannelMetadata(
 async function validateTargetLocation(
   tx: DrizzleTransaction,
   channel: DispositionChannel,
-  targetLocationId: string
-): Promise<void> {
-  const [location] = await tx
+  targetLocationId?: string
+): Promise<string> {
+  const locations = await tx
     .select({
       id: warehouseLocations.id,
       code: warehouseLocations.code,
@@ -491,24 +492,32 @@ async function validateTargetLocation(
       isActive: warehouseLocations.isActive,
     })
     .from(warehouseLocations)
-    .where(eq(warehouseLocations.id, targetLocationId))
-    .limit(1);
+    .where(eq(warehouseLocations.isActive, true))
+    .orderBy(asc(warehouseLocations.code));
 
   const config = DISPOSITION_CHANNEL_CONFIG[channel];
+  const isInAllowedZone = (location: (typeof locations)[number]) =>
+    config.allowedZones.includes(location.zone) || config.allowedZones.includes(location.locationType);
+  const location = targetLocationId
+    ? locations.find((candidate) => candidate.id === targetLocationId)
+    : locations.find(isInAllowedZone);
   const isAllowed = Boolean(
-    location?.isActive &&
-      (config.allowedZones.includes(location.zone) || config.allowedZones.includes(location.locationType))
+    location?.isActive && isInAllowedZone(location)
   );
 
   if (!isAllowed) {
     throw new DispositionError(
-      location
-        ? `This work area can't be used for these items. Choose another area.`
-        : "Couldn't find that work area. Choose another area.",
+      targetLocationId
+        ? location
+          ? "This work area can't be used for these items. Choose another area."
+          : "Couldn't find that work area. Choose another area."
+        : `Add an active ${channel === "RELIST" ? "available stock" : channel === "RETURN_TO_VENDOR" ? "supplier return" : channel.toLowerCase()} work area before approval.`,
       422,
       "INVALID_DISPOSITION_LOCATION"
     );
   }
+
+  return location!.id;
 }
 
 async function assertRmaReadyForDisposition(
@@ -579,6 +588,9 @@ export async function createDispositionProposal(
   const runner = async (tx: DrizzleTransaction) => {
     const { rmaId, requester, items, notes } = params;
 
+    if (requester.role !== ROLES.EBAY_STAFF) {
+      throw new ForbiddenError("Only eBay staff can submit item decisions for Admin approval.");
+    }
     assertPermission(requester, PERMISSIONS.DISPOSITION_PROPOSE);
 
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -627,6 +639,7 @@ export async function createDispositionProposal(
 
     // 3. Group requested allocations by line item and validate conservation of quantity
     const requestedPerLine = new Map<string, number>();
+    const resolvedTargetLocations = new Map<DispositionItemInput, string>();
     for (const item of items) {
       // Validate quantity
       if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
@@ -636,7 +649,10 @@ export async function createDispositionProposal(
       }
 
       const channel = normalizeChannel(item.channel);
-      await validateTargetLocation(tx, channel, item.targetLocationId);
+      if (channel !== "RELIST" && channel !== "RETURN_TO_VENDOR" && channel !== "SCRAP") {
+        throw new InvalidDispositionChannelError(item.channel);
+      }
+      resolvedTargetLocations.set(item, await validateTargetLocation(tx, channel, item.targetLocationId));
       validateChannelMetadata(channel, item);
       await validateOperationalDestination(tx, channel, item, requester);
 
@@ -760,7 +776,7 @@ export async function createDispositionProposal(
             dispositionChannel: channel,
             quantity: 1,
             targetInventoryState: config.targetState,
-            targetLocationId: item.targetLocationId,
+            targetLocationId: resolvedTargetLocations.get(item)!,
             conditionGrade: item.conditionGrade ?? null,
             relistEbayAccountId: item.relistEbayAccountId ?? null,
             relistNewItemId: item.relistNewItemId ?? null,
@@ -784,7 +800,7 @@ export async function createDispositionProposal(
           dispositionChannel: channel,
           quantity: item.quantity,
           targetInventoryState: config.targetState,
-          targetLocationId: item.targetLocationId,
+          targetLocationId: resolvedTargetLocations.get(item)!,
           conditionGrade: item.conditionGrade ?? null,
           relistEbayAccountId: item.relistEbayAccountId ?? null,
           relistNewItemId: item.relistNewItemId ?? null,
@@ -809,7 +825,7 @@ export async function createDispositionProposal(
         rmaId: rma.id,
         toStatus: "AWAITING_DISPOSITION_APPROVAL",
         actorId: requester.userId,
-        reason: "Split disposition proposal submitted for supervisor approval",
+        reason: "eBay staff submitted item decisions for Admin approval",
         actorUser: requester,
       }, tx);
     }
@@ -837,10 +853,11 @@ export async function createDispositionProposal(
       category: "APPROVALS",
       type: "DISPOSITION_SUBMITTED",
       title: "Next steps submitted for approval",
-      message: `${rma.rmaNumber} has ${items.length} item decision(s) waiting for manager review.`,
+      message: `${rma.rmaNumber} has ${items.length} item decision(s) waiting for Admin review.`,
       linkUrl: `/disposition/${rma.id}`,
-      roles: [ROLES.MANAGER, ROLES.ADMIN],
+      roles: [ROLES.ADMIN],
       excludeUserId: requester.userId,
+      actorName: requester.name,
     }, tx);
 
     return {
@@ -853,11 +870,100 @@ export async function createDispositionProposal(
   return externalTx ? runner(externalTx) : db.transaction(runner);
 }
 
+async function ensureSupplierReturnDrafts(params: {
+  tx: DrizzleTransaction;
+  rma: typeof rmaRecords.$inferSelect;
+  approvalId: string;
+  items: Array<typeof dispositionItems.$inferSelect>;
+  lineMap: Map<string, typeof rmaLineItems.$inferSelect>;
+  actor: UserSessionContext;
+}): Promise<string[]> {
+  const byVendor = new Map<string, Array<typeof dispositionItems.$inferSelect>>();
+  for (const item of params.items) {
+    if (item.dispositionChannel !== "RETURN_TO_VENDOR" || !item.vendorId) continue;
+    byVendor.set(item.vendorId, [...(byVendor.get(item.vendorId) ?? []), item]);
+  }
+
+  const createdShipmentIds: string[] = [];
+  for (const [vendorId, vendorItems] of byVendor) {
+    const idempotencyKey = `RTV_DISP:${params.approvalId}:${vendorId}`;
+    const existing = await params.tx.query.outboundShipments.findFirst({
+      where: eq(outboundShipments.idempotencyKey, idempotencyKey),
+      columns: { id: true },
+    });
+    if (existing) continue;
+
+    const [vendor] = await params.tx
+      .select()
+      .from(externalVendors)
+      .where(eq(externalVendors.id, vendorId))
+      .limit(1);
+    if (!vendor) {
+      throw new DispositionError("Couldn't find the selected supplier. Reload and try again.", 422, "VENDOR_NOT_FOUND");
+    }
+
+    const [shipment] = await params.tx
+      .insert(outboundShipments)
+      .values({
+        shipmentNumber: await getNextShipmentNumber(params.tx),
+        ebayAccountId: params.rma.ebayAccountId,
+        purpose: "SUPPLIER_RETURN",
+        vendorId: vendor.id,
+        rmaId: params.rma.id,
+        dispositionApprovalId: params.approvalId,
+        customerName: vendor.vendorName,
+        shippingAddress: {
+          name: vendor.contactPerson,
+          street1: vendor.address,
+          phone: vendor.contactPhone,
+          email: vendor.contactEmail,
+        },
+        status: "DRAFT",
+        packageCount: 1,
+        notes: "Waiting for the supplier-provided return label.",
+        idempotencyKey,
+        createdBy: params.actor.userId,
+      })
+      .returning();
+    if (!shipment) {
+      throw new DispositionError("Couldn't draft the supplier return shipment. Try again.", 500, "SUPPLIER_SHIPMENT_CREATION_FAILED");
+    }
+
+    for (const dispositionItem of vendorItems) {
+      const line = params.lineMap.get(dispositionItem.rmaLineItemId);
+      if (!line) {
+        throw new DispositionError("Couldn't find an item for the supplier return. Reload and try again.", 404, "LINE_ITEM_NOT_FOUND");
+      }
+      await params.tx.insert(outboundShipmentItems).values({
+        shipmentId: shipment.id,
+        sourceDispositionItemId: dispositionItem.id,
+        sku: line.sku,
+        requestedQuantity: dispositionItem.quantity,
+        isSerialized: Boolean(dispositionItem.serializedUnitId || line.isSerialized),
+      });
+    }
+
+    createdShipmentIds.push(shipment.id);
+    await publishWorkflowNotification({
+      category: "SHIPPING",
+      type: "SUPPLIER_RETURN_DRAFTED",
+      title: "Supplier return shipment drafted",
+      message: `${shipment.shipmentNumber} is ready for the supplier's label.`,
+      linkUrl: `/shipping/${shipment.id}`,
+      userIds: [...new Set([params.rma.createdBy, params.actor.userId])],
+      excludeUserId: params.actor.userId,
+      actorName: params.actor.name,
+    }, params.tx);
+  }
+
+  return createdShipmentIds;
+}
+
 /**
  * Approves and executes a split disposition.
  *
- * Requires DISPOSITION_APPROVE. The approver cannot be the inspector or the
- * requester, scrap allocations need a manager or admin, and total allocations
+ * Requires Admin. The approver cannot be the inspector or the requester, and
+ * total allocations
  * must stay within the received quantity. Stock moves through the ledger in the
  * same transaction, and repeated calls return the existing result.
  */
@@ -867,6 +973,10 @@ export async function approveDisposition(
 ): Promise<DispositionApprovalResult> {
   const runner = async (tx: DrizzleTransaction): Promise<DispositionApprovalResult> => {
     const { dispositionApprovalId, approver, rejectionReason, executeMovements = true } = params;
+
+    if (approver.role !== ROLES.ADMIN) {
+      throw new ForbiddenError("Only Admins can approve or reject item decisions.");
+    }
 
     // 1. Fetch & Row-Lock Disposition Approval Record
     const [approval] = await tx
@@ -930,7 +1040,7 @@ export async function approveDisposition(
       overriddenSoDRules.add("SOD-02");
     } else if (isSelfProposed) {
       throw new SoDViolationError(
-        `You can't approve choices you submitted. Ask another manager to review return ${rma.rmaNumber}.`
+        `You can't approve choices you submitted. Ask another Admin to review return ${rma.rmaNumber}.`
       );
     }
     await assertRmaReadyForDisposition(rma.id, rma.rmaNumber, "approved", tx);
@@ -960,6 +1070,16 @@ export async function approveDisposition(
           .select()
           .from(rmaLineItems)
           .where(eq(rmaLineItems.rmaId, rma.id));
+        if (executeMovements) {
+          await ensureSupplierReturnDrafts({
+            tx,
+            rma,
+            approvalId: approval.id,
+            items,
+            lineMap: new Map(lines.map((line) => [line.id, line])),
+            actor: approver,
+          });
+        }
 
         const summaries = lines.map((l) => ({
           lineItemId: l.id,
@@ -1075,7 +1195,7 @@ export async function approveDisposition(
       };
     }
 
-    // Scrap requires a manager or admin. Rejections don't scrap anything.
+    // Scrap still requires the explicit scrap approval capability.
     assertScrapApprovalAuthorized({
       approver,
       hasScrapDisposition: hasScrap,
@@ -1301,6 +1421,17 @@ export async function approveDisposition(
           }
         }
       }
+    }
+
+    if (executeMovements) {
+      await ensureSupplierReturnDrafts({
+        tx,
+        rma,
+        approvalId: approval.id,
+        items,
+        lineMap,
+        actor: approver,
+      });
     }
 
     let approvalTimestamp = approval.approvedAt ?? new Date();

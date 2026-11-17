@@ -515,6 +515,61 @@ export default function RmaDetailPage() {
               </CardContent>
             </Card>
 
+            {rma.trackingNumber && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Carrier tracking</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+                    <div>
+                      <span className="block text-xs text-muted-foreground">Latest status</span>
+                      <span className="font-medium">{rma.trackingStatus || "Waiting for carrier update"}</span>
+                      {rma.trackingStatusDetail && <span className="mt-1 block text-muted-foreground">{rma.trackingStatusDetail}</span>}
+                    </div>
+                    <div>
+                      <span className="block text-xs text-muted-foreground">Latest carrier scan</span>
+                      <span className="font-medium tabular-nums">
+                        {rma.trackingEventAt ? formatTimestamp(rma.trackingEventAt, "MMM d, yyyy · HH:mm") : "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-xs text-muted-foreground">Last provider update</span>
+                      <span className="font-medium tabular-nums">
+                        {rma.trackingUpdatedAt ? formatTimestamp(rma.trackingUpdatedAt, "MMM d, yyyy · HH:mm") : "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-xs text-muted-foreground">Tracking registration</span>
+                      <span className="font-medium tabular-nums">
+                        {rma.trackingRegisteredAt ? formatTimestamp(rma.trackingRegisteredAt, "MMM d, yyyy · HH:mm") : "Not registered"}
+                      </span>
+                      {rma.trackingRegistrationError && (
+                        <span role="alert" className="mt-1 block text-destructive">{rma.trackingRegistrationError}</span>
+                      )}
+                    </div>
+                  </div>
+                  {rma.trackingEvents?.length ? (
+                    <ol className="divide-y divide-border border-t border-border">
+                      {rma.trackingEvents.slice(0, 8).map((event: any) => (
+                        <li key={event.id} className="grid grid-cols-1 gap-1 py-3 text-sm sm:grid-cols-[1fr_auto] sm:gap-4">
+                          <div className="min-w-0">
+                            <p className="font-medium">{event.description || event.status}</p>
+                            {event.location && <p className="text-muted-foreground">{event.location}</p>}
+                          </div>
+                          <time className="text-xs tabular-nums text-muted-foreground sm:text-right">
+                            {event.eventAt ? formatTimestamp(event.eventAt, "MMM d, yyyy · HH:mm") : "Time unavailable"}
+                          </time>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="border-t border-border pt-3 text-sm text-muted-foreground">No carrier scans received yet.</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             {/* Line Items Table */}
             <Card>
               <CardHeader>

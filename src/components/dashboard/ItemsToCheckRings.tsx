@@ -65,10 +65,10 @@ export function ItemsToCheckRings({ queue, className = "" }: ItemsToCheckRingsPr
         size={190}
         centerContent={
           <div className="flex flex-col items-center justify-center">
-            <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
+            <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
               {totalWaiting}
             </span>
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs uppercase tracking-wider text-muted-foreground">
               To check
             </span>
           </div>

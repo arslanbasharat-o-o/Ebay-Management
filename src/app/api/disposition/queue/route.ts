@@ -1,6 +1,6 @@
 /**
  * Disposition Approvals Queue API Route
- * GET /api/disposition/queue: Queue of RMAs awaiting supervisor disposition review
+ * GET /api/disposition/queue: Role-specific eBay decision and Admin review queues
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -10,8 +10,8 @@ import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { db } from "@/lib/db";
-import { physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
-import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { dispositionApprovals, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { ROLES } from "@/lib/rbac/roles";
 
@@ -33,18 +33,28 @@ export async function GET(req: NextRequest) {
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
 
     const locationIds = session.assignedLocationIds ?? [];
+    const rmasWithPendingApproval = db.select({ rmaId: dispositionApprovals.rmaId })
+      .from(dispositionApprovals)
+      .where(eq(dispositionApprovals.status, "PENDING"));
+    const queueStage = session.role === ROLES.ADMIN && hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE)
+      ? inArray(rmaRecords.id, rmasWithPendingApproval)
+      : session.role === ROLES.EBAY_STAFF && hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE)
+        ? notInArray(rmaRecords.id, rmasWithPendingApproval)
+        : sql`1 = 0`;
     const locationScope = isLocationScopedOperationalUser(session)
       ? locationIds.length > 0
-        ? exists(db.select({ id: physicalReceivingSessions.id }).from(physicalReceivingSessions)
-            .where(and(
-              eq(physicalReceivingSessions.rmaId, rmaRecords.id),
-              inArray(physicalReceivingSessions.receivingLocationId, locationIds)
-            )))
+        ? inArray(
+            rmaRecords.id,
+            db.select({ rmaId: physicalReceivingSessions.rmaId })
+              .from(physicalReceivingSessions)
+              .where(inArray(physicalReceivingSessions.receivingLocationId, locationIds))
+          )
         : sql`1 = 0`
       : undefined;
     const pendingDispositions = await db.query.rmaRecords.findMany({
       where: and(
         eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"),
+        queueStage,
         buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId),
         locationScope
       ),
@@ -92,7 +102,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Couldn't load the next steps list. Try again." },
+      { error: "Couldn't load the next steps list. Try again." },
       { status: error.statusCode || 500 }
     );
   }

@@ -43,6 +43,7 @@ export function PhotoCapture({
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         if (!file) continue;
+        const category = entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO";
 
         // 1. Request presigned URL
         const presignRes = await fetch("/api/storage/presign", {
@@ -52,7 +53,7 @@ export function PhotoCapture({
             fileName: file.name,
             mimeType: file.type || "image/jpeg",
             fileSizeBytes: file.size,
-            category: "RECEIVING_PHOTO",
+            category,
             entityType,
           }),
         });
@@ -67,14 +68,12 @@ export function PhotoCapture({
         // 2. Upload file directly to S3/MinIO
         const uploadRes = await fetch(presignData.uploadUrl, {
           method: "PUT",
-          headers: {
-            "Content-Type": file.type || "image/jpeg",
-          },
+          headers: presignData.uploadHeaders || { "Content-Type": file.type || "image/jpeg" },
           body: file,
         });
 
         if (!uploadRes.ok) {
-          throw new Error(`Couldn't upload ${file.name}`);
+          throw new Error(`Couldn't upload ${file.name} (storage returned ${uploadRes.status}).`);
         }
 
         const previewUrl = URL.createObjectURL(file);

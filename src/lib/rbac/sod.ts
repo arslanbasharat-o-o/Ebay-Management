@@ -17,7 +17,7 @@ export const SOD_POLICY_CATALOG = [
   {
     id: "SOD-03",
     name: "Scrap authorization",
-    rule: "A manager must approve inventory write-offs to scrap.",
+    rule: "An Admin must approve inventory write-offs to scrap.",
     enforced: true,
   },
   {
@@ -51,7 +51,7 @@ export function assertInspectorCannotApprove(params: {
 
   if (!cleanInspector || !cleanApprover || cleanInspector === cleanApprover) {
     throw new SoDViolationError(
-      "You can't approve next steps for a return you checked. Ask another manager to review it."
+      "You can't approve next steps for a return you checked. Ask an Admin to review it."
     );
   }
 }
@@ -84,7 +84,7 @@ export function assertScrapApprovalAuthorized(params: {
     return;
   }
 
-  // Positive or undefined quantity requires Super Admin or Operations Manager
+  // Positive or undefined quantity requires Admin approval.
   assertPermission(params.approver, PERMISSIONS.CAN_APPROVE_SCRAP);
 }
 

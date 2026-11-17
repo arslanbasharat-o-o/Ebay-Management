@@ -390,7 +390,7 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
     expect(inspectionResult.session.inspectorId).toBe(inspectorUser.userId);
     expect(inspectionResult.session.appearanceGrade).toBe("GRADE_B");
     expect(inspectionResult.session.functionalStatus).toBe("PASS");
-    expect(inspectionResult.session.recommendedDisposition).toBe("RELIST");
+    expect(inspectionResult.session.recommendedDisposition).toBeNull();
     expect(inspectionResult.attachments).toHaveLength(1);
     expect(inspectionResult.attachments![0]!.category).toBe("DEFECT_PHOTO");
 

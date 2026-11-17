@@ -103,6 +103,8 @@ export async function POST(req: NextRequest) {
           ? PERMISSIONS.RECEIVING_CONFIRM
           : entityType === "INSPECTION_SESSION"
             ? PERMISSIONS.INSPECTION_EXECUTE
+            : entityType === "SHIPMENT_ORDER" && category === "CARRIER_LABEL" && session.role === "EBAY_STAFF"
+              ? PERMISSIONS.DISPOSITION_PROPOSE
             : entityId
               ? PERMISSIONS.SHIPPING_PACK
               : PERMISSIONS.SHIPPING_CREATE_ORDER;
@@ -150,9 +152,16 @@ export async function POST(req: NextRequest) {
       } else {
         const shipment = await db.query.outboundShipments.findFirst({
           where: eq(outboundShipments.id, entityId),
-          columns: { id: true, ebayAccountId: true },
+          columns: { id: true, ebayAccountId: true, purpose: true, status: true },
         });
         if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
+        if (
+          session.role === "EBAY_STAFF" &&
+          category === "CARRIER_LABEL" &&
+          (shipment.purpose !== "SUPPLIER_RETURN" || shipment.status !== "DRAFT")
+        ) {
+          return NextResponse.json({ error: "Supplier labels can only be added to a new supplier-return shipment." }, { status: 409 });
+        }
         if (shipment.ebayAccountId) {
           if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
             assertAccountAccess(session, shipment.ebayAccountId, "upload an attachment for this shipment");

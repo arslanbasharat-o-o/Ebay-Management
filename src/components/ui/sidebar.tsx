@@ -114,9 +114,8 @@ export function DesktopSidebar({
 export function MobileSidebar({
   children,
   className,
-  currentPage,
   ...props
-}: React.ComponentProps<"div"> & { currentPage?: string }) {
+}: React.ComponentProps<"div">) {
   const { setOpen } = useSidebar();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
@@ -158,11 +157,6 @@ export function MobileSidebar({
           </div>
         </DialogContent>
       </Dialog>
-      {currentPage && (
-        <span className="min-w-0 truncate text-sm font-medium text-foreground">
-          {currentPage}
-        </span>
-      )}
     </div>
   );
 }
@@ -171,17 +165,15 @@ export function SidebarBody({
   children,
   className,
   mobileClassName,
-  currentPage,
 }: {
   children: React.ReactNode;
   className?: string;
   mobileClassName?: string;
-  currentPage?: string;
 }) {
   return (
     <>
       <DesktopSidebar className={className}>{children}</DesktopSidebar>
-      <MobileSidebar className={mobileClassName} currentPage={currentPage}>
+      <MobileSidebar className={mobileClassName}>
         {children}
       </MobileSidebar>
     </>

@@ -29,6 +29,14 @@ describe("F10: Separation of Duties (SoD) Engine", () => {
     assignedLocationIds: [],
   };
 
+  const admin: UserSessionContext = {
+    userId: "user-admin-5",
+    role: ROLES.ADMIN,
+    email: "admin@txparts.internal",
+    assignedAccountIds: [],
+    assignedLocationIds: [],
+  };
+
   const receivingOp: UserSessionContext = {
     userId: "user-rcv-3",
     role: ROLES.WAREHOUSE_STAFF,
@@ -68,14 +76,21 @@ describe("F10: Separation of Duties (SoD) Engine", () => {
   });
 
   describe("Rule 2: Dedicated Authorized Approver for Scrap", () => {
-    it("allows MANAGER and ADMIN to approve scrap disposition", () => {
+    it("allows ADMIN and denies MANAGER from approving scrap disposition", () => {
+      expect(() =>
+        assertScrapApprovalAuthorized({
+          approver: admin,
+          hasScrapDisposition: true,
+          scrapQuantity: 5,
+        })
+      ).not.toThrow();
       expect(() =>
         assertScrapApprovalAuthorized({
           approver: opsManager,
           hasScrapDisposition: true,
           scrapQuantity: 5,
         })
-      ).not.toThrow();
+      ).toThrow(ForbiddenError);
     });
 
     it("throws ForbiddenError (403) when non-authorized role attempts to approve scrap", () => {

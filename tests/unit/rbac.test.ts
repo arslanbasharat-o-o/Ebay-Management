@@ -57,7 +57,6 @@ describe("five-role permission system", () => {
     for (const permission of [
       PERMISSIONS.RECEIVING_CONFIRM,
       PERMISSIONS.INSPECTION_EXECUTE,
-      PERMISSIONS.INSPECTION_RECOMMEND,
       PERMISSIONS.SHIPPING_PICK,
       PERMISSIONS.SHIPPING_PACK,
       PERMISSIONS.SHIPPING_DISPATCH,
@@ -73,19 +72,21 @@ describe("five-role permission system", () => {
       PERMISSIONS.INVENTORY_PRICE_MANAGE,
       PERMISSIONS.USER_MANAGE,
       PERMISSIONS.LOCATION_MANAGE,
+      PERMISSIONS.INSPECTION_RECOMMEND,
     ]) expect(hasPermission(ROLES.WAREHOUSE_STAFF, permission)).toBe(false);
   });
 
   it("gives MANAGER operational and reporting access without default user administration", () => {
     for (const permission of [
       PERMISSIONS.RMA_CANCEL,
-      PERMISSIONS.CAN_APPROVE_SCRAP,
       PERMISSIONS.INVENTORY_ADJUST,
       PERMISSIONS.INVENTORY_COST_VIEW,
       PERMISSIONS.INVENTORY_PRICE_MANAGE,
       PERMISSIONS.REPORT_VIEW_ALL,
       PERMISSIONS.USER_VIEW,
     ]) expect(hasPermission(ROLES.MANAGER, permission)).toBe(true);
+    expect(hasPermission(ROLES.MANAGER, PERMISSIONS.DISPOSITION_APPROVE)).toBe(false);
+    expect(hasPermission(ROLES.MANAGER, PERMISSIONS.CAN_APPROVE_SCRAP)).toBe(false);
     expect(hasPermission(ROLES.MANAGER, PERMISSIONS.USER_MANAGE)).toBe(false);
   });
 
@@ -170,7 +171,7 @@ describe("five-role permission system", () => {
       PERMISSIONS.RMA_VIEW,
       PERMISSIONS.DISPOSITION_APPROVE,
       PERMISSIONS.CAN_APPROVE_SCRAP,
-    ])).toBe(true);
+    ])).toBe(false);
     expect(hasAllPermissions(ROLES.WAREHOUSE_STAFF, [
       PERMISSIONS.RECEIVING_CONFIRM,
       PERMISSIONS.DISPOSITION_APPROVE,

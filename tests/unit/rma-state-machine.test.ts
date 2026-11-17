@@ -128,14 +128,32 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
       ).toThrow(ForbiddenError);
     });
 
-    it("allows MANAGER to approve disposition", () => {
+    it("reserves disposition approval for ADMIN", () => {
       expect(() =>
         assertTransitionPermissionAuthorization(
           "AWAITING_DISPOSITION_APPROVAL",
           "APPROVED_FOR_PROCESSING",
           opsManagerUser
         )
+      ).toThrow(ForbiddenError);
+
+      expect(() =>
+        assertTransitionPermissionAuthorization(
+          "AWAITING_DISPOSITION_APPROVAL",
+          "APPROVED_FOR_PROCESSING",
+          { ...opsManagerUser, role: ROLES.ADMIN }
+        )
       ).not.toThrow();
+    });
+
+    it("reserves carrier delivery status updates for the tracking provider", () => {
+      expect(() =>
+        assertTransitionPermissionAuthorization(
+          "IN_TRANSIT",
+          "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+          opsManagerUser
+        )
+      ).toThrow(ForbiddenError);
     });
 
     it("allows WAREHOUSE_STAFF to confirm physical dock arrival to RECEIVED", () => {

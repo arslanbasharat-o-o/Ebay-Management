@@ -86,9 +86,9 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
       expect(DISPOSITION_CHANNEL_CONFIG.RESTOCK.targetState).toBe("AVAILABLE");
       expect(DISPOSITION_CHANNEL_CONFIG.RESTOCK.movementType).toBe("RESTOCK_AVAILABLE");
 
-      // Double-selling prevention: Relist MUST map to RESERVED_FOR_LISTING
-      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.targetState).toBe("RESERVED_FOR_LISTING");
-      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.movementType).toBe("RELIST_RESERVED");
+      // A relisted item returns to available stock after the Admin approves it.
+      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.targetState).toBe("AVAILABLE");
+      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.movementType).toBe("RESTOCK_AVAILABLE");
 
       expect(DISPOSITION_CHANNEL_CONFIG.RETURN_TO_VENDOR.targetState).toBe("VENDOR_RETURN_PENDING");
       expect(DISPOSITION_CHANNEL_CONFIG.RETURN_TO_VENDOR.movementType).toBe("RTV_TRANSFER");
@@ -144,7 +144,7 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
       expect(() => validateChannelMetadata("RELIST", invalid)).toThrow(MissingChannelMetadataError);
     });
 
-    it("validates RETURN_TO_VENDOR requires vendorId and vendorRmaNumber", () => {
+    it("validates RETURN_TO_VENDOR requires a supplier; supplier RMA number is optional", () => {
       const valid: DispositionItemInput = {
         rmaLineItemId: "line-1",
         channel: "RETURN_TO_VENDOR",
@@ -171,7 +171,7 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
         targetLocationId: "loc-vnd-ret",
         vendorId: "vnd-001",
       };
-      expect(() => validateChannelMetadata("RETURN_TO_VENDOR", missingRmaNum)).toThrow(MissingChannelMetadataError);
+      expect(() => validateChannelMetadata("RETURN_TO_VENDOR", missingRmaNum)).not.toThrow();
     });
 
     it("validates REPAIR requires repairWorkOrderId and repairTechnicianId", () => {
@@ -365,10 +365,10 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
   });
 
   describe("5. Separation of Duties (F31: Dedicated Authorized Approver for Scrap)", () => {
-    it("allows Operations Manager and Super Admin to approve scrap write-offs", () => {
+    it("allows only Super Admin to approve scrap write-offs", () => {
       expect(() =>
         assertScrapApprovalAuthorized({
-          approver: opsManagerUser,
+          approver: superAdminUser,
           hasScrapDisposition: true,
           scrapQuantity: 3,
         })
@@ -376,11 +376,11 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
 
       expect(() =>
         assertScrapApprovalAuthorized({
-          approver: superAdminUser,
+          approver: opsManagerUser,
           hasScrapDisposition: true,
           scrapQuantity: 10,
         })
-      ).not.toThrow();
+      ).toThrow(ForbiddenError);
     });
 
     it("throws ForbiddenError (HTTP 403) when unauthorized roles attempt to approve scrap", () => {

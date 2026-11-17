@@ -1,5 +1,64 @@
 # Changelog
 
+## 1.4.2 — 2026-11-18
+
+### Fixed
+
+- Made closed item-check pages read-only and exposed saved inspection results and photo previews.
+
+## 1.4.1 — 2026-11-18
+
+### Fixed
+
+- Corrected the eBay and Admin next-step queue filters to use uncorrelated subqueries and kept database details out of user-facing errors.
+
+## 1.4.0 — 2026-11-18
+
+### Added
+
+- Restored the supplier directory with permission-controlled management, search, and activity logging. eBay staff can view suppliers while preparing supplier-return decisions.
+
+### Fixed
+
+- Split the next-step queue into eBay decision work and Admin review, and kept read-only users from editing unsubmitted choices.
+- Clarified supplier-return draft and label steps after approval.
+- Prevented narrow-screen header controls from clipping, removed the duplicated mobile page name, and simplified the next-step summary.
+- Labeled completed legacy restocks as historical activity.
+- Standardized application typography around Inter, a shared 12–30 px scale, and medium or semibold weights.
+
+## 1.3.1 — 2026-11-18
+
+### Fixed
+
+- Show warehouse inspection photos to eBay staff during next-step review and enforce return-account access when those photos are opened.
+
+## 1.3.0 — 2026-11-18
+
+### Added
+
+- Handed item-condition decisions to eBay staff, with Admin-only approval for listing, supplier return, and disposal.
+- Created outbound supplier-return drafts after approval, with supplier-label upload before warehouse pick, pack, and dispatch.
+- Registered RMA tracking with 17TRACK and saved signed carrier updates and scan history. Delivered returns now wait for physical warehouse check-in.
+
+### Fixed
+
+- Sent required object metadata with direct browser uploads and configured RustFS CORS for the application origin.
+- Included the acting user's name in workflow notifications.
+
+## 1.2.35 — 2026-11-17
+
+### Fixed
+
+- Redirected the dashboard to sign-in after the notification poll detects an expired session.
+
+## 1.2.34 — 2026-11-17
+
+### Fixed
+
+- Sent inspection photos to the defect-photo upload category so presigning and attachment verification use the same category.
+- Kept barcode parsing server-safe while isolating the keyboard-wedge React hook in a client-only module.
+- Handled idle PostgreSQL client disconnects during database restarts without an unhandled pool error.
+
 ## 1.2.33 — 2026-11-17
 
 ### Fixed

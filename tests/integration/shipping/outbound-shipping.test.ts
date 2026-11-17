@@ -956,7 +956,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       expect(resAfterIdempotent?.quantityOnHand).toBe(resQtyAfter);
     });
 
-    it("correctly dispatches orders with multi-bin picks across distinct warehouse locations without InsufficientStockError", async () => {
+    it("rejects picks from a location that was not reserved for the shipment", async () => {
       if (!isDbConnected) return;
 
       // Seed 10 units at locShipStageId
@@ -978,30 +978,20 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
 
       const lineItem = multiOrder.items[0]!;
 
-      // Pick 1 unit from Bin A, 1 unit from Ship Staging
-      await confirmPickLines({
+      await expect(confirmPickLines({
         shipmentId: multiOrder.id,
         picks: [
           { itemId: lineItem.id, quantity: 1, locationId: locBinAId },
           { itemId: lineItem.id, quantity: 1, locationId: locShipStageId },
         ],
         actorId: shippingOpUser.userId,
-      });
+      })).rejects.toMatchObject({ code: "PICK_LOCATION_MISMATCH" });
 
-      await confirmPacking({
+      await cancelShipment({
         shipmentId: multiOrder.id,
-        actorId: shippingOpUser.userId,
+        reason: "Test cleanup after rejecting an unreserved pick location.",
+        actorId: opsManagerUser.userId,
       });
-
-      // Dispatch should succeed cleanly without InsufficientStockError
-      const dispatched = await confirmDispatch({
-        shipmentId: multiOrder.id,
-        carrier: "FEDEX",
-        trackingNumber: `7946999900000000`,
-        actorId: shippingOpUser.userId,
-      });
-
-      expect(dispatched.status).toBe("DISPATCHED");
     });
   });
 

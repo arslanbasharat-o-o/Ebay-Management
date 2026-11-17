@@ -54,6 +54,7 @@ export interface WorkflowNotificationParams extends Omit<CreateNotificationParam
   userIds?: string[];
   roles?: Role[];
   excludeUserId?: string;
+  actorName?: string;
 }
 
 export interface GetNotificationsOptions {
@@ -130,6 +131,19 @@ export async function publishWorkflowNotification(
   });
   if (enabledRecipients.length === 0) return 0;
 
+  let actorName = params.actorName?.trim();
+  if (!actorName && params.excludeUserId) {
+    const [actor] = await executor
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, params.excludeUserId))
+      .limit(1);
+    actorName = actor?.name?.trim();
+  }
+  const message = actorName
+    ? `Updated by ${actorName}. ${params.message}`
+    : params.message;
+
   const inserted = await executor
     .insert(notifications)
     .values(enabledRecipients.map((userId) => ({
@@ -137,7 +151,7 @@ export async function publishWorkflowNotification(
       category: params.category,
       type: params.type,
       title: params.title,
-      message: params.message,
+      message,
       linkUrl: params.linkUrl ?? null,
     })))
     .returning({ id: notifications.id });

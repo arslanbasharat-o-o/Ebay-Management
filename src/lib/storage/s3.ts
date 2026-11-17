@@ -69,6 +69,7 @@ export interface PresignedUploadParams {
 
 export interface PresignedUploadResult {
   uploadUrl: string;
+  uploadHeaders: Record<string, string>;
   fileKey: string;
   bucket: string;
   expiresInSeconds: number;
@@ -90,7 +91,8 @@ function createS3Client(endpoint: string): S3Client {
     process.env.S3_FORCE_PATH_STYLE === "true" ||
     endpoint.includes("minio") ||
     endpoint.includes("localhost") ||
-    internalEndpoint.includes("minio");
+    internalEndpoint.includes("minio") ||
+    internalEndpoint.includes("rustfs");
 
   return new S3Client({
     endpoint,
@@ -236,6 +238,14 @@ export async function generatePresignedUploadUrl(
 
   return {
     uploadUrl,
+    uploadHeaders: {
+      "Content-Type": mimeType,
+      "x-amz-meta-uploaded-by": params.uploaderId,
+      "x-amz-meta-original-filename": encodeURIComponent(fileName),
+      "x-amz-meta-entity-type": entityType,
+      "x-amz-meta-entity-id": entityId || "unassigned",
+      "x-amz-meta-attachment-category": category,
+    },
     fileKey,
     bucket,
     expiresInSeconds: DEFAULT_PRESIGN_EXPIRATION_SECONDS,

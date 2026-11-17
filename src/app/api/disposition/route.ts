@@ -1,6 +1,6 @@
 /**
  * Split Disposition API Route
- * POST /api/disposition: Propose split disposition allocations across 6 channels
+ * POST /api/disposition: Submit eBay staff next-step choices for Admin approval
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { ROLES } from "@/lib/rbac/roles";
 import {
   createDispositionProposal,
   DispositionError,
@@ -26,24 +27,20 @@ const splitDispositionSchema = z.object({
         rmaLineItemId: z.string().uuid(),
         channel: z
           .enum([
-            "RESTOCK",
             "RELIST",
-            "REPAIR",
+            "RETURN_TO_VENDOR",
             "SCRAP",
-            "HOLD",
           ])
           .optional(),
         dispositionChannel: z
           .enum([
-            "RESTOCK",
             "RELIST",
-            "REPAIR",
+            "RETURN_TO_VENDOR",
             "SCRAP",
-            "HOLD",
           ])
           .optional(),
         quantity: z.number().int().positive(),
-        targetLocationId: z.string().uuid(),
+        targetLocationId: z.string().uuid().optional(),
         conditionGrade: z
           .enum(["GRADE_A", "GRADE_B", "GRADE_C", "DEFECTIVE", "UNTESTED"])
           .optional()
@@ -51,10 +48,9 @@ const splitDispositionSchema = z.object({
         serializedUnitIds: z.array(z.string().uuid()).optional(),
         relistEbayAccountId: z.string().uuid().optional().nullable(),
         relistNewItemId: z.string().optional().nullable(),
-        repairWorkOrderId: z.string().optional().nullable(),
-        repairTechnicianId: z.string().optional().nullable(),
+        vendorId: z.string().uuid().optional().nullable(),
+        vendorRmaNumber: z.string().optional().nullable(),
         scrapReason: z.string().optional().nullable(),
-        holdReason: z.string().optional().nullable(),
         notes: z.string().optional().nullable(),
       }).strict()
     )
@@ -76,6 +72,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
+    if (session.role !== ROLES.EBAY_STAFF) {
+      return NextResponse.json({ error: "Only eBay staff can submit item decisions for Admin approval." }, { status: 403 });
+    }
     assertPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
 
     const body = await req.json().catch(() => null);
@@ -111,10 +110,9 @@ export async function POST(req: NextRequest) {
         serializedUnitIds: item.serializedUnitIds,
         relistEbayAccountId: item.relistEbayAccountId ?? undefined,
         relistNewItemId: item.relistNewItemId ?? undefined,
-        repairWorkOrderId: item.repairWorkOrderId ?? undefined,
-        repairTechnicianId: item.repairTechnicianId ?? undefined,
+        vendorId: item.vendorId ?? undefined,
+        vendorRmaNumber: item.vendorRmaNumber ?? undefined,
         scrapReason: item.scrapReason ?? undefined,
-        holdReason: item.holdReason ?? undefined,
         notes: item.notes ?? undefined,
       };
     });

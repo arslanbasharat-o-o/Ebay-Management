@@ -189,7 +189,7 @@ export default function AccountsPage() {
             ) : filtered.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted-foreground">
                 <Store className="h-8 w-8 mx-auto mb-2 opacity-50" aria-hidden="true" />
-                <p>{search ? "No eBay accounts match your search. Clear your search or add a new account." : "No eBay accounts added. Connect an account to start syncing returns."}</p>
+                <p>{search ? "No eBay accounts match your search." : "No eBay accounts added."}</p>
               </div>
             ) : (
               <Table caption="eBay accounts">

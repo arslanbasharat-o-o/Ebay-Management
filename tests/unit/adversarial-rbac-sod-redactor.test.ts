@@ -418,7 +418,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
         }
       });
 
-      it("CHALLENGE 3.5: Permits ADMIN and MANAGER to approve scrap", () => {
+      it("CHALLENGE 3.5: Permits ADMIN and denies MANAGER from approving scrap", () => {
         expect(() =>
           assertScrapApprovalAuthorized({
             approver: superAdmin,
@@ -433,7 +433,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
             hasScrapDisposition: true,
             scrapQuantity: 10,
           })
-        ).not.toThrow();
+        ).toThrow(ForbiddenError);
       });
 
       it("CHALLENGE 3.6: Does not require scrap manager approval when scrap disposition is false or quantity is zero", () => {

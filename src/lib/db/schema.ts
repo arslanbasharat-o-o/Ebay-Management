@@ -151,6 +151,11 @@ export const carrierEnum = pgEnum("carrier_enum", [
  */
 export const shipmentStatusEnum = pgEnum("shipment_status_enum", SHIPMENT_STATUSES);
 
+export const shipmentPurposeEnum = pgEnum("shipment_purpose_enum", [
+  "ORDER",
+  "SUPPLIER_RETURN",
+]);
+
 /**
  * Object Storage Attachment Categories (Private S3)
  */
@@ -509,6 +514,12 @@ export const rmaRecords = pgTable(
     buyerEmail: text("buyer_email"),
     carrier: carrierEnum("carrier"),
     trackingNumber: text("tracking_number"),
+    trackingStatus: text("tracking_status"),
+    trackingStatusDetail: text("tracking_status_detail"),
+    trackingEventAt: timestamp("tracking_event_at", { withTimezone: true }),
+    trackingUpdatedAt: timestamp("tracking_updated_at", { withTimezone: true }),
+    trackingRegisteredAt: timestamp("tracking_registered_at", { withTimezone: true }),
+    trackingRegistrationError: text("tracking_registration_error"),
     inspectionLocationId: uuid("inspection_location_id").references(() => warehouseLocations.id, {
       onDelete: "set null",
     }),
@@ -542,6 +553,30 @@ export const rmaRecords = pgTable(
     index("idx_rma_buyer_user").on(table.buyerUsername),
     index("idx_rma_created_at").on(table.createdAt),
     check("chk_rma_number_format", sql`${table.rmaNumber} ~ '^RMA-[0-9]{4}-[0-9]{6,}$'`),
+  ]
+);
+
+export const rmaTrackingEvents = pgTable(
+  "rma_tracking_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rmaId: uuid("rma_id")
+      .notNull()
+      .references(() => rmaRecords.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull().default("17TRACK"),
+    providerEventKey: text("provider_event_key").notNull().unique(),
+    carrier: text("carrier"),
+    status: text("status").notNull(),
+    subStatus: text("sub_status"),
+    description: text("description"),
+    location: text("location"),
+    eventAt: timestamp("event_at", { withTimezone: true }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
+    rawPayload: jsonb("raw_payload").$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    index("idx_rma_tracking_event_rma").on(table.rmaId, table.eventAt),
+    index("idx_rma_tracking_event_received").on(table.receivedAt),
   ]
 );
 
@@ -703,7 +738,7 @@ export const inspectionSessions = pgTable(
     functionalStatus: functionalStatusEnum("functional_status").notNull(),
     functionalTestPassed: boolean("functional_test_passed").default(false).notNull(),
     inspectionDetails: jsonb("inspection_details").$type<Record<string, unknown>>().default({}).notNull(),
-    recommendedDisposition: dispositionChannelEnum("recommended_disposition").notNull(),
+    recommendedDisposition: dispositionChannelEnum("recommended_disposition"),
     inspectorNotes: text("inspector_notes"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -1020,6 +1055,10 @@ export const outboundShipments = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     shipmentNumber: text("shipment_number").notNull().unique(), // e.g. SHP-2026-000001
     ebayAccountId: uuid("ebay_account_id").references(() => ebayAccounts.id),
+    purpose: shipmentPurposeEnum("purpose").default("ORDER").notNull(),
+    vendorId: uuid("vendor_id").references(() => externalVendors.id),
+    rmaId: uuid("rma_id").references(() => rmaRecords.id),
+    dispositionApprovalId: uuid("disposition_approval_id").references(() => dispositionApprovals.id),
     externalOrderId: text("external_order_id"),
     customerName: text("customer_name").notNull(),
     shippingAddress: jsonb("shipping_address").notNull(),
@@ -1062,6 +1101,7 @@ export const outboundShipmentItems = pgTable(
     shipmentId: uuid("shipment_id")
       .notNull()
       .references(() => outboundShipments.id, { onDelete: "cascade" }),
+    sourceDispositionItemId: uuid("source_disposition_item_id").references(() => dispositionItems.id),
     sku: text("sku").notNull(),
     requestedQuantity: integer("requested_quantity").notNull(),
     pickedQuantity: integer("picked_quantity").default(0).notNull(),

@@ -591,6 +591,7 @@ export async function createRma(
       message: `${insertedRma.rmaNumber} was submitted and is waiting for acceptance.`,
       linkUrl: `/rma/${insertedRma.id}`,
       roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
+      actorName: actor.name,
     }, activeTx);
 
     return {
