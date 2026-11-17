@@ -63,3 +63,28 @@ test("a role and permission overrides can be selected and saved from the user di
     await dbHelper.execute("DELETE FROM users WHERE email = $1", [email]);
   }
 });
+
+test("the Work areas filter matches warehouse location activity", async ({ page }) => {
+  await loginViaUI(page, TEST_USERS.ADMIN);
+  const locationId = TEST_USERS.WAREHOUSE_STAFF.assignedLocation;
+  const response = await page.request.get("/api/locations");
+  expect(response.ok()).toBe(true);
+  const data = await response.json();
+  const location = data.locations.find((row: { id: string }) => row.id === locationId);
+  expect(location).toBeDefined();
+  const update = await page.request.patch(`/api/locations/${locationId}`, {
+    data: { name: location.name },
+  });
+  expect(update.ok()).toBe(true);
+
+  await page.goto("/logs");
+  const category = page.getByRole("button", { name: "Category", exact: true });
+  await category.click();
+  const workAreas = page.getByRole("option", { name: "Work areas", exact: true });
+  await expect(workAreas).toHaveCount(1);
+  await workAreas.click();
+
+  await page.getByRole("button", { name: "Action", exact: true }).click();
+  await page.getByRole("option", { name: "Update work area", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: locationId! }).first()).toContainText("Work area updated");
+});

@@ -49,20 +49,20 @@ const CATEGORIES = [
   { value: "INVENTORY", label: "Inventory" },
   { value: "SHIPPING", label: "Shipping" },
   { value: "LOCATION", label: "Work areas" },
-  { value: "WAREHOUSE_LOCATION", label: "Work areas" },
   { value: "USER", label: "Users & accounts" },
+  { value: "REPORT", label: "Reports" },
 ];
 
 const ACTIONS = [
   { value: "ALL", label: "All actions" },
   { value: "USER_LOGIN", label: "Login" },
   { value: "USER_LOGOUT", label: "Logout" },
-  { value: "CREATE_RMA", label: "Create return" },
-  { value: "UPDATE_RMA", label: "Update return" },
-  { value: "RECEIVE_ITEM", label: "Receive item" },
-  { value: "COMPLETE_INSPECTION", label: "Inspection complete" },
-  { value: "APPROVE_DISPOSITION", label: "Approve disposition" },
-  { value: "DISPATCH_SHIPMENT", label: "Dispatch shipment" },
+  { value: "RMA_CREATE", label: "Create return" },
+  { value: "RMA_UPDATED", label: "Update return" },
+  { value: "PHYSICAL_RECEIVING_CONFIRMED", label: "Receive item" },
+  { value: "INSPECTION_SUBMITTED", label: "Inspection complete" },
+  { value: "DISPOSITION_APPROVED", label: "Approve disposition" },
+  { value: "SHIPMENT_DISPATCHED", label: "Dispatch shipment" },
   { value: "LOCATION_UPDATED", label: "Update work area" },
   { value: "CREATE_LOCATION", label: "Create work area" },
   { value: "USER_CREATED", label: "User created" },
@@ -141,17 +141,23 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
       case "USER_LOGOUT":
         return <span className="font-medium text-muted-foreground">Logout</span>;
       case "CREATE_RMA":
+      case "RMA_CREATE":
         return <span className="font-medium text-primary">Return created</span>;
       case "UPDATE_RMA":
+      case "RMA_UPDATED":
         return <span className="font-medium text-info">Return updated</span>;
       case "RECEIVE_ITEM":
+      case "PHYSICAL_RECEIVING_CONFIRMED":
       case "PHYSICAL_RECEIVE":
         return <span className="font-medium text-info">Item received</span>;
       case "COMPLETE_INSPECTION":
+      case "INSPECTION_SUBMITTED":
         return <span className="font-medium text-success">Inspection complete</span>;
       case "APPROVE_DISPOSITION":
+      case "DISPOSITION_APPROVED":
         return <span className="font-medium text-success">Disposition approved</span>;
       case "DISPATCH_SHIPMENT":
+      case "SHIPMENT_DISPATCHED":
         return <span className="font-medium text-success">Shipment dispatched</span>;
       case "CREATE_LOCATION":
         return <span className="font-medium text-primary">Work area created</span>;
@@ -161,6 +167,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
       case "CREATE_ACCOUNT":
         return <span className="font-medium text-primary">Account created</span>;
       case "UPDATE_ACCOUNT":
+      case "EBAY_ACCOUNT_UPDATED":
         return <span className="font-medium text-info">Account updated</span>;
       case "USER_CREATED":
         return <span className="font-medium text-primary">User created</span>;
@@ -301,7 +308,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
 
             {/* Category Filter using SearchableSelect */}
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-category-trigger`}>Category</label>
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-category`}>Category</label>
               <SearchableSelect
                 id={`${filterId}-category`}
                 aria-label="Category"
@@ -318,7 +325,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
 
             {/* Action Filter using SearchableSelect */}
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-action-trigger`}>Action</label>
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={`${filterId}-action`}>Action</label>
               <SearchableSelect
                 id={`${filterId}-action`}
                 aria-label="Action"
