@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.32 — 2026-11-17
+
+### Fixed
+
+- Restored pointer, touch, and keyboard selection in searchable dropdowns, including role and permission controls in dialogs. Menus fit within the viewport and keyboard navigation skips disabled options.
+- Stopped sending draft permission overrides when creating an administrator.
+
 ## 1.2.31 — 2026-11-16
 
 ### Fixed

@@ -244,7 +244,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           email: createForm.email,
           role: createForm.role,
           password: createForm.password,
-          permissionOverrides: createForm.permissionOverrides,
+          permissionOverrides: createForm.role === ROLES.ADMIN ? {} : createForm.permissionOverrides,
         }),
       });
       const data = await response.json().catch(() => null);
