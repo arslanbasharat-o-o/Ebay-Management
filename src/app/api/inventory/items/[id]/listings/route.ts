@@ -85,6 +85,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Couldn't find this inventory item." }, { status: 404 });
     }
 
+    const [account] = await db.select({ id: ebayAccounts.id }).from(ebayAccounts)
+      .where(and(eq(ebayAccounts.id, parsed.data.ebayAccountId), eq(ebayAccounts.isActive, true)));
+    if (!account) return NextResponse.json({ error: "Choose an active eBay account." }, { status: 400 });
+
     const now = new Date();
     const [listing] = await db
       .insert(inventoryListings)

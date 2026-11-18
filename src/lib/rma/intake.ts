@@ -14,6 +14,7 @@ import {
   rmaLineItems,
   rmaStatusHistory,
   ebayAccounts,
+  inventoryListings,
   inventoryProducts,
 } from "@/lib/db/schema";
 import { getNextRmaNumber, parseRmaNumber } from "@/lib/db/sequences";
@@ -376,6 +377,11 @@ export async function createRma(
 
   // 5. Atomic Insertion Execution
   const executeCreation = async (activeTx: DrizzleTransaction): Promise<CreateRmaResult> => {
+    const [account] = await activeTx.select({ id: ebayAccounts.id }).from(ebayAccounts)
+      .where(and(eq(ebayAccounts.id, input.ebayAccountId), eq(ebayAccounts.isActive, true)))
+      .for("share");
+    if (!account) throw new RmaValidationError("Choose an active eBay account.");
+
     // a. Allocate gapless sequential RMA number
     const rmaNumber = await getNextRmaNumber(activeTx);
     const { year: sequenceYear, sequence: sequenceNumber } = parseRmaNumber(rmaNumber);
@@ -475,11 +481,29 @@ export async function createRma(
       }
     }
 
+    const selectedListings = requestedProductIds.length > 0
+      ? await activeTx.select({
+          productId: inventoryListings.inventoryProductId,
+          itemId: inventoryListings.ebayItemId,
+        }).from(inventoryListings).where(and(
+          eq(inventoryListings.ebayAccountId, input.ebayAccountId),
+          eq(inventoryListings.isActive, true),
+          inArray(inventoryListings.inventoryProductId, requestedProductIds)
+        )).for("share")
+      : [];
+    const listingByProduct = new Map(selectedListings.map((listing) => [listing.productId, listing]));
+
     const lineItemValues = input.lineItems.map((line, idx) => {
       const productId = line.inventoryProductId?.toLowerCase();
       if (productId && !productById.has(productId)) {
         throw new RmaValidationError(
           `Item ${idx + 1}: That catalog item is no longer available. Choose it again.`
+        );
+      }
+      const listing = productId ? listingByProduct.get(productId) : undefined;
+      if (productId && !listing) {
+        throw new RmaValidationError(
+          `Item ${idx + 1}: Choose an item listed on the selected eBay account or enter a custom item.`
         );
       }
       const linkedProduct =
@@ -497,7 +521,7 @@ export async function createRma(
         rmaId: insertedRma.id,
         lineNumber: line.lineNumber ?? idx + 1,
         sku,
-        itemId: line.itemId?.trim() || null,
+        itemId: listing?.itemId || line.itemId?.trim() || null,
         inventoryProductId: linkedProduct?.id ?? null,
         title: line.title.trim(),
         itemPriceCents: line.itemPriceCents ?? null,

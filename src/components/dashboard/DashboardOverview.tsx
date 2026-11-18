@@ -8,6 +8,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { BarChart } from "@/components/ui/bar-chart";
 import { ItemsToCheckRings } from "@/components/dashboard/ItemsToCheckRings";
+import { NextStepsDotGraph } from "@/components/dashboard/NextStepsDotGraph";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { ContentSkeleton, Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -258,18 +259,12 @@ export function DashboardOverview({
                 <p className="py-2 text-sm text-muted-foreground">{dataUnavailable ? "Next step totals unavailable." : "No next steps yet."}</p>
               ) : (
                 <>
-                  <div aria-hidden="true" className="dashboard-chart-reveal mb-3 flex h-2.5 overflow-hidden rounded-full bg-muted">
-                    {dispositions.map((item) => (
-                      <span
-                        key={item.channel}
-                        className="dashboard-chart-fill h-full"
-                        style={{
-                          width: `${(item.totalUnits / dispositionTotal) * 100}%`,
-                          color: `hsl(${dispositionColors[item.channel] ?? "var(--muted-foreground)"})`,
-                        }}
-                      />
-                    ))}
-                  </div>
+                  <NextStepsDotGraph
+                    dispositions={dispositions}
+                    totalUnits={dispositionTotal}
+                    dispositionColors={dispositionColors}
+                    className="mb-3"
+                  />
                   <ul className="divide-y divide-border/60">
                     {dispositions.map((item) => (
                       <li key={item.channel} className="grid grid-cols-[auto_minmax(0,1fr)_auto_3.5rem] items-baseline gap-2 py-1.5 text-sm">

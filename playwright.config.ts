@@ -104,7 +104,7 @@ export default defineConfig({
           process.env.WEB_SERVER_COMMAND ||
           (existsSync(path.resolve(__dirname, ".next/standalone/server.js"))
             ? "mkdir -p .next/standalone/.next/static .next/standalone/public && cp -R .next/static/. .next/standalone/.next/static/ && cp -R public/. .next/standalone/public/ && node .next/standalone/server.js"
-            : "pnpm start"),
+            : "npm start"),
         url: `${baseURL}/api/health`,
         reuseExistingServer: false,
         timeout: 120 * 1000,

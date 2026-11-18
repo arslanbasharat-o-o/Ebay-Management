@@ -59,7 +59,7 @@ export function NextStepsDotGraph({
     const maxUnits = Math.max(1, ...dispositions.map((d) => d.totalUnits));
 
     channelColAllocations.forEach((item) => {
-      const channelLabel = formatDisplayValue(item.channel);
+      const channelLabel = item.channel === "RESTOCK" ? "Previously restocked" : formatDisplayValue(item.channel);
       const color = dispositionColors[item.channel] ?? "var(--muted-foreground)";
       const pct = `${Math.round((item.totalUnits / totalUnits) * 100)}%`;
       
@@ -110,7 +110,7 @@ export function NextStepsDotGraph({
         {columns.map((col, colIndex) => (
           <div
             key={colIndex}
-            tabIndex={0}
+            tabIndex={columns[colIndex - 1]?.channel === col.channel ? undefined : 0}
             aria-label={`${col.label}: ${col.channelUnits} items (${col.pct})`}
             className="flex flex-1 cursor-crosshair flex-col-reverse items-center gap-1 transition-opacity duration-200 group-hover:opacity-30 hover:!opacity-100 focus-visible:!opacity-100 outline-none focus:outline-none focus-visible:outline-none"
             onMouseEnter={(e) => {
@@ -133,6 +133,7 @@ export function NextStepsDotGraph({
                 left: rect.left - parentRect.left + rect.width / 2,
               });
             }}
+            onBlur={() => setActiveTooltip(null)}
           >
             {Array.from({ length: col.dotCount }).map((_, dotIndex) => (
               <span
