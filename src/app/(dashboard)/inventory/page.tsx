@@ -132,6 +132,7 @@ export default function InventoryPage() {
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const [search, setSearch] = useStickyState("inventory.search", "");
   const [viewFilter, setViewFilter] = useStickyState<ViewFilter>("inventory.viewFilter", "ALL");
+  const [accountFilter, setAccountFilter] = useStickyState<string>("inventory.accountFilter", "ALL");
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InventoryItem | null>(null);
   const [form, setForm] = React.useState({ sku: "", name: "", description: "" });
@@ -234,14 +235,19 @@ export default function InventoryPage() {
       (viewFilter === "SUPPLIER_RETURN" && (status === "RETURN_TO_SUPPLIER" || status === "RETURNED_TO_SUPPLIER")) ||
       (viewFilter === "DISPOSAL" && (status === "PENDING_DISPOSAL" || status === "SCRAPPED")) ||
       (viewFilter === "OUT" && item.onHand === 0);
-    return matchesSearch && matchesView;
+    const matchesAccount =
+      accountFilter === "ALL" ||
+      item.listings.some((listing) => listing.ebayAccountId === accountFilter && listing.isActive);
+    return matchesSearch && matchesView && matchesAccount;
   });
 
   const openCreateDialog = (item?: InventoryItem) => {
     setEditing(item || null);
-    setInitialListing({ ebayAccountId: "", ebayItemId: "" });
-    setCreateAccounts([]);
-    setCreateAccountsStatus("loading");
+    const existingListing = item?.listings.find((l) => l.isActive) || item?.listings[0];
+    setInitialListing({
+      ebayAccountId: existingListing?.ebayAccountId || "",
+      ebayItemId: existingListing?.ebayItemId || "",
+    });
     setForm({ sku: item?.sku || "", name: item?.name || "", description: item?.description || "" });
     setPriceForm({
       ebayPrice: item?.ebayPriceCents == null ? "" : (item.ebayPriceCents / 100).toFixed(2),
@@ -254,7 +260,7 @@ export default function InventoryPage() {
   };
 
   React.useEffect(() => {
-    if (!dialogOpen || editing?.productId || !canViewAccounts) return;
+    if (!canViewAccounts) return;
     const controller = new AbortController();
     fetchActiveAccounts(controller.signal).then((accounts) => {
       setCreateAccounts(accounts);
@@ -263,7 +269,7 @@ export default function InventoryPage() {
       if (!controller.signal.aborted) setCreateAccountsStatus("error");
     });
     return () => controller.abort();
-  }, [dialogOpen, editing?.productId, canViewAccounts]);
+  }, [canViewAccounts]);
 
   const fetchAvailableAreas = async () => {
     const response = await fetch("/api/locations?type=AVAILABLE_STOCK");
@@ -543,6 +549,18 @@ export default function InventoryPage() {
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't save this item. Try again.");
+
+      if (isExistingProduct && canViewAccounts && initialListing.ebayAccountId && editing?.productId) {
+        await fetch(`/api/inventory/items/${editing.productId}/listings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ebayAccountId: initialListing.ebayAccountId,
+            ebayItemId: initialListing.ebayItemId.trim() || undefined,
+            isActive: true,
+          }),
+        });
+      }
       const savedProductId = editing?.productId || json?.data?.id || null;
       const savedItem = {
         productId: savedProductId,
@@ -651,9 +669,30 @@ export default function InventoryPage() {
         </section>
 
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative w-full lg:max-w-sm">
-            <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item, SKU, or eBay account" aria-label="Search inventory" className="pl-9" />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center w-full lg:max-w-xl">
+            <div className="relative flex-1">
+              <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
+              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item, SKU, or eBay account" aria-label="Search inventory" className="pl-9" />
+            </div>
+            {canViewAccounts && createAccounts.length > 0 && (
+              <div className="w-full sm:w-56">
+                <SearchableSelect
+                  aria-label="Filter inventory by eBay account"
+                  value={accountFilter}
+                  onChange={(val) => setAccountFilter(val)}
+                  placeholder="Filter by account"
+                  searchPlaceholder="Search accounts..."
+                  options={[
+                    { value: "ALL", label: "All eBay accounts" },
+                    ...createAccounts.map((account) => ({
+                      value: account.id,
+                      label: account.accountName,
+                      subLabel: account.accountCode,
+                    })),
+                  ]}
+                />
+              </div>
+            )}
           </div>
           <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1" aria-label="Filter inventory">
             {([
@@ -935,7 +974,7 @@ export default function InventoryPage() {
                 Description <span className="font-normal text-muted-foreground">(optional)</span>
                 <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input" />
               </label>
-              {!editing?.productId && canViewAccounts && (
+              {canViewAccounts && (
                 <div className="space-y-1.5">
                   <label htmlFor="inventory-listing-account" className="block text-sm font-medium">
                     Listed on <span className="font-normal text-muted-foreground">(optional)</span>

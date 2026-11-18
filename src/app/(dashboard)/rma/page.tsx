@@ -33,13 +33,27 @@ function formatItemCount(count: number | undefined, noun = "item") {
 export default function RmaListPage() {
   const role = useUserRole();
   const canCreateRma = useUserPermission(PERMISSIONS.RMA_CREATE);
+  const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const [rmas, setRmas] = React.useState<any[]>([]);
+  const [accounts, setAccounts] = React.useState<{ id: string; accountName: string; accountCode: string }[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = useStickyState("rma.search", "");
   const [statusFilter, setStatusFilter] = useStickyState("rma.statusFilter", "ALL");
+  const [accountFilter, setAccountFilter] = useStickyState("rma.accountFilter", "ALL");
   const requestId = React.useRef(0);
+
+  React.useEffect(() => {
+    if (!canViewAccounts) return;
+    fetch("/api/accounts")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const active = (data?.accounts || []).filter((a: any) => a.isActive);
+        setAccounts(active);
+      })
+      .catch(() => {});
+  }, [canViewAccounts]);
 
   const fetchRmas = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;
@@ -48,6 +62,7 @@ export default function RmaListPage() {
       const params = new URLSearchParams();
       if (search) params.set("q", search);
       if (statusFilter !== "ALL") params.set("status", statusFilter);
+      if (accountFilter !== "ALL") params.set("accountId", accountFilter);
 
       const res = await fetch(`/api/rma?${params.toString()}`);
       const json = await res.json().catch(() => null);
@@ -63,7 +78,7 @@ export default function RmaListPage() {
         message: e instanceof Error ? e.message : "Couldn't load the returns. Try again.",
       });
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, accountFilter]);
 
   React.useEffect(() => {
     const timer = setTimeout(fetchRmas, 250);
@@ -103,24 +118,45 @@ export default function RmaListPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="w-full md:w-56">
-              <SearchableSelect
-                aria-label="Filter returns by status"
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val)}
-                placeholder="Filter by status"
-                searchPlaceholder="Search status..."
-                options={[
-                  { value: "ALL", label: "All statuses" },
-                  { value: "ACCEPTED", label: "Accepted" },
-                  { value: "IN_TRANSIT", label: "In transit" },
-                  { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
-                  { value: "RECEIVED", label: "Checked in" },
-                  { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
-                  { value: "COMPLETED", label: "Complete" },
-                  { value: "CANCELLED", label: "Canceled" },
-                ]}
-              />
+            <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+              {canViewAccounts && accounts.length > 0 && (
+                <div className="w-full sm:w-56">
+                  <SearchableSelect
+                    aria-label="Filter returns by eBay account"
+                    value={accountFilter}
+                    onChange={(val) => setAccountFilter(val)}
+                    placeholder="Filter by account"
+                    searchPlaceholder="Search accounts..."
+                    options={[
+                      { value: "ALL", label: "All eBay accounts" },
+                      ...accounts.map((acc) => ({
+                        value: acc.id,
+                        label: acc.accountName,
+                        subLabel: acc.accountCode,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
+              <div className="w-full sm:w-56">
+                <SearchableSelect
+                  aria-label="Filter returns by status"
+                  value={statusFilter}
+                  onChange={(val) => setStatusFilter(val)}
+                  placeholder="Filter by status"
+                  searchPlaceholder="Search status..."
+                  options={[
+                    { value: "ALL", label: "All statuses" },
+                    { value: "ACCEPTED", label: "Accepted" },
+                    { value: "IN_TRANSIT", label: "In transit" },
+                    { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
+                    { value: "RECEIVED", label: "Checked in" },
+                    { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
+                    { value: "COMPLETED", label: "Complete" },
+                    { value: "CANCELLED", label: "Canceled" },
+                  ]}
+                />
+              </div>
             </div>
           </CardContent>
         </Card>
