@@ -86,9 +86,9 @@ describe("F28–F32: Split Disposition Matrix, Quantity Conservation & SoD Unit 
       expect(DISPOSITION_CHANNEL_CONFIG.RESTOCK.targetState).toBe("AVAILABLE");
       expect(DISPOSITION_CHANNEL_CONFIG.RESTOCK.movementType).toBe("RESTOCK_AVAILABLE");
 
-      // A relisted item returns to available stock after the Admin approves it.
-      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.targetState).toBe("AVAILABLE");
-      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.movementType).toBe("RESTOCK_AVAILABLE");
+      // Relisted stock is reserved against the active eBay listing.
+      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.targetState).toBe("RESERVED_FOR_LISTING");
+      expect(DISPOSITION_CHANNEL_CONFIG.RELIST.movementType).toBe("RELIST_RESERVED");
 
       expect(DISPOSITION_CHANNEL_CONFIG.RETURN_TO_VENDOR.targetState).toBe("VENDOR_RETURN_PENDING");
       expect(DISPOSITION_CHANNEL_CONFIG.RETURN_TO_VENDOR.movementType).toBe("RTV_TRANSFER");

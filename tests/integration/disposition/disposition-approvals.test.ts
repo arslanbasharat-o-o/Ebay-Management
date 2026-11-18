@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
-  createDispositionProposal,
+  createDispositionProposal as proposeDisposition,
   approveDisposition,
   createAndApproveDisposition,
   ConservationOfQuantityViolationError,
@@ -57,9 +57,9 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
   const opsManagerUser: UserSessionContext = {
     userId: "u0000001-0000-0000-0000-000000000002",
-    role: ROLES.MANAGER,
+    role: ROLES.EBAY_STAFF,
     email: "ops.manager@txparts.internal",
-    assignedAccountIds: [],
+    assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
   };
 
@@ -90,6 +90,14 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
     assignedLocationIds: [],
   };
 
+  const adminReviewerUser: UserSessionContext = {
+    userId: "u0000001-0000-0000-0000-000000000009",
+    role: ROLES.ADMIN,
+    email: "admin.reviewer.test@txparts.internal",
+    assignedAccountIds: [],
+    assignedLocationIds: [],
+  };
+
   const testRmaId = "c0000004-0000-0000-0000-000000000001";
   const line1NonSerializedId = "d0000004-0000-0000-0000-000000000001";
   const line2SerializedId = "d0000004-0000-0000-0000-000000000002";
@@ -99,12 +107,25 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
   const skuNonSerialized = "SAM-S23-DISP-TEST";
   const skuSerialized = "IP14P-DISP-TEST";
 
+  const createDispositionProposal = (params: Parameters<typeof proposeDisposition>[0]) =>
+    proposeDisposition({
+      ...params,
+      items: params.items.map((item) => item.channel === "RELIST"
+        ? {
+            ...item,
+            relistEbayAccountId: item.relistEbayAccountId ?? testAccountId,
+            relistNewItemId: item.relistNewItemId ?? `TEST-${item.rmaLineItemId}`,
+          }
+        : item),
+    });
+
   beforeAll(async () => {
     try {
       const res = await pool.query("SELECT 1;");
       if (res.rows.length > 0) isDbConnected = true;
 
       // 1. Clean prior test artifacts
+      await pool.query(`DELETE FROM outbound_shipments WHERE disposition_approval_id IN (SELECT id FROM disposition_approvals WHERE rma_id = '${testRmaId}');`);
       await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id IN ('${line1NonSerializedId}', '${line2SerializedId}');`);
       await pool.query(`DELETE FROM disposition_approvals WHERE rma_id = '${testRmaId}';`);
       await pool.query(`DELETE FROM inspection_sessions WHERE rma_line_item_id IN ('${line1NonSerializedId}', '${line2SerializedId}');`);
@@ -130,10 +151,11 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         INSERT INTO users (id, name, email, role, status)
         VALUES
           ('${inspectorUser.userId}', 'Inspector Tech', '${inspectorUser.email}', 'WAREHOUSE_STAFF', 'ACTIVE'),
-          ('${opsManagerUser.userId}', 'Ops Manager', '${opsManagerUser.email}', 'MANAGER', 'ACTIVE'),
+          ('${opsManagerUser.userId}', 'Ops Manager', '${opsManagerUser.email}', 'EBAY_STAFF', 'ACTIVE'),
           ('${inventoryCtrlUser.userId}', 'Inventory Controller', '${inventoryCtrlUser.email}', 'MANAGER', 'ACTIVE'),
           ('${ebayOperatorUser.userId}', 'Ebay Op', '${ebayOperatorUser.email}', 'EBAY_STAFF', 'ACTIVE'),
-          ('${adminUser.userId}', 'Admin Test', '${adminUser.email}', 'ADMIN', 'ACTIVE')
+          ('${adminUser.userId}', 'Admin Test', '${adminUser.email}', 'ADMIN', 'ACTIVE'),
+          ('${adminReviewerUser.userId}', 'Admin Reviewer Test', '${adminReviewerUser.email}', 'ADMIN', 'ACTIVE')
         ON CONFLICT (id) DO NOTHING;
       `);
 
@@ -216,6 +238,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
   afterAll(async () => {
     if (isDbConnected) {
       try {
+        await pool.query(`DELETE FROM outbound_shipments WHERE disposition_approval_id IN (SELECT id FROM disposition_approvals WHERE rma_id = '${testRmaId}');`);
         await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id IN ('${line1NonSerializedId}', '${line2SerializedId}');`);
         await pool.query(`DELETE FROM disposition_approvals WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM inspection_sessions WHERE rma_line_item_id IN ('${line1NonSerializedId}', '${line2SerializedId}');`);
@@ -230,7 +253,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         await pool.query(`DELETE FROM rma_status_history WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_line_items WHERE rma_id = '${testRmaId}';`);
         await pool.query(`DELETE FROM rma_records WHERE id = '${testRmaId}';`);
-        await pool.query(`DELETE FROM users WHERE id IN ('${inspectorUser.userId}', '${opsManagerUser.userId}', '${inventoryCtrlUser.userId}', '${ebayOperatorUser.userId}', '${adminUser.userId}');`);
+        await pool.query(`DELETE FROM users WHERE id IN ('${inspectorUser.userId}', '${opsManagerUser.userId}', '${inventoryCtrlUser.userId}', '${ebayOperatorUser.userId}', '${adminUser.userId}', '${adminReviewerUser.userId}');`);
         await pool.query(`DELETE FROM ebay_accounts WHERE id = '${testAccountId}';`);
       } catch (err) {
         console.warn("Cleanup warning:", err);
@@ -245,11 +268,11 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await expect(
         createDispositionProposal({
           rmaId: testRmaId,
-          requester: inspectorUser,
+          requester: ebayOperatorUser,
           items: [
             {
               rmaLineItemId: line1NonSerializedId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 1,
               targetLocationId: binA01Id,
               conditionGrade: "GRADE_B",
@@ -260,17 +283,17 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       ).rejects.toThrow(SerializedDispositionMismatchError);
     });
 
-    it("enforces F30: Inspector cannot self-approve disposition proposal (HTTP 409 SoD)", async () => {
+    it("blocks warehouse staff from approving an eBay decision", async () => {
       if (!isDbConnected) return;
 
       // 1. Create a valid proposal
       const proposal = await createDispositionProposal({
         rmaId: testRmaId,
-        requester: inspectorUser,
+        requester: ebayOperatorUser,
         items: [
           {
             rmaLineItemId: line1NonSerializedId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 5,
             targetLocationId: binA01Id,
             conditionGrade: "GRADE_B",
@@ -278,13 +301,13 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         ],
       });
 
-      // 2. Inspector Aisha Patel attempts to approve -> Must throw SoDViolationError
+      // Warehouse staff cannot approve item decisions; an Admin reviews them.
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: inspectorUser,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
 
       // Verify DB state: Approval remains PENDING, no movements created
       const [appr] = await db
@@ -300,16 +323,16 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
     });
 
-    it("allows Admin to self-approve an inspected and proposed disposition and audits both overrides", async () => {
+    it("allows Admin to approve an inspected item and audits the inspection override", async () => {
       if (!isDbConnected) return;
 
       const proposal = await createDispositionProposal({
         rmaId: testRmaId,
-        requester: adminUser,
+        requester: ebayOperatorUser,
         items: [
           {
             rmaLineItemId: line1NonSerializedId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: binA01Id,
             conditionGrade: "GRADE_B",
@@ -338,7 +361,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
           eq(auditLogs.entityId, proposal.dispositionApprovalId),
         ));
       expect(approvalAudit?.metadata).toMatchObject({
-        adminSoDOverrides: expect.arrayContaining(["SOD-01", "SOD-02"]),
+        adminSoDOverrides: ["SOD-01"],
       });
 
       await pool.query(`DELETE FROM disposition_items WHERE disposition_approval_id = '${proposal.dispositionApprovalId}';`);
@@ -364,7 +387,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         ],
       });
 
-      // A manager without the dedicated scrap approval grant cannot approve scrap.
+      // A manager without the Admin role cannot approve item decisions.
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
@@ -377,7 +400,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await pool.query(`DELETE FROM disposition_approvals WHERE id = '${proposal.dispositionApprovalId}';`);
     });
 
-    it("allows rejecting a proposal that includes scrap without the scrap approval grant", async () => {
+    it("allows Admin to reject scrap without executing or authorizing it", async () => {
       if (!isDbConnected) return;
 
       const proposal = await createDispositionProposal({
@@ -396,7 +419,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
 
       const result = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: inventoryCtrlUser,
+        approver: adminReviewerUser,
         rejectionReason: "Use restock instead",
       });
       expect(result.status).toBe("REJECTED");
@@ -412,11 +435,11 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       await expect(
         createDispositionProposal({
           rmaId: testRmaId,
-          requester: inspectorUser,
+          requester: ebayOperatorUser,
           items: [
             {
               rmaLineItemId: line1NonSerializedId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 6,
               targetLocationId: binA01Id,
               conditionGrade: "GRADE_A",
@@ -433,23 +456,15 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       ).rejects.toThrow(ConservationOfQuantityViolationError);
     });
 
-    it("executes full 6-channel split disposition atomically with authoritative ledger movements (F28, F32, F15)", async () => {
+    it("executes the three supported next steps atomically with authoritative ledger movements", async () => {
       if (!isDbConnected) return;
 
-      // Line 1 (10 units): Split across 6 channels:
-      // 4 Restock, 2 Relist, 1 Vendor Return, 1 Repair, 1 Scrap, 1 Hold = 10
+      // Line 1 (10 units): Relist 4, supplier return 3, dispose 3.
       const items: any[] = [
         {
           rmaLineItemId: line1NonSerializedId,
-          channel: "RESTOCK",
-          quantity: 4,
-          targetLocationId: binA01Id,
-          conditionGrade: "GRADE_A",
-        },
-        {
-          rmaLineItemId: line1NonSerializedId,
           channel: "RELIST",
-          quantity: 2,
+          quantity: 4,
           targetLocationId: binA01Id,
           relistEbayAccountId: testAccountId,
           relistNewItemId: "223344556677",
@@ -457,41 +472,27 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         {
           rmaLineItemId: line1NonSerializedId,
           channel: "RETURN_TO_VENDOR",
-          quantity: 1,
+          quantity: 3,
           targetLocationId: vendorStagingId,
           vendorId: vendorId,
           vendorRmaNumber: "VRMA-2026-001",
         },
         {
           rmaLineItemId: line1NonSerializedId,
-          channel: "REPAIR",
-          quantity: 1,
-          targetLocationId: repairBenchId,
-          repairWorkOrderId: "WO-2026-999",
-          repairTechnicianId: "tech-lead-01",
-        },
-        {
-          rmaLineItemId: line1NonSerializedId,
           channel: "SCRAP",
-          quantity: 1,
+          quantity: 3,
           targetLocationId: scrapCageId,
           scrapReason: "Irreparable internal short",
         },
-        {
-          rmaLineItemId: line1NonSerializedId,
-          channel: "HOLD",
-          quantity: 1,
-          targetLocationId: holdBayId,
-          holdReason: "Awaiting supplier credit authorization",
-        },
-        // Line 2 (2 serialized units):
+        // Line 2 (2 serialized units): one relisted, one disposed.
         {
           rmaLineItemId: line2SerializedId,
-          channel: "RESTOCK",
+          channel: "RELIST",
           quantity: 1,
           targetLocationId: binA01Id,
-          conditionGrade: "GRADE_A",
           serializedUnitIds: [serializedUnit1Id],
+          relistEbayAccountId: testAccountId,
+          relistNewItemId: "223344556678",
         },
         {
           rmaLineItemId: line2SerializedId,
@@ -510,16 +511,16 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         items,
       });
 
-      // Approved by distinct Operations Manager
+      // Approved by Admin
       const result = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: adminUser,
         executeMovements: true,
       });
 
       expect(result.status).toBe("APPROVED");
-      expect(result.approvedBy).toBe(opsManagerUser.userId);
-      expect(result.executedMovements.length).toBe(8);
+      expect(result.approvedBy).toBe(adminUser.userId);
+      expect(result.executedMovements.length).toBe(5);
 
       // Verify line items cumulative quantities
       const [l1] = await db
@@ -528,12 +529,12 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         .where(eq(rmaLineItems.id, line1NonSerializedId));
 
       expect(l1).toBeDefined();
-      expect(l1!.restockedQuantity).toBe(4);
-      expect(l1!.relistedQuantity).toBe(2);
-      expect(l1!.returnedQuantity).toBe(1);
-      expect(l1!.repairedQuantity).toBe(1);
-      expect(l1!.scrappedQuantity).toBe(1);
-      expect(l1!.holdQuantity).toBe(1);
+      expect(l1!.restockedQuantity).toBe(0);
+      expect(l1!.relistedQuantity).toBe(4);
+      expect(l1!.returnedQuantity).toBe(3);
+      expect(l1!.repairedQuantity).toBe(0);
+      expect(l1!.scrappedQuantity).toBe(3);
+      expect(l1!.holdQuantity).toBe(0);
       expect(
         l1!.restockedQuantity +
           l1!.relistedQuantity +
@@ -549,7 +550,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
         .from(serializedUnits)
         .where(eq(serializedUnits.id, serializedUnit1Id));
       expect(u1).toBeDefined();
-      expect(u1!.currentState).toBe("AVAILABLE");
+      expect(u1!.currentState).toBe("RESERVED_FOR_LISTING");
       expect(u1!.currentLocationId).toBe(binA01Id);
 
       const [u2] = await db
@@ -583,7 +584,7 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       // Re-invoking approveDisposition on already APPROVED record returns cleanly without executing duplicate movements
       const idempotentResult = await approveDisposition({
         dispositionApprovalId: existingAppr.id,
-        approver: opsManagerUser,
+        approver: adminUser,
       });
 
       expect(idempotentResult.status).toBe("APPROVED");

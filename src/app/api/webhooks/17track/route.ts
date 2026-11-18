@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
-  if (!verify17TrackSignature(rawBody, request.headers.get("sign"))) {
+  if (!(await verify17TrackSignature(rawBody, request.headers.get("sign")))) {
     return NextResponse.json({ error: "Invalid tracking provider signature." }, { status: 401 });
   }
 

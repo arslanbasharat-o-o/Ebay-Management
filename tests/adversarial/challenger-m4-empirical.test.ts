@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
-  createDispositionProposal,
+  createDispositionProposal as proposeDisposition,
   approveDisposition,
   createAndApproveDisposition,
   ConservationOfQuantityViolationError,
@@ -27,7 +27,6 @@ import {
   getReservedForListingStock,
   releaseRelistReservation,
 } from "@/lib/inventory/relist-lock";
-import { SoDViolationError } from "@/lib/rbac/sod";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import {
@@ -70,6 +69,18 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
   const holdBayId = "b000000e-0000-4000-8000-000000000006";
   const vendorId = "f000000e-0000-4000-8000-000000000001";
 
+  const createDispositionProposal = (params: Parameters<typeof proposeDisposition>[0]) =>
+    proposeDisposition({
+      ...params,
+      items: params.items.map((item) => item.channel === "RELIST"
+        ? {
+            ...item,
+            relistEbayAccountId: item.relistEbayAccountId ?? testAccountId,
+            relistNewItemId: item.relistNewItemId ?? `TEST-${item.rmaLineItemId}`,
+          }
+        : item),
+    });
+
   // Personas
   const inspectorAlice: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000001",
@@ -81,7 +92,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
 
   const opsManagerBob: UserSessionContext = {
     userId: "u000000e-0000-0000-0000-000000000002",
-    role: ROLES.MANAGER,
+    role: ROLES.EBAY_STAFF,
     email: "ops.bob@txparts.internal",
     assignedAccountIds: [testAccountId],
     assignedLocationIds: [],
@@ -161,6 +172,10 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       if (ping.rows.length > 0) isDbConnected = true;
 
       // Clean old test fixtures
+      await pool.query(
+        `DELETE FROM outbound_shipments WHERE disposition_approval_id IN (SELECT id FROM disposition_approvals WHERE rma_id = ANY($1::uuid[]));`,
+        [allTestRmaIds]
+      );
       await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id = ANY($1::uuid[]);`, [allTestLineIds]);
       await pool.query(`DELETE FROM disposition_approvals WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM inspection_sessions WHERE rma_line_item_id = ANY($1::uuid[]);`, [allTestLineIds]);
@@ -293,6 +308,10 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
   afterAll(async () => {
     if (!isDbConnected) return;
     try {
+      await pool.query(
+        `DELETE FROM outbound_shipments WHERE disposition_approval_id IN (SELECT id FROM disposition_approvals WHERE rma_id = ANY($1::uuid[]));`,
+        [allTestRmaIds]
+      );
       await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id = ANY($1::uuid[]);`, [allTestLineIds]);
       await pool.query(`DELETE FROM disposition_approvals WHERE rma_id = ANY($1::uuid[]);`, [allTestRmaIds]);
       await pool.query(`DELETE FROM inspection_sessions WHERE rma_line_item_id = ANY($1::uuid[]);`, [allTestLineIds]);
@@ -310,22 +329,15 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     }
   });
 
-  describe("1. Split Disposition Matrix Across All 6 Channels Simultaneously", () => {
-    it("executes full split: 2 RESTOCK + 2 RELIST + 2 VENDOR_RETURN + 2 REPAIR + 2 SCRAP + 2 HOLD = 12 units", async () => {
+  describe("1. Split Disposition Matrix Across Supported Next Steps", () => {
+    it("executes a relist, supplier return, and dispose split across 12 units", async () => {
       if (!isDbConnected) return;
 
       const items: DispositionItemInput[] = [
         {
           rmaLineItemId: lineSplit6Id,
-          channel: "RESTOCK",
-          quantity: 2,
-          targetLocationId: availBinLocId,
-          conditionGrade: "GRADE_A",
-        },
-        {
-          rmaLineItemId: lineSplit6Id,
           channel: "RELIST",
-          quantity: 2,
+          quantity: 4,
           targetLocationId: availBinLocId,
           relistEbayAccountId: testAccountId,
           relistNewItemId: "223344556677",
@@ -333,7 +345,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         {
           rmaLineItemId: lineSplit6Id,
           channel: "RETURN_TO_VENDOR",
-          quantity: 2,
+          quantity: 4,
           targetLocationId: vendorStagingId,
           vendorId: vendorId,
           vendorRmaNumber: "VRMA-CHAL-999",
@@ -341,25 +353,10 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         },
         {
           rmaLineItemId: lineSplit6Id,
-          channel: "REPAIR",
-          quantity: 2,
-          targetLocationId: repairBenchId,
-          repairWorkOrderId: "WO-CHAL-001",
-          repairTechnicianId: "tech-chal-01",
-        },
-        {
-          rmaLineItemId: lineSplit6Id,
           channel: "SCRAP",
-          quantity: 2,
+          quantity: 4,
           targetLocationId: scrapCageId,
           scrapReason: "Beyond economical repair",
-        },
-        {
-          rmaLineItemId: lineSplit6Id,
-          channel: "HOLD",
-          quantity: 2,
-          targetLocationId: holdBayId,
-          holdReason: "Awaiting management forensic review",
         },
       ];
 
@@ -368,20 +365,20 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         rmaId: rmaSplit6Id,
         requester: ebayOpGrace,
         items,
-        notes: "Full 6-channel split disposition test",
+        notes: "Split across the three supported next steps",
       });
 
       expect(proposal.dispositionApprovalId).toBeDefined();
-      expect(proposal.itemCount).toBe(6);
+      expect(proposal.itemCount).toBe(3);
 
-      // Step B: Approve disposition by opsManagerBob (has SCRAP approval rights)
+      // Step B: Admin reviews the eBay team's decision.
       const approvalResult = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: opsManagerBob,
+        approver: superAdminCarol,
       });
 
       expect(approvalResult.status).toBe("APPROVED");
-      expect(approvalResult.executedMovements.length).toBe(6);
+      expect(approvalResult.executedMovements.length).toBe(3);
 
       // Step C: Verify line item channel cumulative quantities in DB
       const [lineItem] = await db
@@ -390,12 +387,12 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         .where(eq(rmaLineItems.id, lineSplit6Id));
 
       expect(lineItem).toBeDefined();
-      expect(lineItem?.restockedQuantity).toBe(2);
-      expect(lineItem?.relistedQuantity).toBe(2);
-      expect(lineItem?.returnedQuantity).toBe(2);
-      expect(lineItem?.repairedQuantity).toBe(2);
-      expect(lineItem?.scrappedQuantity).toBe(2);
-      expect(lineItem?.holdQuantity).toBe(2);
+      expect(lineItem?.restockedQuantity).toBe(0);
+      expect(lineItem?.relistedQuantity).toBe(4);
+      expect(lineItem?.returnedQuantity).toBe(4);
+      expect(lineItem?.repairedQuantity).toBe(0);
+      expect(lineItem?.scrappedQuantity).toBe(4);
+      expect(lineItem?.holdQuantity).toBe(0);
 
       // Total disposed = 12, received = 12
       const totalDisposed =
@@ -419,13 +416,10 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         .select()
         .from(inventoryMovements)
         .where(eq(inventoryMovements.sku, skuSplit6));
-      expect(movements.length).toBe(6);
+      expect(movements.length).toBe(3);
 
       const states = movements.map((m) => m.destinationState).sort();
       expect(states).toEqual([
-        "AVAILABLE",
-        "QUARANTINE",
-        "REPAIR_HOLD",
         "RESERVED_FOR_LISTING",
         "SCRAP_PENDING",
         "VENDOR_RETURN_PENDING",
@@ -446,7 +440,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         items: [
           {
             rmaLineItemId: lineConcurId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 6,
             targetLocationId: availBinLocId,
             conditionGrade: "GRADE_A",
@@ -460,7 +454,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         items: [
           {
             rmaLineItemId: lineConcurId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 6,
             targetLocationId: availBinLocId,
             conditionGrade: "GRADE_A",
@@ -472,11 +466,11 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       const results = await Promise.allSettled([
         approveDisposition({
           dispositionApprovalId: proposalA.dispositionApprovalId,
-          approver: opsManagerBob,
+          approver: superAdminCarol,
         }),
         approveDisposition({
           dispositionApprovalId: proposalB.dispositionApprovalId,
-          approver: opsManagerBob,
+          approver: superAdminCarol,
         }),
       ]);
 
@@ -491,12 +485,12 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       expect(rejectionReason).toBeInstanceOf(ConservationOfQuantityViolationError);
       expect((rejectionReason as ConservationOfQuantityViolationError).statusCode).toBe(422);
 
-      // Verify line item in DB: restockedQuantity must be EXACTLY 6 (<= 10)
+      // Verify line item in DB: relistedQuantity must be EXACTLY 6 (<= 10)
       const [lineItem] = await db
         .select()
         .from(rmaLineItems)
         .where(eq(rmaLineItems.id, lineConcurId));
-      expect(lineItem?.restockedQuantity).toBe(6);
+      expect(lineItem?.relistedQuantity).toBe(6);
     });
 
     it("verifies API route POST /api/disposition returns HTTP 422 for ConservationOfQuantityViolationError", async () => {
@@ -514,10 +508,11 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
           items: [
             {
               rmaLineItemId: lineConcurId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 5,
               targetLocationId: availBinLocId,
-              conditionGrade: "GRADE_A",
+              relistEbayAccountId: testAccountId,
+              relistNewItemId: "223344556679",
             },
           ],
         }),
@@ -544,10 +539,11 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
           items: [
             {
               rmaLineItemId: lineDraftId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 1,
               targetLocationId: availBinLocId,
-              conditionGrade: "GRADE_A",
+              relistEbayAccountId: testAccountId,
+              relistNewItemId: "223344556680",
             },
           ],
         }),
@@ -561,9 +557,9 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
     });
   });
 
-  // 3. SEPARATION OF DUTIES (SoD): WAREHOUSE_STAFF CANNOT SELF-APPROVE (HTTP 409)
-  describe("3. Separation of Duties: Inspector Cannot Self-Approve", () => {
-    it("rejects inspector self-approval attempt: inspectorAlice who graded lineSplit6Id cannot approve proposal", async () => {
+  // Warehouse staff record inspections; Admins review eBay staff decisions.
+  describe("3. Decision approval access", () => {
+    it("blocks warehouse staff from approving an eBay decision", async () => {
       if (!isDbConnected) return;
 
       // Create a fresh proposal on rmaConcurId (inspected by inspectorAlice)
@@ -573,7 +569,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         items: [
           {
             rmaLineItemId: lineConcurId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: availBinLocId,
             conditionGrade: "GRADE_A",
@@ -587,20 +583,20 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: inspectorAlice,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
     });
 
-    it("verifies API route POST /api/disposition/[id]/approve returns HTTP 409 for SoDViolationError", async () => {
+    it("verifies the approval API blocks non-Admin users", async () => {
       if (!isDbConnected) return;
 
       // Create a fresh test proposal on rmaConcurId (inspected by inspectorAlice)
       const proposal = await createDispositionProposal({
         rmaId: rmaConcurId,
-        requester: superAdminCarol,
+        requester: ebayOpGrace,
         items: [
           {
             rmaLineItemId: lineConcurId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: availBinLocId,
             conditionGrade: "GRADE_A",
@@ -608,13 +604,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         ],
       });
 
-      // Attempt approval as inspectorAlice (who inspected lineConcurId)
-      // Even if role was elevated or attempted, SoD blocks it
-      const elevatedAlice: UserSessionContext = {
-        ...inspectorAlice,
-        role: ROLES.MANAGER, // Pretend inspector has approval permission
-      };
-      activeSession = elevatedAlice;
+      activeSession = opsManagerBob;
 
       const req = new NextRequest(`http://localhost:3000/api/disposition/${proposal.dispositionApprovalId}/approve`, {
         method: "POST",
@@ -627,8 +617,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       });
       const json = await res.json();
 
-      expect(res.status).toBe(409);
-      expect(json.code).toBe("SOD_VIOLATION");
+      expect(res.status).toBe(403);
+      expect(json.error).toMatch(/Only Admins can approve/);
     });
 
     it("rejects proposal requester self-approval bypass attempt (HTTP 409 SoD)", async () => {
@@ -641,7 +631,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         items: [
           {
             rmaLineItemId: lineConcurId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: availBinLocId,
             conditionGrade: "GRADE_A",
@@ -663,8 +653,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       });
       const json = await res.json();
 
-      expect(res.status).toBe(409);
-      expect(json.code).toBe("SOD_VIOLATION");
+      expect(res.status).toBe(403);
+      expect(json.error).toMatch(/Only Admins can approve/);
     });
   });
 
@@ -715,7 +705,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       }
     });
 
-    it("allows authorized Operations Manager to approve Scrap channel and stamps scrapAuthorizedBy", async () => {
+    it("allows Admin to approve Scrap and stamps scrapAuthorizedBy", async () => {
       if (!isDbConnected) return;
 
       // Propose scrap allocation
@@ -733,8 +723,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         ],
       });
 
-      // Operations Manager approves
-      activeSession = opsManagerBob;
+      // Admin approves.
+      activeSession = superAdminCarol;
 
       const req = new NextRequest(
         `http://localhost:3000/api/disposition/${proposal.dispositionApprovalId}/approve`,
@@ -754,7 +744,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       expect(json.success).toBe(true);
       expect(json.data.status).toBe("APPROVED");
 
-      // Verify DB record has scrapAuthorizedBy set to opsManagerBob.userId
+      // Verify DB record has scrapAuthorizedBy set to the Admin's user ID.
       const [scrapItem] = await db
         .select()
         .from(dispositionItems)
@@ -765,7 +755,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
           )
         );
 
-      expect(scrapItem?.scrapAuthorizedBy).toBe(opsManagerBob.userId);
+      expect(scrapItem?.scrapAuthorizedBy).toBe(superAdminCarol.userId);
       expect(scrapItem?.targetInventoryState).toBe("SCRAP_PENDING");
     });
   });
@@ -775,12 +765,12 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       if (!isDbConnected) return;
 
       // Check current sellable available stock for skuSplit6
-      // Initially, 2 units RESTOCK (AVAILABLE) and 2 units RELIST (RESERVED_FOR_LISTING)
+      // Relisted units are reserved for the active eBay listing.
       const sellable = await getSellableAvailableStock(skuSplit6);
-      expect(sellable).toBe(2);
+      expect(sellable).toBe(0);
 
       const reserved = await getReservedForListingStock(skuSplit6);
-      expect(reserved).toBe(2);
+      expect(reserved).toBe(4);
 
       // Release 1 reserved relist unit back to AVAILABLE
       await releaseRelistReservation({
@@ -792,12 +782,12 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         idempotencyKey: `DELIST-CHAL-${Date.now()}`,
       });
 
-      // Sellable must now be 3, reserved must now be 1
+      // One delisted unit returns to available stock.
       const sellableAfter = await getSellableAvailableStock(skuSplit6);
-      expect(sellableAfter).toBe(3);
+      expect(sellableAfter).toBe(1);
 
       const reservedAfter = await getReservedForListingStock(skuSplit6);
-      expect(reservedAfter).toBe(1);
+      expect(reservedAfter).toBe(3);
     });
   });
 });

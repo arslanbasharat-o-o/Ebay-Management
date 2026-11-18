@@ -225,6 +225,12 @@ export default function SettingsPage() {
 
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
+  const [trackingConfigured, setTrackingConfigured] = React.useState(false);
+  const [trackingKeyInput, setTrackingKeyInput] = React.useState("");
+  const [trackingStatusLoading, setTrackingStatusLoading] = React.useState(false);
+  const [trackingKeySaving, setTrackingKeySaving] = React.useState(false);
+  const [trackingKeySaved, setTrackingKeySaved] = React.useState(false);
+  const [trackingKeyError, setTrackingKeyError] = React.useState<string | null>(null);
 
   // Check permissions
   const effectiveRole = profile?.role || currentRole;
@@ -304,11 +310,55 @@ export default function SettingsPage() {
     }
   }, []);
 
+  const fetchTrackingSettings = React.useCallback(async () => {
+    try {
+      setTrackingStatusLoading(true);
+      const response = await fetch("/api/settings/integrations/17track", { cache: "no-store" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Couldn't load tracking settings.");
+      setTrackingConfigured(data?.configured === true);
+      setTrackingKeyError(null);
+    } catch (error) {
+      setTrackingKeyError(error instanceof Error ? error.message : "Couldn't load tracking settings.");
+    } finally {
+      setTrackingStatusLoading(false);
+    }
+  }, []);
+
+  const handleSaveTrackingKey = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!trackingKeyInput.trim()) {
+      setTrackingKeyError("Enter the 17TRACK API key.");
+      return;
+    }
+
+    try {
+      setTrackingKeySaving(true);
+      setTrackingKeySaved(false);
+      setTrackingKeyError(null);
+      const response = await fetch("/api/settings/integrations/17track", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: trackingKeyInput }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || "Couldn't save the 17TRACK API key.");
+      setTrackingConfigured(data?.configured === true);
+      setTrackingKeyInput("");
+      setTrackingKeySaved(true);
+    } catch (error) {
+      setTrackingKeyError(error instanceof Error ? error.message : "Couldn't save the 17TRACK API key.");
+    } finally {
+      setTrackingKeySaving(false);
+    }
+  };
+
   // Initial load
   React.useEffect(() => {
     fetchProfile();
     if (canViewLocations) fetchLocations();
     if (canViewOperations) fetchSystemData();
+    if (canManageUsers) fetchTrackingSettings();
 
     // Load workstation preferences from localStorage
     try {
@@ -336,7 +386,7 @@ export default function SettingsPage() {
     } catch {
       // Ignore JSON parse errors
     }
-  }, [fetchProfile, fetchLocations, fetchSystemData, canViewLocations, canViewOperations]);
+  }, [fetchProfile, fetchLocations, fetchSystemData, fetchTrackingSettings, canViewLocations, canViewOperations, canManageUsers]);
 
   React.useEffect(() => {
     let active = true;
@@ -1715,6 +1765,54 @@ export default function SettingsPage() {
                       </p>
                       <p className="text-xs text-muted-foreground">Open returns</p>
                     </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {canManageUsers && (
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <CardTitle className="flex items-center gap-2">
+                      <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
+                      17TRACK
+                    </CardTitle>
+                    <Badge variant={trackingConfigured ? "success" : "outline"}>
+                      {trackingStatusLoading ? "Checking…" : trackingConfigured ? "Configured" : "Not configured"}
+                    </Badge>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleSaveTrackingKey} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <label htmlFor="tracking-17track-key" className="text-sm font-medium">17TRACK API key</label>
+                      <Input
+                        id="tracking-17track-key"
+                        type="password"
+                        autoComplete="new-password"
+                        spellCheck={false}
+                        value={trackingKeyInput}
+                        onChange={(event) => {
+                          setTrackingKeyInput(event.target.value);
+                          setTrackingKeySaved(false);
+                          setTrackingKeyError(null);
+                        }}
+                        placeholder={trackingConfigured ? "Enter a replacement key" : "Enter API key"}
+                        aria-describedby="tracking-17track-status"
+                        disabled={trackingKeySaving}
+                      />
+                    </div>
+                    <Button type="submit" isPending={trackingKeySaving} loadingText="Saving…" disabled={!trackingKeyInput.trim()}>
+                      Save key
+                    </Button>
+                  </form>
+                  <div id="tracking-17track-status" className="mt-3 min-h-5 text-sm" aria-live="polite">
+                    {trackingKeyError ? (
+                      <p className="text-destructive">{trackingKeyError}</p>
+                    ) : trackingKeySaved ? (
+                      <p className="text-success">API key saved.</p>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>

@@ -18,7 +18,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
   const accountId = "e0000006-0000-0000-0000-000000000001";
   const dockLocId = "b0000006-0000-0000-0000-000000000001";
   const binLocId = "b0000006-0000-0000-0000-000000000002";
-  const holdLocId = "b0000006-0000-0000-0000-000000000003";
+  const scrapLocId = "b0000006-0000-0000-0000-000000000003";
 
   const rmaId = "c0000006-0000-0000-0000-000000000001";
   const restockLineId = "d0000006-0000-0000-0000-000000000001";
@@ -48,7 +48,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
 
   const approver: UserSessionContext = {
     userId: "u0000006-0000-0000-0000-000000000003",
-    role: ROLES.MANAGER,
+    role: ROLES.ADMIN,
     email: "listing.approver@txparts.internal",
     assignedAccountIds: [],
     assignedLocationIds: [],
@@ -85,7 +85,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
         VALUES
           ('${inspector.userId}', 'Listing Inspector', '${inspector.email}', 'WAREHOUSE_STAFF', 'ACTIVE'),
           ('${requester.userId}', 'Listing Requester', '${requester.email}', 'EBAY_STAFF', 'ACTIVE'),
-          ('${approver.userId}', 'Listing Approver', '${approver.email}', 'MANAGER', 'ACTIVE')
+          ('${approver.userId}', 'Listing Approver', '${approver.email}', 'ADMIN', 'ACTIVE')
         ON CONFLICT (id) DO NOTHING;
       `);
       await pool.query(`
@@ -93,8 +93,11 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
         VALUES
           ('${dockLocId}', 'RCV-LST-DOCK', 'Listing Dock', 'ZONE-RCV', 'RECEIVING', 'LOC-LST-DOCK', true),
           ('${binLocId}', 'BIN-LST-01', 'Listing Bin', 'ZONE-STORAGE', 'AVAILABLE_STOCK', 'LOC-LST-BIN', true),
-          ('${holdLocId}', 'HOLD-LST-01', 'Listing Hold', 'ZONE-RCV', 'RECEIVING', 'LOC-LST-HOLD', true)
-        ON CONFLICT (id) DO NOTHING;
+          ('${scrapLocId}', 'SCRAP-LST-01', 'Listing Scrap Cage', 'ZONE-SCRAP', 'SCRAP', 'LOC-LST-SCRAP', true)
+        ON CONFLICT (id) DO UPDATE SET
+          zone = EXCLUDED.zone,
+          location_type = EXCLUDED.location_type,
+          is_active = EXCLUDED.is_active;
       `);
       await pool.query(`
         INSERT INTO rma_records (id, rma_number, ebay_account_id, return_request_id, order_id, buyer_username, status, reason_category, created_by)
@@ -146,7 +149,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
     }
   });
 
-  it("links RESTOCK/RELIST custom lines to the catalog, writes a price-unset listing, and leaves other channels ledger-only", async () => {
+  it("links relisted custom lines to the catalog and leaves disposed items ledger-only", async () => {
     if (!isDbConnected) return;
 
     const proposal = await createDispositionProposal({
@@ -155,10 +158,11 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
       items: [
         {
           rmaLineItemId: restockLineId,
-          channel: "RESTOCK",
+          channel: "RELIST",
           quantity: 1,
           targetLocationId: binLocId,
-          conditionGrade: "GRADE_B",
+          relistEbayAccountId: accountId,
+          relistNewItemId: "998877665545",
         },
         {
           rmaLineItemId: relistLineId,
@@ -170,10 +174,10 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
         },
         {
           rmaLineItemId: holdLineId,
-          channel: "HOLD",
+          channel: "SCRAP",
           quantity: 1,
-          targetLocationId: holdLocId,
-          holdReason: "Waiting on buyer response",
+          targetLocationId: scrapLocId,
+          scrapReason: "Not fit for resale",
         },
       ],
     });
@@ -190,12 +194,12 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
       .where(inArray(inventoryProducts.sku, [restockSku, relistSku, holdSku]));
     const bySku = new Map(products.map((product) => [product.sku, product]));
 
-    // RESTOCK and RELIST create catalog products with the line title.
+    // Relisted lines create catalog products with the line title.
     expect(bySku.get(restockSku)?.name).toBe("Custom Restock Part");
     expect(bySku.get(restockSku)?.createdBy).toBe(approver.userId);
     expect(bySku.get(relistSku)?.name).toBe("Custom Relist Part");
 
-    // HOLD is not an eligible channel, so no product is fabricated.
+    // SCRAP stays ledger-only; it does not create a catalog product.
     expect(bySku.has(holdSku)).toBe(false);
 
     // Lines are linked back to the products.
@@ -208,7 +212,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
     expect(lineMap.get(relistLineId)?.inventoryProductId).toBe(bySku.get(relistSku)!.id);
     expect(lineMap.get(holdLineId)?.inventoryProductId).toBeNull();
 
-    // RELIST writes the account listing with the new item id and no price.
+    // Both RELIST decisions write account listings with their new item IDs.
     const [listing] = await db
       .select()
       .from(inventoryListings)
@@ -221,5 +225,16 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
     expect(listing?.ebayItemId).toBe(relistNewItemId);
     expect(listing?.listedPriceCents).toBeNull();
     expect(listing?.isActive).toBe(true);
+
+    const [firstListing] = await db
+      .select()
+      .from(inventoryListings)
+      .where(
+        and(
+          eq(inventoryListings.inventoryProductId, bySku.get(restockSku)!.id),
+          eq(inventoryListings.ebayAccountId, accountId)
+        )
+      );
+    expect(firstListing?.ebayItemId).toBe("998877665545");
   });
 });
