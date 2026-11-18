@@ -169,14 +169,22 @@ export function generateObjectKey(
   return `${bucketType}/${entityType.toLowerCase()}/${cleanId}/${year}/${uniqueId}-${cleanName}`;
 }
 
+let bucketsEnsured = false;
+
 /**
- * Ensures required storage buckets exist in MinIO (non-fatal if already present).
+ * Ensures required storage buckets exist in MinIO/RustFS (non-fatal if already present).
  */
 export async function ensureBucketsExist(): Promise<void> {
   const client = getS3Client();
-  const buckets = [resolveBucketName("labels"), resolveBucketName("photos")];
+  const bucketNames = Array.from(
+    new Set([
+      resolveBucketName("labels"),
+      resolveBucketName("photos"),
+      process.env.S3_BUCKET,
+    ].filter(Boolean) as string[])
+  );
 
-  for (const bucket of buckets) {
+  for (const bucket of bucketNames) {
     try {
       await client.send(new HeadBucketCommand({ Bucket: bucket }));
     } catch (err: any) {
@@ -214,6 +222,11 @@ export async function generatePresignedUploadUrl(
     );
   }
 
+  if (!bucketsEnsured) {
+    await ensureBucketsExist().catch(() => {});
+    bucketsEnsured = true;
+  }
+
   const client = getS3PresignClient();
   const bucket = resolveBucketName(bucketType);
   const fileKey = generateObjectKey(bucketType, entityType, entityId, fileName);
@@ -236,15 +249,13 @@ export async function generatePresignedUploadUrl(
     expiresIn: DEFAULT_PRESIGN_EXPIRATION_SECONDS,
   });
 
+  // Note: Metadata (x-amz-meta-*) is signed into the query string parameters by AWS SDK.
+  // The browser MUST NOT send unsigned x-amz-meta-* HTTP headers in the PUT request,
+  // as S3/RustFS rejects unsigned x-amz-* headers with 403 Forbidden.
   return {
     uploadUrl,
     uploadHeaders: {
       "Content-Type": mimeType,
-      "x-amz-meta-uploaded-by": params.uploaderId,
-      "x-amz-meta-original-filename": encodeURIComponent(fileName),
-      "x-amz-meta-entity-type": entityType,
-      "x-amz-meta-entity-id": entityId || "unassigned",
-      "x-amz-meta-attachment-category": category,
     },
     fileKey,
     bucket,
@@ -278,12 +289,19 @@ export async function verifyUploadedObject(params: {
     const result = await getS3Client().send(
       new HeadObjectCommand({ Bucket: resolveBucketName(bucketType), Key: fileKey })
     );
+
+    const rawStored = result.Metadata?.["original-filename"];
+    const matchesFilename =
+      rawStored === fileName ||
+      rawStored === encodeURIComponent(fileName) ||
+      (rawStored ? decodeURIComponent(rawStored) === fileName : false);
+
     return (
       result.Metadata?.["uploaded-by"] === uploaderId &&
       result.Metadata?.["entity-type"] === entityType &&
       result.Metadata?.["entity-id"] === (entityId || "unassigned") &&
       result.Metadata?.["attachment-category"] === category &&
-      result.Metadata?.["original-filename"] === encodeURIComponent(fileName) &&
+      matchesFilename &&
       result.ContentType === mimeType &&
       result.ContentLength === fileSizeBytes
     );

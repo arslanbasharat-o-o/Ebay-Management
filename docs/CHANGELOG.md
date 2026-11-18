@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.4 — 2026-11-18
+
+### Fixed
+
+- Resolved image and shipping label storage upload failures by omitting unsigned `x-amz-meta-*` request headers from presigned PUT requests, preventing S3/RustFS SigV4 403 Forbidden rejections.
+- Hardened storage upload verification (`verifyUploadedObject`) to match both raw and URL-decoded original filenames against S3 metadata.
+- Automated S3 bucket verification on startup and upload presigning so storage buckets (`ebay-rma-photos`, `ebay-rma-labels`) are always ready.
+- Linked production release directory and restored `rustfs-init` container dependency on Hostinger VPS.
+
 ## 1.5.3 — 2026-11-18
 
 ### Added
