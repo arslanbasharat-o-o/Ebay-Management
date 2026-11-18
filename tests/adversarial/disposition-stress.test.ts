@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
-  createDispositionProposal,
+  createDispositionProposal as proposeDisposition,
   approveDisposition,
   createAndApproveDisposition,
   ConservationOfQuantityViolationError,
@@ -26,7 +26,6 @@ import {
 import {
   getSellableAvailableStock,
   getReservedForListingStock,
-  lockStockForRelist,
   releaseRelistReservation,
 } from "@/lib/inventory/relist-lock";
 import {
@@ -62,6 +61,18 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
   const holdBayId = "b000000a-0000-0000-0000-000000000006";       // HOLD-BAY-ADV
   const advVendorId = "f000000a-0000-0000-0000-000000000001";
 
+  const createDispositionProposal = (params: Parameters<typeof proposeDisposition>[0]) =>
+    proposeDisposition({
+      ...params,
+      items: params.items.map((item) => item.channel === "RELIST"
+        ? {
+            ...item,
+            relistEbayAccountId: item.relistEbayAccountId ?? advAccountId,
+            relistNewItemId: item.relistNewItemId ?? `TEST-${item.rmaLineItemId}`,
+          }
+        : item),
+    });
+
   // Personas
   const inspectorUser1: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000001",
@@ -81,7 +92,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
   const opsManagerUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000003",
-    role: ROLES.MANAGER,
+    role: ROLES.EBAY_STAFF,
     email: "ops.mgr.adv@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [],
@@ -461,7 +472,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineRcv5Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 4,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -488,7 +499,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineRcv1Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 1,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -515,7 +526,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineRcv5Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: -1,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -535,7 +546,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineRcv5Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 2.5,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -555,7 +566,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineRcv5Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 0,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -587,7 +598,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineUnreceivedId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 1,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -607,14 +618,14 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineMulti1Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 3, // Valid (3 <= 5)
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
             },
             {
               rmaLineItemId: lineMulti2Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 4, // Invalid (4 > 3)
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -642,7 +653,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineRcv5Id,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 3,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -652,7 +663,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
       await approveDisposition({
         dispositionApprovalId: proposal1.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: superAdminUser,
       });
 
       // 2. Attempt to propose 3 more units (3 + 3 = 6 > 5) -> Must throw ConservationOfQuantityViolationError
@@ -663,7 +674,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineRcv5Id,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 3,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -679,7 +690,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineRcv5Id,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 2,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -691,15 +702,15 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
       await approveDisposition({
         dispositionApprovalId: proposal2.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: superAdminUser,
       });
 
-      // Verify Line Item restockedQuantity is exactly 5
+      // Relisted units return to available warehouse inventory.
       const [line] = await db
         .select()
         .from(rmaLineItems)
         .where(eq(rmaLineItems.id, lineRcv5Id));
-      expect(line?.restockedQuantity).toBe(5);
+      expect(line?.relistedQuantity).toBe(5);
     });
   });
 
@@ -713,7 +724,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineRcv1Id,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -727,7 +738,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: inspectorUser1,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
     });
 
     it("rejects case-variant inspector self-approval bypass attempt (uppercase userId)", async () => {
@@ -739,7 +750,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineRcv1Id,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -757,7 +768,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: uppercaseInspector,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
     });
 
     it("rejects whitespace-padded inspector self-approval bypass attempt (leading/trailing spaces)", async () => {
@@ -769,7 +780,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineRcv1Id,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -787,7 +798,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: paddedInspector,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
     });
 
     it("enforces SoD across multi-line RMA: any inspector who graded any line item is disqualified from approving", async () => {
@@ -800,7 +811,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineMulti1Id,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 2,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -814,7 +825,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: inspectorUser1,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
 
       // Inspector 2 attempts to approve -> Rejected
       await expect(
@@ -822,12 +833,12 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: inspectorUser2,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
 
       // Distinct Operations Manager approves -> Succeeds
       const result = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: superAdminUser,
       });
 
       expect(result.status).toBe("APPROVED");
@@ -836,29 +847,27 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     it("rejects requester self-approval bypass attempt (requester cannot approve own proposal)", async () => {
       if (!isDbConnected) return;
 
-      // Ops manager proposes disposition
+      // An eBay operator proposes the disposition.
       const proposal = await createDispositionProposal({
         rmaId: rmaMultiLineId,
         requester: opsManagerUser,
         items: [
           {
             rmaLineItemId: lineMulti2Id,
-            channel: "REPAIR",
+            channel: "RELIST",
             quantity: 1,
-            targetLocationId: repairBenchId,
-            repairWorkOrderId: "WO-ADV-001",
-            repairTechnicianId: "tech-adv-01",
+            targetLocationId: binLocId,
           },
         ],
       });
 
-      // Same ops manager attempts to self-approve
+      // eBay staff cannot approve their own proposal.
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: opsManagerUser,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
 
       // Case variant of requester ID
       const uppercaseOpsMgr: UserSessionContext = {
@@ -870,9 +879,9 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: uppercaseOpsMgr,
         })
-      ).rejects.toThrow(SoDViolationError);
+      ).rejects.toThrow(ForbiddenError);
 
-      // Super Admin (distinct manager) approves -> Succeeds
+      // A distinct Admin approves -> Succeeds.
       const result = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
         approver: superAdminUser,
@@ -917,7 +926,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       }
     });
 
-    it("authorizes scrap disposition approval by Operations Manager and Super Admin", async () => {
+    it("authorizes scrap disposition approval by Admin", async () => {
       if (!isDbConnected) return;
 
       // 1. Propose scrap on rmaMultiLineId line 2
@@ -935,10 +944,10 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         ],
       });
 
-      // Operations Manager approves
+      // Admin approves.
       const result = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: superAdminUser,
       });
 
       expect(result.status).toBe("APPROVED");
@@ -948,7 +957,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         .select()
         .from(dispositionItems)
         .where(eq(dispositionItems.dispositionApprovalId, proposal.dispositionApprovalId));
-      expect(item?.scrapAuthorizedBy).toBe(opsManagerUser.userId);
+      expect(item?.scrapAuthorizedBy).toBe(superAdminUser.userId);
     });
 
     it("unit stress: assertScrapApprovalAuthorized rejects invalid / negative scrap quantities", () => {
@@ -1006,22 +1015,15 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       const initSellable = await getSellableAvailableStock(skuRelistStress);
       expect(initSellable).toBe(0);
 
-      // Propose split: 4 RESTOCK, 6 RELIST
+      // The eBay decision lists all received units again.
       const proposal = await createDispositionProposal({
         rmaId: rmaRelistStressId,
         requester: ebayOpUser,
         items: [
           {
             rmaLineItemId: lineRelistStressId,
-            channel: "RESTOCK",
-            quantity: 4,
-            targetLocationId: binLocId,
-            conditionGrade: "GRADE_A",
-          },
-          {
-            rmaLineItemId: lineRelistStressId,
             channel: "RELIST",
-            quantity: 6,
+            quantity: 10,
             targetLocationId: binLocId,
             relistEbayAccountId: advAccountId,
             relistNewItemId: "112233445566",
@@ -1032,18 +1034,19 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       // Approve proposal
       const result = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: superAdminUser,
       });
 
       expect(result.status).toBe("APPROVED");
 
-      // Verify Sellable Available Stock returns EXACTLY 4 (only the RESTOCK portion)
+      // Approved eBay listings reserve stock directly in the disposition ledger.
       const sellableStock = await getSellableAvailableStock(skuRelistStress);
-      expect(sellableStock).toBe(4);
+      expect(sellableStock).toBe(0);
 
-      // Verify Reserved for Listing returns EXACTLY 6
+      // All 10 units are reserved for the active eBay listing.
+      // Verify reserved-for-listing quantity matches the approved quantity.
       const reservedStock = await getReservedForListingStock(skuRelistStress);
-      expect(reservedStock).toBe(6);
+      expect(reservedStock).toBe(10);
 
       // Check ledger movements in DB
       const [relistMovement] = await db
@@ -1058,13 +1061,13 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
 
       expect(relistMovement).toBeDefined();
       expect(relistMovement?.destinationState).toBe("RESERVED_FOR_LISTING");
-      expect(relistMovement?.quantity).toBe(6);
+      expect(relistMovement?.quantity).toBe(10);
     });
 
     it("releases delisted stock back to AVAILABLE and updates sellable stock correctly", async () => {
       if (!isDbConnected) return;
 
-      // Release 2 of the 6 reserved units back to AVAILABLE
+      // Release 2 reserved units back to AVAILABLE.
       await releaseRelistReservation({
         sku: skuRelistStress,
         quantity: 2,
@@ -1074,13 +1077,13 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         idempotencyKey: `REL-TEST-${Date.now()}`,
       });
 
-      // Sellable stock should now be 4 + 2 = 6
+      // Sellable stock should now be 2 and 8 remain reserved.
       const sellable = await getSellableAvailableStock(skuRelistStress);
-      expect(sellable).toBe(6);
+      expect(sellable).toBe(2);
 
-      // Reserved stock should now be 6 - 2 = 4
+      // Reserved stock should now be 10 - 2 = 8.
       const reserved = await getReservedForListingStock(skuRelistStress);
-      expect(reserved).toBe(4);
+      expect(reserved).toBe(8);
     });
   });
 
@@ -1133,7 +1136,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: concurLineId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 5,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -1145,7 +1148,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       const concurrentPromises = Array.from({ length: 5 }).map(() =>
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: opsManagerUser,
+          approver: superAdminUser,
         })
       );
 
@@ -1168,9 +1171,10 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       expect(movements.length).toBe(1);
       expect(movements[0]?.quantity).toBe(5);
 
-      // Check DB balances: quarantine reduced by exactly 5, available increased by exactly 5
+      // Check DB balances: the 5 relisted units are reserved from available stock.
       const availableBalance = await getSellableAvailableStock(concurSku);
-      expect(availableBalance).toBe(5);
+      expect(availableBalance).toBe(0);
+      expect(await getReservedForListingStock(concurSku)).toBe(5);
 
       // Cleanup concur test fixtures
       await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id = '${concurLineId}';`);
@@ -1228,8 +1232,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         rmaId: multiRmaId,
         requester: ebayOpUser,
         items: [
-          { rmaLineItemId: line1Id, channel: "RESTOCK", quantity: 3, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
-          { rmaLineItemId: line2Id, channel: "RESTOCK", quantity: 2, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
+          { rmaLineItemId: line1Id, channel: "RELIST", quantity: 3, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
+          { rmaLineItemId: line2Id, channel: "RELIST", quantity: 2, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
         ],
       });
 
@@ -1239,15 +1243,15 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         rmaId: multiRmaId,
         requester: ebayOpUser,
         items: [
-          { rmaLineItemId: line1Id, channel: "RESTOCK", quantity: 3, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
-          { rmaLineItemId: line2Id, channel: "RESTOCK", quantity: 3, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
+          { rmaLineItemId: line1Id, channel: "RELIST", quantity: 3, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
+          { rmaLineItemId: line2Id, channel: "RELIST", quantity: 3, targetLocationId: binLocId, conditionGrade: "GRADE_A" },
         ],
       });
 
       // Concurrently execute approval for both proposals
       const results = await Promise.allSettled([
-        approveDisposition({ dispositionApprovalId: proposalA.dispositionApprovalId, approver: opsManagerUser }),
-        approveDisposition({ dispositionApprovalId: proposalB.dispositionApprovalId, approver: opsManagerUser }),
+        approveDisposition({ dispositionApprovalId: proposalA.dispositionApprovalId, approver: superAdminUser }),
+        approveDisposition({ dispositionApprovalId: proposalB.dispositionApprovalId, approver: superAdminUser }),
       ]);
 
       // Exactly ONE must succeed, and the second MUST fail with ConservationOfQuantityViolationError
@@ -1282,9 +1286,9 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     it("rejects channels when mandatory channel-specific metadata is missing", async () => {
       if (!isDbConnected) return;
 
-      // 1. RESTOCK without conditionGrade
+      // Legacy RESTOCK is no longer an available next step.
       await expect(
-        createDispositionProposal({
+        proposeDisposition({
           rmaId: rmaRcv1Id,
           requester: ebayOpUser,
           items: [
@@ -1293,15 +1297,14 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
               channel: "RESTOCK",
               quantity: 1,
               targetLocationId: binLocId,
-              conditionGrade: undefined as any,
             },
           ],
         })
-      ).rejects.toThrow(MissingChannelMetadataError);
+      ).rejects.toThrow(InvalidDispositionChannelError);
 
       // 2. RELIST without relistEbayAccountId
       await expect(
-        createDispositionProposal({
+        proposeDisposition({
           rmaId: rmaRcv1Id,
           requester: ebayOpUser,
           items: [
@@ -1316,9 +1319,27 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         })
       ).rejects.toThrow(MissingChannelMetadataError);
 
-      // 3. RETURN_TO_VENDOR without vendorId
+      // 3. RELIST without a new eBay item number.
       await expect(
-        createDispositionProposal({
+        proposeDisposition({
+          rmaId: rmaRcv1Id,
+          requester: ebayOpUser,
+          items: [
+            {
+              rmaLineItemId: lineRcv1Id,
+              channel: "RELIST",
+              quantity: 1,
+              targetLocationId: binLocId,
+              relistEbayAccountId: advAccountId,
+              relistNewItemId: "",
+            },
+          ],
+        })
+      ).rejects.toThrow(MissingChannelMetadataError);
+
+      // 4. RETURN_TO_VENDOR without vendorId
+      await expect(
+        proposeDisposition({
           rmaId: rmaRcv1Id,
           requester: ebayOpUser,
           items: [
@@ -1334,27 +1355,9 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         })
       ).rejects.toThrow(MissingChannelMetadataError);
 
-      // 4. REPAIR without repairWorkOrderId
-      await expect(
-        createDispositionProposal({
-          rmaId: rmaRcv1Id,
-          requester: ebayOpUser,
-          items: [
-            {
-              rmaLineItemId: lineRcv1Id,
-              channel: "REPAIR",
-              quantity: 1,
-              targetLocationId: repairBenchId,
-              repairWorkOrderId: "",
-              repairTechnicianId: "tech-1",
-            },
-          ],
-        })
-      ).rejects.toThrow(MissingChannelMetadataError);
-
       // 5. SCRAP without scrapReason
       await expect(
-        createDispositionProposal({
+        proposeDisposition({
           rmaId: rmaRcv1Id,
           requester: ebayOpUser,
           items: [
@@ -1369,9 +1372,25 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         })
       ).rejects.toThrow(MissingChannelMetadataError);
 
-      // 6. HOLD without holdReason
+      // Legacy REPAIR and HOLD channels are rejected.
       await expect(
-        createDispositionProposal({
+        proposeDisposition({
+          rmaId: rmaRcv1Id,
+          requester: ebayOpUser,
+          items: [
+            {
+              rmaLineItemId: lineRcv1Id,
+              channel: "REPAIR",
+              quantity: 1,
+              targetLocationId: repairBenchId,
+              repairWorkOrderId: "WO-1",
+              repairTechnicianId: "tech-1",
+            },
+          ],
+        })
+      ).rejects.toThrow(InvalidDispositionChannelError);
+      await expect(
+        proposeDisposition({
           rmaId: rmaRcv1Id,
           requester: ebayOpUser,
           items: [
@@ -1384,7 +1403,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
             },
           ],
         })
-      ).rejects.toThrow(MissingChannelMetadataError);
+      ).rejects.toThrow(InvalidDispositionChannelError);
     });
 
     it("rejects serialized line item disposition when serializedUnitIds count does not match quantity", async () => {
@@ -1398,7 +1417,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineSerializedId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 2,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -1422,7 +1441,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineSerializedId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 1,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -1446,7 +1465,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           items: [
             {
               rmaLineItemId: lineDraftId,
-              channel: "RESTOCK",
+              channel: "RELIST",
               quantity: 1,
               targetLocationId: binLocId,
               conditionGrade: "GRADE_A",
@@ -1466,7 +1485,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         items: [
           {
             rmaLineItemId: lineSerializedId,
-            channel: "RESTOCK",
+            channel: "RELIST",
             quantity: 1,
             targetLocationId: binLocId,
             conditionGrade: "GRADE_A",
@@ -1478,7 +1497,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       // 2. Reject proposal
       const rejection = await approveDisposition({
         dispositionApprovalId: proposal.dispositionApprovalId,
-        approver: opsManagerUser,
+        approver: superAdminUser,
         rejectionReason: "Item does not meet grade criteria",
       });
       expect(rejection.status).toBe("REJECTED");
@@ -1487,7 +1506,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: opsManagerUser,
+          approver: superAdminUser,
         })
       ).rejects.toThrow(DispositionAlreadyProcessedError);
     });

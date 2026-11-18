@@ -6,9 +6,9 @@ import { handleCarrierDeliveryUpdate } from "@/lib/receiving/session";
 import type { Carrier } from "@/lib/shipping/engine";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { ROLES } from "@/lib/rbac/roles";
+import { get17TrackApiKey } from "@/lib/tracking/17track-settings";
 
 const API_ROOT = "https://api.17track.net/track/v2.4";
-const API_KEY_ENV = "TRACKING_17TRACK_API_KEY";
 
 type ProviderObject = Record<string, any>;
 
@@ -68,9 +68,9 @@ export async function registerRmaTracking(
     return { registered: false, error: null };
   }
 
-  const key = (process.env[API_KEY_ENV] || process.env["17TRACK_API_KEY"])?.trim();
+  const key = await get17TrackApiKey().catch(() => null);
   if (!key) {
-    const message = `Tracking provider isn't configured. Set ${API_KEY_ENV}.`;
+    const message = "Tracking provider isn't configured. Save the 17TRACK API key in Settings.";
     await saveRegistrationResult(rmaId, number, {
       trackingRegisteredAt: null,
       trackingRegistrationError: message,
@@ -122,8 +122,8 @@ export async function registerRmaTracking(
   }
 }
 
-export function verify17TrackSignature(rawBody: string, signature: string | null): boolean {
-  const key = (process.env[API_KEY_ENV] || process.env["17TRACK_API_KEY"])?.trim();
+export async function verify17TrackSignature(rawBody: string, signature: string | null): Promise<boolean> {
+  const key = await get17TrackApiKey().catch(() => null);
   if (!key || !signature) return false;
   const expected = createHash("sha256").update(`${rawBody}/${key}`, "utf8").digest();
   let received: Buffer;

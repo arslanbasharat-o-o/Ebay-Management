@@ -1235,3 +1235,11 @@ export const notificationPreferences = pgTable("notification_preferences", {
 });
 
 export type NotificationPreferencesRecord = typeof notificationPreferences.$inferSelect;
+
+/** Application integration credentials, encrypted before they reach the database. */
+export const integrationSettings = pgTable("integration_settings", {
+  settingKey: text("setting_key").primaryKey(),
+  encryptedValue: text("encrypted_value").notNull(),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

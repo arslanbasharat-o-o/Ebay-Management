@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.1 — 2026-11-18
+
+### Fixed
+
+- Reserve approved relisted stock against its active eBay listing to prevent duplicate fulfillment.
+
+## 1.5.0 — 2026-11-18
+
+### Added
+
+- Added an Admin-managed 17TRACK API key field in Settings. Credentials are encrypted in the database, and the app uses the saved key for tracking registration and webhook signature checks.
+
 ## 1.4.2 — 2026-11-18
 
 ### Fixed

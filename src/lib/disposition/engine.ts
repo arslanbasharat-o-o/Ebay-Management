@@ -97,8 +97,8 @@ export const DISPOSITION_CHANNEL_CONFIG: Record<DispositionChannel, ChannelMappi
     description: "Restock unit into available warehouse stock after passing inspection grading",
   },
   RELIST: {
-    targetState: "AVAILABLE",
-    movementType: "RESTOCK_AVAILABLE",
+    targetState: "RESERVED_FOR_LISTING",
+    movementType: "RELIST_RESERVED",
     allowedZones: ["AVAILABLE_STOCK", "ZONE-STORAGE"],
     description: "Return the listed item to available warehouse stock",
   },
