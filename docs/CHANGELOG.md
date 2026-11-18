@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.3 — 2026-11-18
+
+### Added
+
+- Added an eBay account filter dropdown to both the Inventory and Returns pages, allowing instant filtering of catalog stock and RMA records by eBay account.
+- Enabled selecting and updating eBay account listings during inventory item editing as well as creation.
+
 ## 1.5.2 — 2026-11-18
 
 ### Added
