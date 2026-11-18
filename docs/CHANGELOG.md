@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.2 — 2026-11-18
+
+### Added
+
+- Added eBay account listing assignment during inventory item creation and exposed active eBay listings and quick-management directly in the inventory table.
+- Filtered return intake item selection by the selected eBay account and validated active listings during RMA creation.
+- Restored the Next steps dot graph on the dashboard overview.
+
 ## 1.5.1 — 2026-11-18
 
 ### Fixed

@@ -112,28 +112,28 @@ export default function NewRmaPage() {
   React.useEffect(() => {
     let mounted = true;
 
-    Promise.all([
-      fetch("/api/accounts").then(async (res) => {
-        if (!res.ok) throw new Error("Couldn't load the eBay accounts. Try again.");
-        return res.json();
-      }),
-      fetch("/api/inventory/catalog").then(async (res) => {
+    fetch("/api/accounts")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Couldn't load the eBay accounts.");
+        const data: { accounts: EbayAccountOption[] } = await res.json();
+        if (!mounted) return;
+        setAccounts(data.accounts.filter((account) => account.isActive));
+        setAccountsLoadState({ status: "ready" });
+      })
+      .catch(() => {
+        if (mounted) setAccountsLoadState({ status: "unavailable" });
+      });
+
+    fetch("/api/inventory/catalog")
+      .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error || "Couldn't load the item catalog.");
-        return data;
-      }),
-    ])
-      .then(([accountsData, catalogData]) => {
         if (!mounted) return;
-        setAccounts(((accountsData as any)?.accounts || []).filter((account: any) => account.isActive));
-        setAccountsLoadState({ status: "ready" });
-        setCatalog(Array.isArray((catalogData as any)?.data) ? (catalogData as any).data : []);
+        setCatalog(Array.isArray(data?.data) ? data.data : []);
         setCatalogLoadState({ status: "ready" });
       })
       .catch((error: Error) => {
-        if (!mounted) return;
-        setAccountsLoadState({ status: "unavailable" });
-        setCatalogLoadState({ status: "unavailable", message: error.message });
+        if (mounted) setCatalogLoadState({ status: "unavailable", message: error.message });
       });
 
     return () => {
@@ -162,6 +162,8 @@ export default function NewRmaPage() {
     setLines((prev) => prev.filter((_, i) => i !== idx).map((l, i) => ({ ...l, lineNumber: i + 1 })));
   };
 
+  const accountCatalog = catalog.filter((item) => item.listings.some((listing) => listing.ebayAccountId === ebayAccountId));
+
   const updateLine = (idx: number, patch: Partial<LineItemForm>) => {
     setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   };
@@ -173,7 +175,10 @@ export default function NewRmaPage() {
       prev.map((line) => {
         if (line.mode !== "catalog" || !line.inventoryProductId) return line;
         const item = catalog.find((entry) => entry.id === line.inventoryProductId);
-        return item ? { ...line, ...catalogListingFields(item, accountId) } : line;
+        if (!item?.listings.some((listing) => listing.ebayAccountId === accountId)) {
+          return { ...line, inventoryProductId: null, sku: "", itemId: "", title: "", unitPriceUsd: "" };
+        }
+        return { ...line, ...catalogListingFields(item, accountId) };
       })
     );
   };
@@ -578,29 +583,29 @@ export default function NewRmaPage() {
                         name={`catalog-${idx}`}
                         value={line.inventoryProductId ?? ""}
                         onChange={(val) => {
-                          const item = catalog.find((entry) => entry.id === val);
+                          const item = accountCatalog.find((entry) => entry.id === val);
                           updateLine(idx, item
                             ? { inventoryProductId: item.id, sku: item.sku, title: item.name, ...catalogListingFields(item, ebayAccountId) }
                             : { inventoryProductId: null, sku: "", title: "", itemId: "", unitPriceUsd: "" });
                         }}
-                        disabled={catalogLoadState.status === "loading"}
+                        disabled={!ebayAccountId || catalogLoadState.status !== "ready" || accountCatalog.length === 0}
                         required
-                        placeholder={catalogLoadState.status === "loading" ? "Loading catalog…" : "Select an item"}
+                        placeholder={!ebayAccountId ? "Select an eBay account first" : catalogLoadState.status === "loading" ? "Loading catalog…" : "Select a listed item"}
                         searchPlaceholder="Search catalog by SKU or title..."
-                        options={catalog.map((item) => ({
+                        options={accountCatalog.map((item) => ({
                           value: item.id,
                           label: item.name,
-                          subLabel: item.sku,
+                          subLabel: [item.sku, item.listings.find((listing) => listing.ebayAccountId === ebayAccountId)?.ebayItemId].filter(Boolean).join(" · "),
                           description: item.description || undefined,
                         }))}
                         className="mt-1"
                       />
                       {catalogLoadState.status === "unavailable" && <p role="status" className="mt-1 text-xs text-destructive">{catalogLoadState.message}</p>}
-                      {catalogLoadState.status === "ready" && catalog.length === 0 && (
+                      {catalogLoadState.status === "ready" && ebayAccountId && accountCatalog.length === 0 && (
                         <p role="status" className="mt-1 text-xs text-muted-foreground">
-                          No items in the catalog. Switch to custom item or{" "}
+                          No listings for this account. Switch to custom item or{" "}
                           <Link href="/inventory" className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80">
-                            add products in inventory
+                            add a listing in inventory
                           </Link>.
                         </p>
                       )}
@@ -635,6 +640,11 @@ export default function NewRmaPage() {
                     <Input
                       id={`item-id-${idx}`}
                       value={line.itemId}
+                      readOnly={line.mode === "catalog" && accountCatalog.some((item) =>
+                        item.id === line.inventoryProductId && item.listings.some((listing) =>
+                          listing.ebayAccountId === ebayAccountId && Boolean(listing.ebayItemId)
+                        )
+                      )}
                       onChange={(e) => updateLine(idx, { itemId: e.target.value.trim() })}
                       inputMode="numeric"
                       className="mt-1 font-mono text-sm"

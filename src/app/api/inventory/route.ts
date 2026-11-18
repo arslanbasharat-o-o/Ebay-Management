@@ -13,10 +13,11 @@ import {
   warehouseLocations,
 } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
-import { assertLocationAccess, buildAccountScopeFilter, buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
+import { assertEbayAccountAccess, assertLocationAccess, buildAccountScopeFilter, buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
+import { databaseId } from "@/lib/validation";
 
 const createProductSchema = z.object({
   sku: z.string().trim().min(1, "Enter a SKU.").max(120),
@@ -24,6 +25,10 @@ const createProductSchema = z.object({
   description: z.string().trim().max(2000).optional().nullable(),
   unitCostCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
   ebayPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
+  listing: z.object({
+    ebayAccountId: databaseId,
+    ebayItemId: z.string().trim().max(100).optional(),
+  }).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -260,16 +265,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "You don't have access to manage product prices." }, { status: 403 });
     }
 
-    const [product] = await db.insert(inventoryProducts).values({
-      sku: parsed.data.sku.toUpperCase(),
-      name: parsed.data.name,
-      description: parsed.data.description || null,
-      unitCostCents: parsed.data.unitCostCents ?? null,
-      ebayPriceCents: parsed.data.ebayPriceCents ?? null,
-      createdBy: session.userId,
-    }).onConflictDoNothing({ target: inventoryProducts.sku }).returning();
+    const { listing } = parsed.data;
+    if (listing) assertEbayAccountAccess(session, listing.ebayAccountId, "add an eBay listing");
+    const result = await db.transaction(async (tx) => {
+      if (listing) {
+        const [account] = await tx.select({ id: ebayAccounts.id }).from(ebayAccounts)
+          .where(and(eq(ebayAccounts.id, listing.ebayAccountId), eq(ebayAccounts.isActive, true)))
+          .for("share");
+        if (!account) return { error: "Choose an active eBay account.", status: 400 } as const;
+      }
+      const [product] = await tx.insert(inventoryProducts).values({
+        sku: parsed.data.sku.toUpperCase(),
+        name: parsed.data.name,
+        description: parsed.data.description || null,
+        unitCostCents: parsed.data.unitCostCents ?? null,
+        ebayPriceCents: parsed.data.ebayPriceCents ?? null,
+        createdBy: session.userId,
+      }).onConflictDoNothing({ target: inventoryProducts.sku }).returning();
+      if (!product) return { error: "That SKU already has an inventory record.", status: 409 } as const;
+      if (listing) {
+        await tx.insert(inventoryListings).values({
+          inventoryProductId: product.id,
+          ebayAccountId: listing.ebayAccountId,
+          ebayItemId: listing.ebayItemId || null,
+          listedPriceCents: parsed.data.ebayPriceCents ?? null,
+          createdBy: session.userId,
+        });
+      }
+      return { product } as const;
+    });
 
-    if (!product) return NextResponse.json({ error: "That SKU already has an inventory record." }, { status: 409 });
+    if (!result.product) return NextResponse.json({ error: result.error }, { status: result.status });
+    const { product } = result;
     return NextResponse.json({
       data: {
         ...product,

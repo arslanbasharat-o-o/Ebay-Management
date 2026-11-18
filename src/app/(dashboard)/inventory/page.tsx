@@ -39,7 +39,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Tag,
   Upload,
   X,
   Eye,
@@ -117,8 +116,16 @@ const stockStatusDisplay: Record<
 const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maxPhotoSize = 25 * 1024 * 1024;
 
+async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[]> {
+  const response = await fetch("/api/accounts", { signal });
+  if (!response.ok) throw new Error("Couldn't load eBay accounts.");
+  const { accounts } = await response.json() as { accounts: AccountOption[] };
+  return accounts.filter((account) => account.isActive);
+}
+
 export default function InventoryPage() {
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
+  const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
   const canViewCosts = useUserPermission(PERMISSIONS.INVENTORY_COST_VIEW);
   const [items, setItems] = React.useState<InventoryItem[]>([]);
@@ -128,6 +135,9 @@ export default function InventoryPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InventoryItem | null>(null);
   const [form, setForm] = React.useState({ sku: "", name: "", description: "" });
+  const [initialListing, setInitialListing] = React.useState({ ebayAccountId: "", ebayItemId: "" });
+  const [createAccounts, setCreateAccounts] = React.useState<AccountOption[]>([]);
+  const [createAccountsStatus, setCreateAccountsStatus] = React.useState<"loading" | "ready" | "error">("loading");
   const [priceForm, setPriceForm] = React.useState({ ebayPrice: "", unitCost: "" });
   const [photoFile, setPhotoFile] = React.useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = React.useState<string | null>(null);
@@ -211,6 +221,10 @@ export default function InventoryPage() {
       item.name.toLowerCase().includes(query) ||
       item.sku.toLowerCase().includes(query) ||
       item.description?.toLowerCase().includes(query) ||
+      item.listings.some((listing) =>
+        [listing.accountName, listing.accountCode, listing.ebayItemId]
+          .some((value) => value?.toLowerCase().includes(query))
+      ) ||
       item.locations.some((location) => location.name.toLowerCase().includes(query) || location.code.toLowerCase().includes(query));
     const status = getInventoryStockStatus(item);
     const matchesView =
@@ -225,6 +239,9 @@ export default function InventoryPage() {
 
   const openCreateDialog = (item?: InventoryItem) => {
     setEditing(item || null);
+    setInitialListing({ ebayAccountId: "", ebayItemId: "" });
+    setCreateAccounts([]);
+    setCreateAccountsStatus("loading");
     setForm({ sku: item?.sku || "", name: item?.name || "", description: item?.description || "" });
     setPriceForm({
       ebayPrice: item?.ebayPriceCents == null ? "" : (item.ebayPriceCents / 100).toFixed(2),
@@ -235,6 +252,18 @@ export default function InventoryPage() {
     setPageMessage(null);
     setDialogOpen(true);
   };
+
+  React.useEffect(() => {
+    if (!dialogOpen || editing?.productId || !canViewAccounts) return;
+    const controller = new AbortController();
+    fetchActiveAccounts(controller.signal).then((accounts) => {
+      setCreateAccounts(accounts);
+      setCreateAccountsStatus("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setCreateAccountsStatus("error");
+    });
+    return () => controller.abort();
+  }, [dialogOpen, editing?.productId, canViewAccounts]);
 
   const fetchAvailableAreas = async () => {
     const response = await fetch("/api/locations?type=AVAILABLE_STOCK");
@@ -378,18 +407,13 @@ export default function InventoryPage() {
     setListingAccounts([]);
     setListingsLoading(true);
     try {
-      const [accountsResponse, rows] = await Promise.all([
-        fetch("/api/accounts"),
+      const [activeAccounts, rows] = await Promise.all([
+        fetchActiveAccounts(),
         fetchListings(item.productId),
       ]);
-      const accountsJson = await accountsResponse.json().catch(() => null);
-      if (!accountsResponse.ok) throw new Error(accountsJson?.error || "Couldn't load eBay accounts.");
       if (requestId !== listingRequestId.current) return;
-      const accounts = Array.isArray(accountsJson?.accounts) ? (accountsJson.accounts as AccountOption[]) : [];
-      const activeAccounts = accounts.filter((account) => account.isActive);
       setListings(rows);
       setListingAccounts(activeAccounts);
-      setListingForm((current) => ({ ...current, ebayAccountId: activeAccounts[0]?.id || "" }));
     } catch (error) {
       if (requestId === listingRequestId.current) {
         setListingError(error instanceof Error ? error.message : "Couldn't load the eBay listings.");
@@ -397,6 +421,14 @@ export default function InventoryPage() {
     } finally {
       if (requestId === listingRequestId.current) setListingsLoading(false);
     }
+  };
+
+  const refreshListings = async (productId: string) => {
+    const rows = await fetchListings(productId);
+    setListings(rows);
+    setItems((current) => current.map((item) =>
+      item.productId === productId ? { ...item, listings: rows } : item
+    ));
   };
 
   const handleSaveListing = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -422,7 +454,7 @@ export default function InventoryPage() {
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't save this listing.");
       setListingForm((current) => ({ ...current, ebayItemId: "", listedPriceUsd: "" }));
-      setListings(await fetchListings(listingItem.productId));
+      await refreshListings(listingItem.productId);
     } catch (error) {
       setListingError(error instanceof Error ? error.message : "Couldn't save this listing.");
     } finally {
@@ -440,7 +472,7 @@ export default function InventoryPage() {
       const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, { method: "DELETE" });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't remove this listing.");
-      setListings(await fetchListings(listingItem.productId));
+      await refreshListings(listingItem.productId);
     } catch (error) {
       setListingError(error instanceof Error ? error.message : "Couldn't remove this listing.");
     } finally {
@@ -462,7 +494,7 @@ export default function InventoryPage() {
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't update this listing.");
-      setListings(await fetchListings(listingItem.productId));
+      await refreshListings(listingItem.productId);
     } catch (error) {
       setListingError(error instanceof Error ? error.message : "Couldn't update this listing.");
     } finally {
@@ -507,7 +539,7 @@ export default function InventoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isExistingProduct
           ? { name: form.name, description: form.description, ...prices }
-          : { ...form, ...prices }),
+          : { ...form, ...prices, ...(initialListing.ebayAccountId ? { listing: initialListing } : {}) }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't save this item. Try again.");
@@ -621,7 +653,7 @@ export default function InventoryPage() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative w-full lg:max-w-sm">
             <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item name or item ID" aria-label="Search inventory" className="pl-9" />
+            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Item, SKU, or eBay account" aria-label="Search inventory" className="pl-9" />
           </div>
           <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1" aria-label="Filter inventory">
             {([
@@ -664,18 +696,20 @@ export default function InventoryPage() {
         {loading ? (
           <section aria-label="Inventory items">
             <Card className="overflow-hidden">
-              <Table caption="Inventory items loading" className="min-w-[48rem] table-fixed">
+              <Table caption="Inventory items loading" className="min-w-[62rem] table-fixed">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Item</TableHead>
                     <TableHead className="w-[8rem] text-right">Stock</TableHead>
-                    <TableHead className="w-[14rem]">Locations</TableHead>
-                    <TableHead className="w-[14rem]">Listings</TableHead>
-                    <TableHead className="w-[4rem] text-right">Actions</TableHead>
+                    <TableHead className="w-[11rem]">Location</TableHead>
+                    <TableHead className="w-[7rem]">Price</TableHead>
+                    <TableHead className="w-[13rem]">eBay listings</TableHead>
+                    <TableHead className="w-[10.5rem]">Status</TableHead>
+                    {canManage && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableSkeletonRows columns={5} rows={6} label="Loading inventory" />
+                  <TableSkeletonRows columns={canManage ? 7 : 6} rows={6} label="Loading inventory" />
                 </TableBody>
               </Table>
             </Card>
@@ -694,13 +728,14 @@ export default function InventoryPage() {
         ) : (
           <section aria-label="Inventory items">
             <Card className="overflow-hidden">
-              <Table caption="Inventory items" className="min-w-[48rem] table-fixed">
+              <Table caption="Inventory items" className="min-w-[62rem] table-fixed">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Item</TableHead>
                     <TableHead className="w-[8rem] text-right">Stock</TableHead>
                     <TableHead className="w-[11rem]">Location</TableHead>
                     <TableHead className="w-[7rem]">Price</TableHead>
+                    <TableHead className="w-[13rem]">eBay listings</TableHead>
                     <TableHead className="w-[10.5rem]">Status</TableHead>
                     {canManage && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
@@ -782,6 +817,26 @@ export default function InventoryPage() {
                           {canViewCosts && <p className="mt-0.5 text-xs text-muted-foreground">Cost {item.unitCostCents == null ? "—" : formatCurrency(item.unitCostCents / 100)}</p>}
                         </TableCell>
                         <TableCell>
+                          {item.listings.length > 0 && (
+                            <ul className="space-y-1 text-sm">
+                              {item.listings.map((listing) => (
+                                <li key={listing.id} className="break-words">
+                                  {listing.accountName}
+                                  {listing.ebayItemId && <span className="ml-1 text-xs text-muted-foreground">{listing.ebayItemId}</span>}
+                                  {!listing.isActive && <span className="ml-1 text-xs text-muted-foreground">Inactive</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {canManage && canViewAccounts && item.productId ? (
+                            <Button type="button" size="sm" variant="ghost" className="h-auto px-0 py-1 text-primary" onClick={() => void openListingsDialog(item)}>
+                              {item.listings.length ? "Manage listings" : "Add listing"}
+                            </Button>
+                          ) : item.listings.length === 0 ? (
+                            <span className="text-sm text-muted-foreground">—</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
                           <Badge variant={status.variant} className="gap-1.5 whitespace-nowrap">
                             <status.Icon aria-hidden="true" className="size-3.5" />
                             {status.label}
@@ -821,10 +876,6 @@ export default function InventoryPage() {
                                     Move stock
                                   </DropdownMenuItem>
                                   <DropdownMenuSeparator />
-                                  <DropdownMenuItem onSelect={() => void openListingsDialog(item)}>
-                                    <Tag aria-hidden="true" className="size-4 text-muted-foreground" />
-                                    eBay listings
-                                  </DropdownMenuItem>
                                   <DropdownMenuItem onSelect={() => fileInputRefs.current[item.sku]?.click()}>
                                     {item.imageUrl
                                       ? <Upload aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -884,6 +935,39 @@ export default function InventoryPage() {
                 Description <span className="font-normal text-muted-foreground">(optional)</span>
                 <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input" />
               </label>
+              {!editing?.productId && canViewAccounts && (
+                <div className="space-y-1.5">
+                  <label htmlFor="inventory-listing-account" className="block text-sm font-medium">
+                    Listed on <span className="font-normal text-muted-foreground">(optional)</span>
+                  </label>
+                  <SearchableSelect
+                    id="inventory-listing-account"
+                    aria-label="Listed on eBay account"
+                    value={initialListing.ebayAccountId}
+                    onChange={(ebayAccountId) => setInitialListing({ ebayAccountId, ebayItemId: "" })}
+                    disabled={createAccountsStatus !== "ready" || createAccounts.length === 0}
+                    placeholder={createAccountsStatus === "loading" ? "Loading accounts…" : "Select an eBay account"}
+                    options={[
+                      { value: "", label: "Not listed" },
+                      ...createAccounts.map((account) => ({
+                        value: account.id,
+                        label: account.accountName,
+                        subLabel: account.accountCode,
+                      })),
+                    ]}
+                  />
+                  {createAccountsStatus === "error" && <p role="alert" className="text-sm text-destructive">Couldn&apos;t load eBay accounts.</p>}
+                  {createAccountsStatus === "ready" && createAccounts.length === 0 && <p className="text-sm text-muted-foreground">No active eBay accounts.</p>}
+                  {initialListing.ebayAccountId && (
+                    <label className="block space-y-1.5 text-sm font-medium">
+                      eBay item number <span className="font-normal text-muted-foreground">(optional)</span>
+                      <Input maxLength={100} value={initialListing.ebayItemId} onChange={(event) =>
+                        setInitialListing((current) => ({ ...current, ebayItemId: event.target.value }))
+                      } />
+                    </label>
+                  )}
+                </div>
+              )}
               {canManagePrices && <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1.5 text-sm font-medium">
                   eBay unit price (USD)

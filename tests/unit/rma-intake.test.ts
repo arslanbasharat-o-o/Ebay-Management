@@ -9,16 +9,18 @@ import {
 import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
 import * as sequences from "@/lib/db/sequences";
-import { inventoryProducts } from "@/lib/db/schema";
+import { ebayAccounts, inventoryListings, inventoryProducts } from "@/lib/db/schema";
 
 vi.mock("@/lib/audit/logger", () => ({
   recordAuditLog: vi.fn().mockResolvedValue(undefined),
 }));
 
 function createMockTx(options?: {
+  accountRows?: any[];
   duplicateTrackingRows?: any[];
   duplicateReturnRows?: any[];
   catalogRows?: any[];
+  listingRows?: { productId: string; itemId: string | null }[];
   insertedRma?: any;
 }) {
   const insertedValues: any[] = [];
@@ -27,10 +29,12 @@ function createMockTx(options?: {
       from: vi.fn().mockImplementation((table: unknown) => ({
         where: vi.fn().mockImplementation(() => {
           const rows =
-            table === inventoryProducts
-              ? options?.catalogRows ?? []
-              : options?.duplicateTrackingRows ?? [];
+            table === ebayAccounts ? options?.accountRows ?? [{ id: "11111111-1111-1111-1111-111111111111" }]
+              : table === inventoryListings ? options?.listingRows ?? []
+                : table === inventoryProducts ? options?.catalogRows ?? []
+                  : options?.duplicateTrackingRows ?? [];
           const promise: any = Promise.resolve(rows);
+          promise.for = vi.fn().mockResolvedValue(rows);
           promise.limit = vi
             .fn()
             .mockImplementation((limit: number) =>
@@ -238,6 +242,26 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
   });
 
   describe("Catalog product linking & custom items", () => {
+    it("rejects an inactive or non-existent eBay account", async () => {
+      const mockTx = createMockTx({ accountRows: [] });
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000059");
+
+      await expect(createRma(validPayload, opsManager, mockTx))
+        .rejects.toThrow("Choose an active eBay account.");
+    });
+
+    it("rejects a catalog product that is not listed on the chosen eBay account", async () => {
+      const mockTx = createMockTx({
+        catalogRows: [{ id: "prod-1", sku: "ip14p-oled", name: "iPhone 14 Pro OLED" }],
+        listingRows: [], // no active listing for this account
+      });
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000060");
+
+      const lineItems = [{ ...validPayload.lineItems[0]!, inventoryProductId: "prod-1" }];
+      await expect(createRma({ ...validPayload, lineItems }, opsManager, mockTx))
+        .rejects.toThrow("Item 1: Choose an item listed on the selected eBay account or enter a custom item.");
+    });
+
     it("links a line by matching SKU and does not create stock during intake", async () => {
       const mockTx = createMockTx({
         catalogRows: [{ id: "prod-1", sku: "ip14p-oled", name: "iPhone 14 Pro OLED" }],
@@ -255,12 +279,13 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
     it("rejects a SKU that differs from the selected catalog product", async () => {
       const mockTx = createMockTx({
         catalogRows: [{ id: "prod-1", sku: "DIFFERENT-SKU", name: "Catalog item" }],
+        listingRows: [{ productId: "prod-1", itemId: "test-item-001" }],
       });
       vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000060");
 
       const lineItems = [{ ...validPayload.lineItems[0]!, inventoryProductId: "prod-1" }];
       await expect(createRma({ ...validPayload, lineItems }, opsManager, mockTx))
-        .rejects.toThrow(RmaValidationError);
+        .rejects.toThrow("That SKU does not match the selected catalog item.");
     });
 
     it("generates a collision-safe internal SKU for a custom line with no SKU", async () => {

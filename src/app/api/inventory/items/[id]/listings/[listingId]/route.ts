@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { inventoryListings } from "@/lib/db/schema";
+import { ebayAccounts, inventoryListings } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -47,6 +47,11 @@ export async function PATCH(
     assertEbayAccountAccess(session, listing.ebayAccountId, "manage listings for this eBay account");
     if (parsed.data.listedPriceCents !== undefined && !hasPermission(session, PERMISSIONS.INVENTORY_PRICE_MANAGE)) {
       return NextResponse.json({ error: "You don't have access to manage listing prices." }, { status: 403 });
+    }
+    if (parsed.data.isActive === true) {
+      const [account] = await db.select({ id: ebayAccounts.id }).from(ebayAccounts)
+        .where(and(eq(ebayAccounts.id, listing.ebayAccountId), eq(ebayAccounts.isActive, true)));
+      if (!account) return NextResponse.json({ error: "This eBay account is inactive." }, { status: 400 });
     }
 
     const [updated] = await db
