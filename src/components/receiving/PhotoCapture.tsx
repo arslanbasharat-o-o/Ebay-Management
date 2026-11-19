@@ -200,7 +200,7 @@ export function PhotoCapture({
           ) : (
             <>
               <Camera className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span>Add package condition photos</span>
+              <span>Add photos</span>
             </>
           )}
           <input

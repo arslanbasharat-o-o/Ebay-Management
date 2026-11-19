@@ -1,7 +1,7 @@
 /**
  * Split disposition approval and inventory movement.
  *
- * eBay staff propose a next step (relist, supplier return, or dispose) and an
+ * A team member proposes a next step (relist, supplier return, or dispose) and an
  * Admin approves it. Approval enforces separation of duties and moves stock
  * through the inventory ledger in the same transaction.
  */
@@ -26,6 +26,7 @@ import {
   outboundShipmentItems,
 } from "@/lib/db/schema";
 import { getNextShipmentNumber } from "@/lib/db/sequences";
+import { getDefaultLocationId, type DefaultLocationType } from "@/lib/warehouse/default-location";
 import {
   executeInventoryMovement,
   type InventoryMovementRecord,
@@ -126,6 +127,15 @@ export const DISPOSITION_CHANNEL_CONFIG: Record<DispositionChannel, ChannelMappi
     allowedZones: ["HOLD", "RECEIVING", "ZONE-RCV", "INSPECTION", "ZONE-INSP"],
     description: "Place inventory on administrative hold pending management or buyer review",
   },
+};
+
+const DEFAULT_LOCATION_BY_CHANNEL: Record<DispositionChannel, DefaultLocationType> = {
+  RESTOCK: "AVAILABLE_STOCK",
+  RELIST: "AVAILABLE_STOCK",
+  RETURN_TO_VENDOR: "VENDOR_RETURNS",
+  REPAIR: "REPAIR",
+  SCRAP: "SCRAP",
+  HOLD: "HOLD",
 };
 
 /**
@@ -506,15 +516,17 @@ async function validateTargetLocation(
   );
 
   if (!isAllowed) {
-    throw new DispositionError(
-      targetLocationId
-        ? location
+    if (targetLocationId) {
+      throw new DispositionError(
+        location
           ? "This work area can't be used for these items. Choose another area."
-          : "Couldn't find that work area. Choose another area."
-        : `Add an active ${channel === "RELIST" ? "available stock" : channel === "RETURN_TO_VENDOR" ? "supplier return" : channel.toLowerCase()} work area before approval.`,
-      422,
-      "INVALID_DISPOSITION_LOCATION"
-    );
+          : "Couldn't find that work area. Choose another area.",
+        422,
+        "INVALID_DISPOSITION_LOCATION"
+      );
+    }
+    // No area of the required kind exists yet; create the standard one.
+    return getDefaultLocationId(DEFAULT_LOCATION_BY_CHANNEL[channel]);
   }
 
   return location!.id;
@@ -588,9 +600,6 @@ export async function createDispositionProposal(
   const runner = async (tx: DrizzleTransaction) => {
     const { rmaId, requester, items, notes } = params;
 
-    if (requester.role !== ROLES.EBAY_STAFF) {
-      throw new ForbiddenError("Only eBay staff can submit item decisions for Admin approval.");
-    }
     assertPermission(requester, PERMISSIONS.DISPOSITION_PROPOSE);
 
     if (!items || !Array.isArray(items) || items.length === 0) {
@@ -825,7 +834,7 @@ export async function createDispositionProposal(
         rmaId: rma.id,
         toStatus: "AWAITING_DISPOSITION_APPROVAL",
         actorId: requester.userId,
-        reason: "eBay staff submitted item decisions for Admin approval",
+        reason: "Item decisions submitted for Admin approval",
         actorUser: requester,
       }, tx);
     }

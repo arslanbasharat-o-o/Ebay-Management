@@ -45,6 +45,10 @@ const createRmaSchema = z.object({
   reasonCategory: z.string().min(1).max(100),
   buyerComments: z.string().optional().nullable(),
   internalNotes: z.string().optional().nullable(),
+  intakePath: z.enum(["WAREHOUSE", "SUPPLIER", "DISPOSED"]).default("WAREHOUSE"),
+  supplierName: z.string().trim().max(200).optional().nullable(),
+  supplierDecision: z.string().trim().max(200).optional().nullable(),
+  pathNotes: z.string().trim().max(2000).optional().nullable(),
   overrideDuplicateTracking: z.boolean().default(false),
   duplicateResolutionNotes: z.string().optional().nullable(),
   labelAttachment: z
@@ -252,6 +256,10 @@ export async function POST(req: NextRequest) {
       reasonCategory: data.reasonCategory,
       buyerComments: data.buyerComments,
       internalNotes: data.internalNotes,
+      intakePath: data.intakePath,
+      supplierName: data.supplierName,
+      supplierDecision: data.supplierDecision,
+      pathNotes: data.pathNotes,
       allowDuplicateTracking: data.overrideDuplicateTracking,
       duplicateResolutionNotes: data.duplicateResolutionNotes,
       lineItems: data.lineItems.map((li) => ({

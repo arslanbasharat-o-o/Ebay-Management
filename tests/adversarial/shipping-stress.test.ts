@@ -2,25 +2,22 @@
  * Adversarial concurrency tests for outbound shipping.
  *
  * Covers reservation limits, double-dispatch idempotency, partial-pick
- * blocking, cancellation release, and barcode sanitization.
+ * blocking, and cancellation release.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
   createShipmentOrder,
-  verifyPickItem,
+  confirmPickLines,
   confirmPacking,
   confirmDispatch,
   cancelShipment,
   getShipmentById,
   PackingBlockedIncompletePickError,
   PartialPickPackingBlockedError,
-  SerializedScanRequiredError,
   ShipmentNotPackedError,
   CannotCancelDispatchedShipmentError,
-  DuplicatePickError,
-  PickQuantityExceededError,
   ShippingError,
 } from "@/lib/shipping/engine";
 import {
@@ -38,7 +35,6 @@ import { NextRequest } from "next/server";
 import { POST as packRoute } from "@/app/api/shipping/[id]/pack/route";
 import { POST as dispatchRoute } from "@/app/api/shipping/[id]/dispatch/route";
 import { POST as cancelRoute } from "@/app/api/shipping/[id]/cancel/route";
-import { POST as pickRoute } from "@/app/api/shipping/[id]/pick/route";
 
 describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", () => {
   let isDbConnected = false;
@@ -251,10 +247,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       });
 
       // Pick all 2 units
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: skuStressStd,
-        quantity: 2,
+        picks: [{ itemId: order.items[0]!.id, quantity: 2 }],
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
@@ -363,10 +358,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
         userContext: opsManager,
       });
 
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: skuStressStd,
-        quantity: 2,
+        picks: [{ itemId: order.items[0]!.id, quantity: 2 }],
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
@@ -479,15 +473,14 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       });
 
       // Pick only 1 out of 3 units
-      const pickRes = await verifyPickItem({
+      const picked = await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: skuStressStd,
-        quantity: 1,
+        picks: [{ itemId: order.items[0]!.id, quantity: 1 }],
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
 
-      expect(pickRes.shipmentStatus).toBe("PARTIALLY_PICKED");
+      expect(picked.status).toBe("PICKING");
 
       // 1. Engine check: confirmPacking throws PackingBlockedIncompletePickError
       await expect(
@@ -549,9 +542,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       });
       expect(dispResponse.status).toBe(409);
 
-      // Verify status in DB is still PARTIALLY_PICKED
+      // Verify status in DB is still PICKING
       const current = await getShipmentById(order.id);
-      expect(current.status).toBe("PARTIALLY_PICKED");
+      expect(current.status).toBe("PICKING");
     });
 
     it("unconditionally rejects packing with PackingBlockedIncompletePickError on completely unpicked or multi-line partial picks", async () => {
@@ -594,10 +587,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       ).rejects.toThrow(PackingBlockedIncompletePickError);
 
       // 2. Pick only Line 1 (2 units), leave Line 2 completely unpicked
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: skuStressStd,
-        quantity: 2,
+        picks: [{ itemId: order.items[0]!.id, quantity: 2 }],
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
@@ -614,10 +606,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       ).rejects.toThrow(PackingBlockedIncompletePickError);
 
       // 3. Pick 1 unit of Line 2 (still missing 2 units)
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: skuStressStd,
-        quantity: 1,
+        picks: [{ itemId: order.items[1]!.id, quantity: 1 }],
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
@@ -784,9 +775,9 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
         userContext: opsManager,
       });
 
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order2.id,
-        scannedBarcode: skuStressStd,
+        picks: [{ itemId: order2.items[0]!.id, quantity: 1 }],
         actorId: shippingOp.userId,
         userContext: shippingOp,
       });
@@ -952,109 +943,4 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
     });
   });
 
-  describe("5. Barcode Wedge Sanitization & Serial Number Tracking (F34)", () => {
-    it("prohibits picking serialized items via generic SKU scan (SerializedScanRequiredError)", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Serial Guard ${RUN_ID}`,
-        shippingAddress: {
-          street1: "600 Wedge Blvd",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuStressSer, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // Scanning SKU instead of a serial number throws SerializedScanRequiredError
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: skuStressSer,
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(SerializedScanRequiredError);
-
-      // API route returns HTTP 422
-      const pickReq = new NextRequest(`http://localhost:3000/api/shipping/${order.id}/pick`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-user-id": shippingOp.userId,
-          "x-user-role": shippingOp.role,
-        },
-        body: JSON.stringify({ barcode: skuStressSer }),
-      });
-
-      const pickRes = await pickRoute(pickReq, {
-        params: Promise.resolve({ id: order.id }),
-      });
-      expect(pickRes.status).toBe(422);
-    });
-
-    it("rejects picking a unit that is in QUARANTINE state", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Quarantine Unit Block ${RUN_ID}`,
-        shippingAddress: {
-          street1: "800 Quarantine Way",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuStressSer, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // Scanning a quarantined unit must fail
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: unitQuarantineSerial,
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(ShippingError);
-    });
-
-    it("sanitizes hardware scanner preambles and control characters (STX, ETX, CR, LF)", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Wedge Scanner Sanitize ${RUN_ID}`,
-        shippingAddress: {
-          street1: "900 Scanner Alley",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuStressSer, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // Barcode with USB wedge STX (\x02), ETX (\x03), CR (\r), LF (\n)
-      const dirtyBarcode = `\x02${unitValidSerial}\x03\r\n`;
-
-      const result = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: dirtyBarcode,
-        actorId: shippingOp.userId,
-        userContext: shippingOp,
-      });
-
-      expect(result.success).toBe(true);
-      expect(result.serializedUnitId).toBe(unitValidId);
-      expect(result.isItemFullyPicked).toBe(true);
-    });
-  });
 });

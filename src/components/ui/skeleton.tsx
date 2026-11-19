@@ -132,7 +132,7 @@ export function DashboardOverviewSkeleton() {
           </div>
         </div>
 
-        {/* Panel 2: Next steps for items (dot graph & breakdown list) */}
+        {/* Panel 2: Item processing (dot graph and breakdown list) */}
         <div className={panelClass}>
           <div className="mb-4 flex items-center justify-between">
             <Skeleton className="h-4 w-36" />
@@ -631,7 +631,7 @@ export function InspectionQueueSkeleton() {
 
 /**
  * Inspection Detail Skeleton
- * Matches /inspection/[id]: Back link, Title, line item tabs, form cards.
+ * Matches the item check step in /receiving/[id].
  */
 export function InspectionDetailSkeleton() {
   return (
@@ -1112,7 +1112,7 @@ export function SettingsPageSkeleton() {
 
       {/* Tabs */}
       <div aria-hidden="true" className="flex flex-wrap gap-1.5 border-b pb-2">
-        {["General", "Work areas", "Users", "Audit logs", "Application"].map((tab) => (
+        {["General", "Users", "Audit logs", "Application"].map((tab) => (
           <Skeleton key={tab} className="h-9 w-24 rounded-lg" />
         ))}
       </div>

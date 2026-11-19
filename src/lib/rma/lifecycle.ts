@@ -63,6 +63,7 @@ const RMA_STATUS_LABELS: Record<RmaStatus, string> = {
   RECEIVED: "checked in",
   INSPECTION_IN_PROGRESS: "being checked",
   AWAITING_DISPOSITION_APPROVAL: "waiting for approval",
+  AWAITING_SUPPLIER_APPROVAL: "waiting for admin approval",
   APPROVED_FOR_PROCESSING: "approved",
   PROCESSING: "in progress",
   COMPLETED: "completed",
@@ -149,6 +150,13 @@ export function assertTransitionPermissionAuthorization(
   targetStatus: RmaStatus,
   user: UserSessionContext
 ): void {
+  // Supplier returns were already sent to the supplier, so only an admin can
+  // approve them (close) or reject them (cancel).
+  if (currentStatus === "AWAITING_SUPPLIER_APPROVAL") {
+    assertPermission(user, PERMISSIONS.DISPOSITION_APPROVE);
+    return;
+  }
+
   if (targetStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") {
     throw new ForbiddenError("Carrier tracking advances this return to check-in automatically.");
   }
@@ -387,6 +395,18 @@ async function executeTransition(
       type: "RMA_REQUEST_CLOSED",
       title: "Return request closed",
       message: `${rma.rmaNumber} was closed before warehouse check-in.`,
+      linkUrl: `/rma/${rma.id}`,
+      userIds: [rma.createdBy],
+      excludeUserId: actorUser?.userId,
+    }, tx);
+  } else if (currentStatus === "AWAITING_SUPPLIER_APPROVAL") {
+    await publishWorkflowNotification({
+      category: "APPROVALS",
+      type: toStatus === "COMPLETED" ? "RMA_SUPPLIER_APPROVED" : "RMA_SUPPLIER_REJECTED",
+      title: toStatus === "COMPLETED" ? "Supplier return approved" : "Supplier return rejected",
+      message: toStatus === "COMPLETED"
+        ? `${rma.rmaNumber} was approved and closed.`
+        : `${rma.rmaNumber} was rejected during review.`,
       linkUrl: `/rma/${rma.id}`,
       userIds: [rma.createdBy],
       excludeUserId: actorUser?.userId,

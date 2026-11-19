@@ -312,7 +312,7 @@ export default function SplitDispositionReviewPage() {
         ? "Update next steps"
         : canPropose
           ? "Choose next steps"
-          : "Item check details";
+          : "Return details";
 
   const handleSubmitProposal = async () => {
     if (isOverAllocated || totalAllocated === 0 || lineItems.length === 0) return;
@@ -562,7 +562,7 @@ export default function SplitDispositionReviewPage() {
             <Layers className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div>
               <p className="font-medium">Waiting for an eBay decision</p>
-              <p className="mt-1 text-muted-foreground">Item checks are complete. An eBay account manager will choose the next step.</p>
+              <p className="mt-1 text-muted-foreground">An eBay account manager will choose the next step.</p>
             </div>
           </div>
         )}
@@ -740,7 +740,7 @@ export default function SplitDispositionReviewPage() {
                     </p>
                   ) : line.isSerialized ? (
                     <div className="space-y-2">
-                      <p className="text-xs font-medium text-muted-foreground">Choose a next step for each scanned item</p>
+                      <p className="text-xs font-medium text-muted-foreground">Choose a next step for each received item</p>
                       {availableUnits.length > 0 ? availableUnits.map((unit: any) => (
                         <div key={unit.id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
                           <span className="truncate font-mono text-xs">{unit.serialNumber || "No serial number"}</span>

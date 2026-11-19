@@ -12,6 +12,7 @@ export type RmaStatus =
   | "DELIVERED_AWAITING_PHYSICAL_RECEIPT"
   | "RECEIVED"
   | "INSPECTION_IN_PROGRESS"
+  | "AWAITING_SUPPLIER_APPROVAL"
   | "AWAITING_DISPOSITION_APPROVAL"
   | "APPROVED_FOR_PROCESSING"
   | "PROCESSING"
@@ -59,6 +60,11 @@ const STATUS_CONFIG: Record<
   },
   AWAITING_DISPOSITION_APPROVAL: {
     label: "Waiting for approval",
+    dot: "bg-warning",
+    text: "text-foreground",
+  },
+  AWAITING_SUPPLIER_APPROVAL: {
+    label: "Waiting for admin approval",
     dot: "bg-warning",
     text: "text-foreground",
   },

@@ -60,6 +60,15 @@ pnpm dev
 ```
 Open [http://localhost:3000](http://localhost:3000) to access the application.
 
+### Local demo data
+
+```bash
+pnpm db:seed-clean      # one clean return
+pnpm db:seed-scenarios  # one return for each Receive & check step
+```
+
+`db:seed-scenarios` adds six returns covering inbound check-in, partial and full check-in, item checks, and the legacy check-in review. It can be run repeatedly.
+
 ---
 
 ## Production Deployment
@@ -72,7 +81,7 @@ The Docker Compose stack can run behind its included Caddy proxy or KVM4's host 
 
 For deep technical details, architecture specifications, API references, and database schemas:
 
-- [User guide](docs/USER-GUIDE.md) — Staff workflow for intake, check-in, item checks, next steps, and outbound shipping.
+- [User guide](docs/USER-GUIDE.md) — Staff workflow for intake, check-in, item checks, processing, and outbound shipping.
 - [Architecture](docs/ARCHITECTURE.md) — Application modules and state contracts.
 - [Development](docs/DEVELOPMENT.md) — Local workflows, scripts, testing, and UI standards.
 - [Deployment](docs/DEPLOYMENT.md) — Docker Compose, TLS, health checks, and backup/restore.

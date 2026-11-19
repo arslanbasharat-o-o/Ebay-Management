@@ -53,7 +53,7 @@ describe("Permission-aware sidebar", () => {
   it("shows warehouse work and hides unrelated accounts and reports", () => {
     renderSidebar(ROLES.WAREHOUSE_STAFF);
 
-    for (const label of ["Overview", "Returns", "Check in", "Item checks", "Next steps", "Shipping", "Inventory", "Settings"]) {
+    for (const label of ["Overview", "Returns", "Receive & check", "Processing", "Shipping", "Inventory", "Settings"]) {
       expect(screen.getByRole("link", { name: label })).toBeDefined();
     }
     expect(screen.queryByRole("link", { name: "eBay accounts" })).toBeNull();
@@ -67,7 +67,13 @@ describe("Permission-aware sidebar", () => {
     expect(screen.getByRole("link", { name: "eBay accounts" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Reports" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Check in" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Item checks" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Receive & check" })).toBeNull();
+  });
+
+  it("shows the merged receive and check page for item-check-only access", () => {
+    renderSidebar(ROLES.EBAY_STAFF, [PERMISSIONS.INSPECTION_VIEW]);
+
+    expect(screen.getByRole("link", { name: "Receive & check" })).toBeDefined();
   });
 
   it("shows only read pages for View Only", () => {

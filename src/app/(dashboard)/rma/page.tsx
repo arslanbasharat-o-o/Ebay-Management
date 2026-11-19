@@ -152,6 +152,7 @@ export default function RmaListPage() {
                     { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
                     { value: "RECEIVED", label: "Checked in" },
                     { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
+                    { value: "AWAITING_SUPPLIER_APPROVAL", label: "Waiting for admin approval" },
                     { value: "COMPLETED", label: "Complete" },
                     { value: "CANCELLED", label: "Canceled" },
                   ]}

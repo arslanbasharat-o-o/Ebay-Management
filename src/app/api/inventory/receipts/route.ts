@@ -9,11 +9,12 @@ import { assertLocationAccess } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { databaseId } from "@/lib/validation";
+import { getDefaultLocationId } from "@/lib/warehouse/default-location";
 
 const receiptSchema = z.object({
   sku: z.string().trim().min(1).max(120),
   quantity: z.number().int().min(1).max(100_000),
-  locationId: databaseId,
+  locationId: databaseId.optional(),
   reason: z.string().trim().min(5).max(500),
   notes: z.string().trim().max(1000).optional().nullable(),
   idempotencyKey: z.string().uuid(),
@@ -32,9 +33,10 @@ export async function POST(req: NextRequest) {
 
     const data = parsed.data;
     const sku = data.sku.toUpperCase();
+    const locationId = data.locationId ?? (await getDefaultLocationId("AVAILABLE_STOCK"));
     const result = await db.transaction(async (tx) => {
       const [location] = await tx.select().from(warehouseLocations).where(and(
-        eq(warehouseLocations.id, data.locationId),
+        eq(warehouseLocations.id, locationId),
         eq(warehouseLocations.isActive, true),
       )).limit(1);
       if (!location || location.locationType !== "AVAILABLE_STOCK") {

@@ -13,8 +13,14 @@ export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 export const SHIPMENT_RESERVATION_STATUSES = [
   "PENDING",
   "PICKING",
-  "PARTIALLY_PICKED",
   "PACKED",
+] as const satisfies readonly ShipmentStatus[];
+
+export const OPEN_SHIPMENT_STATUSES = [
+  "DRAFT",
+  "PENDING",
+  "PARTIALLY_PICKED",
+  "PICKING",
 ] as const satisfies readonly ShipmentStatus[];
 
 export type ShipmentAction = "PICK" | "PACK" | "DISPATCH" | "CANCEL" | "UPLOAD_LABEL";
@@ -23,10 +29,10 @@ export const VALID_SHIPMENT_TRANSITIONS: Record<
   ShipmentStatus,
   readonly ShipmentStatus[]
 > = {
-  DRAFT: ["PENDING", "PARTIALLY_PICKED", "PICKING", "CANCELLED"],
-  PENDING: ["PENDING", "PARTIALLY_PICKED", "PICKING", "CANCELLED"],
-  PARTIALLY_PICKED: ["PARTIALLY_PICKED", "PICKING", "CANCELLED"],
-  PICKING: ["PARTIALLY_PICKED", "PICKING", "PACKED", "CANCELLED"],
+  DRAFT: ["PENDING", "PICKING", "CANCELLED"],
+  PENDING: ["PENDING", "PICKING", "CANCELLED"],
+  PARTIALLY_PICKED: ["PICKING", "CANCELLED"],
+  PICKING: ["PICKING", "PACKED", "CANCELLED"],
   PACKED: ["PACKED", "DISPATCHED", "CANCELLED"],
   DISPATCHED: [],
   CANCELLED: [],
@@ -62,7 +68,6 @@ export function getShipmentStatusAfterPicking(
     throw new RangeError("Shipment pick totals are outside the valid range.");
   }
 
-  if (totalPicked === totalRequested) return "PICKING";
-  if (totalPicked > 0) return "PARTIALLY_PICKED";
+  if (totalPicked > 0) return "PICKING";
   return "PENDING";
 }

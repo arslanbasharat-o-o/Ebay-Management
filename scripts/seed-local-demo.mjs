@@ -143,7 +143,7 @@ try {
       hold_quantity, item_price_cents
     ) VALUES (
       $1, $2, 1, $3, '115892341901', $4, 'Apple MacBook Pro 14" M3 (512GB Space Gray)',
-      true, 1, 0, 0, 0, 0, 0, 0, 0, 159900
+      true, 2, 0, 0, 0, 0, 0, 0, 0, 159900
     )
   `, [lineItemId, rmaId, sku, prodId]);
 

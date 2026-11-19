@@ -1,20 +1,21 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { warehouseLocations } from "@/lib/db/schema";
+import { inventoryBalances, warehouseLocations } from "@/lib/db/schema";
 import { executeInventoryMovement, LedgerError } from "@/lib/inventory/ledger";
 import { getInventorySession } from "@/lib/inventory/http";
 import { assertLocationAccess } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { databaseId } from "@/lib/validation";
+import { getDefaultLocationId } from "@/lib/warehouse/default-location";
 
 const adjustmentSchema = z.object({
   sku: z.string().trim().min(1).max(120),
   mode: z.enum(["REMOVE", "MOVE"]),
   quantity: z.number().int().min(1).max(100_000),
-  sourceLocationId: databaseId,
+  sourceLocationId: databaseId.optional(),
   destinationLocationId: databaseId.optional().nullable(),
   reason: z.string().trim().min(5).max(500),
   notes: z.string().trim().max(1000).optional().nullable(),
@@ -45,7 +46,18 @@ export async function POST(req: NextRequest) {
 
     const data = parsed.data;
     const sku = data.sku.toUpperCase();
-    const source = await activeAvailableArea(data.sourceLocationId);
+    let sourceLocationId = data.sourceLocationId;
+    if (!sourceLocationId) {
+      // Use wherever this SKU's sellable stock actually sits.
+      const [balance] = await db
+        .select({ locationId: inventoryBalances.locationId })
+        .from(inventoryBalances)
+        .where(and(eq(inventoryBalances.sku, sku), eq(inventoryBalances.state, "AVAILABLE")))
+        .orderBy(desc(inventoryBalances.quantityOnHand))
+        .limit(1);
+      sourceLocationId = balance?.locationId ?? (await getDefaultLocationId("AVAILABLE_STOCK"));
+    }
+    const source = await activeAvailableArea(sourceLocationId);
     assertLocationAccess(session, source.id, source.locationType);
 
     let destinationId: string | null = null;

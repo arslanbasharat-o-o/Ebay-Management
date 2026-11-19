@@ -260,7 +260,7 @@ export function Navbar({
                   <DropdownMenuItem asChild>
                     <Link href="/receiving" className="cursor-pointer">
                       <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                      <span>Check in</span>
+                      <span>Receive &amp; check</span>
                     </Link>
                   </DropdownMenuItem>
                 )}

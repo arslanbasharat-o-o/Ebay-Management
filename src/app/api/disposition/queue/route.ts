@@ -36,9 +36,9 @@ export async function GET(req: NextRequest) {
     const rmasWithPendingApproval = db.select({ rmaId: dispositionApprovals.rmaId })
       .from(dispositionApprovals)
       .where(eq(dispositionApprovals.status, "PENDING"));
-    const queueStage = session.role === ROLES.ADMIN && hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE)
-      ? inArray(rmaRecords.id, rmasWithPendingApproval)
-      : session.role === ROLES.EBAY_STAFF && hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE)
+    const queueStage = hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE)
+      ? undefined
+      : hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE)
         ? notInArray(rmaRecords.id, rmasWithPendingApproval)
         : sql`1 = 0`;
     const locationScope = isLocationScopedOperationalUser(session)

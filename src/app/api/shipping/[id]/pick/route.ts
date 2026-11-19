@@ -1,6 +1,6 @@
 /**
  * Outbound Shipment Pick API Route
- * POST /api/shipping/[id]/pick - Confirm item pick via barcode wedge scan or manual confirmation
+ * POST /api/shipping/[id]/pick - Confirm item picks
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -9,7 +9,6 @@ import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
-  verifyPickItem,
   confirmPickLines,
   ShipmentNotFoundError,
   DuplicatePickError,
@@ -24,12 +23,6 @@ import { userWarehouseLocationAssignments } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-const pickSingleSchema = z.object({
-  barcode: z.string().min(1, "Scan or enter a barcode."),
-  quantity: z.number().int().positive().default(1),
-  locationId: z.string().uuid().optional(),
-});
-
 const pickBatchSchema = z.object({
   picks: z
     .array(
@@ -37,7 +30,6 @@ const pickBatchSchema = z.object({
         itemId: z.string().uuid(),
         quantity: z.number().int().positive(),
         locationId: z.string().uuid().optional(),
-        barcode: z.string().optional(),
         serializedUnitIds: z.array(z.string().uuid()).optional(),
       })
     )
@@ -108,40 +100,18 @@ export async function POST(
       return NextResponse.json({ error: "Couldn't read these details. Check the form and try again." }, { status: 400 });
     }
 
-    // Check if batch or single pick
-    if (Array.isArray(body.picks)) {
-      const parsedBatch = pickBatchSchema.safeParse(body);
-      if (!parsedBatch.success) {
-        return NextResponse.json(
-          { error: "Check the form and try again.", details: parsedBatch.error.flatten() },
-          { status: 400 }
-        );
-      }
-
-      const result = await confirmPickLines({
-        shipmentId: id,
-        picks: parsedBatch.data.picks,
-        actorId: session.userId,
-        userContext: session,
-      });
-
-      return NextResponse.json({ success: true, data: result });
-    }
-
-    // Single item pick via barcode wedge scan
-    const parsedSingle = pickSingleSchema.safeParse(body);
-    if (!parsedSingle.success) {
+    // Batch pick
+    const parsedBatch = pickBatchSchema.safeParse(body);
+    if (!parsedBatch.success) {
       return NextResponse.json(
-        { error: "Check the form and try again.", details: parsedSingle.error.flatten() },
+        { error: "Check the form and try again.", details: parsedBatch.error.flatten() },
         { status: 400 }
       );
     }
 
-    const result = await verifyPickItem({
+    const result = await confirmPickLines({
       shipmentId: id,
-      scannedBarcode: parsedSingle.data.barcode,
-      quantity: parsedSingle.data.quantity,
-      locationId: parsedSingle.data.locationId,
+      picks: parsedBatch.data.picks,
       actorId: session.userId,
       userContext: session,
     });

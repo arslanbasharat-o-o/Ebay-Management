@@ -10,6 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Plus, Trash2, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
@@ -105,6 +112,15 @@ export default function NewRmaPage() {
   const [duplicateWarning, setDuplicateWarning] = React.useState<string | null>(null);
   const [overrideDuplicate, setOverrideDuplicate] = React.useState(false);
   const [overrideNotes, setOverrideNotes] = React.useState("");
+
+  // Return destination state
+  type IntakePath = "WAREHOUSE" | "SUPPLIER" | "DISPOSED";
+  const [pathDialogOpen, setPathDialogOpen] = React.useState(false);
+  const [intakePath, setIntakePath] = React.useState<IntakePath>("WAREHOUSE");
+  const [supplierName, setSupplierName] = React.useState("");
+  const [supplierDecision, setSupplierDecision] = React.useState("");
+  const [pathNotes, setPathNotes] = React.useState("");
+  const [pathError, setPathError] = React.useState<string | null>(null);
 
   // Multi-line Items State
   const [lines, setLines] = React.useState<LineItemForm[]>([newLine(1)]);
@@ -239,7 +255,7 @@ export default function NewRmaPage() {
     }
   };
 
-  // Submit Intake Handler
+  // Submit Intake Handler: validates, then asks where the return is going.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -264,6 +280,24 @@ export default function NewRmaPage() {
       invalidField.focus();
       return;
     }
+    setPathError(null);
+    setPathDialogOpen(true);
+  };
+
+  const submitReturn = async () => {
+    setPathError(null);
+    if (intakePath === "SUPPLIER" && (!supplierName.trim() || !supplierDecision.trim())) {
+      setPathError("Enter the supplier and the supplier decision.");
+      return;
+    }
+    if (intakePath === "SUPPLIER" && !trackingNumber.trim()) {
+      setPathError("Enter the supplier return tracking number.");
+      return;
+    }
+    if (intakePath === "DISPOSED" && !pathNotes.trim()) {
+      setPathError("Enter a note explaining why the return was already disposed of.");
+      return;
+    }
     setLoading(true);
 
     try {
@@ -277,6 +311,10 @@ export default function NewRmaPage() {
         priority,
         reasonCategory,
         internalNotes,
+        intakePath,
+        supplierName: intakePath === "SUPPLIER" ? supplierName : undefined,
+        supplierDecision: intakePath === "SUPPLIER" ? supplierDecision : undefined,
+        pathNotes: intakePath === "WAREHOUSE" ? undefined : pathNotes,
         overrideDuplicateTracking: overrideDuplicate,
         duplicateResolutionNotes: overrideNotes || undefined,
         labelAttachment: labelAttachment || undefined,
@@ -301,16 +339,24 @@ export default function NewRmaPage() {
 
       if (!res.ok) {
         if (json.requiresOverride) {
+          setPathDialogOpen(false);
           setDuplicateWarning(json.error);
           return;
         }
         throw new Error(json.error || "Couldn't create the return. Try again.");
       }
 
-      toast.success("Return created.");
+      setPathDialogOpen(false);
+      toast.success(
+        intakePath === "DISPOSED"
+          ? "Return logged as disposed."
+          : intakePath === "SUPPLIER"
+            ? "Supplier return sent for approval."
+            : "Return created."
+      );
       router.push(`/rma/${json.data.id}`);
     } catch (err: any) {
-      setErrorMessage(err.message);
+      setPathError(err.message);
     } finally {
       setLoading(false);
     }
@@ -576,7 +622,7 @@ export default function NewRmaPage() {
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-6 lg:grid-cols-12 items-start">
                   {line.mode === "catalog" ? (
-                    <div className="sm:col-span-3 lg:col-span-6">
+                    <div className="sm:col-span-6 lg:col-span-6">
                       <label htmlFor={`catalog-${idx}`} className="text-sm font-medium">Catalog item</label>
                       <SearchableSelect
                         id={`catalog-${idx}`}
@@ -609,49 +655,21 @@ export default function NewRmaPage() {
                           </Link>.
                         </p>
                       )}
-                      {line.sku && <span className="mt-1 block font-mono text-xs text-muted-foreground">{line.sku}</span>}
                     </div>
                   ) : (
-                    <div className="sm:col-span-2 lg:col-span-4">
-                      <label htmlFor={`sku-${idx}`} className="text-sm font-medium">Item ID <span className="font-normal text-muted-foreground">(optional)</span></label>
+                    <div className="sm:col-span-6 lg:col-span-6">
+                      <label htmlFor={`product-title-${idx}`} className="text-sm font-medium">Title or description</label>
                       <Input
-                        id={`sku-${idx}`}
-                        value={line.sku}
-                        onChange={(e) => updateLine(idx, { sku: e.target.value.trim().toUpperCase() })}
-                        placeholder="Blank gives a new code"
-                        className="mt-1 font-mono text-sm uppercase"
+                        id={`product-title-${idx}`}
+                        value={line.title}
+                        onChange={(e) => updateLine(idx, { title: e.target.value })}
+                        required
+                        className="mt-1 text-sm"
                       />
                     </div>
                   )}
 
-                  <div className={line.mode === "catalog" ? "sm:col-span-3 lg:col-span-6" : "sm:col-span-4 lg:col-span-8"}>
-                    <label htmlFor={`product-title-${idx}`} className="text-sm font-medium">Title or description</label>
-                    <Input
-                      id={`product-title-${idx}`}
-                      value={line.title}
-                      onChange={(e) => updateLine(idx, { title: e.target.value })}
-                      required
-                      className="mt-1 text-sm"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2 lg:col-span-4">
-                    <label htmlFor={`item-id-${idx}`} className="text-sm font-medium">eBay item number <span className="font-normal text-muted-foreground">(optional)</span></label>
-                    <Input
-                      id={`item-id-${idx}`}
-                      value={line.itemId}
-                      readOnly={line.mode === "catalog" && accountCatalog.some((item) =>
-                        item.id === line.inventoryProductId && item.listings.some((listing) =>
-                          listing.ebayAccountId === ebayAccountId && Boolean(listing.ebayItemId)
-                        )
-                      )}
-                      onChange={(e) => updateLine(idx, { itemId: e.target.value.trim() })}
-                      inputMode="numeric"
-                      className="mt-1 font-mono text-sm"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2 lg:col-span-4">
+                  <div className="sm:col-span-3 lg:col-span-3">
                     <label htmlFor={`item-quantity-${idx}`} className="text-sm font-medium">Number expected</label>
                     <Input
                       id={`item-quantity-${idx}`}
@@ -664,7 +682,7 @@ export default function NewRmaPage() {
                     />
                   </div>
 
-                  <div className="sm:col-span-2 lg:col-span-4">
+                  <div className="sm:col-span-3 lg:col-span-3">
                     <label htmlFor={`item-price-${idx}`} className="text-sm font-medium">Unit price (USD)</label>
                     <Input
                       id={`item-price-${idx}`}
@@ -692,6 +710,98 @@ export default function NewRmaPage() {
           </Button>
         </div>
       </form>
+
+      <Dialog open={pathDialogOpen} onOpenChange={(open) => { if (!loading) setPathDialogOpen(open); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Return destination</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="grid gap-2" role="group" aria-label="Return destination">
+              {([
+                { value: "WAREHOUSE", label: "Returning to warehouse" },
+                { value: "SUPPLIER", label: "Returning to supplier" },
+                { value: "DISPOSED", label: "Already disposed" },
+              ] as const).map((option) => (
+                <Button
+                  key={option.value}
+                  type="button"
+                  variant={intakePath === option.value ? "secondary" : "outline"}
+                  className="h-auto justify-start py-3"
+                  aria-pressed={intakePath === option.value}
+                  onClick={() => { setIntakePath(option.value); setPathError(null); }}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+
+            {intakePath === "SUPPLIER" && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="supplier-name" className="text-sm font-medium">Supplier</label>
+                  <Input
+                    id="supplier-name"
+                    value={supplierName}
+                    onChange={(e) => setSupplierName(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="supplier-decision" className="text-sm font-medium">Supplier decision</label>
+                  <Input
+                    id="supplier-decision"
+                    value={supplierDecision}
+                    onChange={(e) => setSupplierDecision(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="path-notes" className="text-sm font-medium">Notes</label>
+                  <textarea
+                    id="path-notes"
+                    value={pathNotes}
+                    onChange={(e) => setPathNotes(e.target.value)}
+                    rows={3}
+                    className="mt-1 flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:border-input"
+                  />
+                </div>
+              </div>
+            )}
+
+            {intakePath === "DISPOSED" && (
+              <div>
+                <label htmlFor="path-notes" className="text-sm font-medium">Notes</label>
+                <textarea
+                  id="path-notes"
+                  value={pathNotes}
+                  onChange={(e) => setPathNotes(e.target.value)}
+                  rows={3}
+                  required
+                  className="mt-1 flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:border-input"
+                />
+              </div>
+            )}
+
+            {pathError && (
+              <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
+                <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                {pathError}
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPathDialogOpen(false)} disabled={loading}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={submitReturn} isPending={loading} loadingText="Saving return…">
+              {intakePath === "DISPOSED" ? "Dispose" : intakePath === "SUPPLIER" ? "Request approval" : "Create return"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <DocumentPreviewModal
         file={previewFile}

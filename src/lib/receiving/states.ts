@@ -38,7 +38,8 @@ export function isReceivingClosureEvent(
 ): boolean {
   if (
     history.oldStatus !== "RECEIVED" ||
-    history.newStatus !== "INSPECTION_IN_PROGRESS"
+    (history.newStatus !== "INSPECTION_IN_PROGRESS" &&
+      history.newStatus !== "AWAITING_DISPOSITION_APPROVAL")
   ) {
     return false;
   }

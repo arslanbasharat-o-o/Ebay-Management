@@ -55,10 +55,10 @@ export interface SubmitInspectionParams {
   rmaId: string;
   rmaLineItemId: string;
   actor: UserSessionContext;
-  // Product verification
-  skuVerified: boolean;
-  itemIdVerified: boolean;
-  serialVerified: boolean;
+  // Product verification (only recorded when a caller still supplies it)
+  skuVerified?: boolean | null;
+  itemIdVerified?: boolean | null;
+  serialVerified?: boolean | null;
   appearanceGrade: CosmeticGrade;
   functionalStatus: FunctionalStatus;
   functionalTestPassed: boolean;
@@ -634,9 +634,9 @@ export async function submitInspectionChecklist(
       .values({
         rmaLineItemId: lineItem.id,
         inspectorId: actor.userId,
-        skuVerified,
-        itemIdVerified,
-        serialVerified,
+        skuVerified: skuVerified ?? null,
+        itemIdVerified: itemIdVerified ?? null,
+        serialVerified: serialVerified ?? null,
         appearanceGrade,
         functionalStatus,
         functionalTestPassed,

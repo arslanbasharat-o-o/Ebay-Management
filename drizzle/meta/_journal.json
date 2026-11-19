@@ -120,6 +120,41 @@
       "when": 1794956946441,
       "tag": "0016_integration_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795031690222,
+      "tag": "0017_calm_centennial",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795032885237,
+      "tag": "0018_tranquil_overlord",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795062521083,
+      "tag": "0019_draft_returns_accepted",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795065341637,
+      "tag": "0020_merge_gathering_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795068814829,
+      "tag": "0021_shiny_the_phantom",
+      "breakpoints": true
     }
   ]
 }

@@ -776,7 +776,6 @@ describe("Milestone 4 Adversarial Challenge: Inspection Services Stress Harness"
           { rmaLineItemId: intake.lineItems[2]!.id, quantityReceived: 1 },
         ],
       });
-      await closePhysicalReceiving({ rmaId: intake.rma.id, actor: receivingUser });
 
       // 1. Inspect Line 1 -> RMA must remain INSPECTION_IN_PROGRESS
       const r1 = await submitInspectionChecklist({

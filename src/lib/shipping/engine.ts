@@ -25,7 +25,6 @@ import {
   type InventoryState,
 } from "@/lib/inventory/ledger";
 import { getNextShipmentNumber } from "@/lib/db/sequences";
-import { sanitizeBarcodeInput } from "@/lib/scanner/barcode";
 import {
   assertPermission,
   hasPermission,
@@ -39,6 +38,7 @@ import {
   canPerformShipmentAction,
   canTransitionShipment,
   getShipmentStatusAfterPicking,
+  OPEN_SHIPMENT_STATUSES,
   SHIPMENT_RESERVATION_STATUSES,
   type ShipmentAction,
   type ShipmentStatus,
@@ -187,30 +187,6 @@ export interface CreateShipmentParams {
   actorId: string;
   userContext?: UserSessionContext;
   idempotencyKey?: string | null;
-}
-
-export interface VerifyPickItemParams {
-  shipmentId: string;
-  scannedBarcode: string;
-  actorId: string;
-  locationId?: string;
-  quantity?: number;
-  userContext?: UserSessionContext;
-}
-
-export interface PickResult {
-  success: boolean;
-  shipmentId: string;
-  shipmentItemId: string;
-  sku: string;
-  isSerialized: boolean;
-  serializedUnitId?: string | null;
-  quantityPicked: number;
-  itemPickedQuantity: number;
-  itemRequestedQuantity: number;
-  isItemFullyPicked: boolean;
-  isShipmentFullyPicked: boolean;
-  shipmentStatus: ShipmentStatus;
 }
 
 export interface ConfirmPackingParams {
@@ -562,362 +538,6 @@ export async function createShipmentOrder(
 }
 
 /**
- * Item-by-item barcode scan verification during picking.
- * Supports scanning SKU or serial number.
- * Updates picked quantities and transitions status to PARTIALLY_PICKED or PICKING.
- */
-export async function verifyPickItem(
-  params: VerifyPickItemParams,
-  externalTx?: DrizzleTransaction
-): Promise<PickResult> {
-  // 1. RBAC Guard
-  if (params.userContext) {
-    assertPermission(params.userContext, PERMISSIONS.SHIPPING_PICK);
-  }
-
-  // 2. Barcode sanitization
-  const rawBarcode = params.scannedBarcode;
-  if (!rawBarcode || !rawBarcode.trim()) {
-    throw new InvalidPickBarcodeError("Scan or enter an item code or serial number.");
-  }
-  const cleanBarcode = sanitizeBarcodeInput(rawBarcode);
-  if (!cleanBarcode) {
-    throw new InvalidPickBarcodeError("Couldn't read that code. Scan it again.");
-  }
-
-  const quantityToPick = params.quantity ?? 1;
-  if (!Number.isInteger(quantityToPick) || quantityToPick <= 0) {
-    throw new ShippingError("Enter a whole-number quantity greater than 0.", 400, "INVALID_PICK_QUANTITY");
-  }
-
-  const runner = async (tx: DrizzleTransaction): Promise<PickResult> => {
-    // 3. Load shipment with items
-    const [lockedShipment] = await tx
-      .select()
-      .from(outboundShipments)
-      .where(eq(outboundShipments.id, params.shipmentId))
-      .for("update");
-    const shipment = lockedShipment ? await tx.query.outboundShipments.findFirst({
-      where: eq(outboundShipments.id, params.shipmentId),
-      with: { items: { with: { picks: true, sourceDispositionItem: true } } },
-    }) : undefined;
-
-    if (!shipment) {
-      throw new ShipmentNotFoundError(params.shipmentId);
-    }
-    const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
-    if (isSupplierReturn && shipment.status === "DRAFT") {
-      throw new InvalidShipmentStateError("Add the supplier-provided return label before warehouse picking.");
-    }
-
-    assertShipmentActionAllowed(
-      shipment.status as ShipmentStatus,
-      "PICK",
-      "You can't gather items for this shipment right now."
-    );
-
-    // 4. Barcode classification & resolution
-    // A. Check if scanned barcode is a serialized unit (serial number or unit ID)
-    const matchedSerialized = await tx
-      .select()
-      .from(serializedUnits)
-      .where(
-        sql`UPPER(${serializedUnits.serialNumber}) = UPPER(${cleanBarcode}) OR ${serializedUnits.id}::text = ${cleanBarcode}`
-      )
-      .for("update")
-      .limit(1);
-
-    let targetItem: (typeof shipment.items)[0] | undefined;
-    let targetReservation: (typeof inventoryMovements.$inferSelect) | undefined;
-    let serializedUnitId: string | null = null;
-    let isSerialized = false;
-
-    if (matchedSerialized[0]) {
-      if (quantityToPick !== 1) {
-        throw new ShippingError("Scan one item with a serial number at a time.", 400, "INVALID_PICK_QUANTITY");
-      }
-      const sUnit = matchedSerialized[0];
-      serializedUnitId = sUnit.id;
-      isSerialized = true;
-
-      // 1. Cross-shipment duplicate pick check: Reject if already picked for ANY active shipment
-      const activePick = await tx
-        .select({
-          pickId: shipmentPicks.id,
-          shipmentNumber: outboundShipments.shipmentNumber,
-          shipmentStatus: outboundShipments.status,
-        })
-        .from(shipmentPicks)
-        .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
-        .innerJoin(outboundShipments, eq(outboundShipmentItems.shipmentId, outboundShipments.id))
-        .where(
-          and(
-            eq(shipmentPicks.serializedUnitId, sUnit.id),
-            inArray(outboundShipments.status, [...SHIPMENT_RESERVATION_STATUSES])
-          )
-        )
-        .limit(1);
-
-      if (activePick[0]) {
-        throw new DuplicatePickError(
-          `This item has already been gathered for shipment ${activePick[0].shipmentNumber}.`
-        );
-      }
-
-      // Supplier returns stay in their return staging state until dispatch.
-      const validUnitState = isSupplierReturn
-        ? sUnit.currentState === "VENDOR_RETURN_PENDING"
-        : sUnit.currentState === "AVAILABLE" || sUnit.currentState === "RESERVED_FOR_SHIPMENT";
-      if (!validUnitState) {
-        throw new InvalidPickBarcodeError(
-          "This item can't be shipped right now."
-        );
-      }
-
-      // Match the scanned unit to a pending line reserved from its current
-      // location. This disambiguates duplicate SKU lines reserved in different bins.
-      const candidateItems = shipment.items.filter(
-        (item) =>
-          item.sku.toUpperCase() === sUnit.sku.toUpperCase() &&
-          item.pickedQuantity < item.requestedQuantity
-      );
-      if (candidateItems.length > 0 && sUnit.currentLocationId && isSupplierReturn) {
-        targetItem = candidateItems.find((item) =>
-          item.sourceDispositionItem?.targetLocationId?.toLowerCase() ===
-          sUnit.currentLocationId?.toLowerCase()
-        );
-      } else if (candidateItems.length > 0 && sUnit.currentLocationId) {
-        const reservations = await tx
-          .select()
-          .from(inventoryMovements)
-          .where(
-            and(
-              eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-              eq(inventoryMovements.sourceReferenceId, shipment.id),
-              eq(inventoryMovements.sku, sUnit.sku.toUpperCase()),
-              eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
-            )
-          );
-
-        for (const candidateItem of candidateItems) {
-          const candidateReservation = reservations.find((movement) =>
-            movement.idempotencyKey.startsWith(
-              `SHIP_RES:${shipment.id}:${candidateItem.id}:`
-            )
-          );
-          const reservedLocationId =
-            candidateReservation?.destinationLocationId ||
-            candidateReservation?.sourceLocationId;
-          if (
-            reservedLocationId?.toLowerCase() ===
-            sUnit.currentLocationId.toLowerCase()
-          ) {
-            targetItem = candidateItem;
-            targetReservation = candidateReservation;
-            break;
-          }
-        }
-      }
-
-      if (!targetItem) {
-        if (candidateItems.length > 0) {
-          throw new ShippingError(
-            "This item isn't in the work area for this shipment. Check the area and try again.",
-            400,
-            "PICK_LOCATION_MISMATCH"
-          );
-        }
-        throw new InvalidPickBarcodeError(
-          "This item isn't needed for this shipment or has already been gathered."
-        );
-      }
-
-      // 3. Dynamic shelf pick: If unit was in AVAILABLE, transition its state to RESERVED_FOR_SHIPMENT
-      if (sUnit.currentState === "AVAILABLE") {
-        await transitionSerializedUnitState({
-          tx,
-          serializedUnitId: sUnit.id,
-          expectedState: "AVAILABLE",
-          targetState: "RESERVED_FOR_SHIPMENT",
-        });
-      }
-    } else {
-      // B. Barcode is SKU barcode
-      targetItem = shipment.items.find(
-        (i) =>
-          i.sku.toUpperCase() === cleanBarcode.toUpperCase() &&
-          i.pickedQuantity < i.requestedQuantity
-      );
-
-      if (!targetItem) {
-        // Check if SKU exists on shipment at all
-        const skuExists = shipment.items.some(
-          (i) => i.sku.toUpperCase() === cleanBarcode.toUpperCase()
-        );
-        if (skuExists) {
-          throw new PickQuantityExceededError(
-            `All ${cleanBarcode.toUpperCase()} items have already been gathered.`
-          );
-        }
-        throw new InvalidPickBarcodeError(
-          "That code doesn't match an item still needed for this shipment."
-        );
-      }
-
-      // Serialized lines must be picked by serial or unit barcode, not a generic SKU scan.
-      if (targetItem.isSerialized) {
-        throw new SerializedScanRequiredError(targetItem.sku);
-      }
-    }
-
-    if (targetItem.pickedQuantity + quantityToPick > targetItem.requestedQuantity) {
-      throw new PickQuantityExceededError(
-        `That would gather more ${targetItem.sku} items than this shipment needs (${targetItem.requestedQuantity} needed).`
-      );
-    }
-
-    // 5. Determine picking location
-    let reservedLocationId: string | null | undefined;
-    if (isSupplierReturn) {
-      reservedLocationId = targetItem.sourceDispositionItem?.targetLocationId;
-    } else {
-      let reservation = targetReservation;
-      if (!reservation) {
-      const reservations = await tx
-        .select()
-        .from(inventoryMovements)
-        .where(
-          and(
-            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            eq(inventoryMovements.sourceReferenceId, shipment.id),
-            eq(inventoryMovements.sku, targetItem.sku),
-            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
-          )
-        );
-      reservation = reservations.find((movement) =>
-        movement.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${targetItem.id}:`)
-      );
-      }
-      reservedLocationId = reservation?.destinationLocationId || reservation?.sourceLocationId;
-    }
-    if (!reservedLocationId) {
-      throw new ShippingError("Couldn't find the work area for this item. Reload and try again.", 400);
-    }
-    const requestedLocationId = params.locationId?.trim();
-    if (
-      requestedLocationId &&
-      requestedLocationId.toLowerCase() !== reservedLocationId.toLowerCase()
-    ) {
-      throw new ShippingError(
-        "Choose the work area set aside for this shipment.",
-        400,
-        "PICK_LOCATION_MISMATCH"
-      );
-    }
-    const pickLocationId = reservedLocationId;
-    if (isSerialized && matchedSerialized[0]?.currentLocationId !== reservedLocationId) {
-      throw new ShippingError(
-        "This item isn't in the work area set aside for this shipment.",
-        400,
-        "PICK_LOCATION_MISMATCH"
-      );
-    }
-    if (params.userContext) {
-      const [location] = await tx
-        .select()
-        .from(warehouseLocations)
-        .where(eq(warehouseLocations.id, pickLocationId))
-        .limit(1);
-      if (!location) {
-        throw new ShippingError("Couldn't find the work area for this shipment. Reload and try again.", 404, "PICK_LOCATION_NOT_FOUND");
-      }
-      assertLocationAccess(params.userContext, pickLocationId, location.locationType);
-    }
-
-    // 6. Record Pick in shipment_picks
-    await tx.insert(shipmentPicks).values({
-      shipmentItemId: targetItem.id,
-      serializedUnitId: serializedUnitId || null,
-      locationId: pickLocationId,
-      quantityPicked: quantityToPick,
-      pickedBy: params.actorId,
-      barcodeScanned: cleanBarcode,
-    });
-
-    // 7. Update Line Item picked quantity
-    const newPickedQty = targetItem.pickedQuantity + quantityToPick;
-    await tx
-      .update(outboundShipmentItems)
-      .set({
-        pickedQuantity: newPickedQty,
-        updatedAt: new Date(),
-      })
-      .where(eq(outboundShipmentItems.id, targetItem.id));
-
-    // 8. Recompute shipment status
-    let totalRequested = 0;
-    let totalPicked = 0;
-
-    for (const item of shipment.items) {
-      const qReq = item.requestedQuantity;
-      const qPick = item.id === targetItem.id ? newPickedQty : item.pickedQuantity;
-      totalRequested += qReq;
-      totalPicked += qPick;
-    }
-
-    const newStatus = getShipmentStatusAfterPicking(totalRequested, totalPicked);
-    assertShipmentTransition(shipment.status as ShipmentStatus, newStatus);
-
-    await tx
-      .update(outboundShipments)
-      .set({
-        status: newStatus,
-        updatedAt: new Date(),
-      })
-      .where(eq(outboundShipments.id, shipment.id));
-
-    // 9. Audit Log
-    await recordAuditLog(
-      {
-        actorId: params.actorId,
-        action: "SHIPMENT_PICK_VERIFIED",
-        entityType: "SHIPMENT_ORDER",
-        entityId: shipment.id,
-        newValues: {
-          barcodeScanned: cleanBarcode,
-          sku: targetItem.sku,
-          quantityPicked: quantityToPick,
-          totalPicked,
-          totalRequested,
-          shipmentStatus: newStatus,
-        },
-      },
-      tx
-    );
-
-    return {
-      success: true,
-      shipmentId: shipment.id,
-      shipmentItemId: targetItem.id,
-      sku: targetItem.sku,
-      isSerialized,
-      serializedUnitId,
-      quantityPicked: quantityToPick,
-      itemPickedQuantity: newPickedQty,
-      itemRequestedQuantity: targetItem.requestedQuantity,
-      isItemFullyPicked: newPickedQty === targetItem.requestedQuantity,
-      isShipmentFullyPicked: totalPicked === totalRequested,
-      shipmentStatus: newStatus,
-    };
-  };
-
-  if (externalTx) {
-    return runner(externalTx);
-  }
-  return db.transaction(runner);
-}
-
-/**
  * Confirms picking for line items directly (e.g. from pick runner workstation).
  */
 export async function confirmPickLines(
@@ -927,7 +547,6 @@ export async function confirmPickLines(
       itemId: string;
       quantity: number;
       locationId?: string;
-      barcode?: string;
       serializedUnitIds?: string[];
     }>;
     actorId: string;
@@ -1125,7 +744,7 @@ export async function confirmPickLines(
           locationId: pickLocationId,
           quantityPicked: pickInput.quantity,
           pickedBy: params.actorId,
-          barcodeScanned: pickInput.barcode || item.sku,
+          barcodeScanned: item.sku,
         });
       }
     }
@@ -1853,7 +1472,7 @@ export async function assertShipmentLocationAccess(
  */
 export async function listShipments(
   filters: {
-    status?: ShipmentStatus;
+    status?: ShipmentStatus | "OPEN";
     ebayAccountId?: string;
     search?: string;
     limit?: number;
@@ -1863,7 +1482,9 @@ export async function listShipments(
 ): Promise<{ shipments: ShipmentWithItems[]; total: number }> {
   const conditions = [];
 
-  if (filters.status) {
+  if (filters.status === "OPEN") {
+    conditions.push(inArray(outboundShipments.status, [...OPEN_SHIPMENT_STATUSES]));
+  } else if (filters.status) {
     conditions.push(eq(outboundShipments.status, filters.status));
   }
 

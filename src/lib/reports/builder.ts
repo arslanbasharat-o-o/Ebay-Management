@@ -467,7 +467,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
 
   "disposition-summary": {
     id: "disposition-summary",
-    title: "Next steps for items",
+    title: "Item processing",
     description: "See what happens to returned items: back to stock, listed again, sent to suppliers, repaired, discarded, or held.",
     category: "DISPOSITION",
     columns: [

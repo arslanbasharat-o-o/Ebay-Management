@@ -102,36 +102,6 @@ export function DocumentPreviewModal({
     ? "Document label"
     : "Photo";
 
-  // Keyboard controls
-  React.useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
-      } else if (e.key === "+" || e.key === "=") {
-        e.preventDefault();
-        setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
-      } else if (e.key === "-" || e.key === "_") {
-        e.preventDefault();
-        setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)));
-      } else if (e.key === "0") {
-        e.preventDefault();
-        setZoom(1);
-        setRotation(0);
-      } else if (e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        setRotation((r) => (r + 90) % 360);
-      } else if (e.key.toLowerCase() === "p" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        handlePrint();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
   const handleZoomIn = () => setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
   const handleZoomOut = () => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)));
   const handleResetZoom = () => {
@@ -140,7 +110,7 @@ export function DocumentPreviewModal({
   };
   const handleRotate = () => setRotation((r) => (r + 90) % 360);
 
-  const handlePrint = () => {
+  const handlePrint = React.useCallback(() => {
     if (!file) return;
 
     if (isPdf && iframeRef.current?.contentWindow) {
@@ -210,7 +180,37 @@ export function DocumentPreviewModal({
         // Ignored
       }
     }, 60000);
-  };
+  }, [file, isPdf, labelFormat, rotation]);
+
+  // Keyboard controls
+  React.useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      } else if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)));
+      } else if (e.key === "0") {
+        e.preventDefault();
+        setZoom(1);
+        setRotation(0);
+      } else if (e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setRotation((r) => (r + 90) % 360);
+      } else if (e.key.toLowerCase() === "p" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        handlePrint();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose, handlePrint]);
 
   const handleDownload = () => {
     if (!file) return;

@@ -306,4 +306,95 @@ describe("F19, F21, F22: RMA Intake Engine Unit Suite", () => {
       expect(lineValues.sku).toMatch(/^CUSTOM-[0-9A-F]{12}$/);
     });
   });
+
+  describe("Return destination (warehouse, supplier, disposed)", () => {
+    it("creates warehouse returns already accepted", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000067");
+
+      await createRma(validPayload, opsManager, mockTx);
+
+      const rmaValues = mockTx._insertedValues[0];
+      expect(rmaValues.intakePath).toBe("WAREHOUSE");
+      expect(rmaValues.status).toBe("ACCEPTED");
+    });
+
+    it("requires a supplier and a decision for supplier returns", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000062");
+
+      await expect(
+        createRma({ ...validPayload, intakePath: "SUPPLIER", supplierName: "Acme Parts" }, opsManager, mockTx)
+      ).rejects.toThrow("Enter the supplier and the supplier decision.");
+      expect(mockTx._insertedValues).toHaveLength(0);
+    });
+
+    it("requires a note for already disposed returns", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000063");
+
+      await expect(
+        createRma({ ...validPayload, intakePath: "DISPOSED", pathNotes: "  " }, opsManager, mockTx)
+      ).rejects.toThrow("Enter a note explaining why the return was already disposed of.");
+      expect(mockTx._insertedValues).toHaveLength(0);
+    });
+
+    it("stores the supplier details for supplier returns", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000064");
+
+      await createRma(
+        {
+          ...validPayload,
+          intakePath: "SUPPLIER",
+          supplierName: "Acme Parts",
+          supplierDecision: "Repair",
+          pathNotes: "Buyer ships directly to Acme.",
+        },
+        opsManager,
+        mockTx
+      );
+
+      const rmaValues = mockTx._insertedValues[0];
+      expect(rmaValues.intakePath).toBe("SUPPLIER");
+      expect(rmaValues.supplierName).toBe("Acme Parts");
+      expect(rmaValues.supplierDecision).toBe("Repair");
+      expect(rmaValues.status).toBe("AWAITING_SUPPLIER_APPROVAL");
+    });
+
+    it("requires a supplier return tracking number", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000066");
+
+      await expect(
+        createRma(
+          {
+            ...validPayload,
+            trackingNumber: "  ",
+            intakePath: "SUPPLIER",
+            supplierName: "Acme Parts",
+            supplierDecision: "Repair",
+          },
+          opsManager,
+          mockTx
+        )
+      ).rejects.toThrow("Enter the supplier return tracking number.");
+    });
+
+    it("creates already disposed returns with a COMPLETED status", async () => {
+      const mockTx = createMockTx();
+      vi.spyOn(sequences, "getNextRmaNumber").mockResolvedValue("RMA-2026-000065");
+
+      await createRma(
+        { ...validPayload, intakePath: "DISPOSED", pathNotes: "Refunded and scrapped by the buyer." },
+        opsManager,
+        mockTx
+      );
+
+      const rmaValues = mockTx._insertedValues[0];
+      expect(rmaValues.intakePath).toBe("DISPOSED");
+      expect(rmaValues.status).toBe("COMPLETED");
+      expect(rmaValues.pathNotes).toBe("Refunded and scrapped by the buyer.");
+    });
+  });
 });

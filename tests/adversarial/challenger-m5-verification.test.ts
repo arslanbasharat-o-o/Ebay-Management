@@ -1,22 +1,17 @@
 /**
  * Adversarial tests for outbound shipping under concurrency.
  *
- * Covers reservation races, rollback when a partial allocation fails, scanner
- * input sanitization, generic-SKU bypass on serialized lines, and
- * cross-shipment duplicate picks.
+ * Covers reservation races and rollback when a partial allocation fails.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
   createShipmentOrder,
-  verifyPickItem,
   confirmPacking,
   confirmDispatch,
   cancelShipment,
   getShipmentById,
-  SerializedScanRequiredError,
-  DuplicatePickError,
   ShippingError,
 } from "@/lib/shipping/engine";
 import {
@@ -32,7 +27,7 @@ import { ROLES } from "@/lib/rbac/roles";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { randomUUID } from "crypto";
 
-describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => {
+describe("Challenger M5-1: Empirical Concurrency Stress Suite", () => {
   let isDbConnected = false;
   const RUN_ID = `CHAL_${Date.now()}`;
 
@@ -316,167 +311,4 @@ describe("Challenger M5-1: Empirical Concurrency & Scanner Stress Suite", () => 
     });
   });
 
-  describe("2. Item-by-Item Barcode Wedge Picking Stress Tests", () => {
-    it("handles leading/trailing whitespace, control characters (CR, LF, TAB, GS, STX, ETX), and case variations", async () => {
-      if (!isDbConnected) return;
-
-      // Seed 5 units for skuSingle
-      await pool.query(`
-        UPDATE inventory_balances 
-        SET quantity_on_hand = 5, quantity_allocated = 0
-        WHERE sku = '${skuSingle}' AND location_id = '${locStorageId}' AND state = 'AVAILABLE';
-      `);
-
-      const order = await createShipmentOrder({
-        customerName: `Dirty Wedge Test ${RUN_ID}`,
-        shippingAddress: {
-          street1: "789 Scanner Rd",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuSingle, quantity: 4, locationId: locStorageId }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // 1. Pick unit 1 with leading & trailing spaces and lowercase variation
-      const pick1 = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: `   ${skuSingle.toLowerCase()}   `,
-        actorId: shippingOp.userId,
-        userContext: shippingOp,
-      });
-      expect(pick1.success).toBe(true);
-      expect(pick1.itemPickedQuantity).toBe(1);
-
-      // 2. Pick unit 2 with CR, LF, and TAB characters
-      const pick2 = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: `\t${skuSingle}\r\n`,
-        actorId: shippingOp.userId,
-        userContext: shippingOp,
-      });
-      expect(pick2.success).toBe(true);
-      expect(pick2.itemPickedQuantity).toBe(2);
-
-      // 3. Pick unit 3 with STX (\x02), ETX (\x03), GS (\x1D) control characters
-      const pick3 = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: `\x02\x1D${skuSingle.toLowerCase()}\x03`,
-        actorId: shippingOp.userId,
-        userContext: shippingOp,
-      });
-      expect(pick3.success).toBe(true);
-      expect(pick3.itemPickedQuantity).toBe(3);
-
-      // 4. Pick unit 4 with mixed casing and multiple control codes
-      const mixedCaseSku = skuSingle
-        .split("")
-        .map((c, i) => (i % 2 === 0 ? c.toLowerCase() : c.toUpperCase()))
-        .join("");
-      const pick4 = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: `\x1D  \x02${mixedCaseSku}\x03  \r\n`,
-        actorId: shippingOp.userId,
-        userContext: shippingOp,
-      });
-      expect(pick4.success).toBe(true);
-      expect(pick4.itemPickedQuantity).toBe(4);
-      expect(pick4.isItemFullyPicked).toBe(true);
-      expect(pick4.shipmentStatus).toBe("PICKING");
-    });
-
-    it("strictly rejects generic SKU scans for serialized items with SerializedScanRequiredError regardless of formatting", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Serialized Scan Required ${RUN_ID}`,
-        shippingAddress: {
-          street1: "202 Strict Ave",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuSerialized, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // 1. Standard SKU scan
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: skuSerialized,
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(SerializedScanRequiredError);
-
-      // 2. Lowercase SKU scan
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: skuSerialized.toLowerCase(),
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(SerializedScanRequiredError);
-
-      // 3. Dirty scanner SKU scan with whitespace and control characters
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: `\x02\x1D  ${skuSerialized.toLowerCase()}  \r\n\x03`,
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(SerializedScanRequiredError);
-
-      // 4. Successful pick using valid serial number with wedge control characters
-      const dirtyValidSerial = `\x02  ${unit1Serial}  \r\n\x03`;
-      const pickValid = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: dirtyValidSerial,
-        actorId: shippingOp.userId,
-        userContext: shippingOp,
-      });
-
-      expect(pickValid.success).toBe(true);
-      expect(pickValid.serializedUnitId).toBe(unit1Id);
-      expect(pickValid.isItemFullyPicked).toBe(true);
-    });
-
-    it("prohibits picking the same serialized unit across multiple shipments (DuplicatePickError)", async () => {
-      if (!isDbConnected) return;
-
-      // Create a second shipment order requiring a serialized unit
-      const order2 = await createShipmentOrder({
-        customerName: `Cross Shipment Duplicate ${RUN_ID}`,
-        shippingAddress: {
-          street1: "303 Conflict Rd",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: skuSerialized, quantity: 1, locationId: locStorageId, isSerialized: true }],
-        actorId: opsManager.userId,
-        userContext: opsManager,
-      });
-
-      // unit1Id was already picked in the previous test for 'order'.
-      // Attempting to pick the same serial number for order2 MUST throw DuplicatePickError!
-      await expect(
-        verifyPickItem({
-          shipmentId: order2.id,
-          scannedBarcode: unit1Serial,
-          actorId: shippingOp.userId,
-          userContext: shippingOp,
-        })
-      ).rejects.toThrow(DuplicatePickError);
-    });
-  });
 });

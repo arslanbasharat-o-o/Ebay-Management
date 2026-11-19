@@ -546,6 +546,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
           orderId: `ORD-FSM-DRAFT-${RUN_ID}`,
           buyerUsername: "fsm_draft_buyer",
           reasonCategory: "DEFECTIVE",
+          initialStatus: "DRAFT",
           lineItems: [
             {
               sku: "SKU-FSM-1",
@@ -765,6 +766,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
           orderId: `ORD-CONC-TRANS-${RUN_ID}`,
           buyerUsername: "trans_conc_buyer",
           reasonCategory: "DEFECTIVE",
+          initialStatus: "DRAFT",
           lineItems: [
             {
               sku: "SKU-LOCK-TEST",
@@ -915,7 +917,7 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
       await expect(
         transitionRmaStatus({
           rmaId: rmaB.id,
-          toStatus: "ACCEPTED",
+          toStatus: "AWAITING_SHIPMENT",
           actorId: operatorAContext.userId,
           reason: "Bypass attempt",
           actorUser: operatorAContext,
