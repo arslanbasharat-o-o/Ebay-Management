@@ -99,7 +99,7 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
     permissions: [PERMISSIONS.INSPECTION_VIEW, PERMISSIONS.INSPECTION_EXECUTE, PERMISSIONS.INSPECTION_RECOMMEND],
   },
   {
-    label: "Next steps",
+    label: "Processing",
     permissions: [PERMISSIONS.DISPOSITION_VIEW, PERMISSIONS.DISPOSITION_PROPOSE, PERMISSIONS.DISPOSITION_APPROVE, PERMISSIONS.CAN_APPROVE_SCRAP],
   },
   {
@@ -137,10 +137,10 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   RECEIVING_LOG_DISCREPANCY: "Record check-in issues",
   INSPECTION_VIEW: "View item checks",
   INSPECTION_EXECUTE: "Check item condition",
-  INSPECTION_RECOMMEND: "Recommend next steps",
-  DISPOSITION_VIEW: "View next steps",
-  DISPOSITION_PROPOSE: "Submit next steps for Admin approval",
-  DISPOSITION_APPROVE: "Approve next steps (Admin only)",
+  INSPECTION_RECOMMEND: "Recommend processing",
+  DISPOSITION_VIEW: "View processing",
+  DISPOSITION_PROPOSE: "Submit processing decisions for Admin approval",
+  DISPOSITION_APPROVE: "Approve processing decisions (Admin only)",
   CAN_APPROVE_SCRAP: "Approve items for scrap",
   INVENTORY_VIEW: "View inventory",
   INVENTORY_VIEW_STOCK: "View available stock areas",

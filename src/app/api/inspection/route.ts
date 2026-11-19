@@ -20,9 +20,9 @@ import { z } from "zod";
 const submitInspectionSchema = z.object({
   rmaId: z.string().uuid(),
   rmaLineItemId: z.string().uuid(),
-  skuVerified: z.boolean(),
-  itemIdVerified: z.boolean(),
-  serialVerified: z.boolean(),
+  skuVerified: z.boolean().nullish(),
+  itemIdVerified: z.boolean().nullish(),
+  serialVerified: z.boolean().nullish(),
   appearanceGrade: z.enum(["GRADE_A", "GRADE_B", "GRADE_C", "DEFECTIVE", "UNTESTED"]),
   functionalStatus: z.enum(["PASS", "FAIL", "PARTIAL_FAIL", "UNTESTED"]),
   functionalTestPassed: z.boolean(),

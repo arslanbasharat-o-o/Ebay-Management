@@ -27,6 +27,16 @@ import { DISPOSITION_APPROVAL_STATUSES } from "@/lib/disposition/states";
 export const rmaStatusEnum = pgEnum("rma_status_enum", RMA_STATUSES);
 
 /**
+ * Where a return goes after intake: our warehouse, straight to a supplier,
+ * or it was already disposed of before it was logged.
+ */
+export const rmaIntakePathEnum = pgEnum("rma_intake_path_enum", [
+  "WAREHOUSE",
+  "SUPPLIER",
+  "DISPOSED",
+]);
+
+/**
  * RMA Operational Priority Levels
  */
 export const rmaPriorityEnum = pgEnum("rma_priority_enum", [
@@ -525,6 +535,10 @@ export const rmaRecords = pgTable(
     }),
     status: rmaStatusEnum("status").default("DRAFT").notNull(),
     priority: rmaPriorityEnum("priority").default("NORMAL").notNull(),
+    intakePath: rmaIntakePathEnum("intake_path").default("WAREHOUSE").notNull(),
+    supplierName: text("supplier_name"),
+    supplierDecision: text("supplier_decision"),
+    pathNotes: text("path_notes"),
     reasonCategory: text("reason_category").notNull(),
     buyerComments: text("buyer_comments"),
     internalNotes: text("internal_notes"),
@@ -731,9 +745,9 @@ export const inspectionSessions = pgTable(
     inspectorId: text("inspector_id")
       .notNull()
       .references(() => users.id),
-    skuVerified: boolean("sku_verified").default(false).notNull(),
-    itemIdVerified: boolean("item_id_verified").default(false).notNull(),
-    serialVerified: boolean("serial_verified").default(false).notNull(),
+    skuVerified: boolean("sku_verified"),
+    itemIdVerified: boolean("item_id_verified"),
+    serialVerified: boolean("serial_verified"),
     appearanceGrade: cosmeticGradeEnum("appearance_grade").notNull(),
     functionalStatus: functionalStatusEnum("functional_status").notNull(),
     functionalTestPassed: boolean("functional_test_passed").default(false).notNull(),
@@ -1120,7 +1134,7 @@ export const outboundShipmentItems = pgTable(
 );
 
 /**
- * Item-by-Item Barcode Wedge Scan Confirmations for Outbound Picks
+ * Item-by-Item Confirmations for Outbound Picks
  */
 export const shipmentPicks = pgTable(
   "shipment_picks",

@@ -20,7 +20,6 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import {
-  Barcode,
   Package,
   Truck,
   CheckCircle2,
@@ -40,7 +39,7 @@ import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { useBarcodeScanner } from "@/lib/scanner/barcode-scanner";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
@@ -84,17 +83,12 @@ export default function ShippingWorkstationDetailPage() {
   const error = getResourceLoadError(loadState);
   const requestId = React.useRef(0);
 
-  // Barcode Wedge Picking Input State
-  const [scannedBarcode, setScannedBarcode] = React.useState("");
+  // Picking State
   const [pickLoading, setPickLoading] = React.useState(false);
   const [pickMessage, setPickMessage] = React.useState<{ text: string; type: "success" | "error" } | null>(null);
-  const scanInputRef = React.useRef<HTMLInputElement>(null);
+  const [selectedSerials, setSelectedSerials] = React.useState<Record<string, string>>({});
 
   // Packing Form States
-  const [boxType, setBoxType] = React.useState("Medium Box");
-  const [packageCount, setPackageCount] = React.useState(1);
-  const [packageWeight, setPackageWeight] = React.useState("1.5");
-  const [packingNotes, setPackingNotes] = React.useState("");
   const [packingLoading, setPackingLoading] = React.useState(false);
   const [packingError, setPackingError] = React.useState<string | null>(null);
   const [shippingLabelAttachmentId, setShippingLabelAttachmentId] = React.useState<string | null>(null);
@@ -105,7 +99,6 @@ export default function ShippingWorkstationDetailPage() {
   // Dispatch Form States
   const [carrier, setCarrier] = React.useState("USPS");
   const [trackingNumber, setTrackingNumber] = React.useState("");
-  const [dispatchNotes, setDispatchNotes] = React.useState("");
   const [dispatchLoading, setDispatchLoading] = React.useState(false);
   const [dispatchError, setDispatchError] = React.useState<string | null>(null);
 
@@ -204,90 +197,41 @@ export default function ShippingWorkstationDetailPage() {
     };
   }, [id, fetchShipment]);
 
-  // Keep barcode input focused for hands-free warehouse scanning
-  React.useEffect(() => {
-    if (
-      shipment &&
-      canPerformShipmentAction(shipment.status, "PICK") &&
-      !(shipment.purpose === "SUPPLIER_RETURN" && shipment.status === "DRAFT")
-    ) {
-      scanInputRef.current?.focus();
+  const gatherItem = async (item: any) => {
+    if (pickLoading) return;
+    const serialUnitId = selectedSerials[item.id];
+    if (item.isSerialized && !serialUnitId) {
+      setPickMessage({ text: "Choose the serial number for this item first.", type: "error" });
+      return;
     }
-  }, [shipment]);
-
-  // Hands-free USB Keyboard Wedge Barcode Scanner Listener (<50ms keystrokes)
-  useBarcodeScanner({
-    onScan: async (scanned) => {
-      const code = scanned.cleanedValue;
-      if (!code || pickLoading) return;
-      if (
-        !shipment ||
-        !canPerformShipmentAction(shipment.status, "PICK") ||
-        (shipment.purpose === "SUPPLIER_RETURN" && shipment.status === "DRAFT")
-      ) {
-        return;
-      }
-
-      setPickLoading(true);
-      setPickMessage(null);
-      try {
-        const res = await fetch(`/api/shipping/${id}/pick`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ barcode: code }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Couldn't add this item. Check the code and try again.");
-        }
-
-        setPickMessage({
-          text: `Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
-          type: "success",
-        });
-        setScannedBarcode("");
-        fetchShipment();
-      } catch (err: any) {
-        setPickMessage({ text: err.message || "Couldn't add this item. Check the code and try again.", type: "error" });
-      } finally {
-        setPickLoading(false);
-        scanInputRef.current?.focus();
-      }
-    },
-  });
-
-  // Handle Barcode Scan Submit
-  const handleBarcodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!scannedBarcode.trim() || pickLoading) return;
 
     setPickLoading(true);
     setPickMessage(null);
-
     try {
       const res = await fetch(`/api/shipping/${id}/pick`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ barcode: scannedBarcode.trim() }),
+        body: JSON.stringify({
+          picks: [
+            {
+              itemId: item.id,
+              quantity: 1,
+              serializedUnitIds: item.isSerialized ? [serialUnitId] : undefined,
+            },
+          ],
+        }),
       });
-
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Couldn't add this item. Check the code and try again.");
+      if (!res.ok) throw new Error(data.error || "Couldn't gather this item. Try again.");
+      setPickMessage({ text: `Gathered one item: ${item.sku}`, type: "success" });
+      if (item.isSerialized) {
+        setSelectedSerials((current) => ({ ...current, [item.id]: "" }));
       }
-
-      setPickMessage({
-        text: `Gathered ${data.data?.sku} (${data.data?.itemPickedQuantity}/${data.data?.itemRequestedQuantity} items)`,
-        type: "success",
-      });
-      setScannedBarcode("");
       fetchShipment();
     } catch (err: any) {
-      setPickMessage({ text: err.message || "Couldn't add this item. Check the code and try again.", type: "error" });
+      setPickMessage({ text: err.message || "Couldn't gather this item. Try again.", type: "error" });
     } finally {
       setPickLoading(false);
-      scanInputRef.current?.focus();
     }
   };
 
@@ -301,10 +245,7 @@ export default function ShippingWorkstationDetailPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          boxType,
-          packageCount,
-          packageWeight: parseFloat(packageWeight) || 1,
-          notes: packingNotes,
+          packageCount: 1,
           shippingLabelAttachmentId: shippingLabelAttachmentId || undefined,
         }),
       });
@@ -334,7 +275,6 @@ export default function ShippingWorkstationDetailPage() {
         body: JSON.stringify({
           carrier,
           trackingNumber: trackingNumber.trim(),
-          notes: dispatchNotes,
         }),
       });
 
@@ -701,8 +641,8 @@ export default function ShippingWorkstationDetailPage() {
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Barcode className="h-5 w-5 text-primary" aria-hidden="true" />
-                  Scan items
+                  <Package className="h-5 w-5 text-primary" aria-hidden="true" />
+                  Gather items
                 </div>
                 <div className="font-mono text-xs font-medium tabular-nums text-muted-foreground">
                   {totalPick} / {totalReq} items gathered
@@ -711,27 +651,7 @@ export default function ShippingWorkstationDetailPage() {
             </CardHeader>
 
             <CardContent className="p-4 space-y-4">
-              {/* Hands-free Barcode Wedge Scan Input */}
-              {canPick && shipmentCanBePicked && (
-                <form onSubmit={handleBarcodeSubmit} className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Barcode className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                    <Input
-                      ref={scanInputRef}
-                      aria-label="Scan or enter an item code or serial number"
-                      value={scannedBarcode}
-                      onChange={(e) => setScannedBarcode(e.target.value)}
-                      disabled={!shipmentCanBePicked || pickLoading || isFullyPicked}
-                      className="pl-9 font-mono"
-                    />
-                  </div>
-                  <Button type="submit" disabled={!shipmentCanBePicked || isFullyPicked || !scannedBarcode.trim()} isPending={pickLoading}>
-                    Add item
-                  </Button>
-                </form>
-              )}
-
-              {/* Scan Feedback Banner */}
+              {/* Gather Feedback Banner */}
               {pickMessage && (
                 <div
                   className={`flex items-center gap-2 rounded-md p-3 text-sm ${
@@ -768,6 +688,9 @@ export default function ShippingWorkstationDetailPage() {
                   {shipment.items?.map((item: any) => {
                     const isItemFull = item.pickedQuantity >= item.requestedQuantity;
                     const isItemPart = item.pickedQuantity > 0 && !isItemFull;
+                    const serialOptions = (shipment.availableSerials ?? []).filter(
+                      (option: any) => option.itemId === item.id
+                    );
 
                     return (
                       <TableRow key={item.id}>
@@ -805,32 +728,45 @@ export default function ShippingWorkstationDetailPage() {
                         </TableCell>
                         {canPick && shipmentCanBePicked && (
                           <TableCell className="text-right">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={isItemFull || pickLoading}
-                              onClick={async () => {
-                                setScannedBarcode(item.sku);
-                                setPickLoading(true);
-                                try {
-                                  const res = await fetch(`/api/shipping/${id}/pick`, {
-                                    method: "POST",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({ barcode: item.sku }),
-                                  });
-                                  const d = await res.json();
-                                  if (!res.ok) throw new Error(d.error);
-                                  setPickMessage({ text: `Gathered one item: ${item.sku}`, type: "success" });
-                                  fetchShipment();
-                                } catch (err: any) {
-                                  setPickMessage({ text: err.message, type: "error" });
-                                } finally {
-                                  setPickLoading(false);
+                            <div className="flex items-center justify-end gap-2">
+                              {item.isSerialized && !isItemFull && (
+                                <Select
+                                  value={selectedSerials[item.id] ?? ""}
+                                  onValueChange={(value) =>
+                                    setSelectedSerials((current) => ({ ...current, [item.id]: value }))
+                                  }
+                                  disabled={pickLoading || serialOptions.length === 0}
+                                >
+                                  <SelectTrigger
+                                    className="h-9 min-h-0 w-40 text-sm"
+                                    aria-label={`Serial number for ${item.sku}`}
+                                  >
+                                    <SelectValue
+                                      placeholder={serialOptions.length ? "Choose serial" : "No serials available"}
+                                    />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {serialOptions.map((option: any) => (
+                                      <SelectItem key={option.unitId} value={option.unitId}>
+                                        {option.serialNumber}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  isItemFull ||
+                                  pickLoading ||
+                                  (item.isSerialized && !selectedSerials[item.id])
                                 }
-                              }}
-                            >
-                              Gather item
-                            </Button>
+                                onClick={() => gatherItem(item)}
+                              >
+                                Gather item
+                              </Button>
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
@@ -881,65 +817,10 @@ export default function ShippingWorkstationDetailPage() {
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     Packing complete
                   </div>
-                  <div>Packages: {shipment.packageCount || 1}</div>
-                  {shipment.notes && <div className="text-muted-foreground">{shipment.notes}</div>}
                 </div>
               ) : canPack ? (
                 <form onSubmit={handlePackingSubmit} className="space-y-4">
                   {packingError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{packingError}</p>}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Package type *</label>
-                      <SearchableSelect
-                        aria-label="Package type"
-                        value={boxType}
-                        onChange={(val) => setBoxType(val)}
-                        disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                        placeholder="Select package type"
-                        searchPlaceholder="Search package types..."
-                        options={[
-                          { value: "Small Box", label: "Small Box", description: "8×6×4 in" },
-                          { value: "Medium Box", label: "Medium Box", description: "12×9×6 in" },
-                          { value: "Large Box", label: "Large Box", description: "16×12×8 in" },
-                          { value: "Padded Mailer", label: "Padded Mailer", description: "Bubble envelope" },
-                          { value: "Custom Box", label: "Custom Box", description: "Custom dimensions" },
-                        ]}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Package count *</label>
-                      <Input
-                        type="number"
-                        min="1"
-                        value={packageCount}
-                        onChange={(e) => setPackageCount(parseInt(e.target.value, 10) || 0)}
-                        disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Package weight (lb) *</label>
-                      <Input
-                        type="number"
-                        step="0.1"
-                        min="0.1"
-                        value={packageWeight}
-                        onChange={(e) => setPackageWeight(e.target.value)}
-                        disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="packing-notes" className="mb-1 block text-sm font-medium">Packing notes</label>
-                    <Input
-                      id="packing-notes"
-                      value={packingNotes}
-                      onChange={(e) => setPackingNotes(e.target.value)}
-                      disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                    />
-                  </div>
 
                   <div className="space-y-2">
                     <label htmlFor="carrier-label" className="flex items-center gap-1.5 text-sm font-medium">
@@ -1084,16 +965,6 @@ export default function ShippingWorkstationDetailPage() {
                         className="font-mono"
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="dispatch-notes" className="mb-1 block text-sm font-medium">Shipping notes</label>
-                    <Input
-                      id="dispatch-notes"
-                      value={dispatchNotes}
-                      onChange={(e) => setDispatchNotes(e.target.value)}
-                      disabled={!shipmentCanBeDispatched || dispatchLoading}
-                    />
                   </div>
 
                   <div className="flex justify-end">

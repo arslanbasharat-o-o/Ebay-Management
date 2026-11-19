@@ -7,13 +7,14 @@ const DISPLAY_LABELS: Record<string, string> = {
   RECEIVED: "Checked in",
   INSPECTION_IN_PROGRESS: "Being checked",
   AWAITING_DISPOSITION_APPROVAL: "Waiting for approval",
+  AWAITING_SUPPLIER_APPROVAL: "Waiting for admin approval",
   APPROVED_FOR_PROCESSING: "Approved",
   PROCESSING: "In progress",
   COMPLETED: "Complete",
   CANCELLED: "Canceled",
-  PENDING: "Waiting to be picked",
-  PICKING: "Being gathered",
-  PARTIALLY_PICKED: "Some items gathered",
+  PENDING: "Waiting",
+  PICKING: "Gathering",
+  PARTIALLY_PICKED: "Gathering",
   PACKED: "Packed",
   DISPATCHED: "Shipped",
   AVAILABLE: "Available",
@@ -122,7 +123,7 @@ export function formatActivityReason(reason: string): string {
     return "The carrier marked this return as delivered. It is ready for check-in.";
   }
   if (reason.startsWith("Receiving closed: Inspection started by")) {
-    return "Check-in finished. Item checks started.";
+    return "Check-in finished. Sent for review.";
   }
   if (reason.startsWith("Receiving closed:")) {
     return `Check-in finished. ${reason.slice("Receiving closed:".length).trim()}`;

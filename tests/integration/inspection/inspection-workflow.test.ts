@@ -28,7 +28,7 @@ import { closePhysicalReceiving, confirmPhysicalReceiving, hasReceivingClosure }
 import { assertInspectorCannotApprove, SoDViolationError } from "@/lib/rbac/sod";
 import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 
 describe("Milestone 4 Integration: Item Inspection Workflow", () => {
   let isDbConnected = false;
@@ -451,49 +451,33 @@ describe("Milestone 4 Integration: Item Inspection Workflow", () => {
     await closePhysicalReceiving({ rmaId: rma.id, actor: receivingUser });
     expect(await hasReceivingClosure(rma.id)).toBe(true);
 
-    // Inspect first item: RMA should remain INSPECTION_IN_PROGRESS
-    const firstResult = await submitInspectionChecklist({
-      rmaId: rma.id,
-      rmaLineItemId: rma.lineItems![0]!.id,
-      actor: inspectorUser,
-      skuVerified: true,
-      itemIdVerified: true,
-      serialVerified: true,
-      appearanceGrade: "GRADE_A",
-      functionalStatus: "PASS",
-      functionalTestPassed: true,
-      inspectionDetails: {},
-      recommendedDisposition: "RESTOCK",
-    });
-
-    expect(firstResult.allLineItemsInspected).toBe(false);
-    expect(firstResult.rmaStatus).toBe("INSPECTION_IN_PROGRESS");
-
-    // Inspect second item: RMA should now advance to AWAITING_DISPOSITION_APPROVAL
-    const secondResult = await submitInspectionChecklist({
-      rmaId: rma.id,
-      rmaLineItemId: rma.lineItems![1]!.id,
-      actor: inspectorUser,
-      skuVerified: true,
-      itemIdVerified: true,
-      serialVerified: true,
-      appearanceGrade: "GRADE_A",
-      functionalStatus: "PASS",
-      functionalTestPassed: true,
-      inspectionDetails: {},
-      recommendedDisposition: "RESTOCK",
-    });
-
-    expect(secondResult.allLineItemsInspected).toBe(true);
-    expect(secondResult.rmaStatus).toBe("AWAITING_DISPOSITION_APPROVAL");
-
-    // Verify database record status
+    // Check-in records the item check and sends the return to the reviewers.
     const [finalRma] = await db
       .select()
       .from(rmaRecords)
       .where(eq(rmaRecords.id, rma.id));
-    expect(finalRma).toBeDefined();
     expect(finalRma!.status).toBe("AWAITING_DISPOSITION_APPROVAL");
+
+    const sessions = await db
+      .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
+      .from(inspectionSessions)
+      .where(
+        and(
+          eq(inspectionSessions.rmaLineItemId, rma.lineItems![0]!.id),
+          isNotNull(inspectionSessions.completedAt)
+        )
+      );
+    const sessionsForSecond = await db
+      .select({ rmaLineItemId: inspectionSessions.rmaLineItemId })
+      .from(inspectionSessions)
+      .where(
+        and(
+          eq(inspectionSessions.rmaLineItemId, rma.lineItems![1]!.id),
+          isNotNull(inspectionSessions.completedAt)
+        )
+      );
+    expect(sessions).toHaveLength(1);
+    expect(sessionsForSecond).toHaveLength(1);
   });
 
   it("RULE 5: Downstream SoD Guarantee: Inspector cannot self-approve disposition", async () => {

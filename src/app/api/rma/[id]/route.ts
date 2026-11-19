@@ -157,6 +157,18 @@ export async function PATCH(
 
     const updates = parseResult.data;
 
+    // A supplier return's tracking number is the proof the item already left us.
+    if (
+      rma.intakePath === "SUPPLIER" &&
+      updates.trackingNumber !== undefined &&
+      !updates.trackingNumber?.trim()
+    ) {
+      return NextResponse.json(
+        { error: "Supplier returns need the tracking number the item was sent with." },
+        { status: 400 }
+      );
+    }
+
     const [updatedRma] = await db
       .update(rmaRecords)
       .set({

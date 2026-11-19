@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.6.2 — 2026-11-19
+
+### Changed
+
+- Merged **Check in** and **Item checks** into one **Receive & check** page. Package condition, item photos, notes, and item counts are captured together, and **Confirm check-in** sends the return straight to the reviewers.
+- Removed the separate item-check screen, its queue step, and the work-area assignment requirement before reviewing a return.
+- Removed the package-count fields from check-in and packing; each event records one package.
+- Check-in asks for a reason only when expected items are still missing; one reason covers the shortfall for the whole check-in.
+- Old item-check links now open the combined page.
+
+## 1.6.1 — 2026-11-19
+
+### Changed
+
+- Removed the barcode scan box from the shipment page. Items are gathered with the **Gather item** button, and serial-number items choose their serial number directly on the line.
+- Removed the Work areas settings screen and the work-area pickers from check-in, item checks, and inventory. Stock is placed in a standard area for each purpose automatically.
+- Warehouse returns are created as accepted, so the manual **Accept return request** step is gone, and carrier tracking replaces the manual **Mark waiting for shipment** and **Mark package in transit** actions.
+- Removed the **All** filter on Inventory; the page opens on **Available**.
+- Renamed the **Next steps** page to **Processing** across navigation, the dashboard, reports, and permission labels.
+- Admins can now choose the next steps for items themselves, in addition to approving them.
+- Removed the duplicate package type, package weight, packing notes, and shipping notes fields from the shipment page; delivery company, tracking number, and the label remain.
+- The New shipment form now captures only the order, items, and optional label. The delivery company and tracking number are captured at shipping.
+- Merged partial gathering and fully gathered into one **Gathering** state. Shipment filters are now All, Open, Packed, Shipped, and Canceled.
+- Removed barcode-scanner support entirely: the scanner settings, keyboard-wedge listeners on check-in and item checks, and the barcode pick endpoint. Picks are submitted by line item, and searching still works by typing a number.
+
+## 1.6.0 — 2026-11-19
+
+### Added
+
+- Return creation now asks where the return is going: our warehouse, a supplier, or already disposed of.
+- Supplier returns capture the supplier, the supplier decision, and destination notes alongside the existing return label, carrier, and tracking fields.
+- Supplier returns are created as waiting for admin approval, notify only admins, and are closed on approval without repeating warehouse intake, check-in, inspection, or disposition steps. Only admins can approve or reject them.
+- Already disposed returns are logged and immediately closed as completed with a required note.
+
 ## 1.5.4 — 2026-11-18
 
 ### Fixed

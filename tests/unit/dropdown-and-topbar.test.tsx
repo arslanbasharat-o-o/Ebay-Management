@@ -66,7 +66,7 @@ describe("Top Bar & Dropdown Menus UI", () => {
 
     expect(await screen.findByText("Overview")).toBeDefined();
     expect(await screen.findByText("Returns")).toBeDefined();
-    expect(await screen.findByText("Check in")).toBeDefined();
+    expect(await screen.findByText("Receive & check")).toBeDefined();
     expect(await screen.findByText("eBay Accounts")).toBeDefined();
 
     const logoutButtons = screen.getAllByTestId("logout-button");

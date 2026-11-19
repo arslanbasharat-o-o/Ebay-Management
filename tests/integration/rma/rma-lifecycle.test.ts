@@ -106,9 +106,9 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
     );
 
     expect(intakeResult.rma.rmaNumber).toMatch(/^RMA-\d{4}-\d{6,}$/);
-    expect(intakeResult.rma.status).toBe("DRAFT");
+    expect(intakeResult.rma.status).toBe("ACCEPTED");
     expect(intakeResult.lineItems).toHaveLength(2);
-    expect(intakeResult.statusHistory.newStatus).toBe("DRAFT");
+    expect(intakeResult.statusHistory.newStatus).toBe("ACCEPTED");
     expect(intakeResult.statusHistory.oldStatus).toBeNull();
 
     // Verify detail retrieval
@@ -190,14 +190,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
       testUserContext
     );
 
-    const acceptedRma = await transitionRmaStatus({
-      rmaId: rma.id,
-      toStatus: "ACCEPTED",
-      actorId: testUserContext.userId,
-      reason: "Buyer return request approved by eBay operator",
-      actorUser: testUserContext,
-    });
-    expect(acceptedRma.status).toBe("ACCEPTED");
+    expect(rma.status).toBe("ACCEPTED");
 
     const awaitingRma = await transitionRmaStatus({
       rmaId: rma.id,
@@ -225,7 +218,7 @@ describe("Milestone 3 Integration: Multi-Account RMA & 12-State FSM", () => {
       .from(rmaStatusHistory)
       .where(eq(rmaStatusHistory.rmaId, rma.id));
 
-    // Initial DRAFT + ACCEPTED + AWAITING_SHIPMENT = 3 records
-    expect(history).toHaveLength(3);
+    // Initial ACCEPTED + AWAITING_SHIPMENT = 2 records
+    expect(history).toHaveLength(2);
   });
 });

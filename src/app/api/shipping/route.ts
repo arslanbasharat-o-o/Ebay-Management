@@ -62,7 +62,7 @@ const createShipmentSchema = z.object({
 });
 
 const listShipmentsQuerySchema = z.object({
-  status: z.enum(SHIPMENT_STATUSES).optional(),
+  status: z.enum([...SHIPMENT_STATUSES, "OPEN"]).optional(),
   ebayAccountId: z.string().uuid().optional(),
   search: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),

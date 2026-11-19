@@ -225,9 +225,9 @@ export function DashboardOverview({
         {canViewDispositionMetrics && (
           <article className="dashboard-panel dashboard-chart-panel flex h-full min-w-0 flex-col rounded-2xl p-4 sm:p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="type-card-title">Next steps for items</h2>
+              <h2 className="type-card-title">Item processing</h2>
               <Link href="/disposition" className="rounded-md text-xs font-medium text-primary hover:underline focus:outline-none focus-visible:outline-none">
-                View next steps
+                View processing
               </Link>
             </div>
             <div className="flex-1">
@@ -291,7 +291,7 @@ export function DashboardOverview({
           <article className="dashboard-panel flex h-full min-w-0 flex-col rounded-2xl p-4 sm:p-5 md:col-span-2 lg:col-span-1">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="type-card-title">Items to check</h2>
-              <Link href="/inspection" aria-label="Open item checks" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:outline-none">
+              <Link href="/receiving" aria-label="Open receive and check" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-accent hover:text-accent-foreground focus:outline-none focus-visible:outline-none">
                 <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </div>

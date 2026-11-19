@@ -42,6 +42,8 @@ export type RmaPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 
 export type Carrier = "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 
+export type RmaIntakePath = "WAREHOUSE" | "SUPPLIER" | "DISPOSED";
+
 export interface CreateRmaLineItemInput {
   lineNumber?: number;
   sku?: string;
@@ -68,6 +70,10 @@ export interface CreateRmaInput {
   reasonCategory: string;
   buyerComments?: string | null;
   internalNotes?: string | null;
+  intakePath?: RmaIntakePath;
+  supplierName?: string | null;
+  supplierDecision?: string | null;
+  pathNotes?: string | null;
   labelAttachmentId?: string | null;
   lineItems: CreateRmaLineItemInput[];
   allowDuplicateTracking?: boolean;
@@ -283,6 +289,17 @@ function validateRmaIntakePayload(input: CreateRmaInput): void {
   if (!input.reasonCategory || input.reasonCategory.trim().length === 0) {
     throw new RmaValidationError("Choose a return reason.");
   }
+  if (input.intakePath === "SUPPLIER") {
+    if (!input.supplierName?.trim() || !input.supplierDecision?.trim()) {
+      throw new RmaValidationError("Enter the supplier and the supplier decision.");
+    }
+    if (!input.trackingNumber?.trim()) {
+      throw new RmaValidationError("Enter the supplier return tracking number.");
+    }
+  }
+  if (input.intakePath === "DISPOSED" && !input.pathNotes?.trim()) {
+    throw new RmaValidationError("Enter a note explaining why the return was already disposed of.");
+  }
   if (!Array.isArray(input.lineItems) || input.lineItems.length === 0) {
     throw new RmaValidationError("Add at least one product.");
   }
@@ -386,7 +403,13 @@ export async function createRma(
     const rmaNumber = await getNextRmaNumber(activeTx);
     const { year: sequenceYear, sequence: sequenceNumber } = parseRmaNumber(rmaNumber);
 
-    const initialStatus: RmaStatus = input.initialStatus ?? "DRAFT";
+    const initialStatus: RmaStatus =
+      input.initialStatus ??
+      (input.intakePath === "DISPOSED"
+        ? "COMPLETED"
+        : input.intakePath === "SUPPLIER"
+          ? "AWAITING_SUPPLIER_APPROVAL"
+          : "ACCEPTED");
 
     // b. Insert Core RMA Record
     let insertedRma: typeof rmaRecords.$inferSelect;
@@ -407,6 +430,10 @@ export async function createRma(
           trackingNumber: input.trackingNumber?.trim() ?? null,
           status: initialStatus,
           priority: input.priority ?? "NORMAL",
+          intakePath: input.intakePath ?? "WAREHOUSE",
+          supplierName: input.intakePath === "SUPPLIER" ? input.supplierName?.trim() ?? null : null,
+          supplierDecision: input.intakePath === "SUPPLIER" ? input.supplierDecision?.trim() ?? null : null,
+          pathNotes: input.intakePath === "WAREHOUSE" ? null : input.pathNotes?.trim() ?? null,
           reasonCategory: input.reasonCategory.trim(),
           buyerComments: input.buyerComments?.trim() ?? null,
           internalNotes: input.internalNotes?.trim() ?? null,
@@ -558,6 +585,7 @@ export async function createRma(
           lineItemCount: insertedLineItems.length,
           carrier: input.carrier,
           trackingNumber: input.trackingNumber,
+          intakePath: input.intakePath ?? "WAREHOUSE",
         },
       })
       .returning();
@@ -608,15 +636,27 @@ export async function createRma(
       );
     }
 
-    await publishWorkflowNotification({
-      category: "INTAKE",
-      type: "RMA_SUBMITTED",
-      title: "Return request needs review",
-      message: `${insertedRma.rmaNumber} was submitted and is waiting for acceptance.`,
-      linkUrl: `/rma/${insertedRma.id}`,
-      roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
-      actorName: actor.name,
-    }, activeTx);
+    if (input.intakePath === "SUPPLIER") {
+      await publishWorkflowNotification({
+        category: "APPROVALS",
+        type: "RMA_SUPPLIER_REVIEW",
+        title: "Supplier return awaiting approval",
+        message: `${insertedRma.rmaNumber} was already sent to ${input.supplierName?.trim()} and needs admin approval to close.`,
+        linkUrl: `/rma/${insertedRma.id}`,
+        roles: [ROLES.ADMIN],
+        actorName: actor.name,
+      }, activeTx);
+    } else if (!TERMINAL_RMA_STATUSES.includes(insertedRma.status)) {
+      await publishWorkflowNotification({
+        category: "INTAKE",
+        type: "RMA_ACCEPTED",
+        title: "Return request accepted",
+        message: `${insertedRma.rmaNumber} is ready for shipment and check-in.`,
+        linkUrl: `/rma/${insertedRma.id}`,
+        roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
+        actorName: actor.name,
+      }, activeTx);
+    }
 
     return {
       rma: insertedRma,

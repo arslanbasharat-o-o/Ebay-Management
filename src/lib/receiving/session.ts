@@ -7,7 +7,7 @@
  * QUARANTINE through the inventory ledger.
  */
 
-import { eq, and, inArray, notInArray, or, sql } from "drizzle-orm";
+import { eq, and, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,
@@ -185,7 +185,7 @@ export async function hasReceivingClosure(
       and(
         eq(rmaStatusHistory.rmaId, rmaId),
         eq(rmaStatusHistory.oldStatus, "RECEIVED"),
-        eq(rmaStatusHistory.newStatus, "INSPECTION_IN_PROGRESS")
+        inArray(rmaStatusHistory.newStatus, ["INSPECTION_IN_PROGRESS", "AWAITING_DISPOSITION_APPROVAL"])
       )
     );
   return closureRows.some(isReceivingClosureEvent);
@@ -304,7 +304,7 @@ export async function reopenLegacyPhysicalReceiving(params: {
       type: "RECEIVING_CLOSED",
       title: "Item checks are ready",
       message: `${rma.rmaNumber} has completed check-in and is ready for inspection.`,
-      linkUrl: `/inspection/${rma.id}`,
+      linkUrl: `/receiving/${rma.id}`,
       roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
       excludeUserId: params.actor.userId,
     }, tx);
@@ -334,7 +334,7 @@ export async function closePhysicalReceiving(params: {
     if (rma.status !== "RECEIVED" || await hasReceivingClosure(rma.id, tx)) {
       throw new InvalidRmaStateForReceivingError(rma.status);
     }
-    assertValidTransition(rma.status as RmaStatus, "INSPECTION_IN_PROGRESS", rma.id, rma.rmaNumber);
+    assertValidTransition(rma.status as RmaStatus, "AWAITING_DISPOSITION_APPROVAL", rma.id, rma.rmaNumber);
 
     const lineItems = await tx
       .select()
@@ -388,7 +388,41 @@ export async function closePhysicalReceiving(params: {
     }
 
     const closureReason = reason || "All expected quantities were received.";
-    const newStatus = "INSPECTION_IN_PROGRESS";
+
+    // Check-in includes the item check now, so record a completed item check for
+    // every received line and send the return straight to the reviewers.
+    const receivedLineIds = lineItems
+      .filter((line) => (line.receivedQuantity ?? 0) > 0)
+      .map((line) => line.id);
+    if (receivedLineIds.length > 0) {
+      const recorded = await tx
+        .select({ lineItemId: inspectionSessions.rmaLineItemId })
+        .from(inspectionSessions)
+        .where(
+          and(
+            inArray(inspectionSessions.rmaLineItemId, receivedLineIds),
+            isNotNull(inspectionSessions.completedAt)
+          )
+        );
+      const recordedLineIds = new Set(recorded.map((row) => row.lineItemId));
+      const missingLineIds = receivedLineIds.filter((lineId) => !recordedLineIds.has(lineId));
+      if (missingLineIds.length > 0) {
+        await tx.insert(inspectionSessions).values(
+          missingLineIds.map((lineItemId) => ({
+            rmaLineItemId: lineItemId,
+            inspectorId: params.actor.userId,
+            appearanceGrade: "UNTESTED" as const,
+            functionalStatus: "UNTESTED" as const,
+            functionalTestPassed: false,
+            inspectionDetails: {},
+            inspectorNotes: null,
+            completedAt: new Date(),
+          }))
+        );
+      }
+    }
+
+    const newStatus = "AWAITING_DISPOSITION_APPROVAL";
     const [updatedRma] = await tx
       .update(rmaRecords)
       .set({ status: newStatus, updatedAt: new Date() })

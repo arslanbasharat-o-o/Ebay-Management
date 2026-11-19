@@ -39,38 +39,6 @@ const mockProfile = {
       sellerUsername: "seller_main",
     },
   ],
-  assignedLocations: [
-    {
-      id: "loc-1",
-      code: "DOCK-01",
-      name: "Primary Receiving Dock",
-      zone: "RECEIVING",
-      locationType: "RECEIVING",
-    },
-  ],
-};
-
-const mockLocations = {
-  locations: [
-    {
-      id: "loc-1",
-      code: "DOCK-01",
-      name: "Primary Receiving Dock",
-      zone: "RECEIVING",
-      locationType: "RECEIVING",
-      barcode: "LOC-DOCK-01",
-      isActive: true,
-    },
-    {
-      id: "loc-2",
-      code: "BIN-A1",
-      name: "Aisle 1 Bin A",
-      zone: "AVAILABLE_STOCK",
-      locationType: "AVAILABLE_STOCK",
-      barcode: "LOC-BIN-A1",
-      isActive: true,
-    },
-  ],
 };
 
 const mockSystem = {
@@ -119,7 +87,6 @@ const mockSystem = {
   counts: {
     usersCount: 8,
     ebayAccountsCount: 3,
-    locationsCount: 15,
     activeRmasCount: 42,
   },
 };
@@ -134,12 +101,6 @@ describe("Settings Page UI", () => {
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve(mockProfile),
-        });
-      }
-      if (url === "/api/locations") {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve(mockLocations),
         });
       }
       if (url === "/api/settings/system") {
@@ -168,7 +129,6 @@ describe("Settings Page UI", () => {
     expect(screen.getByRole("tab", { name: "Profile" })).toBeDefined();
     expect(screen.getByRole("tab", { name: "Preferences" })).toBeDefined();
     expect(screen.getByRole("tab", { name: /Notifications/i })).toBeDefined();
-    expect(screen.getByRole("tab", { name: "Work areas" })).toBeDefined();
     expect(screen.getByRole("tab", { name: "App status" })).toBeDefined();
     expect(screen.getByRole("tab", { name: "Users" })).toBeDefined();
   });
@@ -203,50 +163,14 @@ describe("Settings Page UI", () => {
     fireEvent.mouseDown(workstationTab, { button: 0, ctrlKey: false });
     fireEvent.click(workstationTab);
 
-    expect(await screen.findByText("Barcode scanner")).toBeDefined();
-    expect(screen.getByText("Sound when scanning")).toBeDefined();
-    expect(screen.getByText("Submit after scan")).toBeDefined();
+    expect(await screen.findByText("Display")).toBeDefined();
+    expect(screen.getByText("Color theme")).toBeDefined();
     expect(screen.getByText("Save preferences")).toBeDefined();
 
     // Click Save Preferences
     const saveBtn = screen.getByText("Save preferences");
     fireEvent.click(saveBtn);
     expect(await screen.findByText("Saved")).toBeDefined();
-  });
-
-  it("allows switching to Locations tab and viewing warehouse locations", async () => {
-    render(
-      <RoleProvider role={ROLES.ADMIN}>
-        <SidebarProvider>
-          <SettingsPage />
-        </SidebarProvider>
-      </RoleProvider>
-    );
-
-    const locationsTab = screen.getByRole("tab", { name: "Work areas" });
-    fireEvent.mouseDown(locationsTab, { button: 0, ctrlKey: false });
-    fireEvent.click(locationsTab);
-
-    const dockRow = await screen.findByRole("row", { name: /Primary Receiving Dock/ });
-    expect(dockRow.textContent).toContain("Primary Receiving Dock");
-    expect(dockRow.textContent).toContain("Check-in");
-    expect(dockRow.textContent).not.toContain("DOCK-01");
-    const stockRow = screen.getByRole("row", { name: /Aisle 1 Bin A/ });
-    expect(stockRow.textContent).toContain("Aisle 1 Bin A");
-    expect(stockRow.textContent).toContain("Available stock");
-    expect(stockRow.textContent).not.toContain("BIN-A1");
-
-    const editBtn = screen.getByRole("button", { name: "Edit Primary Receiving Dock Check-in" });
-    expect(editBtn).toBeDefined();
-    expect(screen.getByText("Add work area")).toBeDefined();
-
-    // Open edit dialog and verify code & barcode fields are absent
-    fireEvent.click(editBtn);
-    expect(await screen.findByRole("heading", { name: "Edit work area" })).toBeDefined();
-    expect(screen.getByLabelText("Name")).toBeDefined();
-    expect(screen.queryByLabelText("Code")).toBeNull();
-    expect(screen.queryByLabelText(/Barcode/i)).toBeNull();
-    expect(screen.getByText("Save changes")).toBeDefined();
   });
 
   it("allows switching to App status and viewing health and approval rules", async () => {

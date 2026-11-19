@@ -71,8 +71,9 @@ export default function ShippingListPage() {
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = useStickyState("shipping.search", "");
-  const [statusFilter, setStatusFilter] = useStickyState<string>("shipping.statusFilter", "ALL");
-  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== "ALL";
+  const [statusFilter, setStatusFilter] = useStickyState<string>("shipping.statusFilter.v2", "OPEN");
+  const hasActiveFilters =
+    Boolean(search.trim()) || !["OPEN", "ALL"].includes(statusFilter);
   const [showCreateModal, setShowCreateModal] = React.useState(false);
 
   // Form states for Create Shipment Modal
@@ -87,10 +88,6 @@ export default function ShippingListPage() {
   const [inventory, setInventory] = React.useState<InventoryOption[]>([]);
   const [inventoryState, setInventoryState] = React.useState<ResourceLoadState>({ status: "loading" });
   const inventoryError = getResourceLoadError(inventoryState);
-  const [carrier, setCarrier] = React.useState<string>("USPS");
-  const [trackingNumber, setTrackingNumber] = React.useState("");
-  const [packageCount, setPackageCount] = React.useState(1);
-  const [notes, setNotes] = React.useState("");
   const [labelAttachment, setLabelAttachment] = React.useState<{
     fileName: string;
     fileKey: string;
@@ -270,10 +267,6 @@ export default function ShippingListPage() {
           ebayAccountId: ebayAccountId || undefined,
           externalOrderId: externalOrderId.trim() || undefined,
           customerName: customerName.trim() || (externalOrderId.trim() ? `Order ${externalOrderId.trim()}` : "Shipment"),
-          carrier: carrier || undefined,
-          trackingNumber: trackingNumber.trim() || undefined,
-          packageCount: Number(packageCount) || 1,
-          notes: notes.trim() || undefined,
           labelAttachment: labelAttachment || undefined,
           items: lines.map((l) => ({
             sku: l.sku.trim(),
@@ -292,9 +285,6 @@ export default function ShippingListPage() {
       setCustomerName("");
       setExternalOrderId("");
       setEbayAccountId("");
-      setTrackingNumber("");
-      setPackageCount(1);
-      setNotes("");
       setLabelAttachment(null);
       setLines([emptyLine]);
       fetchShipments();
@@ -313,13 +303,13 @@ export default function ShippingListPage() {
       case "PENDING":
         return (
           <span className="inline-flex items-center text-xs font-medium text-muted-foreground whitespace-nowrap">
-            Waiting to be gathered
+            Waiting
           </span>
         );
       case "PICKING":
-        return <Badge variant="info">Being gathered</Badge>;
+        return <Badge variant="info">Gathering</Badge>;
       case "PARTIALLY_PICKED":
-        return <Badge variant="warning">Some items gathered</Badge>;
+        return <Badge variant="info">Gathering</Badge>;
       case "PACKED":
         return <Badge variant="info">Packed</Badge>;
       case "DISPATCHED":
@@ -369,9 +359,7 @@ export default function ShippingListPage() {
             <div className="inline-flex w-full flex-wrap items-center gap-1 rounded-lg border bg-card p-1 lg:w-auto" aria-label="Filter shipments">
               {[
                 { label: "All", val: "ALL" },
-                { label: "Waiting", val: "PENDING" },
-                { label: "Part gathered", val: "PARTIALLY_PICKED" },
-                { label: "Gathering", val: "PICKING" },
+                { label: "Open", val: "OPEN" },
                 { label: "Packed", val: "PACKED" },
                 { label: "Shipped", val: "DISPATCHED" },
                 { label: "Canceled", val: "CANCELLED" },
@@ -410,7 +398,11 @@ export default function ShippingListPage() {
               <Box aria-hidden="true" className="h-8 w-8 text-muted-foreground/50" />
               <div className="space-y-1">
                 <h2 className="font-medium text-foreground">
-                  {hasActiveFilters ? "No shipments match these filters. Clear filters to view all outbound parcels." : "No shipments created yet. Route inspected returns to shipping or create an outbound shipment."}
+                  {hasActiveFilters
+                    ? "No shipments match these filters."
+                    : statusFilter === "OPEN"
+                    ? "No open shipments."
+                    : "No shipments created yet."}
                 </h2>
               </div>
               {hasActiveFilters ? (
@@ -420,7 +412,7 @@ export default function ShippingListPage() {
                   size="sm"
                   onClick={() => {
                     setSearch("");
-                    setStatusFilter("ALL");
+                    setStatusFilter("OPEN");
                   }}
                 >
                   Clear filters
@@ -499,13 +491,13 @@ export default function ShippingListPage() {
                       <TableCell className="text-right">
                         <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
                           <Link href={`/shipping/${shp.id}`}>
-                            {shp.status === "PENDING" || shp.status === "PARTIALLY_PICKED"
-                              ? "Gather items"
-                              : shp.status === "PICKING"
-                              ? "Pack"
-                              : shp.status === "PACKED"
+                            {shp.status === "PACKED"
                               ? "Mark as shipped"
-                              : "View"}
+                              : ["DISPATCHED", "CANCELLED", "DRAFT"].includes(shp.status)
+                              ? "View"
+                              : isFullyPicked
+                              ? "Pack"
+                              : "Gather items"}
                             <ArrowRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
                           </Link>
                         </Button>
@@ -607,68 +599,14 @@ export default function ShippingListPage() {
                         onChange={(e) => setCustomerName(e.target.value)}
                       />
                     </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label htmlFor="package-count" className="mb-1 block text-sm font-medium">Package count</label>
-                        <Input
-                          id="package-count"
-                          type="number"
-                          min="1"
-                          value={packageCount}
-                          onChange={(e) => setPackageCount(parseInt(e.target.value, 10) || 1)}
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="shipment-notes" className="mb-1 block text-sm font-medium">Shipping notes</label>
-                        <Input
-                          id="shipment-notes"
-                          placeholder="Optional notes"
-                          value={notes}
-                          onChange={(e) => setNotes(e.target.value)}
-                        />
-                      </div>
-                    </div>
                   </div>
 
-                  {/* Column 2: Delivery & Shipping Label */}
+                  {/* Column 2: Shipping Label */}
                   <div className="space-y-4">
                     <div className="border-b border-border pb-1.5">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Shipping logistics
+                        Shipping label
                       </span>
-                    </div>
-
-                    <div>
-                      <label htmlFor="shipment-carrier" className="mb-1 block text-sm font-medium">
-                        Delivery company
-                      </label>
-                      <SearchableSelect
-                        id="shipment-carrier"
-                        name="carrier"
-                        value={carrier}
-                        onChange={(val) => setCarrier(val)}
-                        options={[
-                          { value: "USPS", label: "USPS" },
-                          { value: "UPS", label: "UPS" },
-                          { value: "FEDEX", label: "FedEx" },
-                          { value: "DHL", label: "DHL" },
-                          { value: "OTHER", label: "Other delivery company" },
-                        ]}
-                      />
-                    </div>
-
-                    <div>
-                      <label htmlFor="shipment-tracking" className="mb-1 block text-sm font-medium">
-                        Tracking number
-                      </label>
-                      <Input
-                        id="shipment-tracking"
-                        placeholder="e.g. 9400 1000 0000 0000 0000 00"
-                        value={trackingNumber}
-                        onChange={(e) => setTrackingNumber(e.target.value)}
-                        className="font-mono text-sm"
-                      />
                     </div>
 
                     <div>

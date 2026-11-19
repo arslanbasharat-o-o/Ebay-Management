@@ -32,6 +32,7 @@ import {
 } from "@/lib/receiving/session";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { verifyUploadedObject } from "@/lib/storage/s3";
+import { getDefaultLocationId } from "@/lib/warehouse/default-location";
 import { z } from "zod";
 import {
   isReceivingClosureEvent,
@@ -42,7 +43,7 @@ import {
 
 const receivingConfirmationSchema = z.object({
   rmaId: z.string().uuid(),
-  receivingLocationId: z.string().uuid(),
+  receivingLocationId: z.string().uuid().optional(),
   packageCount: z.number().int().positive(),
   packageCondition: z.enum([
     "INTACT",
@@ -230,7 +231,8 @@ export async function POST(req: NextRequest) {
       packageCondition: data.packageCondition as PackageCondition,
       carrier: (data.carrier as Carrier) ?? undefined,
       deliveryTrackingNumber: data.deliveryTrackingNumber ?? undefined,
-      receivingLocationId: data.receivingLocationId,
+      receivingLocationId:
+        data.receivingLocationId ?? (await getDefaultLocationId("RECEIVING")),
       receivingNotes: data.receivingNotes ?? undefined,
       photoAttachments: data.photoAttachments ? data.photoAttachments.map(p => ({
         fileName: p.fileName,

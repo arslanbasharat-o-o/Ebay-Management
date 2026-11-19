@@ -1,6 +1,6 @@
 /**
  * Split Disposition API Route
- * POST /api/disposition: Submit eBay staff next-step choices for Admin approval
+ * POST /api/disposition: Submit item decisions for Admin approval
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -8,7 +8,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { ROLES } from "@/lib/rbac/roles";
 import {
   createDispositionProposal,
   DispositionError,
@@ -72,9 +71,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
-    if (session.role !== ROLES.EBAY_STAFF) {
-      return NextResponse.json({ error: "Only eBay staff can submit item decisions for Admin approval." }, { status: 403 });
-    }
     assertPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
 
     const body = await req.json().catch(() => null);

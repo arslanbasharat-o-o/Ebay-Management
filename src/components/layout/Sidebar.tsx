@@ -5,15 +5,14 @@ import { usePathname } from "next/navigation";
 import {
   Building2,
   Boxes,
-  ClipboardCheck,
   FileBarChart2,
   LayoutDashboard,
+  PackageCheck,
   RotateCcw,
   ScrollText,
   Send,
   Settings,
   Split,
-  Truck,
   Users2,
   type LucideIcon,
 } from "lucide-react";
@@ -43,9 +42,8 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     items: [
       { title: "Overview", href: "/", icon: LayoutDashboard },
       { title: "Returns", href: "/rma", icon: RotateCcw, permission: PERMISSIONS.RMA_VIEW },
-      { title: "Check in", href: "/receiving", icon: Truck, permission: PERMISSIONS.RECEIVING_VIEW },
-      { title: "Item checks", href: "/inspection", icon: ClipboardCheck, permission: PERMISSIONS.INSPECTION_VIEW },
-      { title: "Next steps", href: "/disposition", icon: Split, permission: PERMISSIONS.DISPOSITION_VIEW },
+      { title: "Receive & check", href: "/receiving", icon: PackageCheck, anyPermission: [PERMISSIONS.RECEIVING_VIEW, PERMISSIONS.INSPECTION_VIEW] },
+      { title: "Processing", href: "/disposition", icon: Split, permission: PERMISSIONS.DISPOSITION_VIEW },
       { title: "Shipping", href: "/shipping", icon: Send, permission: PERMISSIONS.SHIPPING_VIEW },
       { title: "Inventory", href: "/inventory", icon: Boxes, permission: PERMISSIONS.INVENTORY_VIEW },
     ],

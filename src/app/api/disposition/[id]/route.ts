@@ -142,9 +142,7 @@ export async function GET(
     }
 
     assertPermission(session, PERMISSIONS.DISPOSITION_VIEW);
-    const canPropose =
-      session.role === ROLES.EBAY_STAFF &&
-      hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
+    const canPropose = hasPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
     const canApprove =
       session.role === ROLES.ADMIN && hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
     const proposalOptions = canPropose ? await getProposalOptions(session) : { ebayAccounts: [], vendors: [] };

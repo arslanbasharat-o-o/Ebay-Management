@@ -39,7 +39,7 @@ interface ReportItem {
 
 const REPORT_CATEGORIES: { id: ReportItem["category"]; label: string }[] = [
   { id: "RMA", label: "Returns" },
-  { id: "DISPOSITION", label: "Item checks and next steps" },
+  { id: "DISPOSITION", label: "Item checks and processing" },
   { id: "INVENTORY", label: "Stock" },
   { id: "SHIPPING", label: "Shipping" },
   { id: "GOVERNANCE", label: "Issues and team activity" },
@@ -53,9 +53,9 @@ const DEFAULT_REPORT_ITEMS: ReportItem[] = [
   { id: "sku-returns", title: "Returns by product", category: "RMA", columns: [] },
   { id: "return-reasons", title: "Return reasons", category: "RMA", columns: [] },
   { id: "aging-report", title: "Returns and items on hold", category: "RMA", columns: [] },
-  // Item checks and next steps
+  // Item checks and processing
   { id: "item-performance", title: "Item check results", category: "DISPOSITION", columns: [] },
-  { id: "disposition-summary", title: "Next steps for items", category: "DISPOSITION", columns: [] },
+  { id: "disposition-summary", title: "Item processing", category: "DISPOSITION", columns: [] },
   { id: "restock-log", title: "Items returned to stock", category: "DISPOSITION", columns: [] },
   { id: "scrap-log", title: "Items approved for disposal", category: "DISPOSITION", columns: [] },
   { id: "vendor-returns", title: "Returns to suppliers", category: "DISPOSITION", columns: [] },

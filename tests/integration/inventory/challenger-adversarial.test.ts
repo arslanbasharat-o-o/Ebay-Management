@@ -9,12 +9,6 @@ import {
   InsufficientStockError,
   LedgerError,
 } from "@/lib/inventory/ledger";
-import {
-  sanitizeBarcodeInput,
-  parseWedgeBuffer,
-  classifyBarcode,
-  attachWedgeScannerListener,
-} from "@/lib/scanner/barcode";
 import * as schema from "@/lib/db/schema";
 import {
   inventoryBalances,
@@ -26,7 +20,7 @@ import {
 
 const CONNECTION_STRING = getTestEnv("TEST_DATABASE_URL");
 
-describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & Barcode Scanner", () => {
+describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger & Serialized Tracking", () => {
   let client: Client;
   let db: NodePgDatabase<typeof schema> & { $client: Client };
 
@@ -327,58 +321,4 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger, Serialized Tracking & 
     expect(["AVAILABLE", "REPAIR_HOLD"]).toContain(unitRes.rows[0]?.current_state);
   });
 
-  describe("Barcode Scanner Keystroke Timing", () => {
-    it("distinguishes scanner speed (< 50ms) from human typing (> 50ms) and resets buffer on inter-key pause", async () => {
-      let scanResult: any = null;
-      const mockTarget = {
-        handlers: {} as Record<string, Function>,
-        addEventListener(evt: string, fn: Function) {
-          this.handlers[evt] = fn;
-        },
-        removeEventListener(evt: string) {
-          delete this.handlers[evt];
-        },
-      };
-
-      const cleanup = attachWedgeScannerListener(mockTarget as any, {
-        onScan: (scanned) => {
-          scanResult = scanned;
-        },
-        maxInterKeyMs: 50,
-      });
-
-      // 1. Rapid scan (< 50ms)
-      for (const char of "IP14P-OLED-BLK".split("")) {
-        mockTarget.handlers["keydown"]?.({ key: char, preventDefault: () => {}, stopPropagation: () => {} });
-      }
-      mockTarget.handlers["keydown"]?.({ key: "Enter", preventDefault: () => {}, stopPropagation: () => {} });
-
-      expect(scanResult).not.toBeNull();
-      expect(scanResult.cleanedValue).toBe("IP14P-OLED-BLK");
-      expect(scanResult.type).toBe("SKU");
-
-      // 2. Human typing: pause > 50ms resets buffer
-      scanResult = null;
-      mockTarget.handlers["keydown"]?.({ key: "A", preventDefault: () => {}, stopPropagation: () => {} });
-      await new Promise((r) => setTimeout(r, 60)); // 60ms gap > 50ms threshold
-      mockTarget.handlers["keydown"]?.({ key: "B", preventDefault: () => {}, stopPropagation: () => {} });
-      mockTarget.handlers["keydown"]?.({ key: "Enter", preventDefault: () => {}, stopPropagation: () => {} });
-
-      // Buffer reset caused "A" to be dropped; remaining "B" is too short (< 3 chars), so onScan is NOT called
-      expect(scanResult).toBeNull();
-
-      cleanup();
-    });
-
-    it("sanitizes hostile control characters and preamble/postamble noise", () => {
-      const hostile = "\x00\x02\x07\x1B\x1FRMA-2026-000042\x03\x7F\r\n";
-      expect(sanitizeBarcodeInput(hostile)).toBe("RMA-2026-000042");
-
-      const parsed = parseWedgeBuffer("\x02LOC-REC-01\r\n");
-      expect(parsed.barcode).toBe("LOC-REC-01");
-      expect(parsed.terminator).toBe("ENTER");
-      expect(parsed.hasControlChars).toBe(true);
-    });
-
-  });
 });

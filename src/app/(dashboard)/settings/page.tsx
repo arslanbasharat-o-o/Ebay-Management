@@ -24,15 +24,6 @@ import {
   TabsContent,
 } from "@/components/ui/tabs";
 import {
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-  TableStateRow,
-} from "@/components/ui/table";
-import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -46,16 +37,11 @@ import {
   KeyRound,
   Sliders,
   Bell,
-  Volume2,
-  ScanLine,
   Sun,
   Moon,
   Laptop,
   Building2,
-  MapPin,
   Users,
-  Plus,
-  Pencil,
   Search,
   Check,
   AlertCircle,
@@ -75,7 +61,7 @@ import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 
 interface UserProfileData {
@@ -95,29 +81,6 @@ interface AssignedAccount {
   accountCode: string;
   sellerUsername: string;
 }
-
-interface WarehouseLocationItem {
-  id: string;
-  code: string;
-  name: string;
-  zone: string;
-  locationType: string;
-  barcode: string;
-  isActive: boolean;
-}
-
-const WORK_AREA_PURPOSES = {
-  RECEIVING: { label: "Check-in", zone: "RECEIVING", locationType: "RECEIVING" },
-  INSPECTION: { label: "Item checks", zone: "INSPECTION", locationType: "INSPECTION" },
-  AVAILABLE_STOCK: { label: "Available stock", zone: "AVAILABLE_STOCK", locationType: "AVAILABLE_STOCK" },
-  REPAIR: { label: "Repair", zone: "REPAIR", locationType: "REPAIR" },
-  VENDOR_RETURNS: { label: "Supplier returns", zone: "VENDOR_RETURNS", locationType: "VENDOR_RETURNS" },
-  SCRAP: { label: "Disposal", zone: "SCRAP", locationType: "SCRAP" },
-  HOLD: { label: "Set aside", zone: "HOLD", locationType: "HOLD" },
-  SHIPPING: { label: "Shipping", zone: "SHIPPING", locationType: "SHIPPING_DISPATCH" },
-} as const;
-
-type WorkAreaPurpose = keyof typeof WORK_AREA_PURPOSES;
 
 interface SystemSettingsData {
   services: {
@@ -143,7 +106,6 @@ interface SystemSettingsData {
   counts: {
     usersCount?: number;
     ebayAccountsCount?: number;
-    locationsCount?: number;
     activeRmasCount?: number;
   };
 }
@@ -171,7 +133,6 @@ export default function SettingsPage() {
   // User Profile state
   const [profile, setProfile] = React.useState<UserProfileData | null>(null);
   const [assignedAccounts, setAssignedAccounts] = React.useState<AssignedAccount[]>([]);
-  const [assignedLocations, setAssignedLocations] = React.useState<WarehouseLocationItem[]>([]);
   const [profileState, setProfileState] = React.useState<ResourceLoadState>({ status: "loading" });
   const [nameInput, setNameInput] = React.useState("");
   const [savingName, setSavingName] = React.useState(false);
@@ -189,9 +150,6 @@ export default function SettingsPage() {
   const [passwordError, setPasswordError] = React.useState<string | null>(null);
 
   // Workstation Preferences state (loaded from / persisted to localStorage)
-  const [soundEnabled, setSoundEnabled] = React.useState(true);
-  const [autoSubmitScanner, setAutoSubmitScanner] = React.useState(true);
-  const [scannerDebounce, setScannerDebounce] = React.useState("100");
   const [tableDensity, setTableDensity] = React.useState<"comfortable" | "compact">("comfortable");
   const [defaultPageSize, setDefaultPageSize] = React.useState("25");
   const [defaultReportRange, setDefaultReportRange] = React.useState("30d");
@@ -211,18 +169,6 @@ export default function SettingsPage() {
   const [notifSaving, setNotifSaving] = React.useState(false);
   const [notifError, setNotifError] = React.useState<string | null>(null);
 
-  // Locations state
-  const [locations, setLocations] = React.useState<WarehouseLocationItem[]>([]);
-  const [locationSearch, setLocationSearch] = React.useState("");
-  const [locationZoneFilter, setLocationZoneFilter] = React.useState("ALL");
-  const [loadingLocations, setLoadingLocations] = React.useState(false);
-  const [openAddLocation, setOpenAddLocation] = React.useState(false);
-  const [creatingLocation, setCreatingLocation] = React.useState(false);
-  const [locationCreateError, setLocationCreateError] = React.useState<string | null>(null);
-  const [editingLocation, setEditingLocation] = React.useState<WarehouseLocationItem | null>(null);
-  const [newLocName, setNewLocName] = React.useState("");
-  const [newLocPurpose, setNewLocPurpose] = React.useState<WorkAreaPurpose>("RECEIVING");
-
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
   const [trackingConfigured, setTrackingConfigured] = React.useState(false);
@@ -234,30 +180,26 @@ export default function SettingsPage() {
 
   // Check permissions
   const effectiveRole = profile?.role || currentRole;
-  const canManageLocations = useUserPermission(PERMISSIONS.LOCATION_MANAGE);
-  const canViewLocations = useUserPermission(PERMISSIONS.LOCATION_VIEW);
   const canManageUsers = useUserPermission(PERMISSIONS.USER_MANAGE);
   const canViewOperations = useUserPermission(PERMISSIONS.USER_VIEW);
   const canViewLogs = useUserPermission(PERMISSIONS.AUDIT_LOG_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
-  const settingsTabCount = 3 + Number(canViewLocations) + Number(canViewOperations) + Number(canManageUsers) + Number(canViewLogs);
+  const settingsTabCount = 3 + Number(canViewOperations) + Number(canManageUsers) + Number(canViewLogs);
   const settingsTabColumns = {
     3: "lg:grid-cols-3",
     4: "lg:grid-cols-4",
     5: "lg:grid-cols-5",
     6: "lg:grid-cols-6",
-    7: "lg:grid-cols-7",
-  }[settingsTabCount as 3 | 4 | 5 | 6 | 7];
+  }[settingsTabCount as 3 | 4 | 5 | 6];
 
   // A remembered tab can outlive a permission change; fall back to Profile.
   React.useEffect(() => {
     const allowed = ["profile", "preferences", "notifications"];
-    if (canViewLocations) allowed.push("locations");
     if (canViewOperations) allowed.push("system");
     if (canManageUsers) allowed.push("users");
     if (canViewLogs) allowed.push("logs");
     if (!allowed.includes(activeTab)) setActiveTab("profile");
-  }, [activeTab, canViewLocations, canViewOperations, canManageUsers, canViewLogs, setActiveTab]);
+  }, [activeTab, canViewOperations, canManageUsers, canViewLogs, setActiveTab]);
 
   // 1. Fetch Profile
   const fetchProfile = React.useCallback(async () => {
@@ -271,7 +213,6 @@ export default function SettingsPage() {
       setProfile(data.user);
       setNameInput(data.user.name || "");
       setAssignedAccounts(Array.isArray(data.assignedAccounts) ? data.assignedAccounts : []);
-      setAssignedLocations(Array.isArray(data.assignedLocations) ? data.assignedLocations : []);
       setProfileState({ status: "ready" });
     } catch (err: unknown) {
       setProfileState({
@@ -281,23 +222,7 @@ export default function SettingsPage() {
     }
   }, []);
 
-  // 2. Fetch Locations
-  const fetchLocations = React.useCallback(async () => {
-    try {
-      setLoadingLocations(true);
-      const res = await fetch("/api/locations");
-      const data = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(data.locations)) {
-        setLocations(data.locations);
-      }
-    } catch (err) {
-      console.warn("Could not load locations:", err);
-    } finally {
-      setLoadingLocations(false);
-    }
-  }, []);
-
-  // 3. Fetch System Settings & Diagnostics
+  // 2. Fetch System Settings & Diagnostics
   const fetchSystemData = React.useCallback(async () => {
     try {
       const res = await fetch("/api/settings/system");
@@ -356,7 +281,6 @@ export default function SettingsPage() {
   // Initial load
   React.useEffect(() => {
     fetchProfile();
-    if (canViewLocations) fetchLocations();
     if (canViewOperations) fetchSystemData();
     if (canManageUsers) fetchTrackingSettings();
 
@@ -365,9 +289,6 @@ export default function SettingsPage() {
       const stored = localStorage.getItem("ebay_workstation_settings");
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (typeof parsed.soundEnabled === "boolean") setSoundEnabled(parsed.soundEnabled);
-        if (typeof parsed.autoSubmitScanner === "boolean") setAutoSubmitScanner(parsed.autoSubmitScanner);
-        if (typeof parsed.scannerDebounce === "string") setScannerDebounce(parsed.scannerDebounce);
         if (parsed.tableDensity === "comfortable" || parsed.tableDensity === "compact") {
           setTableDensity(parsed.tableDensity);
         }
@@ -386,7 +307,7 @@ export default function SettingsPage() {
     } catch {
       // Ignore JSON parse errors
     }
-  }, [fetchProfile, fetchLocations, fetchSystemData, fetchTrackingSettings, canViewLocations, canViewOperations, canManageUsers]);
+  }, [fetchProfile, fetchSystemData, fetchTrackingSettings, canViewOperations, canManageUsers]);
 
   React.useEffect(() => {
     let active = true;
@@ -486,37 +407,12 @@ export default function SettingsPage() {
     }
   };
 
-  // Web Audio scan test sound
-  const playTestScanSound = () => {
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(1760, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.25, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    } catch (err) {
-      console.warn("Audio chime test error:", err);
-    }
-  };
-
   // Save workstation preferences to localStorage
   const handleSavePreferences = () => {
     try {
       localStorage.setItem(
         "ebay_workstation_settings",
         JSON.stringify({
-          soundEnabled,
-          autoSubmitScanner,
-          scannerDebounce,
           tableDensity,
           defaultPageSize,
           defaultReportRange,
@@ -533,9 +429,6 @@ export default function SettingsPage() {
   };
 
   const handleResetPreferences = () => {
-    setSoundEnabled(true);
-    setAutoSubmitScanner(true);
-    setScannerDebounce("100");
     setTableDensity("comfortable");
     setDefaultPageSize("25");
     setDefaultReportRange("30d");
@@ -580,61 +473,6 @@ export default function SettingsPage() {
       setNotifSaving(false);
     }
   };
-
-  // Add Warehouse Location
-  const handleAddLocation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLocationCreateError(null);
-    setCreatingLocation(true);
-    const purpose = WORK_AREA_PURPOSES[newLocPurpose];
-
-    try {
-      const res = await fetch(editingLocation ? `/api/locations/${editingLocation.id}` : "/api/locations", {
-        method: editingLocation ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editingLocation
-          ? {
-              name: newLocName.trim(),
-            }
-          : {
-              name: newLocName.trim(),
-              zone: purpose.zone,
-              locationType: purpose.locationType,
-            }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(data?.error || "Couldn't save this work area.");
-      }
-
-      setOpenAddLocation(false);
-      setEditingLocation(null);
-      setNewLocName("");
-      await fetchLocations();
-    } catch (err: unknown) {
-      setLocationCreateError(err instanceof Error ? err.message : "Couldn't save this work area.");
-    } finally {
-      setCreatingLocation(false);
-    }
-  };
-
-  // Filtered locations
-  const filteredLocations = locations.filter((loc) => {
-    const matchesZone = locationZoneFilter === "ALL" || loc.zone === locationZoneFilter;
-    const search = locationSearch.trim().toLowerCase();
-    const matchesSearch =
-      !search ||
-      loc.name.toLowerCase().includes(search) ||
-      (WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label.toLowerCase().includes(search) ?? false);
-    return matchesZone && matchesSearch;
-  });
-  const groupedLocations = Array.from(filteredLocations.reduce((groups, location) => {
-    const key = location.name.trim().toLocaleLowerCase();
-    const group = groups.get(key) ?? { name: location.name.trim(), locations: [] as WarehouseLocationItem[] };
-    group.locations.push(location);
-    groups.set(key, group);
-    return groups;
-  }, new Map<string, { name: string; locations: WarehouseLocationItem[] }>()).values());
 
   const loadError = getResourceLoadError(profileState);
 
@@ -687,13 +525,6 @@ export default function SettingsPage() {
               <Bell className="h-4 w-4" aria-hidden="true" />
               <span>Notifications</span>
             </TabsTrigger>
-            {canViewLocations && <TabsTrigger
-              value="locations"
-              className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
-            >
-              <MapPin className="h-4 w-4" aria-hidden="true" />
-              <span>Work areas</span>
-            </TabsTrigger>}
             {canViewOperations && <TabsTrigger
               value="system"
               className="min-w-0 justify-center gap-2 whitespace-nowrap px-2 py-2.5 text-xs sm:text-sm"
@@ -1009,92 +840,9 @@ export default function SettingsPage() {
             </div>
           </TabsContent>
 
-          {/* TAB 2: Workstation & Scanner Preferences */}
+          {/* TAB 2: Workstation Preferences */}
           <TabsContent value="preferences" className="space-y-5 pt-1">
             <div className="grid gap-5 md:grid-cols-2">
-              {/* Barcode Scanner Setup */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <ScanLine className="h-4 w-4 text-primary" aria-hidden="true" />
-                    Barcode scanner
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-5">
-                  {/* Sound on scan toggle */}
-                  <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-                    <div className="min-w-0 space-y-1">
-                      <label htmlFor="sound-toggle" className="flex items-center gap-2 text-sm font-medium text-foreground">
-                        <Volume2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                        Sound when scanning
-                      </label>
-                      <p className="text-xs text-muted-foreground">
-                        Play a short beep after each scan.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={playTestScanSound}
-                        className="h-8 shrink-0 gap-1.5 text-xs"
-                        title="Test scan sound"
-                        aria-label="Test scan sound"
-                      >
-                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Test
-                      </Button>
-                      <input
-                        type="checkbox"
-                        checked={soundEnabled}
-                        onChange={(e) => setSoundEnabled(e.target.checked)}
-                        className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
-                        id="sound-toggle"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Auto-submit on wedge Enter */}
-                  <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-                    <div className="min-w-0 space-y-1">
-                      <label htmlFor="auto-submit-toggle" className="text-sm font-medium text-foreground">Submit after scan</label>
-                      <p className="text-xs text-muted-foreground">
-                        Search or check in an item when the scanner sends Enter.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={autoSubmitScanner}
-                      onChange={(e) => setAutoSubmitScanner(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
-                      id="auto-submit-toggle"
-                    />
-                  </div>
-
-                  {/* Scanner Debounce */}
-                  <div className="space-y-1.5">
-                    <label htmlFor="scanner-wait" className="text-sm font-medium text-foreground">
-                      Wait after each scan
-                    </label>
-                    <SearchableSelect
-                      id="scanner-wait"
-                      aria-label="Wait after each scan"
-                      value={scannerDebounce}
-                      onChange={setScannerDebounce}
-                      placeholder="Choose a wait time"
-                      searchPlaceholder="Search wait times..."
-                      options={[
-                        { value: "50", label: "50 ms", description: "Fast scanners" },
-                        { value: "100", label: "100 ms", description: "USB scanners" },
-                        { value: "250", label: "250 ms", description: "Bluetooth" },
-                        { value: "500", label: "500 ms", description: "Phone camera" },
-                      ]}
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-
               {/* Display & Interface Preferences */}
               <Card>
                 <CardHeader>
@@ -1448,213 +1196,6 @@ export default function SettingsPage() {
             </Card>
           </TabsContent>
 
-          {/* TAB 4: Warehouse Facilities & Locations */}
-          {canViewLocations && <TabsContent value="locations" className="space-y-5 pt-1">
-            <Card>
-              <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-primary" aria-hidden="true" />
-                    Work areas
-                  </CardTitle>
-                </div>
-                {canManageLocations && (
-                  <Button size="sm" onClick={() => {
-                    setEditingLocation(null);
-                    setLocationCreateError(null);
-                    setNewLocName("");
-                    setNewLocPurpose("RECEIVING");
-                    setOpenAddLocation(true);
-                  }} className="gap-1.5 shrink-0">
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    Add work area
-                  </Button>
-                )}
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {/* Search & Filter */}
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                    <Input
-                      aria-label="Search work areas"
-                      placeholder="Search work areas..."
-                      value={locationSearch}
-                      onChange={(e) => setLocationSearch(e.target.value)}
-                      className="pl-9 h-9"
-                    />
-                  </div>
-                  <SearchableSelect
-                    aria-label="Filter work areas"
-                    className="w-full sm:w-56"
-                    triggerClassName="h-9"
-                    value={locationZoneFilter}
-                    onChange={setLocationZoneFilter}
-                    placeholder="Filter by area"
-                    searchPlaceholder="Search areas..."
-                    options={[
-                      { value: "ALL", label: "All work areas" },
-                      { value: "RECEIVING", label: "Check-in" },
-                      { value: "INSPECTION", label: "Item checks" },
-                      { value: "AVAILABLE_STOCK", label: "Available stock" },
-                      { value: "REPAIR", label: "Repair" },
-                      { value: "VENDOR_RETURNS", label: "Supplier returns" },
-                      { value: "SCRAP", label: "Disposal" },
-                      { value: "HOLD", label: "Set aside" },
-                      { value: "SHIPPING", label: "Shipping" },
-                    ]}
-                  />
-                </div>
-
-                {/* Table */}
-                <div className="rounded-lg border">
-                  <Table caption="Work areas">
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Physical work area</TableHead>
-                        <TableHead>Workflow uses</TableHead>
-                        <TableHead>Status</TableHead>
-                        {canManageLocations && <TableHead>Actions</TableHead>}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {loadingLocations ? (
-                          <TableSkeletonRows columns={canManageLocations ? 4 : 3} label="Loading work areas" />
-                      ) : groupedLocations.length === 0 ? (
-                        <TableStateRow colSpan={canManageLocations ? 4 : 3} className="text-sm text-muted-foreground">
-                          No work areas found.
-                        </TableStateRow>
-                      ) : (
-                        groupedLocations.map((group) => (
-                          <TableRow key={group.name.toLocaleLowerCase()}>
-                            <TableCell>
-                              <p className="font-medium">{group.name}</p>
-                              <p className="mt-1 text-xs text-muted-foreground">{group.locations.length} workflow {group.locations.length === 1 ? "location" : "locations"}</p>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-2">
-                                {group.locations.map((loc) => (
-                                  <div key={loc.id} className="rounded-lg border bg-muted/20 px-2.5 py-1.5">
-                                    <Badge variant="outline" className="text-xs">
-                                      {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
-                                    </Badge>
-                                  </div>
-                                ))}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              {(() => {
-                                const activeCount = group.locations.filter((loc) => loc.isActive).length;
-                                const status = activeCount === 0 ? "Inactive" : activeCount === group.locations.length ? "Active" : "Partly active";
-                                return <Badge variant={activeCount === 0 ? "secondary" : activeCount === group.locations.length ? "success" : "warning"} className="text-xs">{status}</Badge>;
-                              })()}
-                            </TableCell>
-                            {canManageLocations && (
-                              <TableCell>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {group.locations.map((loc) => (
-                                    <Button
-                                      key={loc.id}
-                                      variant="outline"
-                                      size="sm"
-                                      className="gap-1.5"
-                                      onClick={() => {
-                                        setEditingLocation(loc);
-                                        setLocationCreateError(null);
-                                        setNewLocName(loc.name);
-                                        setOpenAddLocation(true);
-                                      }}
-                                      aria-label={`Edit ${group.name} ${WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}`}
-                                    >
-                                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                      {WORK_AREA_PURPOSES[loc.zone as WorkAreaPurpose]?.label || formatDisplayValue(loc.zone)}
-                                    </Button>
-                                  ))}
-                                </div>
-                              </TableCell>
-                            )}
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Modal: Add Location Dialog */}
-            <Dialog open={openAddLocation} onOpenChange={(open) => { if (!creatingLocation) setOpenAddLocation(open); }}>
-              <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <Building2 className="h-4 w-4 text-primary" aria-hidden="true" />
-                    {editingLocation ? "Edit work area" : "Add work area"}
-                  </DialogTitle>
-                </DialogHeader>
-                <form onSubmit={handleAddLocation} className="space-y-4">
-                  {locationCreateError && (
-                    <div role="alert" className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive">
-                      <AlertCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>{locationCreateError}</span>
-                    </div>
-                  )}
-
-                  <div className="grid gap-1.5">
-                    <label htmlFor="location-name" className="text-sm font-medium text-foreground">Name</label>
-                    <Input
-                      id="location-name"
-                      value={newLocName}
-                      onChange={(e) => setNewLocName(e.target.value)}
-                      placeholder="Work area name"
-                      required
-                    />
-                  </div>
-
-                  {editingLocation ? (
-                    <div className="grid gap-1.5">
-                      <span className="text-sm font-medium text-foreground">Purpose</span>
-                      <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                        {WORK_AREA_PURPOSES[editingLocation.zone as WorkAreaPurpose]?.label || formatDisplayValue(editingLocation.zone)}
-                        <span className="mt-1 block text-xs">Purpose stays fixed so existing stock and workflow history keep their meaning.</span>
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid gap-1.5">
-                      <label htmlFor="location-purpose" className="text-sm font-medium text-foreground">Purpose</label>
-                      <SearchableSelect
-                        id="location-purpose"
-                        aria-label="Purpose"
-                        value={newLocPurpose}
-                        onChange={(value) => setNewLocPurpose(value as WorkAreaPurpose)}
-                        placeholder="Select purpose"
-                        searchPlaceholder="Search purpose..."
-                        options={Object.entries(WORK_AREA_PURPOSES).map(([value, purpose]) => ({
-                          value,
-                          label: purpose.label,
-                        }))}
-                      />
-                    </div>
-                  )}
-
-                  <DialogFooter className="pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setOpenAddLocation(false)}
-                      disabled={creatingLocation}
-                    >
-                      Cancel
-                    </Button>
-                    <Button type="submit" size="sm" isPending={creatingLocation} loadingText="Saving…">
-                      {editingLocation ? "Save changes" : "Save work area"}
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
-          </TabsContent>}
-
           {/* TAB 5: System & Compliance */}
           {canViewOperations && <TabsContent value="system" className="space-y-5 pt-1">
             {/* System Diagnostics */}
@@ -1740,7 +1281,7 @@ export default function SettingsPage() {
                   <CardTitle>Totals</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                  <div className="grid grid-cols-1 gap-4 text-center sm:grid-cols-3">
                     <div className="rounded-lg border p-3">
                       <p className="type-metric-value text-foreground">
                         {systemData.counts.usersCount ?? "—"}
@@ -1752,12 +1293,6 @@ export default function SettingsPage() {
                         {systemData.counts.ebayAccountsCount ?? "—"}
                       </p>
                       <p className="text-xs text-muted-foreground">eBay accounts</p>
-                    </div>
-                    <div className="rounded-lg border p-3">
-                      <p className="type-metric-value text-foreground">
-                        {systemData.counts.locationsCount ?? "—"}
-                      </p>
-                      <p className="text-xs text-muted-foreground">Work areas</p>
                     </div>
                     <div className="rounded-lg border p-3">
                       <p className="type-metric-value text-primary">

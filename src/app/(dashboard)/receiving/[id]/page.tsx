@@ -6,14 +6,12 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
-import { formatWarehouseLocationLabel } from "@/lib/ui/display-labels";
 import { isReceivingClosureEvent } from "@/lib/receiving/states";
 import { PackageConditionPicker } from "@/components/receiving/PackageConditionPicker";
 import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCapture";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Table,
   TableHeader,
@@ -23,7 +21,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { type PackageCondition } from "@/lib/receiving/session";
-import { AlertCircle, Check, ShieldAlert } from "lucide-react";
+import { Check, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -31,14 +29,6 @@ import { ReceivingWorkstationSkeleton } from "@/components/ui/skeleton";
 
 interface SerializedEntry {
   serialNumber: string;
-}
-
-interface ReceivingLocationOption {
-  id: string;
-  code: string;
-  name: string;
-  zone: string;
-  locationType: string;
 }
 
 export default function ReceivingWorkstationPage() {
@@ -60,48 +50,16 @@ export default function ReceivingWorkstationPage() {
   const [loadRetry, setLoadRetry] = React.useState(0);
 
   // Receiving Session Inputs
-  const [receivingLocationId, setReceivingLocationId] = React.useState("");
-  const [receivingLocations, setReceivingLocations] = React.useState<ReceivingLocationOption[]>([]);
-  const [locationsLoadState, setLocationsLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
-  const locationsLoading = locationsLoadState.status === "loading";
-  const locationsUnavailable = locationsLoadState.status === "unavailable" || locationsLoadState.status === "restricted";
-  const [packageCount, setPackageCount] = React.useState<number | "">(1);
   const [packageCondition, setPackageCondition] = React.useState<PackageCondition | "">("");
   const [receivingNotes, setReceivingNotes] = React.useState("");
   const [closureReason, setClosureReason] = React.useState("");
 
-  // Line item received counts and condition
+  // Line item received counts
   const [receivedQtys, setReceivedQtys] = React.useState<Record<string, number>>({});
-  const [discrepancyReasons, setDiscrepancyReasons] = React.useState<Record<string, string>>({});
   const [serialsMap, setSerialsMap] = React.useState<Record<string, SerializedEntry[]>>({});
 
   // Photos
   const [photos, setPhotos] = React.useState<CapturedPhoto[]>([]);
-
-  React.useEffect(() => {
-    let mounted = true;
-
-    void fetch("/api/locations")
-      .then((response) => {
-        if (!response.ok) throw new Error("Couldn't load work areas. Try again.");
-        return response.json();
-      })
-      .then((data: { locations?: ReceivingLocationOption[] }) => {
-        if (mounted) {
-          setReceivingLocations(
-            (data.locations || []).filter((location) => location.locationType === "RECEIVING")
-          );
-          setLocationsLoadState({ status: "ready" });
-        }
-      })
-      .catch(() => {
-        if (mounted) setLocationsLoadState({ status: "unavailable" });
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
 
   React.useEffect(() => {
     const currentRequestId = ++requestId.current;
@@ -197,27 +155,25 @@ export default function ReceivingWorkstationPage() {
 
   const handleConfirmReceiving = async () => {
     if (!rma || submitting) return;
-    if (!receivingLocationId) {
-      toast.error("Choose a work area before checking in the package.");
-      document.getElementById("receivingLocationId")?.focus();
-      return;
-    }
-    if (packageCount === "" || !Number.isInteger(packageCount) || packageCount < 1) {
-      toast.error("Enter how many packages arrived.");
-      document.getElementById("packageCount")?.focus();
-      return;
-    }
     if (!packageCondition) {
       toast.error("Choose the package condition before checking it in.");
       return;
     }
-    const lineWithUnexplainedDifference = rma.lineItems?.find((line: any) => {
-      const expectedRemaining = Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0));
-      const quantityReceived = receivedQtys[line.id] ?? 0;
-      return quantityReceived !== expectedRemaining && !discrepancyReasons[line.id]?.trim();
-    });
-    if (lineWithUnexplainedDifference) {
-      toast.error(`Add a reason for the quantity difference on item ${lineWithUnexplainedDifference.lineNumber}.`);
+    if (Object.values(receivedQtys).every((qty) => qty <= 0)) {
+      toast.error("Check in at least one item.");
+      return;
+    }
+    const remainingAfterSave = (rma.lineItems || []).reduce(
+      (sum: number, line: any) =>
+        sum +
+        Math.max(
+          0,
+          line.expectedQuantity - (line.receivedQuantity ?? 0) - (receivedQtys[line.id] ?? 0)
+        ),
+      0
+    );
+    if (remainingAfterSave > 0 && !closureReason.trim()) {
+      toast.error("Add a reason for finishing check-in with items still expected.");
       return;
     }
     const lineWithMissingSerial = rma.lineItems?.find((line: any) => {
@@ -245,7 +201,7 @@ export default function ReceivingWorkstationPage() {
           rmaLineItemId: line.id,
           quantityReceived: qtyReceived,
           discrepancyReason:
-            qtyReceived !== expectedRemaining ? discrepancyReasons[line.id]?.trim() || undefined : undefined,
+            qtyReceived !== expectedRemaining ? closureReason.trim() || undefined : undefined,
           serializedUnits,
         };
       });
@@ -255,8 +211,7 @@ export default function ReceivingWorkstationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           rmaId: rma.id,
-          receivingLocationId,
-          packageCount,
+          packageCount: 1,
           packageCondition,
           receivingNotes: receivingNotes || undefined,
           photoAttachments: photos.map((p) => ({
@@ -279,37 +234,22 @@ export default function ReceivingWorkstationPage() {
         throw new Error(errorMsg);
       }
 
-      toast.success("Check-in saved.");
-      router.push(`/rma/${rma.id}`);
-    } catch (err: any) {
-      toast.error(err.message || "Couldn't finish check-in. Try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleCloseReceiving = async () => {
-    if (!rma || submitting) return;
-    const remainingQuantity = (rma.lineItems || []).reduce(
-      (sum: number, line: any) =>
-        sum + Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0)),
-      0
-    );
-    if (remainingQuantity > 0 && !closureReason.trim()) {
-      toast.error("Add a reason for finishing check-in with items still expected.");
-      return;
-    }
-    try {
-      setSubmitting(true);
-      const res = await fetch("/api/receiving/close", {
+      const closeRes = await fetch("/api/receiving/close", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rmaId: rma.id, reason: closureReason.trim() || undefined }),
+        body: JSON.stringify({
+          rmaId: rma.id,
+          reason: remainingAfterSave > 0 ? closureReason.trim() : undefined,
+        }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
-      toast.success("Check-in finished.");
-      router.push(`/rma/${rma.id}`);
+
+      if (!closeRes.ok) {
+        const closeJson = await closeRes.json().catch(() => ({}));
+        throw new Error(closeJson.error || "Check-in was saved, but finishing it failed. Try again.");
+      }
+
+      toast.success("Check-in completed and sent for review.");
+      setLoadRetry((attempt) => attempt + 1);
     } catch (err: any) {
       toast.error(err.message || "Couldn't finish check-in. Try again.");
     } finally {
@@ -358,7 +298,7 @@ export default function ReceivingWorkstationPage() {
           actions={
             <>
               <Button onClick={() => setLoadRetry((attempt) => attempt + 1)}>Try again</Button>
-              <PageBackLink href="/receiving" label="Back to check-in list" className="mt-0 w-full justify-center sm:w-auto" />
+              <PageBackLink href="/receiving" label="Back to receive & check" className="mt-0 w-full justify-center sm:w-auto" />
             </>
           }
         />
@@ -375,7 +315,7 @@ export default function ReceivingWorkstationPage() {
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6 text-center">
           <h1 className="type-state-title">Check-in complete</h1>
           <p className="text-sm text-muted-foreground">
-            This return is ready for an item check. No more items can be added.
+            This return is with the reviewers. No more items can be added.
           </p>
           <Button variant="outline" onClick={() => router.push(`/rma/${rma.id}`)}>
             View return
@@ -422,20 +362,25 @@ export default function ReceivingWorkstationPage() {
     );
   }
 
-  const remainingQuantity = (rma.lineItems || []).reduce(
+  const missingQuantity = (rma.lineItems || []).reduce(
     (sum: number, line: any) =>
-      sum + Math.max(0, line.expectedQuantity - (line.receivedQuantity ?? 0)),
+      sum +
+      Math.max(
+        0,
+        line.expectedQuantity - (line.receivedQuantity ?? 0) - (receivedQtys[line.id] ?? 0)
+      ),
     0
   );
+  const hasEnteredUnits = Object.values(receivedQtys).some((qty) => qty > 0);
 
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
         <div className="flex min-w-0 flex-col items-start gap-3">
-          <PageBackLink href="/receiving" label="Back to check-in list" />
+          <PageBackLink href="/receiving" label="Back to receive & check" />
           <div className="min-w-0">
             <h1 className="type-page-title">
-              {rma.status === "RECEIVED" ? "Continue check-in" : "Check in return"} —{" "}
+              Check in return —{" "}
               <span className="break-all font-mono">{rma.rmaNumber}</span>
             </h1>
           </div>
@@ -454,58 +399,25 @@ export default function ReceivingWorkstationPage() {
             <CardTitle>Package details</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="receivingLocationId" className="block text-sm font-medium">Work area</label>
-                <SearchableSelect
-                  id="receivingLocationId"
-                  name="receivingLocationId"
-                  value={receivingLocationId}
-                  onChange={(val) => setReceivingLocationId(val)}
-                  disabled={locationsLoading || locationsUnavailable || receivingLocations.length === 0}
-                  required
-                  placeholder={locationsLoading ? "Loading areas..." : "Choose an area"}
-                  searchPlaceholder="Search work areas..."
-                  options={receivingLocations.map((location) => ({
-                    value: location.id,
-                    label: formatWarehouseLocationLabel(location),
-                  }))}
-                />
-                {locationsUnavailable && <p role="alert" className="text-sm text-destructive">Couldn&apos;t load work areas. Reload the page to try again.</p>}
-                {!locationsLoading && !locationsUnavailable && receivingLocations.length === 0 && <p className="text-sm text-muted-foreground">No work areas are available.</p>}
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="packageCount" className="block text-sm font-medium">Number of packages</label>
-                <Input
-                  id="packageCount"
-                  type="number"
-                  min="1"
-                  value={packageCount}
-                  onChange={(e) => setPackageCount(e.target.value === "" ? "" : Number(e.target.value))}
-                />
-              </div>
-            </div>
-
             <div className="space-y-1.5">
               <span className="block text-sm font-medium">Package condition</span>
               <PackageConditionPicker value={packageCondition} onChange={setPackageCondition} />
             </div>
 
             <div className="space-y-1.5">
-              <span className="block text-sm font-medium">Package condition photos</span>
+              <span className="block text-sm font-medium">Package and item photos</span>
               <PhotoCapture photos={photos} onChange={setPhotos} />
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="receiving-notes" className="block text-sm font-medium">
-                Notes about this delivery <span className="font-normal text-muted-foreground">(optional)</span>
+                Notes about these items <span className="font-normal text-muted-foreground">(optional)</span>
               </label>
               <Input
                 id="receiving-notes"
                 value={receivingNotes}
                 onChange={(e) => setReceivingNotes(e.target.value)}
-                placeholder="Anything the next person should know"
+                placeholder="Condition, missing parts, or anything the reviewer should know"
               />
             </div>
           </CardContent>
@@ -590,32 +502,6 @@ export default function ReceivingWorkstationPage() {
                       </TableCell>
                     </TableRow>
 
-                    {diff !== 0 && (
-                      <TableRow className="border-t-0 bg-muted/20 hover:bg-muted/30">
-                        <TableCell colSpan={7} className="py-2.5 px-4">
-                          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                            <div className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-foreground">
-                              <AlertCircle className={`size-3.5 ${diff > 0 ? "text-destructive" : "text-warning"}`} aria-hidden="true" />
-                              <span>Reason for {diff > 0 ? `extra +${diff}` : `missing ${Math.abs(diff)}`} item:</span>
-                            </div>
-                            <Input
-                              aria-label={`Why the item count differs for item ${line.lineNumber}`}
-                              value={discrepancyReasons[line.id] || ""}
-                              placeholder="Explain why the physical count differs from expected"
-                              onChange={(event) =>
-                                setDiscrepancyReasons((current) => ({
-                                  ...current,
-                                  [line.id]: event.target.value,
-                                }))
-                              }
-                              className="h-8 max-w-xl text-xs bg-background"
-                              required
-                            />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )}
-
                     {isSerialized && received > 0 && (
                       <TableRow className="bg-muted/30">
                         <TableCell colSpan={7} className="p-3">
@@ -657,51 +543,36 @@ export default function ReceivingWorkstationPage() {
         <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/[0.03] p-4 text-sm">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
           <div>
-            <div className="font-medium">Items will be set aside until their item check is complete.</div>
+            <div className="font-medium">Items are set aside until their next steps are approved.</div>
           </div>
         </div>
 
         </fieldset>
 
+        {canConfirmReceiving && missingQuantity > 0 && hasEnteredUnits && (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">
+              {missingQuantity} expected {missingQuantity === 1 ? "item is" : "items are"} missing
+            </span>
+            <Input
+              aria-label="Why is this check-in ending with items still expected?"
+              value={closureReason}
+              onChange={(event) => setClosureReason(event.target.value)}
+              placeholder="Reason for finishing now"
+              maxLength={1000}
+            />
+          </label>
+        )}
+
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={() => router.back()} className="sm:w-auto">
             Cancel
           </Button>
-          {canConfirmReceiving && <Button onClick={handleConfirmReceiving} isPending={submitting} loadingText="Saving check-in…" className="gap-2 px-6 sm:w-auto">
+          {canConfirmReceiving && <Button onClick={handleConfirmReceiving} isPending={submitting} loadingText="Checking in…" className="gap-2 px-6 sm:w-auto">
             <Check className="h-4 w-4" aria-hidden="true" />
             Confirm check-in
           </Button>}
         </div>
-
-        {canConfirmReceiving && rma.status === "RECEIVED" && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Finish check-in</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                {remainingQuantity > 0
-                  ? `${remainingQuantity} expected ${remainingQuantity === 1 ? "item is" : "items are"} missing. Finishing check-in will record this and send the return for an item check.`
-                  : "Count all packages before finishing check-in."}
-              </p>
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium">Reason for finishing</span>
-                <Input
-                  aria-label="Why is this check-in ending?"
-                  value={closureReason}
-                  onChange={(event) => setClosureReason(event.target.value)}
-                  placeholder="For example: remaining units never arrived"
-                  maxLength={1000}
-                />
-              </label>
-              <div className="flex justify-end">
-                <Button onClick={handleCloseReceiving} isPending={submitting} loadingText="Finishing check-in…">
-                  Finish check-in and start item check
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
       </div>
     </AppShell>
   );

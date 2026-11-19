@@ -76,28 +76,6 @@ const EMPTY_RMA_EDIT_FORM: RmaEditForm = {
 const RMA_PROGRESS_ACTIONS: Partial<
   Record<RmaStatus, Array<{ toStatus: RmaStatus; label: string; reason: string; permissions: Permission[] }>>
 > = {
-  DRAFT: [
-    {
-      toStatus: "ACCEPTED",
-      label: "Accept return request",
-      reason: "Return request reviewed and accepted.",
-      permissions: [PERMISSIONS.RMA_ACCEPT],
-    },
-  ],
-  ACCEPTED: [
-    {
-      toStatus: "AWAITING_SHIPMENT",
-      label: "Mark waiting for shipment",
-      reason: "Return is waiting for shipment.",
-      permissions: [PERMISSIONS.RMA_TRANSITION],
-    },
-    {
-      toStatus: "IN_TRANSIT",
-      label: "Mark package in transit",
-      reason: "Buyer return package is in transit.",
-      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
-    },
-  ],
   AWAITING_SHIPMENT: [
     {
       toStatus: "IN_TRANSIT",
@@ -118,6 +96,20 @@ const RMA_PROGRESS_ACTIONS: Partial<
       label: "Carrier reports delivered",
       reason: "Carrier reports delivery; physical check-in is pending.",
       permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
+    },
+  ],
+  AWAITING_SUPPLIER_APPROVAL: [
+    {
+      toStatus: "COMPLETED",
+      label: "Approve and close",
+      reason: "Supplier return reviewed and approved after the item was sent to the supplier.",
+      permissions: [PERMISSIONS.DISPOSITION_APPROVE],
+    },
+    {
+      toStatus: "CANCELLED",
+      label: "Reject return",
+      reason: "Supplier return rejected during review.",
+      permissions: [PERMISSIONS.DISPOSITION_APPROVE],
     },
   ],
   PROCESSING: [
@@ -142,9 +134,6 @@ export default function RmaDetailPage() {
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
-  const [closureReason, setClosureReason] = React.useState("");
-  const [closureError, setClosureError] = React.useState<string | null>(null);
-  const [closingReceiving, setClosingReceiving] = React.useState(false);
   const [transitioningToStatus, setTransitioningToStatus] = React.useState<RmaStatus | null>(null);
   const [transitionError, setTransitionError] = React.useState<string | null>(null);
   const [editOpen, setEditOpen] = React.useState(false);
@@ -320,29 +309,6 @@ export default function RmaDetailPage() {
     }
   };
 
-  const handleCloseReceiving = async () => {
-    if (hasOutstandingUnits && !closureReason.trim()) {
-      setClosureError("Add a reason for finishing check-in with items still expected.");
-      return;
-    }
-    try {
-      setClosingReceiving(true);
-      setClosureError(null);
-      const res = await fetch("/api/receiving/close", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rmaId: rma.id, reason: closureReason.trim() || undefined }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Couldn't finish check-in. Try again.");
-      await fetchRma();
-    } catch (error) {
-      setClosureError(error instanceof Error ? error.message : "Couldn't finish check-in. Try again.");
-    } finally {
-      setClosingReceiving(false);
-    }
-  };
-
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
@@ -427,33 +393,6 @@ export default function RmaDetailPage() {
           </Card>
         )}
 
-        {canConfirmReceiving && rma.status === "RECEIVED" && !receivingClosed && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Finish check-in</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                {hasOutstandingUnits
-                  ? "Some items are missing. Enter a reason to finish check-in and start the item check."
-                  : "Finish check-in when all packages have arrived."}
-              </p>
-              <Input
-                aria-label="Reason for finishing check-in"
-                value={closureReason}
-                onChange={(event) => setClosureReason(event.target.value)}
-                maxLength={1000}
-              />
-              {closureError && <p role="alert" className="text-sm text-destructive">{closureError}</p>}
-              <div className="flex justify-end">
-                <Button onClick={handleCloseReceiving} isPending={closingReceiving} loadingText="Finishing check-in…">
-                  Finish check-in and check items
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {/* Overview Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Column 1 & 2: Return Details & Line Items */}
@@ -502,6 +441,34 @@ export default function RmaDetailPage() {
                   <span className="text-xs text-muted-foreground block">Return reason</span>
                   <span>{rma.reasonCategory}</span>
                 </div>
+                {rma.intakePath === "SUPPLIER" && (
+                  <>
+                    <div className="min-w-0">
+                      <span className="text-xs text-muted-foreground block">Return destination</span>
+                      <span className="font-medium">Supplier</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs text-muted-foreground block">Supplier</span>
+                      <span className="break-words">{rma.supplierName || "—"}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs text-muted-foreground block">Supplier decision</span>
+                      <span className="break-words">{rma.supplierDecision || "—"}</span>
+                    </div>
+                  </>
+                )}
+                {rma.intakePath === "DISPOSED" && (
+                  <div className="min-w-0">
+                    <span className="text-xs text-muted-foreground block">Return destination</span>
+                    <span className="font-medium">Already disposed</span>
+                  </div>
+                )}
+                {rma.intakePath !== "WAREHOUSE" && rma.pathNotes && (
+                  <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+                    <span className="text-xs text-muted-foreground block">Destination notes</span>
+                    <span className="whitespace-pre-wrap break-words">{rma.pathNotes}</span>
+                  </div>
+                )}
                 <div className="min-w-0">
                   <span className="text-xs text-muted-foreground block">Priority</span>
                   <span className="font-medium">{formatDisplayPriority(rma.priority)}</span>
@@ -683,8 +650,7 @@ export default function RmaDetailPage() {
                 <CardContent className="space-y-3">
                   {rma.receivingSessions.map((sess: any) => (
                     <div key={sess.id} className="space-y-2 rounded-lg border border-border bg-muted/20 p-4 text-sm">
-                      <div className="flex items-center justify-between gap-3 font-medium">
-                        <span>Work area: {sess.receivingLocation?.code || "Work area"}</span>
+                      <div className="flex items-center justify-end gap-3 font-medium">
                         <span className="text-xs font-normal tabular-nums text-muted-foreground">
                           {formatTimestamp(sess.createdAt, "MMM d, HH:mm")}
                         </span>

@@ -6,14 +6,16 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowRight, Bell, CheckCheck, Clock, RotateCcw, ClipboardCheck, AlertTriangle, Truck } from "lucide-react";
+import { Bell, Check, CheckCheck, ChevronRight, Clock, ClipboardCheck, ListChecks, PackageCheck, RotateCcw, ShieldAlert, Truck, AlertTriangle, XCircle, Building2, Package } from "lucide-react";
 import { formatDistanceToNow, isValid } from "date-fns";
 import { toast } from "sonner";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { LucideIcon } from "lucide-react";
 
 interface NotificationItem {
   id: string;
+  category?: string;
   type: string;
   title: string;
   message: string;
@@ -22,36 +24,47 @@ interface NotificationItem {
   createdAt: string;
 }
 
-function getTypeIcon(type: string) {
-  switch (type) {
-    case "RMA_RECEIVED":
-      return <RotateCcw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
-    case "INSPECTION_COMPLETED":
-      return <ClipboardCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
-    case "SCRAP_PENDING_APPROVAL":
-      return <AlertTriangle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
-    case "DISPATCH_CONFIRMED":
-      return <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
-    default:
-      return <Bell className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
-  }
-}
+const CATEGORY_META: Record<string, { label: string; icon: LucideIcon; tone: string }> = {
+  INTAKE: { label: "Returns", icon: RotateCcw, tone: "bg-primary/10 text-primary" },
+  DISCREPANCY: { label: "Check-in issue", icon: AlertTriangle, tone: "bg-destructive/10 text-destructive" },
+  APPROVALS: { label: "Approval", icon: ListChecks, tone: "bg-warning/10 text-warning" },
+  SHIPPING: { label: "Shipping", icon: Truck, tone: "bg-success/10 text-success" },
+  SECURITY: { label: "Security", icon: ShieldAlert, tone: "bg-destructive/10 text-destructive" },
+  GENERAL: { label: "Update", icon: Bell, tone: "bg-muted text-muted-foreground" },
+};
 
-function formatNotificationType(type: string) {
-  const labels: Record<string, string> = {
-    RMA_RECEIVED: "Return checked in",
-    INSPECTION_COMPLETED: "Item check complete",
-    SCRAP_PENDING_APPROVAL: "Disposal waiting for approval",
-    DISPATCH_CONFIRMED: "Shipment sent",
+const FALLBACK_CATEGORY = CATEGORY_META.GENERAL!;
+
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  RMA_PHYSICALLY_RECEIVED: PackageCheck,
+  RMA_RECEIVED: PackageCheck,
+  RMA_ACCEPTED: RotateCcw,
+  RMA_SUBMITTED: RotateCcw,
+  RMA_REQUEST_CLOSED: RotateCcw,
+  RMA_CARRIER_DELIVERED: Truck,
+  RMA_RECEIVING_DISCREPANCY: AlertTriangle,
+  INSPECTION_COMPLETED: ClipboardCheck,
+  DISPOSITION_SUBMITTED: ListChecks,
+  DISPOSITION_APPROVED: ListChecks,
+  DISPOSITION_REJECTED: XCircle,
+  RMA_SUPPLIER_REVIEW: Building2,
+  SUPPLIER_RETURN_DRAFTED: Package,
+  SUPPLIER_RETURN_LABEL_ADDED: Package,
+};
+
+function notificationMeta(notification: NotificationItem) {
+  const category = CATEGORY_META[notification.category ?? "GENERAL"] ?? FALLBACK_CATEGORY;
+  return {
+    label: category.label,
+    tone: category.tone,
+    Icon: TYPE_ICONS[notification.type] ?? category.icon,
   };
-  if (labels[type]) return labels[type];
-  return "Update";
 }
 
 export default function NotificationsPage() {
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
-  const [activeTab, setActiveTab] = React.useState<"all" | "unread">("all");
+  const [activeTab, setActiveTab] = React.useState<"all" | "unread">("unread");
   const [markingAllRead, setMarkingAllRead] = React.useState(false);
   const [markingReadIds, setMarkingReadIds] = React.useState<Set<string>>(() => new Set());
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -198,19 +211,6 @@ export default function NotificationsPage() {
         <div className="flex items-center gap-2 border-b pb-2">
           <Button
             type="button"
-            aria-pressed={activeTab === "all"}
-            onClick={() => setActiveTab("all")}
-            variant="ghost"
-            className={`motion-tab h-auto rounded-md px-3 py-2 text-sm font-medium ${
-              activeTab === "all"
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:bg-muted"
-            }`}
-          >
-            All notifications
-          </Button>
-          <Button
-            type="button"
             aria-pressed={activeTab === "unread"}
             onClick={() => setActiveTab("unread")}
             variant="ghost"
@@ -226,6 +226,19 @@ export default function NotificationsPage() {
                 {unreadCount}
               </Badge>
             )}
+          </Button>
+          <Button
+            type="button"
+            aria-pressed={activeTab === "all"}
+            onClick={() => setActiveTab("all")}
+            variant="ghost"
+            className={`motion-tab h-auto rounded-md px-3 py-2 text-sm font-medium ${
+              activeTab === "all"
+                ? "bg-accent text-accent-foreground"
+                : "text-muted-foreground hover:bg-muted"
+            }`}
+          >
+            All notifications
           </Button>
         </div>
 
@@ -270,60 +283,67 @@ export default function NotificationsPage() {
               <div className="divide-y">
                 {notifications.map((n) => {
                   const isUnread = !n.readAt;
+                  const { label, tone, Icon } = notificationMeta(n);
+                  const createdAt = new Date(n.createdAt);
+                  const relativeTime = isValid(createdAt)
+                    ? formatDistanceToNow(createdAt, { addSuffix: true })
+                    : "—";
                   return (
                     <div
                       key={n.id}
-                      className={`flex flex-col gap-3 p-4 transition-colors sm:flex-row sm:items-start sm:justify-between ${
-                        isUnread ? "bg-primary/5" : "hover:bg-muted/40"
+                      className={`relative flex items-start gap-3 px-4 py-4 transition-colors sm:px-5 ${
+                        isUnread ? "bg-primary/[0.04]" : "hover:bg-muted/30"
                       }`}
                     >
-                      <div className="flex min-w-0 items-start gap-3">
-                        <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-muted/40">
-                          {getTypeIcon(n.type)}
-                        </div>
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <Badge variant="outline" className="shrink-0 text-xs font-normal">
-                              {formatNotificationType(n.type)}
-                            </Badge>
-                            <span className="min-w-0 break-words text-sm font-medium">{n.title}</span>
-                            {isUnread && (
-                              <span role="img" aria-label="Unread" className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                      <span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>
+                        <Icon className="size-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            {n.linkUrl ? (
+                              <Link
+                                href={n.linkUrl}
+                                onClick={() => isUnread && handleMarkAsRead(n.id)}
+                                className="inline-flex max-w-full items-center gap-1 text-sm leading-6 text-foreground hover:underline"
+                              >
+                                <span className={`break-words ${isUnread ? "font-semibold" : "font-medium"}`}>
+                                  {n.title}
+                                </span>
+                                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                              </Link>
+                            ) : (
+                              <span className={`break-words text-sm leading-6 ${isUnread ? "font-semibold" : "font-medium"}`}>
+                                {n.title}
+                              </span>
                             )}
                           </div>
-                          <p className="break-words text-sm text-muted-foreground">{n.message}</p>
-                          <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                            <Clock className="h-4 w-4" aria-hidden="true" />
-                            <span>
-                              {isValid(new Date(n.createdAt))
-                                ? formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })
-                                : "—"}
-                            </span>
-                          </div>
+                          {isUnread && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-9 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+                              isPending={markingReadIds.has(n.id)}
+                              loadingText="Saving…"
+                              aria-label={`Mark "${n.title}" as read`}
+                              onClick={() => handleMarkAsRead(n.id)}
+                            >
+                              <Check className="size-3.5" aria-hidden="true" />
+                              <span className="hidden sm:inline">Mark as read</span>
+                            </Button>
+                          )}
                         </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-end gap-2 self-stretch sm:shrink-0 sm:self-start">
-                        {isUnread && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-9 text-sm"
-                            isPending={markingReadIds.has(n.id)}
-                            loadingText="Marking as read…"
-                            onClick={() => handleMarkAsRead(n.id)}
-                          >
-                            Mark as read
-                          </Button>
-                        )}
-                        {n.linkUrl && (
-                          <Button asChild variant="outline" size="sm" className="h-9 gap-2 text-sm">
-                            <Link href={n.linkUrl} onClick={() => isUnread && handleMarkAsRead(n.id)}>
-                              <span>Open notification</span>
-                              <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                            </Link>
-                          </Button>
-                        )}
+                        <p className="mt-0.5 break-words text-sm leading-6 text-muted-foreground">{n.message}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                          <span>{label}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="size-3.5" aria-hidden="true" />
+                            <time dateTime={n.createdAt} title={isValid(createdAt) ? createdAt.toLocaleString() : undefined}>
+                              {relativeTime}
+                            </time>
+                          </span>
+                        </div>
                       </div>
                     </div>
                   );

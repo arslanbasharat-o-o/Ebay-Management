@@ -11,8 +11,16 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess, getShipmentById, ShipmentNotFoundError, ShippingError } from "@/lib/shipping/engine";
 import { db } from "@/lib/db";
-import { attachments } from "@/lib/db/schema";
-import { and, eq } from "drizzle-orm";
+import {
+  attachments,
+  inventoryMovements,
+  outboundShipmentItems,
+  outboundShipments,
+  serializedUnits,
+  shipmentPicks,
+} from "@/lib/db/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { SHIPMENT_RESERVATION_STATUSES } from "@/lib/shipping/states";
 import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 
 async function getSession(req: NextRequest) {
@@ -94,9 +102,71 @@ export async function GET(
       }
     }
 
+    // Serial numbers the picker can offer for lines that still need gathering.
+    // The pick engine re-validates every unit, so this list only feeds the UI.
+    const availableSerials: Array<{ itemId: string; unitId: string; serialNumber: string }> = [];
+    const serializedItems = (shipment.items ?? []).filter(
+      (item: any) => item.isSerialized && item.pickedQuantity < item.requestedQuantity
+    );
+    if (serializedItems.length > 0) {
+      const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
+      const reservations = await db
+        .select({
+          idempotencyKey: inventoryMovements.idempotencyKey,
+          destinationLocationId: inventoryMovements.destinationLocationId,
+          sourceLocationId: inventoryMovements.sourceLocationId,
+        })
+        .from(inventoryMovements)
+        .where(and(
+          eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
+          eq(inventoryMovements.sourceReferenceId, shipment.id),
+          eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
+        ));
+      const activePicks = await db
+        .select({ serializedUnitId: shipmentPicks.serializedUnitId })
+        .from(shipmentPicks)
+        .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
+        .innerJoin(outboundShipments, eq(outboundShipmentItems.shipmentId, outboundShipments.id))
+        .where(inArray(outboundShipments.status, [...SHIPMENT_RESERVATION_STATUSES]));
+      const pickedUnitIds = new Set(activePicks.map((pick) => pick.serializedUnitId));
+
+      for (const item of serializedItems) {
+        const locationId = isSupplierReturn
+          ? item.sourceDispositionItem?.targetLocationId
+          : (() => {
+              const reservation = reservations.find((row) =>
+                row.idempotencyKey.startsWith(`SHIP_RES:${shipment.id}:${item.id}:`)
+              );
+              return reservation?.destinationLocationId || reservation?.sourceLocationId;
+            })();
+        if (!locationId) continue;
+
+        const units = await db
+          .select({ id: serializedUnits.id, serialNumber: serializedUnits.serialNumber })
+          .from(serializedUnits)
+          .where(and(
+            eq(serializedUnits.currentLocationId, locationId),
+            sql`UPPER(${serializedUnits.sku}) = ${item.sku.toUpperCase()}`,
+            inArray(
+              serializedUnits.currentState,
+              isSupplierReturn ? ["VENDOR_RETURN_PENDING"] : ["AVAILABLE", "RESERVED_FOR_SHIPMENT"]
+            )
+          ));
+
+        for (const unit of units) {
+          if (pickedUnitIds.has(unit.id)) continue;
+          availableSerials.push({
+            itemId: item.id,
+            unitId: unit.id,
+            serialNumber: unit.serialNumber?.trim() || unit.id.slice(0, 8),
+          });
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      data: { ...shipment, shippingLabelAttachment },
+      data: { ...shipment, shippingLabelAttachment, availableSerials },
     });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {

@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 import { and, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { redis } from "@/lib/redis";
-import { users, ebayAccounts, warehouseLocations, rmaRecords } from "@/lib/db/schema";
+import { users, ebayAccounts, rmaRecords } from "@/lib/db/schema";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
@@ -61,7 +61,6 @@ export async function GET(req: NextRequest) {
     let counts: {
       usersCount?: number;
       ebayAccountsCount?: number;
-      locationsCount?: number;
       activeRmasCount?: number;
     } = {};
 
@@ -69,7 +68,6 @@ export async function GET(req: NextRequest) {
       try {
         const [uCount] = await db.select({ count: sql<number>`count(*)::int` }).from(users);
         const [aCount] = await db.select({ count: sql<number>`count(*)::int` }).from(ebayAccounts);
-        const [lCount] = await db.select({ count: sql<number>`count(*)::int` }).from(warehouseLocations);
         const [rCount] = await db
           .select({ count: sql<number>`count(*)::int` })
           .from(rmaRecords)
@@ -83,7 +81,6 @@ export async function GET(req: NextRequest) {
         counts = {
           usersCount: uCount?.count ?? 0,
           ebayAccountsCount: aCount?.count ?? 0,
-          locationsCount: lCount?.count ?? 0,
           activeRmasCount: rCount?.count ?? 0,
         };
       } catch (err) {

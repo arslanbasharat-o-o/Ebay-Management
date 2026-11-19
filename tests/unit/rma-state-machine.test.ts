@@ -12,7 +12,7 @@ import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
-describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
+describe("F20: RMA Finite State Machine Unit Suite", () => {
   const ALL_STATUSES: RmaStatus[] = [
     "DRAFT",
     "ACCEPTED",
@@ -21,6 +21,7 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
     "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
     "RECEIVED",
     "INSPECTION_IN_PROGRESS",
+    "AWAITING_SUPPLIER_APPROVAL",
     "AWAITING_DISPOSITION_APPROVAL",
     "APPROVED_FOR_PROCESSING",
     "PROCESSING",
@@ -29,7 +30,7 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
   ];
 
   describe("FSM Transition Matrix Integrity", () => {
-    it("defines valid transitions for all 12 statuses without undefined states", () => {
+    it("defines valid transitions for all statuses without undefined states", () => {
       for (const status of ALL_STATUSES) {
         expect(VALID_RMA_TRANSITIONS[status]).toBeDefined();
         expect(Array.isArray(VALID_RMA_TRANSITIONS[status])).toBe(true);
@@ -146,8 +147,34 @@ describe("F20: 12-State RMA Finite State Machine Unit Suite", () => {
       ).not.toThrow();
     });
 
-    it("reserves carrier delivery status updates for the tracking provider", () => {
+    it("closes supplier returns only through admin approval or rejection", () => {
+      expect(canTransitionRmaStatus("AWAITING_SUPPLIER_APPROVAL", "COMPLETED")).toBe(true);
+      expect(canTransitionRmaStatus("AWAITING_SUPPLIER_APPROVAL", "CANCELLED")).toBe(true);
+      expect(canTransitionRmaStatus("AWAITING_SUPPLIER_APPROVAL", "RECEIVED")).toBe(false);
+      expect(canTransitionRmaStatus("AWAITING_SUPPLIER_APPROVAL", "INSPECTION_IN_PROGRESS")).toBe(false);
+      expect(canTransitionRmaStatus("AWAITING_SUPPLIER_APPROVAL", "AWAITING_DISPOSITION_APPROVAL")).toBe(false);
+
       expect(() =>
+        assertTransitionPermissionAuthorization("AWAITING_SUPPLIER_APPROVAL", "COMPLETED", opsManagerUser)
+      ).toThrow(ForbiddenError);
+      expect(() =>
+        assertTransitionPermissionAuthorization("AWAITING_SUPPLIER_APPROVAL", "CANCELLED", opsManagerUser)
+      ).toThrow(ForbiddenError);
+      expect(() =>
+        assertTransitionPermissionAuthorization("AWAITING_SUPPLIER_APPROVAL", "COMPLETED", {
+          ...opsManagerUser,
+          role: ROLES.ADMIN,
+        })
+      ).not.toThrow();
+      expect(() =>
+        assertTransitionPermissionAuthorization("AWAITING_SUPPLIER_APPROVAL", "CANCELLED", {
+          ...opsManagerUser,
+          role: ROLES.ADMIN,
+        })
+      ).not.toThrow();
+    });
+
+    it("reserves carrier delivery status updates for the tracking provider", () => {      expect(() =>
         assertTransitionPermissionAuthorization(
           "IN_TRANSIT",
           "DELIVERED_AWAITING_PHYSICAL_RECEIPT",

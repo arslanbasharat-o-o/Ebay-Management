@@ -7,7 +7,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
   TableHeader,
@@ -17,151 +17,134 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { useBarcodeScanner } from "@/lib/scanner/barcode-scanner";
-import { Barcode, Truck, ArrowRight, CheckCircle } from "lucide-react";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { Search, ArrowRight, CheckCircle } from "lucide-react";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 
-function formatItemCount(count: number | undefined, noun = "item") {
-  const quantity = count || 1;
-  return `${quantity} ${noun}${quantity === 1 ? "" : "s"}`;
+interface QueueRow {
+  id: string;
+  rmaNumber: string;
+  returnRequestId?: string | null;
+  accountName: string;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  itemCount: number;
+  status: string;
+  priority?: string;
+  legacyNote?: string;
 }
 
-export default function ReceivingQueuePage() {
+function formatItemCount(count: number | undefined) {
+  const quantity = count || 1;
+  return `${quantity} item${quantity === 1 ? "" : "s"}`;
+}
+
+export default function ReceiveAndCheckQueuePage() {
   const router = useRouter();
-  const role = useUserRole();
+  const canViewReceiving = useUserPermission(PERMISSIONS.RECEIVING_VIEW);
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
-  const [queue, setQueue] = React.useState<any[]>([]);
+  const [queue, setQueue] = React.useState<QueueRow[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
-  const [manualBarcode, setManualBarcode] = React.useState("");
-  const [searchMessage, setSearchMessage] = React.useState<string | null>(null);
+  const [search, setSearch] = useStickyState("receive-check.search", "");
 
-  const fetchQueue = async () => {
+  const fetchQueue = React.useCallback(async () => {
     try {
       setLoadState({ status: "loading" });
-      const res = await fetch("/api/receiving");
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "Couldn't load returns to check in. Try again.");
-      setQueue(Array.isArray(json?.data) ? json.data : []);
+      const receivingRes = canViewReceiving ? await fetch("/api/receiving") : null;
+      const receivingJson = receivingRes ? await receivingRes.json().catch(() => null) : null;
+      if (receivingRes && !receivingRes.ok) {
+        throw new Error(receivingJson?.error || "Couldn't load returns to receive. Try again.");
+      }
+
+      const rows: QueueRow[] = (Array.isArray(receivingJson?.data) ? receivingJson.data : []).map((rma: any) => {
+        const needsReview = rma.status === "INSPECTION_IN_PROGRESS" && !rma.receivingClosed;
+        return {
+          id: rma.id,
+          rmaNumber: rma.rmaNumber,
+          returnRequestId: rma.returnRequestId,
+          accountName: rma.ebayAccount?.accountName || "",
+          carrier: rma.carrier,
+          trackingNumber: rma.trackingNumber,
+          itemCount: rma.lineItems?.length ?? 0,
+          status: rma.status,
+          priority: rma.priority,
+          legacyNote: needsReview
+            ? rma.legacyRecovery?.state === "REOPENABLE"
+              ? "Earlier check-in needs to be closed"
+              : "An administrator needs to review this return."
+            : undefined,
+        };
+      });
+      setQueue(rows);
       setLoadState({ status: "ready" });
     } catch (e) {
-      console.error("Failed to load receiving queue:", e);
+      console.error("Failed to load receive and check queue:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "Couldn't load returns to check in. Try again.",
+        message: e instanceof Error ? e.message : "Couldn't load returns. Try again.",
       });
     }
-  };
+  }, [canViewReceiving]);
 
   React.useEffect(() => {
     fetchQueue();
-  }, []);
+  }, [fetchQueue]);
 
-  // Hands-free USB Keyboard Wedge Barcode Scanner integration
-  useBarcodeScanner({
-    onScan: (classified) => {
-      if (classified.type === "RMA_NUMBER") {
-        // Direct jump to receiving workstation for scanned RMA
-        const match = queue.find((r) => r.rmaNumber === classified.cleanedValue);
-        if (match) {
-          router.push(`/receiving/${match.id}`);
-        } else {
-          setSearchMessage(`${classified.cleanedValue} isn't in the check-in queue. Type the number to search manually.`);
-        }
-      }
-    },
+  const query = search.trim().toLowerCase();
+  const filtered = queue.filter((row) => {
+    if (!query) return true;
+    return [row.rmaNumber, row.returnRequestId, row.accountName, row.trackingNumber].some((value) =>
+      (value || "").toLowerCase().includes(query)
+    );
   });
 
-  const handleManualSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    const query = manualBarcode.trim().toUpperCase();
-    const match = queue.find(
-      (r) =>
-        r.rmaNumber.toUpperCase() === query ||
-        r.trackingNumber?.toUpperCase() === query ||
-        r.returnRequestId?.toUpperCase() === query
-    );
-    if (match) {
-      setSearchMessage(null);
-      router.push(`/receiving/${match.id}`);
-      return;
-    }
-    setSearchMessage(
-      query
-        ? `No return in the check-in queue matches "${manualBarcode.trim()}". It may already be checked in.`
-        : "Enter a return or tracking number."
-    );
+  const handleSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    const [firstMatch] = filtered;
+    if (filtered.length === 1 && firstMatch) router.push(`/receiving/${firstMatch.id}`);
   };
 
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
-        <div>
-          <h1 className="type-page-title">Check in returns</h1>
-        </div>
+        <h1 className="type-page-title">Receive &amp; check</h1>
 
-        {/* Scan Banner */}
-        <Card className="border-primary/20 bg-primary/[0.03]">
-          <CardContent className="flex flex-col items-stretch justify-between gap-4 p-4 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
-                <Barcode aria-hidden="true" className="size-5" />
-              </div>
-              <div>
-                <p className="text-sm font-medium">Find a return</p>
-                <p className="text-xs text-muted-foreground">Scan a barcode or type the return number.</p>
-              </div>
-            </div>
-
-            <form onSubmit={handleManualSearch} className="flex w-full flex-col gap-2 sm:w-auto">
-              <div className="flex w-full gap-2">
-                <Input
-                  aria-label="Find a return by number or tracking number"
-                  placeholder="Return or tracking number"
-                  value={manualBarcode}
-                  onChange={(e) => {
-                    setManualBarcode(e.target.value);
-                    setSearchMessage(null);
-                  }}
-                  className="w-full sm:w-64"
-                />
-                <Button type="submit" className="shrink-0 px-4">
-                  Find return
-                </Button>
-              </div>
-              {searchMessage && (
-                <p role="status" className="text-xs text-destructive">{searchMessage}</p>
-              )}
-            </form>
-          </CardContent>
-        </Card>
-
-        {/* Inbound Parcels Queue */}
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              Returns to check in ({queue.length})
-            </CardTitle>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <CardTitle>Returns ({loadError ? "—" : filtered.length})</CardTitle>
+            <form onSubmit={handleSearch} className="flex w-full gap-2 sm:w-auto">
+              <Input
+                aria-label="Search returns to receive or check"
+                placeholder="Return, account, or tracking"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="w-full sm:w-72"
+              />
+              <Button type="submit" variant="outline" className="shrink-0 gap-2">
+                <Search className="h-4 w-4" aria-hidden="true" />
+                Find
+              </Button>
+            </form>
           </CardHeader>
-          <Table caption="Returns to check in" className="min-w-[52rem]">
+          <Table caption="Returns to receive and check" className="min-w-[60rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>Return number</TableHead>
                 <TableHead>eBay account</TableHead>
                 <TableHead>Delivery company / tracking</TableHead>
-                <TableHead className="text-right">Items expected</TableHead>
+                <TableHead className="text-right">Items</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={6} label="Loading returns to check in" />
+                <TableSkeletonRows columns={6} label="Loading returns" />
               ) : loadError ? (
                 <TableStateRow colSpan={6}>
                   <div className="flex flex-col items-center gap-3">
@@ -169,56 +152,46 @@ export default function ReceivingQueuePage() {
                     <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
                   </div>
                 </TableStateRow>
-              ) : queue.length === 0 ? (
+              ) : filtered.length === 0 ? (
                 <TableStateRow colSpan={6} className="text-sm text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-success" />
-                  No returns are waiting to be checked in. Scan an incoming tracking number or return label to receive a parcel.
+                  {query ? "No returns match your search." : "No returns are waiting."}
                 </TableStateRow>
               ) : (
-                queue.map((rma) => {
-                  const hasOutstandingUnits = (rma.lineItems || []).some(
-                    (line: any) => (line.receivedQuantity ?? 0) < line.expectedQuantity
-                  );
-                  const isLegacyReceiving = rma.status === "INSPECTION_IN_PROGRESS" && !rma.receivingClosed;
-                  const legacyReopenable = rma.legacyRecovery?.state === "REOPENABLE";
-                  const openRmaDetails = rma.receivingClosed || (rma.status === "RECEIVED" && !hasOutstandingUnits);
-                  const actionHref = isLegacyReceiving
-                    ? `/receiving/${rma.id}`
-                    : openRmaDetails
-                      ? `/rma/${rma.id}`
-                      : `/receiving/${rma.id}`;
+                filtered.map((row) => {
                   return (
-                  <TableRow key={rma.id}>
-                    <TableCell className="font-semibold font-mono text-primary">{rma.rmaNumber}</TableCell>
-                    <TableCell>{rma.ebayAccount?.accountName}</TableCell>
-                    <TableCell>
-                      <div className="text-sm">{rma.carrier}</div>
-                      <div className="font-mono text-xs tabular-nums text-muted-foreground">{rma.trackingNumber || "—"}</div>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
-                    <TableCell>
-                      <RmaStatusBadge status={rma.status} />
-                      {isLegacyReceiving && (
-                        <div className={`mt-1 text-xs ${legacyReopenable ? "text-warning" : "text-destructive"}`}>
-                          {legacyReopenable ? "Earlier check-in needs to be closed" : "An administrator needs to review this return."}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button asChild size="sm" className="gap-2">
-                        <Link href={actionHref}>
-                          {!canConfirmReceiving
-                            ? "View check-in"
-                            : rma.receivingClosed
-                            ? "View completed check-in"
-                            : isLegacyReceiving
-                              ? legacyReopenable ? "Review earlier check-in" : "An administrator needs to review this return."
-                              : openRmaDetails ? "View return" : "Check in return"}
-                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                        </Link>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
+                    <TableRow key={row.id}>
+                      <TableCell className="font-semibold font-mono text-primary">{row.rmaNumber}</TableCell>
+                      <TableCell>{row.accountName}</TableCell>
+                      <TableCell>
+                        <div className="text-sm">{row.carrier || "—"}</div>
+                        <div className="font-mono text-xs tabular-nums text-muted-foreground">{row.trackingNumber || "—"}</div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatItemCount(row.itemCount)}
+                      </TableCell>
+                      <TableCell>
+                        <RmaStatusBadge status={row.status} />
+                        {row.priority && row.priority !== "NORMAL" && (
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            {row.priority.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase())}
+                          </div>
+                        )}
+                        {row.legacyNote && (
+                          <div className="mt-1 text-xs text-warning">{row.legacyNote}</div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button asChild size="sm" className="gap-2">
+                          <Link href={`/receiving/${row.id}`}>
+                            {row.legacyNote
+                              ? canConfirmReceiving ? "Review check-in" : "View check-in"
+                              : canConfirmReceiving ? "Check in" : "View check-in"}
+                            <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
                   );
                 })
               )}

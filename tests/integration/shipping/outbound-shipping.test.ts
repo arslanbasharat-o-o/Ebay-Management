@@ -1,7 +1,7 @@
 /**
  * Outbound shipping integration tests.
  *
- * Covers order creation and stock reservation, barcode picking, partial-pick
+ * Covers order creation and stock reservation, batch picking, partial-pick
  * blocking, packing, dispatch idempotency, cancellation, and the API routes.
  */
 
@@ -9,7 +9,6 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { pool, db } from "@/lib/db";
 import {
   createShipmentOrder,
-  verifyPickItem,
   confirmPickLines,
   confirmPacking,
   confirmDispatch,
@@ -18,12 +17,8 @@ import {
   listShipments,
   PartialPickPackingBlockedError,
   PackingBlockedIncompletePickError,
-  SerializedScanRequiredError,
   ShipmentNotPackedError,
   CannotCancelDispatchedShipmentError,
-  InvalidPickBarcodeError,
-  DuplicatePickError,
-  PickQuantityExceededError,
   InvalidPackageWeightError,
   MissingTrackingNumberError,
   ShippingError,
@@ -332,335 +327,6 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
     });
   });
 
-  describe("F34: Item-by-Item Barcode Wedge Picking", () => {
-    it("scans SKU barcode to increment picked quantity on matching line item", async () => {
-      if (!isDbConnected) return;
-
-      // Create a fresh shipment for 2 units
-      const order = await createShipmentOrder({
-        customerName: `Pick Test Customer ${RUN_ID}`,
-        shippingAddress: {
-          street1: "100 Pick Way",
-          city: "Seattle",
-          state: "WA",
-          postalCode: "98101",
-          country: "US",
-        },
-        items: [{ sku: testSkuStandard, quantity: 2, locationId: locBinAId }],
-        actorId: opsManagerUser.userId,
-      });
-
-      // 1. Scan 1st unit with keyboard-wedge trailing whitespace/newline
-      const pickRes1 = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: `${testSkuStandard}\r\n`,
-        actorId: shippingOpUser.userId,
-        userContext: shippingOpUser,
-      });
-
-      expect(pickRes1.success).toBe(true);
-      expect(pickRes1.quantityPicked).toBe(1);
-      expect(pickRes1.itemPickedQuantity).toBe(1);
-      expect(pickRes1.isItemFullyPicked).toBe(false);
-      expect(pickRes1.shipmentStatus).toBe("PARTIALLY_PICKED");
-
-      // 2. Scan 2nd unit to complete item
-      const pickRes2 = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
-        actorId: shippingOpUser.userId,
-        userContext: shippingOpUser,
-      });
-
-      expect(pickRes2.success).toBe(true);
-      expect(pickRes2.itemPickedQuantity).toBe(2);
-      expect(pickRes2.isItemFullyPicked).toBe(true);
-      expect(pickRes2.isShipmentFullyPicked).toBe(true);
-      expect(pickRes2.shipmentStatus).toBe("PICKING");
-    });
-
-    it("verifies serialized unit by Serial Number scan and rejects duplicates", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Serial Pick Customer ${RUN_ID}`,
-        shippingAddress: {
-          street1: "200 Serial St",
-          city: "San Jose",
-          state: "CA",
-          postalCode: "95101",
-          country: "US",
-        },
-        items: [
-          {
-            sku: testSkuSerialized,
-            quantity: 1,
-            locationId: locBinAId,
-            serializedUnitIds: [testUnitId],
-            isSerialized: true,
-          },
-        ],
-        actorId: opsManagerUser.userId,
-      });
-
-      // Pick by serial number
-      const pickRes = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: testSerialNum,
-        actorId: shippingOpUser.userId,
-        userContext: shippingOpUser,
-      });
-
-      expect(pickRes.success).toBe(true);
-      expect(pickRes.isSerialized).toBe(true);
-      expect(pickRes.serializedUnitId).toBe(testUnitId);
-      expect(pickRes.isShipmentFullyPicked).toBe(true);
-
-      // Attempting to pick the same serialized unit again is rejected as duplicate
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: testSerialNum,
-          actorId: shippingOpUser.userId,
-          userContext: shippingOpUser,
-        })
-      ).rejects.toThrow(DuplicatePickError);
-    });
-
-    it("verifies dynamic serialized unit pick without pre-allocation and dispatches cleanly", async () => {
-      if (!isDbConnected) return;
-
-      // Seed a new serialized unit in AVAILABLE
-      const dynUnitId = `a0000005-0000-4000-8000-000000000099`;
-      const dynSerial = `SN-DYN-${RUN_ID}`.toUpperCase();
-
-      await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
-        VALUES ('${dynUnitId}', '${testSkuSerialized}', '${dynSerial}', '${locBinAId}', 'AVAILABLE', 'GRADE_A', 'PASS')
-        ON CONFLICT (id) DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = 'AVAILABLE', current_location_id = '${locBinAId}';
-      `);
-
-      // 1. Create order WITHOUT pre-allocating serializedUnitIds
-      const order = await createShipmentOrder({
-        customerName: `Dynamic Serial Pick Customer ${RUN_ID}`,
-        shippingAddress: {
-          street1: "999 Shelf Way",
-          city: "San Jose",
-          state: "CA",
-          postalCode: "95101",
-          country: "US",
-        },
-        items: [
-          {
-            sku: testSkuSerialized,
-            quantity: 1,
-            locationId: locBinAId,
-            isSerialized: true,
-          },
-        ],
-        actorId: opsManagerUser.userId,
-      });
-
-      // 2. Pick by scanning dynamic serial number at shelf
-      const pickRes = await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: dynSerial,
-        actorId: shippingOpUser.userId,
-      });
-
-      expect(pickRes.success).toBe(true);
-      expect(pickRes.serializedUnitId).toBe(dynUnitId);
-
-      // 3. Pack
-      await confirmPacking({
-        shipmentId: order.id,
-        actorId: shippingOpUser.userId,
-      });
-
-      // 4. Dispatch
-      const dispatched = await confirmDispatch({
-        shipmentId: order.id,
-        carrier: "USPS",
-        trackingNumber: `9400100000000000000099`,
-        actorId: shippingOpUser.userId,
-      });
-
-      expect(dispatched.status).toBe("DISPATCHED");
-    });
-
-    it("rejects scanning wrong or unrelated SKU with InvalidPickBarcodeError", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Wrong SKU Test ${RUN_ID}`,
-        shippingAddress: {
-          street1: "300 Err Rd",
-          city: "Phoenix",
-          state: "AZ",
-          postalCode: "85001",
-          country: "US",
-        },
-        items: [{ sku: testSkuStandard, quantity: 1, locationId: locBinAId }],
-        actorId: opsManagerUser.userId,
-      });
-
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: "WRONG-SKU-99999",
-          actorId: shippingOpUser.userId,
-          userContext: shippingOpUser,
-        })
-      ).rejects.toThrow(InvalidPickBarcodeError);
-    });
-
-    it("rejects pick when requested quantity is already satisfied (PickQuantityExceededError)", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Overpick Test ${RUN_ID}`,
-        shippingAddress: {
-          street1: "400 Overpick Ct",
-          city: "Denver",
-          state: "CO",
-          postalCode: "80201",
-          country: "US",
-        },
-        items: [{ sku: testSkuStandard, quantity: 1, locationId: locBinAId }],
-        actorId: opsManagerUser.userId,
-      });
-
-      // Pick the 1 required unit
-      await verifyPickItem({
-        shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
-        actorId: shippingOpUser.userId,
-      });
-
-      // Attempting to pick a 2nd unit throws PickQuantityExceededError
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: testSkuStandard,
-          actorId: shippingOpUser.userId,
-        })
-      ).rejects.toThrow(PickQuantityExceededError);
-    });
-
-    it("prohibits picking serialized items via generic SKU barcode scan (SerializedScanRequiredError)", async () => {
-      if (!isDbConnected) return;
-
-      const order = await createShipmentOrder({
-        customerName: `Generic SKU Scan Block ${RUN_ID}`,
-        shippingAddress: {
-          street1: "600 Serial Guard Way",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [
-          {
-            sku: testSkuSerialized,
-            quantity: 1,
-            locationId: locBinAId,
-            isSerialized: true,
-          },
-        ],
-        actorId: opsManagerUser.userId,
-      });
-
-      // Scanning the generic SKU barcode must throw SerializedScanRequiredError
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: testSkuSerialized,
-          actorId: shippingOpUser.userId,
-          userContext: shippingOpUser,
-        })
-      ).rejects.toThrow(SerializedScanRequiredError);
-    });
-
-    it("rejects picking serialized units in ineligible states (SCRAPPED, QUARANTINE, SHIPPED)", async () => {
-      if (!isDbConnected) return;
-
-      const scrappedUnitId = `a0000005-0000-4000-8000-000000000077`;
-      const scrappedSerial = `SN-SCRAP-${RUN_ID}`.toUpperCase();
-
-      await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
-        VALUES ('${scrappedUnitId}', '${testSkuSerialized}', '${scrappedSerial}', '${locBinAId}', 'SCRAPPED', 'DEFECTIVE', 'FAIL')
-        ON CONFLICT (id) DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = 'SCRAPPED';
-      `);
-
-      const order = await createShipmentOrder({
-        customerName: `Scrapped Unit Test ${RUN_ID}`,
-        shippingAddress: {
-          street1: "777 Scrapped Way",
-          city: "Austin",
-          state: "TX",
-          postalCode: "78701",
-          country: "US",
-        },
-        items: [{ sku: testSkuSerialized, quantity: 1, locationId: locBinAId, isSerialized: true }],
-        actorId: opsManagerUser.userId,
-      });
-
-      await expect(
-        verifyPickItem({
-          shipmentId: order.id,
-          scannedBarcode: scrappedSerial,
-          actorId: shippingOpUser.userId,
-          userContext: shippingOpUser,
-        })
-      ).rejects.toThrow(InvalidPickBarcodeError);
-    });
-
-    it("strictly blocks cross-shipment duplicate picking of the same serialized unit", async () => {
-      if (!isDbConnected) return;
-
-      const sharedUnitId = `a0000005-0000-4000-8000-000000000088`;
-      const sharedSerial = `SN-SHARED-${RUN_ID}`.toUpperCase();
-
-      await pool.query(`
-        INSERT INTO serialized_units (id, sku, serial_number, current_location_id, current_state, condition_grade, functional_status)
-        VALUES ('${sharedUnitId}', '${testSkuSerialized}', '${sharedSerial}', '${locBinAId}', 'AVAILABLE', 'GRADE_A', 'PASS')
-        ON CONFLICT (id) DO UPDATE SET sku = EXCLUDED.sku, serial_number = EXCLUDED.serial_number, current_state = 'AVAILABLE';
-      `);
-
-      // Order 1 & Order 2 both for testSkuSerialized
-      const order1 = await createShipmentOrder({
-        customerName: `Order 1 ${RUN_ID}`,
-        shippingAddress: { street1: "1 Shared St", city: "Austin", state: "TX", postalCode: "78701", country: "US" },
-        items: [{ sku: testSkuSerialized, quantity: 1, locationId: locBinAId, isSerialized: true }],
-        actorId: opsManagerUser.userId,
-      });
-
-      const order2 = await createShipmentOrder({
-        customerName: `Order 2 ${RUN_ID}`,
-        shippingAddress: { street1: "2 Shared St", city: "Austin", state: "TX", postalCode: "78701", country: "US" },
-        items: [{ sku: testSkuSerialized, quantity: 1, locationId: locBinAId, isSerialized: true }],
-        actorId: opsManagerUser.userId,
-      });
-
-      // Order 1 picks sharedSerial
-      const pick1 = await verifyPickItem({
-        shipmentId: order1.id,
-        scannedBarcode: sharedSerial,
-        actorId: shippingOpUser.userId,
-      });
-      expect(pick1.success).toBe(true);
-
-      // Order 2 tries to pick the SAME serialized unit: Must throw DuplicatePickError!
-      await expect(
-        verifyPickItem({
-          shipmentId: order2.id,
-          scannedBarcode: sharedSerial,
-          actorId: shippingOpUser.userId,
-        })
-      ).rejects.toThrow(DuplicatePickError);
-    });
-
     it("supports batch pick confirmation via confirmPickLines with serialized unit IDs", async () => {
       if (!isDbConnected) return;
 
@@ -703,10 +369,9 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       const [u] = await db.select().from(serializedUnits).where(eq(serializedUnits.id, batchUnitId));
       expect(u?.currentState).toBe("RESERVED_FOR_SHIPMENT");
     });
-  });
 
   describe("F35: Partial Pick Handling & Packing Block", () => {
-    it("records partial pick status as PARTIALLY_PICKED and strictly blocks advance to PACKED (HTTP 409)", async () => {
+    it("records partial pick status as PICKING and strictly blocks advance to PACKED (HTTP 409)", async () => {
       if (!isDbConnected) return;
 
       // Seed 2 lines: Line 1 (qty 2), Line 2 (qty 1)
@@ -724,17 +389,17 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       });
 
       // Pick only 1 out of 2 units
-      const pickRes = await verifyPickItem({
+      const picked = await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
+        picks: [{ itemId: order.items[0]!.id, quantity: 1 }],
         actorId: shippingOpUser.userId,
       });
 
-      expect(pickRes.shipmentStatus).toBe("PARTIALLY_PICKED");
+      expect(picked.status).toBe("PICKING");
 
-      // Verify shipment status in DB is PARTIALLY_PICKED
+      // Verify shipment status in DB is PICKING
       const current = await getShipmentById(order.id);
-      expect(current.status).toBe("PARTIALLY_PICKED");
+      expect(current.status).toBe("PICKING");
 
       // ATTEMPT TO ADVANCE TO PACKED: Must fail with HTTP 409/422 PartialPickPackingBlockedError / PackingBlockedIncompletePickError
       await expect(
@@ -759,14 +424,14 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
         })
       ).rejects.toThrow(PackingBlockedIncompletePickError);
 
-      // Verify status is STILL PARTIALLY_PICKED and NOT PACKED
+      // Verify status is STILL PICKING and NOT PACKED
       const afterAttempt = await getShipmentById(order.id);
-      expect(afterAttempt.status).toBe("PARTIALLY_PICKED");
+      expect(afterAttempt.status).toBe("PICKING");
 
       // Complete the remaining pick
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
+        picks: [{ itemId: order.items[0]!.id, quantity: 1 }],
         actorId: shippingOpUser.userId,
       });
 
@@ -805,9 +470,9 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       });
 
       // Pick the item
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
+        picks: [{ itemId: order.items[0]!.id, quantity: 1 }],
         actorId: shippingOpUser.userId,
       });
 
@@ -865,9 +530,9 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       expect(resQtyBefore).toBeGreaterThanOrEqual(1);
 
       // 2. Pick item
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
+        picks: [{ itemId: order.items[0]!.id, quantity: 1 }],
         actorId: shippingOpUser.userId,
       });
 
@@ -1091,9 +756,9 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
         actorId: opsManagerUser.userId,
       });
 
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: testSkuStandard,
+        picks: [{ itemId: order.items[0]!.id, quantity: 1 }],
         actorId: shippingOpUser.userId,
       });
 
@@ -1140,9 +805,15 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       });
 
       // Pick dynamic serial
-      await verifyPickItem({
+      await confirmPickLines({
         shipmentId: order.id,
-        scannedBarcode: cancelDynSerial,
+        picks: [
+          {
+            itemId: order.items[0]!.id,
+            quantity: 1,
+            serializedUnitIds: [cancelDynUnitId],
+          },
+        ],
         actorId: shippingOpUser.userId,
       });
 
@@ -1220,6 +891,27 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       expect(Array.isArray(json.data)).toBe(true);
     });
 
+    it("GET /api/shipping?status=OPEN returns only shipments still in progress", async () => {
+      if (!isDbConnected) return;
+
+      const req = new NextRequest("http://localhost:3000/api/shipping?status=OPEN&limit=200", {
+        method: "GET",
+        headers: {
+          "x-user-id": opsManagerUser.userId,
+          "x-user-role": opsManagerUser.role,
+        },
+      });
+
+      const res = await listShipmentsRoute(req);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(Array.isArray(json.data)).toBe(true);
+      for (const shipment of json.data) {
+        expect(["DRAFT", "PENDING", "PICKING", "PARTIALLY_PICKED"]).toContain(shipment.status);
+      }
+    });
+
     it("GET /api/shipping/[id] returns detail with 200 status", async () => {
       if (!isDbConnected || !apiShipmentId) return;
 
@@ -1239,10 +931,14 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       expect(res.status).toBe(200);
       expect(json.success).toBe(true);
       expect(json.data.id).toBe(apiShipmentId);
+      expect(Array.isArray(json.data.availableSerials)).toBe(true);
     });
 
-    it("POST /api/shipping/[id]/pick records barcode scan pick", async () => {
+    it("POST /api/shipping/[id]/pick records a batch pick", async () => {
       if (!isDbConnected || !apiShipmentId) return;
+
+      const shipment = await getShipmentById(apiShipmentId);
+      const line = shipment.items[0]!;
 
       const req = new NextRequest(`http://localhost:3000/api/shipping/${apiShipmentId}/pick`, {
         method: "POST",
@@ -1251,7 +947,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
           "x-user-id": shippingOpUser.userId,
           "x-user-role": shippingOpUser.role,
         },
-        body: JSON.stringify({ barcode: testSkuStandard }),
+        body: JSON.stringify({ picks: [{ itemId: line.id, quantity: 1 }] }),
       });
 
       const res = await pickShipmentRoute(req, {
@@ -1261,7 +957,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
 
       expect(res.status).toBe(200);
       expect(json.success).toBe(true);
-      expect(json.data.sku).toBe(testSkuStandard);
+      expect(json.data.items[0]!.pickedQuantity).toBe(1);
     });
 
     it("POST /api/shipping/[id]/pack records packing confirmation", async () => {
