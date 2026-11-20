@@ -1,6 +1,33 @@
 # Changelog
 
-## 1.7.7 — 2026-11-20
+## 1.7.8 — 2026-11-20
+
+### Removed
+
+- **17TRACK Third-Party Integration**:
+  - Removed all 17TRACK external API dependencies, API keys, webhook endpoints (`/api/webhooks/17track`), and database defaults.
+  - Eliminated "Carrier cannot be detected" errors caused by 17TRACK API registration failures.
+  - Removed third-party tracking API key input cards from the Settings page.
+
+### Added
+
+- **In-House Scrapling Carrier Tracking Engine**:
+  - Implemented self-hosted, full-fledged tracking engine backed by Scrapling stealth browser automation and `curl_cffi` browser fingerprinting (`services/tracker/app.py`).
+  - Added dedicated carrier detection and normalization for USPS, UPS, FedEx, and DHL with support for explicit carrier overrides and 15-digit barcodes.
+  - Integrated with server-hosted NordVPN via non-disruptive `nordlynx` proxy routing (`187.14.238.9`), preventing carrier bot challenge blocks without altering host default routing, Nginx ingress, or SSH access.
+  - Built high-availability dual-engine architecture: direct Python stealth microservice (`ebay-rma-tracker:1.7.8`) with automatic fallback to built-in TypeScript engine in Next.js (`src/lib/tracking/carrier-tracker.ts`).
+  - Added on-demand carrier tracking refresh endpoint `POST /api/rma/[id]/track`.
+  - Upgraded RMA detail page with interactive "Refresh" tracking trigger, carrier badges, scan timeline, and real-time status updates.
+  - Added "Carrier tracking engine" status card in Settings displaying operational mode, supported carriers, and proxy status.
+
+### Fixed
+
+- **Floating Paths Background & Smooth Framer Motion Compositing**:
+  - Completely resolved UI blinking, flickering, and layer disruption during page scrolling and clicking.
+  - Migrated `FloatingPaths` to hardware-accelerated Framer Motion GPU transform groups (`motion.g`) with strict layer containment (`contain: strict; transform: translate3d(0, 0, 0); -z-10; pointer-events: none`).
+  - Removed main-thread SVG path length mutations and strobing opacity keyframes that caused DOM repaints and compositor invalidation during scroll.
+  - Eliminated the 55% opacity dip in `page-settle` keyframes and removed `PageTransition` unmounting resets on auth pages, ensuring the login card and application UI remain 100% solid, butter-smooth, and responsive.
+  - Prevented automatic `VersionSync` reloads from triggering on window focus or during active authentication form interactions.
 
 ### Added
 

@@ -30,7 +30,7 @@ import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { and, eq, or, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
-import { registerRmaTracking } from "@/lib/tracking/17track";
+import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
 import { ROLES, PERMISSIONS } from "@/lib/rbac/roles";
 import { RMA_STATUSES } from "@/lib/rma/states";
 
@@ -380,7 +380,7 @@ export async function PATCH(
     if (trackingChanged || carrierChanged) {
       const currentTracking = updates.trackingNumber !== undefined ? updates.trackingNumber : rma.trackingNumber;
       if (currentTracking?.trim()) {
-        await registerRmaTracking(rma.id, currentTracking.trim()).catch(() => {});
+        await refreshRmaTracking(rma.id, session.userId).catch(() => {});
       } else if (trackingChanged) {
         await db.update(rmaRecords).set({
           trackingStatus: null,

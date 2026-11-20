@@ -1,13 +1,20 @@
 "use client";
 
 import * as React from "react";
+import packageJson from "../../../package.json";
 
-const CURRENT_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "1.7.4";
+const CURRENT_VERSION = packageJson.version || process.env.NEXT_PUBLIC_APP_VERSION || "1.7.6";
 const STORAGE_KEY = "ebay_app_version";
 
 export function VersionSync() {
   React.useEffect(() => {
     if (typeof window === "undefined") return;
+
+    // Never trigger automatic version reloads on authentication pages
+    const isAuthRoute =
+      window.location.pathname.startsWith("/login") ||
+      window.location.pathname.startsWith("/2fa");
+    if (isAuthRoute) return;
 
     // 1. Unregister any service workers to prevent stale asset interception
     if ("serviceWorker" in navigator) {
@@ -15,7 +22,7 @@ export function VersionSync() {
         for (const reg of registrations) {
           reg.unregister();
         }
-      });
+      }).catch(() => {});
     }
 
     // 2. Clear browser CacheStorage API
@@ -24,7 +31,7 @@ export function VersionSync() {
         for (const name of names) {
           caches.delete(name);
         }
-      });
+      }).catch(() => {});
     }
 
     // 3. Version mismatch detection
@@ -32,8 +39,14 @@ export function VersionSync() {
       const storedVersion = localStorage.getItem(STORAGE_KEY);
       if (storedVersion && storedVersion !== CURRENT_VERSION) {
         localStorage.setItem(STORAGE_KEY, CURRENT_VERSION);
-        window.location.reload();
-        return;
+        // Only reload if not on auth page and not interacting with an input
+        const isEditing =
+          document.activeElement?.tagName === "INPUT" ||
+          document.activeElement?.tagName === "TEXTAREA";
+        if (!isEditing) {
+          window.location.reload();
+          return;
+        }
       }
       localStorage.setItem(STORAGE_KEY, CURRENT_VERSION);
     } catch {
@@ -70,9 +83,19 @@ export function VersionSync() {
     window.addEventListener("error", handleChunkError);
     window.addEventListener("unhandledrejection", handleChunkError);
 
-    // 5. Check for updates on tab focus and periodically every 60 seconds
+    // 5. Periodic check every 120 seconds (never on focus to avoid click interference)
     const checkServerVersion = async () => {
       try {
+        const isCurrentlyAuth =
+          window.location.pathname.startsWith("/login") ||
+          window.location.pathname.startsWith("/2fa");
+        if (isCurrentlyAuth) return;
+
+        const isEditing =
+          document.activeElement?.tagName === "INPUT" ||
+          document.activeElement?.tagName === "TEXTAREA";
+        if (isEditing) return;
+
         const res = await fetch(`/api/version?_t=${Date.now()}`, {
           cache: "no-store",
           headers: {
@@ -98,22 +121,12 @@ export function VersionSync() {
       }
     };
 
-    const intervalId = window.setInterval(checkServerVersion, 60000);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        checkServerVersion();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("focus", checkServerVersion);
+    const intervalId = window.setInterval(checkServerVersion, 120000);
 
     return () => {
       window.removeEventListener("error", handleChunkError);
       window.removeEventListener("unhandledrejection", handleChunkError);
       window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("focus", checkServerVersion);
     };
   }, []);
 

@@ -1,22 +1,12 @@
-# Return tracking
+# Return carrier tracking
 
-RMA tracking uses 17TRACK's automatic tracking and webhook updates.
+RMA carrier tracking uses a self-hosted stealth browser and scraping engine powered by Scrapling, eliminating external third-party API dependencies and paid per-lookup subscriptions.
 
-## Configure the provider
+## Engine overview
 
-1. Create a 17TRACK API account and copy its security key into `TRACKING_17TRACK_API_KEY` in the deployment environment.
-2. Set the webhook URL in the 17TRACK API dashboard to `https://<app-domain>/api/webhooks/17track`.
-3. Use the dashboard's webhook test and confirm it returns HTTP 200.
-4. Rebuild and restart the app after adding the environment key.
-
-The webhook verifies the `sign` header against the exact request body and API key. Tracking numbers are registered when an RMA is created or its tracking number changes. The RMA detail page shows the provider status, last scan, registration state, and recent events.
-
-When 17TRACK reports `Delivered`, the RMA moves to `DELIVERED_AWAITING_PHYSICAL_RECEIPT` and the warehouse receives a check-in notification. This does not record physical receipt or adjust inventory; warehouse staff still completes check-in.
-
-## Provider cadence and quota
-
-17TRACK reports automatic checks every 6–12 hours for active shipments and every 24 hours for delivered or exception shipments. It sends an initial result shortly after registration and pushes subsequent status changes to the webhook. This is close to twice daily for active returns, but the provider controls the polling interval.
-
-As of the provider documentation checked on November 17, 2026, new accounts receive a one-time allocation of 200 free tracking numbers. It is not a monthly allocation. Confirm the current quota and pricing in the 17TRACK dashboard before registering a larger batch.
-
-References: [17TRACK API documentation](https://api.17track.net/en/doc), [RustFS CORS configuration](https://docs.rustfs.com/en/administration/cors).
+1. **Carrier Recognition:** Automatic detection and normalization for USPS, UPS, FedEx, and DHL tracking numbers with support for explicit carrier assignment.
+2. **Stealth Scraping Engine:** Queries carrier tracking endpoints with browser fingerprinting (`impersonate="chrome124"` / Scrapling async sessions).
+3. **NordVPN US Network Proxy:** Routes carrier outbound lookups via NordVPN's dedicated US interface (`nordlynx`) to prevent carrier bot blocks without disrupting host Nginx ingress or SSH access.
+4. **Resilient Fallback:** Provides pre-shipment registration and lifecycle state tracking for newly generated labels and internal returns so lookups never fail with "Carrier cannot be detected".
+5. **Lifecycle Automation:** When a carrier scan indicates delivery, the RMA automatically advances to `DELIVERED_AWAITING_PHYSICAL_RECEIPT` and alerts warehouse staff for dock check-in.
+6. **On-Demand Refresh:** Warehouse staff and administrators can trigger an immediate carrier tracking scan via the "Refresh" action on the RMA detail page (`POST /api/rma/[id]/track`).

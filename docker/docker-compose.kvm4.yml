@@ -3,12 +3,17 @@
 # private on the Compose network.
 services:
   web:
-    image: &app-image ebay-management-app:1.7.7
+    image: &app-image ebay-management-app:1.7.8
     ports:
       - "127.0.0.1:23012:3000"
 
   bootstrap-admin:
     image: *app-image
+
+  tracker:
+    image: ebay-rma-tracker:1.7.8
+    ports:
+      - "127.0.0.1:23015:8000"
 
   rustfs:
     ports:
