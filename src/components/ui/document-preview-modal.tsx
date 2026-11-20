@@ -84,17 +84,36 @@ export function DocumentPreviewModal({
     }
   }, [isOpen, file?.url]);
 
-  const isPdf = React.useMemo(() => {
-    if (!file) return false;
-    if (file.mimeType === "application/pdf") return true;
-    return file.fileName.toLowerCase().endsWith(".pdf") || file.url.toLowerCase().includes(".pdf");
-  }, [file]);
-
   const isImage = React.useMemo(() => {
     if (!file) return false;
+    if (/\.(jpe?g|png|webp|gif|svg|bmp)$/i.test(file.fileName)) return true;
     if (file.mimeType?.startsWith("image/")) return true;
-    return /\.(jpe?g|png|webp|gif|svg)$/i.test(file.fileName);
+    return false;
   }, [file]);
+
+  const isPdf = React.useMemo(() => {
+    if (!file) return false;
+    if (isImage) return false;
+    if (file.mimeType === "application/pdf") return true;
+    return file.fileName.toLowerCase().endsWith(".pdf") || file.url.toLowerCase().includes(".pdf");
+  }, [file, isImage]);
+
+  const pdfSourceUrl = React.useMemo(() => {
+    if (!file?.url) return "";
+    if (file.url.startsWith("blob:") || file.url.startsWith("data:")) {
+      return file.url;
+    }
+    return file.url.includes("#") ? file.url : `${file.url}#toolbar=0&navpanes=0`;
+  }, [file?.url]);
+
+  // Safety fallback: Some browser PDF plugins do not dispatch DOM load events on iframes/objects
+  React.useEffect(() => {
+    if (!isOpen || !isPdf) return undefined;
+    const timer = setTimeout(() => {
+      setLoading(false);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [isOpen, isPdf, file?.url]);
 
   const categoryLabel = file?.category
     ? CATEGORY_LABELS[file.category] || file.category
@@ -113,17 +132,61 @@ export function DocumentPreviewModal({
   const handlePrint = React.useCallback(() => {
     if (!file) return;
 
-    if (isPdf && iframeRef.current?.contentWindow) {
+    if (isPdf) {
+      // 1. First attempt: Direct print on the existing PDF iframe
+      if (iframeRef.current?.contentWindow) {
+        try {
+          iframeRef.current.contentWindow.focus();
+          iframeRef.current.contentWindow.print();
+          return;
+        } catch {
+          // Cross-origin / isolated browser PDF viewer restriction, proceed to dedicated handlers
+        }
+      }
+
+      // 2. Second attempt: Create a hidden dedicated iframe pointing directly to the PDF file URL
       try {
-        iframeRef.current.contentWindow.focus();
-        iframeRef.current.contentWindow.print();
+        const printIframe = document.createElement("iframe");
+        printIframe.style.position = "fixed";
+        printIframe.style.right = "0";
+        printIframe.style.bottom = "0";
+        printIframe.style.width = "0";
+        printIframe.style.height = "0";
+        printIframe.style.border = "0";
+        printIframe.src = file.url;
+        document.body.appendChild(printIframe);
+
+        printIframe.onload = () => {
+          try {
+            printIframe.contentWindow?.focus();
+            printIframe.contentWindow?.print();
+          } catch {
+            const printWin = window.open(file.url, "_blank");
+            if (printWin) {
+              printWin.focus();
+              printWin.onload = () => {
+                try {
+                  printWin.print();
+                } catch {}
+              };
+            }
+          }
+        };
+
+        setTimeout(() => {
+          try {
+            document.body.removeChild(printIframe);
+          } catch {}
+        }, 60000);
         return;
       } catch {
-        // Fallback to hidden print iframe
+        const printWin = window.open(file.url, "_blank");
+        printWin?.focus();
+        return;
       }
     }
 
-    // Print images or fallback PDF via dedicated print window/iframe
+    // For Image files:
     const printIframe = document.createElement("iframe");
     printIframe.style.position = "fixed";
     printIframe.style.right = "0";
@@ -165,9 +228,17 @@ export function DocumentPreviewModal({
               transform: rotate(${rotation}deg);
             }
           </style>
+          <script>
+            function doPrint() {
+              setTimeout(function() {
+                window.focus();
+                window.print();
+              }, 150);
+            }
+          </script>
         </head>
         <body>
-          <img src="${file.url}" alt="${file.fileName}" onload="window.focus(); window.print();" />
+          <img src="${file.url}" alt="${file.fileName}" onload="doPrint()" />
         </body>
       </html>
     `);
@@ -175,10 +246,15 @@ export function DocumentPreviewModal({
 
     setTimeout(() => {
       try {
+        printIframe.contentWindow?.focus();
+        printIframe.contentWindow?.print();
+      } catch {}
+    }, 400);
+
+    setTimeout(() => {
+      try {
         document.body.removeChild(printIframe);
-      } catch {
-        // Ignored
-      }
+      } catch {}
     }, 60000);
   }, [file, isPdf, labelFormat, rotation]);
 
@@ -423,17 +499,27 @@ export function DocumentPreviewModal({
                   transformOrigin: "center center",
                 }}
               >
-                <iframe
-                  ref={iframeRef}
-                  src={`${file.url}#toolbar=0&navpanes=0`}
-                  title={file.fileName}
+                <object
+                  data={pdfSourceUrl}
+                  type="application/pdf"
                   onLoad={() => setLoading(false)}
                   onError={() => {
                     setLoading(false);
-                    setHasError(true);
                   }}
                   className="h-full min-h-[560px] w-full rounded-lg border border-border bg-white shadow-lg"
-                />
+                >
+                  <iframe
+                    ref={iframeRef}
+                    src={pdfSourceUrl}
+                    title={file.fileName}
+                    onLoad={() => setLoading(false)}
+                    onError={() => {
+                      setLoading(false);
+                      setHasError(true);
+                    }}
+                    className="h-full min-h-[560px] w-full rounded-lg border border-border bg-white shadow-lg"
+                  />
+                </object>
               </div>
             ) : (
               <div

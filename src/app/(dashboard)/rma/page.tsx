@@ -22,6 +22,7 @@ import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer }
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -53,7 +54,27 @@ export default function RmaListPage() {
   const [accountFilter, setAccountFilter] = useStickyState("rma.accountFilter", "ALL");
   const [destinationFilter, setDestinationFilter] = useStickyState("rma.destinationFilter", "ALL");
   const [showTypeModal, setShowTypeModal] = React.useState(false);
+  const [deleteRma, setDeleteRma] = React.useState<any | null>(null);
+  const [deletingRma, setDeletingRma] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+
+  const handleDeleteRma = async () => {
+    if (!deleteRma?.id) return;
+    try {
+      setDeletingRma(true);
+      setDeleteError(null);
+      const res = await fetch(`/api/rma/${deleteRma.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to delete return.");
+      setDeleteRma(null);
+      await fetchRmas();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete return.");
+    } finally {
+      setDeletingRma(false);
+    }
+  };
 
   React.useEffect(() => {
     if (!canViewAccounts) return;
@@ -201,20 +222,21 @@ export default function RmaListPage() {
                 <TableHead className="text-right">Items</TableHead>
                 <TableHead>Delivery company / tracking</TableHead>
                 <TableHead>Date created</TableHead>
+                {role === "ADMIN" && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={9} label="Loading returns" />
+                <TableSkeletonRows columns={role === "ADMIN" ? 10 : 9} label="Loading returns" />
               ) : loadError ? (
-                <TableStateRow colSpan={9}>
+                <TableStateRow colSpan={role === "ADMIN" ? 10 : 9}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : rmas.length === 0 ? (
-                <TableStateRow colSpan={9} className="text-sm text-muted-foreground">
+                <TableStateRow colSpan={role === "ADMIN" ? 10 : 9} className="text-sm text-muted-foreground">
                   No returns match these filters. Clear filters or create a return to begin.
                 </TableStateRow>
               ) : (
@@ -286,6 +308,24 @@ export default function RmaListPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {formatTimestamp(rma.createdAt, "yyyy-MM-dd")}
                     </TableCell>
+                    {role === "ADMIN" && (
+                      <TableCell className="text-right">
+                        <button
+                          type="button"
+                          title="Delete return"
+                          aria-label={`Delete return for order ${rma.orderId || rma.rmaNumber}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDeleteRma(rma);
+                            setDeleteError(null);
+                          }}
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-border/70 bg-background text-muted-foreground hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="size-3" aria-hidden="true" />
+                        </button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))
               )}
@@ -350,6 +390,37 @@ export default function RmaListPage() {
               onClick={() => setShowTypeModal(false)}
             >
               Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Return Confirmation Dialog */}
+      <Dialog open={!!deleteRma} onOpenChange={(open) => { if (!open) setDeleteRma(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete return</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete return Order #{deleteRma?.orderId || deleteRma?.rmaNumber}? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {deleteError}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setDeleteRma(null)} disabled={deletingRma}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteRma}
+              isPending={deletingRma}
+              loadingText="Deleting…"
+            >
+              Delete return
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,7 +24,7 @@ import {
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { getInventoryStockStatus, type InventoryStockStatus } from "@/lib/inventory/status";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { formatCurrency } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -40,6 +40,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
   Upload,
   X,
   Eye,
@@ -123,6 +124,8 @@ async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[
 }
 
 export default function InventoryPage() {
+  const role = useUserRole();
+  const isAdmin = role === ROLES.ADMIN;
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
@@ -134,6 +137,9 @@ export default function InventoryPage() {
   const [accountFilter, setAccountFilter] = useStickyState<string>("inventory.accountFilter", "ALL");
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<InventoryItem | null>(null);
+  const [deleteItem, setDeleteItem] = React.useState<InventoryItem | null>(null);
+  const [deletingItem, setDeletingItem] = React.useState(false);
+  const [deleteItemError, setDeleteItemError] = React.useState<string | null>(null);
   const [form, setForm] = React.useState({ sku: "", name: "", description: "" });
   const [initialListing, setInitialListing] = React.useState({ ebayAccountId: "", ebayItemId: "" });
   const [createAccounts, setCreateAccounts] = React.useState<AccountOption[]>([]);
@@ -198,15 +204,41 @@ export default function InventoryPage() {
     return () => URL.revokeObjectURL(previewUrl);
   }, [photoFile]);
 
+  const getItemStatus = React.useCallback((item: InventoryItem) => {
+    return getInventoryStockStatus({
+      ...item,
+      hasActiveListings: item.listings.length > 0 && item.listings.some((l) => l.isActive),
+    });
+  }, []);
+
+  const handleDeleteItem = async () => {
+    if (!deleteItem?.productId) return;
+    try {
+      setDeletingItem(true);
+      setDeleteItemError(null);
+      const res = await fetch(`/api/inventory/items/${deleteItem.productId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to delete item.");
+      setDeleteItem(null);
+      await loadInventory();
+    } catch (err: unknown) {
+      setDeleteItemError(err instanceof Error ? err.message : "Failed to delete item.");
+    } finally {
+      setDeletingItem(false);
+    }
+  };
+
   const totalOnHand = items.reduce((total, item) => total + item.onHand, 0);
   const totalAvailable = items.reduce((total, item) => total + item.available, 0);
-  const heldItems = items.filter((item) => item.onHand > item.available).length;
+  const heldItems = items.filter((item) => item.onHand > item.available && !item.listings.some((l) => l.isActive)).length;
   const supplierReturnCount = items.filter((item) => {
-    const status = getInventoryStockStatus(item);
+    const status = getItemStatus(item);
     return status === "RETURN_TO_SUPPLIER" || status === "RETURNED_TO_SUPPLIER";
   }).length;
   const disposalCount = items.filter((item) => {
-    const status = getInventoryStockStatus(item);
+    const status = getItemStatus(item);
     return status === "PENDING_DISPOSAL" || status === "SCRAPPED";
   }).length;
 
@@ -221,10 +253,10 @@ export default function InventoryPage() {
           .some((value) => value?.toLowerCase().includes(query))
       ) ||
       item.locations.some((location) => location.name.toLowerCase().includes(query) || location.code.toLowerCase().includes(query));
-    const status = getInventoryStockStatus(item);
+    const status = getItemStatus(item);
     const matchesView =
       (viewFilter === "AVAILABLE" && item.available > 0) ||
-      (viewFilter === "HELD" && item.onHand > item.available) ||
+      (viewFilter === "HELD" && item.onHand > item.available && !item.listings.some((l) => l.isActive)) ||
       (viewFilter === "SUPPLIER_RETURN" && (status === "RETURN_TO_SUPPLIER" || status === "RETURNED_TO_SUPPLIER")) ||
       (viewFilter === "DISPOSAL" && (status === "PENDING_DISPOSAL" || status === "SCRAPPED")) ||
       (viewFilter === "OUT" && item.onHand === 0);
@@ -724,7 +756,7 @@ export default function InventoryPage() {
                 </TableHeader>
                 <TableBody>
                   {filteredItems.map((item) => {
-                    const status = stockStatusDisplay[getInventoryStockStatus(item)];
+                    const status = stockStatusDisplay[getItemStatus(item)];
                     const uploading = uploadingSku === item.sku;
 
                     return (
@@ -842,6 +874,21 @@ export default function InventoryPage() {
                                       : <ImagePlus aria-hidden="true" className="size-4 text-muted-foreground" />}
                                     {item.imageUrl ? "Change photo" : "Add photo"}
                                   </DropdownMenuItem>
+                                  {isAdmin && (
+                                    <>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        className="text-destructive focus:bg-destructive/10 focus:text-destructive gap-2"
+                                        onSelect={() => {
+                                          setDeleteItemError(null);
+                                          setDeleteItem(item);
+                                        }}
+                                      >
+                                        <Trash2 aria-hidden="true" className="size-4" />
+                                        Delete item
+                                      </DropdownMenuItem>
+                                    </>
+                                  )}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             ) : (
@@ -1166,6 +1213,37 @@ export default function InventoryPage() {
               )}
             </form>}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Item Confirmation Dialog */}
+      <Dialog open={!!deleteItem} onOpenChange={(open) => { if (!open) setDeleteItem(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete inventory item</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete &quot;{deleteItem?.name}&quot; ({deleteItem?.sku})? All product details, listings, and stock records will be removed. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteItemError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {deleteItemError}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setDeleteItem(null)} disabled={deletingItem}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteItem}
+              isPending={deletingItem}
+              loadingText="Deleting…"
+            >
+              Delete item
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

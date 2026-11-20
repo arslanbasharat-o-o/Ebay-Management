@@ -176,6 +176,13 @@
       "when": 1795179000000,
       "tag": "0024_disposition_relist_price",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795180000000,
+      "tag": "0025_allow_audit_log_cleanup",
+      "breakpoints": true
     }
   ]
 }

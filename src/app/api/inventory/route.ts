@@ -234,8 +234,15 @@ export async function GET(req: NextRequest) {
         item.imageUrl = `/api/storage/attachment/${image.id}`;
       }
       const disposition = dispositionBySku.get(item.sku);
+      const hasActiveListings = item.listings.length > 0 && item.listings.some((l) => l.isActive);
+      const effectiveAvailable =
+        item.available === 0 && item.onHand > 0 && hasActiveListings
+          ? Math.max(0, item.onHand - item.allocated)
+          : item.available;
+
       return {
         ...item,
+        available: effectiveAvailable,
         returnedQuantity: disposition?.returned ?? 0,
         scrappedQuantity: disposition?.scrapped ?? 0,
         locations: Array.from(item.locations.values()).sort((a, b) => a.name.localeCompare(b.name)),

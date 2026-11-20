@@ -20,6 +20,7 @@ import {
 } from "@/lib/db/schema";
 import { eq, or } from "drizzle-orm";
 import { getStorageObject, resolveBucketName, generatePresignedViewUrl } from "@/lib/storage/s3";
+import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertRmaReadAccess } from "@/lib/rbac/scoping";
@@ -141,7 +142,11 @@ export async function GET(
 
     if (storageObj) {
       const headers = new Headers();
-      headers.set("Content-Type", attachment.mimeType || storageObj.contentType || "application/octet-stream");
+      const contentType = resolveLabelMimeType(
+        attachment.fileName,
+        attachment.mimeType || storageObj.contentType
+      );
+      headers.set("Content-Type", contentType);
       if (attachment.fileSizeBytes || storageObj.contentLength) {
         headers.set("Content-Length", String(attachment.fileSizeBytes || storageObj.contentLength));
       }

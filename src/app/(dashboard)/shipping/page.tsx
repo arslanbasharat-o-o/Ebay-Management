@@ -46,6 +46,7 @@ import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
+import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccountOption {
@@ -225,12 +226,14 @@ export default function ShippingListPage() {
       setUploadingLabel(true);
       setCreateError(null);
 
+      const mimeType = resolveLabelMimeType(file.name, file.type);
+
       const presignRes = await fetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileName: file.name,
-          mimeType: file.type || "application/pdf",
+          mimeType,
           fileSizeBytes: file.size,
           category: "CARRIER_LABEL",
           entityType: "SHIPMENT_ORDER",
@@ -247,7 +250,7 @@ export default function ShippingListPage() {
 
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
-        headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
+        headers: uploadHeaders || { "Content-Type": mimeType },
         body: file,
       });
 
@@ -259,7 +262,7 @@ export default function ShippingListPage() {
       setLabelAttachment({
         fileName: file.name,
         fileKey,
-        mimeType: file.type || "application/pdf",
+        mimeType,
         fileSizeBytes: file.size,
         previewUrl,
         viewUrl: previewUrl,
@@ -336,12 +339,14 @@ export default function ShippingListPage() {
       setUploadingGiftLabel(true);
       setCreateError(null);
 
+      const mimeType = resolveLabelMimeType(file.name, file.type);
+
       const presignRes = await fetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileName: file.name,
-          mimeType: file.type || "application/pdf",
+          mimeType,
           fileSizeBytes: file.size,
           category: "CARRIER_LABEL",
           entityType: "SHIPMENT_ORDER",
@@ -358,7 +363,7 @@ export default function ShippingListPage() {
 
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
-        headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
+        headers: uploadHeaders || { "Content-Type": mimeType },
         body: file,
       });
 
@@ -370,7 +375,7 @@ export default function ShippingListPage() {
       setGiftLabelAttachment({
         fileName: file.name,
         fileKey,
-        mimeType: file.type || "application/pdf",
+        mimeType,
         fileSizeBytes: file.size,
         previewUrl,
         viewUrl: previewUrl,

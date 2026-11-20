@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
+import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
@@ -287,12 +288,14 @@ function NewRmaForm() {
       setUploadingLabel(true);
       setErrorMessage(null);
 
+      const mimeType = resolveLabelMimeType(file.name, file.type);
+
       const presignRes = await fetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileName: file.name,
-          mimeType: file.type || "application/pdf",
+          mimeType,
           fileSizeBytes: file.size,
           category: "RETURN_LABEL",
           entityType: "RMA_RECORD",
@@ -309,7 +312,7 @@ function NewRmaForm() {
 
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
-        headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
+        headers: uploadHeaders || { "Content-Type": mimeType },
         body: file,
       });
 
@@ -321,7 +324,7 @@ function NewRmaForm() {
       setLabelAttachment({
         fileName: file.name,
         fileKey,
-        mimeType: file.type || "application/pdf",
+        mimeType,
         fileSizeBytes: file.size,
         previewUrl,
       });

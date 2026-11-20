@@ -41,12 +41,13 @@ import {
   ShieldCheck,
   Pencil,
   Printer,
+  Trash2,
 } from "lucide-react";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
-import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
-import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
+import { useUserAuthorization, useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { PERMISSIONS, ROLES, type Permission } from "@/lib/rbac/roles";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
 import { canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
@@ -61,21 +62,47 @@ type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 type EditablePriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
 
 interface RmaEditForm {
+  orderId: string;
+  returnRequestId: string;
+  ebayAccountId: string;
+  buyerUsername: string;
+  buyerName: string;
+  buyerEmail: string;
   carrier: EditableCarrier;
   trackingNumber: string;
   priority: EditablePriority;
-  buyerName: string;
-  buyerEmail: string;
+  status: string;
+  intakePath: "WAREHOUSE" | "SUPPLIER";
+  supplierName: string;
+  reasonCategory: string;
+  buyerComments: string;
   internalNotes: string;
+  itemTitle: string;
+  itemSku: string;
+  itemQuantity: string;
+  itemPrice: string;
 }
 
 const EMPTY_RMA_EDIT_FORM: RmaEditForm = {
+  orderId: "",
+  returnRequestId: "",
+  ebayAccountId: "",
+  buyerUsername: "",
+  buyerName: "",
+  buyerEmail: "",
   carrier: "",
   trackingNumber: "",
   priority: "NORMAL",
-  buyerName: "",
-  buyerEmail: "",
+  status: "DRAFT",
+  intakePath: "WAREHOUSE",
+  supplierName: "",
+  reasonCategory: "",
+  buyerComments: "",
   internalNotes: "",
+  itemTitle: "",
+  itemSku: "",
+  itemQuantity: "1",
+  itemPrice: "",
 };
 
 const RMA_PROGRESS_ACTIONS: Partial<
@@ -117,6 +144,8 @@ export default function RmaDetailPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
+  const role = useUserRole();
+  const isAdmin = role === ROLES.ADMIN;
   const authorization = useUserAuthorization();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
   const canUpdateRma = useUserPermission(PERMISSIONS.RMA_UPDATE);
@@ -131,13 +160,28 @@ export default function RmaDetailPage() {
   const [editForm, setEditForm] = React.useState<RmaEditForm>(EMPTY_RMA_EDIT_FORM);
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = React.useState(false);
   const [archiveConfirmation, setArchiveConfirmation] = React.useState("");
   const [archiveReason, setArchiveReason] = React.useState("");
   const [archiving, setArchiving] = React.useState(false);
   const [archiveError, setArchiveError] = React.useState<string | null>(null);
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
+  const [availableAccounts, setAvailableAccounts] = React.useState<Array<{ id: string; accountName: string; accountCode: string }>>([]);
   const requestId = React.useRef(0);
+
+  React.useEffect(() => {
+    fetch("/api/accounts")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.accounts)) {
+          setAvailableAccounts(data.accounts.filter((a: any) => a.isActive));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const fetchRma = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;
@@ -168,16 +212,48 @@ export default function RmaDetailPage() {
   }, [id, fetchRma]);
 
   const openEditDialog = () => {
+    const firstLine = rma?.lineItems?.[0];
     setEditForm({
+      orderId: rma?.orderId ?? "",
+      returnRequestId: rma?.returnRequestId ?? "",
+      ebayAccountId: rma?.ebayAccountId ?? "",
+      buyerUsername: rma?.buyerUsername ?? "",
+      buyerName: rma?.buyerName ?? "",
+      buyerEmail: rma?.buyerEmail ?? "",
       carrier: rma?.carrier ?? "",
       trackingNumber: rma?.trackingNumber ?? "",
       priority: rma?.priority ?? "NORMAL",
-      buyerName: rma?.buyerName ?? "",
-      buyerEmail: rma?.buyerEmail ?? "",
+      status: rma?.status ?? "DRAFT",
+      intakePath: rma?.intakePath ?? "WAREHOUSE",
+      supplierName: rma?.supplierName ?? "",
+      reasonCategory: rma?.reasonCategory ?? "",
+      buyerComments: rma?.buyerComments ?? "",
       internalNotes: rma?.internalNotes ?? "",
+      itemTitle: firstLine?.title ?? "",
+      itemSku: firstLine?.sku ?? "",
+      itemQuantity: String(firstLine?.expectedQuantity ?? 1),
+      itemPrice: firstLine?.itemPriceCents != null ? (firstLine.itemPriceCents / 100).toFixed(2) : "",
     });
     setEditError(null);
     setEditOpen(true);
+  };
+
+  const handleDeleteRma = async () => {
+    if (!rma?.id) return;
+    try {
+      setDeleting(true);
+      setDeleteError(null);
+      const res = await fetch(`/api/rma/${rma.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to delete this return.");
+      setDeleteOpen(false);
+      router.push("/rma");
+      router.refresh();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete this return.");
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleSaveRma = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -187,16 +263,33 @@ export default function RmaDetailPage() {
     try {
       setSavingEdit(true);
       setEditError(null);
+      const firstLine = rma?.lineItems?.[0];
       const response = await fetch(`/api/rma/${rma.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          orderId: editForm.orderId.trim() || undefined,
+          returnRequestId: editForm.returnRequestId.trim() || undefined,
+          ebayAccountId: editForm.ebayAccountId || undefined,
+          buyerUsername: editForm.buyerUsername.trim() || undefined,
+          buyerName: editForm.buyerName.trim() || null,
+          buyerEmail: editForm.buyerEmail.trim() || null,
           carrier: editForm.carrier || null,
           trackingNumber: editForm.trackingNumber.trim() || null,
           priority: editForm.priority,
-          buyerName: editForm.buyerName.trim() || null,
-          buyerEmail: editForm.buyerEmail.trim() || null,
+          status: isAdmin ? editForm.status : undefined,
+          intakePath: editForm.intakePath,
+          supplierName: editForm.supplierName.trim() || null,
+          reasonCategory: editForm.reasonCategory.trim() || null,
+          buyerComments: editForm.buyerComments.trim() || null,
           internalNotes: editForm.internalNotes.trim() || null,
+          lineItems: firstLine ? [{
+            id: firstLine.id,
+            title: editForm.itemTitle.trim() || firstLine.title,
+            sku: editForm.itemSku.trim() || firstLine.sku,
+            expectedQuantity: parseInt(editForm.itemQuantity, 10) || 1,
+            itemPriceCents: editForm.itemPrice ? Math.round(parseFloat(editForm.itemPrice) * 100) : null,
+          }] : undefined,
         }),
       });
       const result = await response.json().catch(() => null);
@@ -369,6 +462,19 @@ export default function RmaDetailPage() {
                 <Button variant="outline" className="gap-2" onClick={openEditDialog}>
                   <Pencil className="h-4 w-4" aria-hidden="true" />
                   Edit return
+                </Button>
+              )}
+              {isAdmin && (
+                <Button
+                  variant="outline"
+                  className="gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteOpen(true);
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete return
                 </Button>
               )}
               {rma.intakePath === "SUPPLIER" && (
@@ -805,83 +911,234 @@ export default function RmaDetailPage() {
           if (!savingEdit) setEditOpen(open);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl" aria-describedby={undefined}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Edit return details</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSaveRma} className="space-y-4">
+          <form onSubmit={handleSaveRma} className="space-y-5">
             {editError && (
               <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                 {editError}
               </p>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1.5 text-sm font-medium">
-                <span>Delivery company</span>
-                <SearchableSelect
-                  value={editForm.carrier}
-                  onChange={(val) => setEditForm((form) => ({ ...form, carrier: val as EditableCarrier }))}
-                  placeholder="Select delivery company"
-                  searchPlaceholder="Search delivery company..."
-                  options={[
-                    { value: "", label: "Not set" },
-                    { value: "USPS", label: "USPS" },
-                    { value: "UPS", label: "UPS" },
-                    { value: "FEDEX", label: "FedEx" },
-                    { value: "DHL", label: "DHL" },
-                    { value: "OTHER", label: "Other" },
-                  ]}
-                />
+
+            {/* Section 1: Order & Account Information */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Order &amp; Account</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm font-medium">
+                  eBay Order number
+                  <Input
+                    required
+                    value={editForm.orderId}
+                    onChange={(e) => setEditForm((f) => ({ ...f, orderId: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm font-medium">
+                  eBay Return ID
+                  <Input
+                    required
+                    value={editForm.returnRequestId}
+                    onChange={(e) => setEditForm((f) => ({ ...f, returnRequestId: e.target.value }))}
+                  />
+                </label>
+                <div className="space-y-1.5 text-sm font-medium">
+                  <span>eBay account</span>
+                  <SearchableSelect
+                    value={editForm.ebayAccountId}
+                    onChange={(val) => setEditForm((f) => ({ ...f, ebayAccountId: val }))}
+                    placeholder="Select eBay account"
+                    searchPlaceholder="Search account..."
+                    options={availableAccounts.map((a) => ({
+                      value: a.id,
+                      label: `${a.accountName} (${a.accountCode})`,
+                    }))}
+                  />
+                </div>
+                <label className="space-y-1.5 text-sm font-medium">
+                  Buyer eBay username
+                  <Input
+                    required
+                    value={editForm.buyerUsername}
+                    onChange={(e) => setEditForm((f) => ({ ...f, buyerUsername: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm font-medium">
+                  Buyer name
+                  <Input
+                    value={editForm.buyerName}
+                    onChange={(e) => setEditForm((f) => ({ ...f, buyerName: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm font-medium">
+                  Buyer email
+                  <Input
+                    type="email"
+                    value={editForm.buyerEmail}
+                    onChange={(e) => setEditForm((f) => ({ ...f, buyerEmail: e.target.value }))}
+                  />
+                </label>
               </div>
-              <div className="space-y-1.5 text-sm font-medium">
-                <span>Priority</span>
-                <SearchableSelect
-                  value={editForm.priority}
-                  onChange={(val) => setEditForm((form) => ({ ...form, priority: val as EditablePriority }))}
-                  placeholder="Select priority"
-                  searchPlaceholder="Search priority..."
-                  options={[
-                    { value: "LOW", label: "Low" },
-                    { value: "NORMAL", label: "Normal" },
-                    { value: "HIGH", label: "High" },
-                    { value: "URGENT", label: "Urgent" },
-                  ]}
-                />
-              </div>
-              <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
-                Tracking number
-                <Input
-                  value={editForm.trackingNumber}
-                  onChange={(event) => setEditForm((form) => ({ ...form, trackingNumber: event.target.value }))}
-                  maxLength={100}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm font-medium">
-                Buyer name
-                <Input
-                  value={editForm.buyerName}
-                  onChange={(event) => setEditForm((form) => ({ ...form, buyerName: event.target.value }))}
-                  maxLength={100}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm font-medium">
-                Buyer email
-                <Input
-                  type="email"
-                  value={editForm.buyerEmail}
-                  onChange={(event) => setEditForm((form) => ({ ...form, buyerEmail: event.target.value }))}
-                />
-              </label>
-              <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
-                Internal notes
-                <Textarea
-                  value={editForm.internalNotes}
-                  onChange={(event) => setEditForm((form) => ({ ...form, internalNotes: event.target.value }))}
-                  rows={4}
-                />
-              </label>
             </div>
-            <DialogFooter>
+
+            {/* Section 2: Delivery & Destination */}
+            <div className="space-y-3 pt-2 border-t border-border/60">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Delivery &amp; Status</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5 text-sm font-medium">
+                  <span>Destination</span>
+                  <SearchableSelect
+                    value={editForm.intakePath}
+                    onChange={(val) => setEditForm((f) => ({ ...f, intakePath: val as "WAREHOUSE" | "SUPPLIER" }))}
+                    options={[
+                      { value: "WAREHOUSE", label: "Warehouse" },
+                      { value: "SUPPLIER", label: "Supplier" },
+                    ]}
+                  />
+                </div>
+                {editForm.intakePath === "SUPPLIER" && (
+                  <label className="space-y-1.5 text-sm font-medium">
+                    Supplier name
+                    <Input
+                      value={editForm.supplierName}
+                      onChange={(e) => setEditForm((f) => ({ ...f, supplierName: e.target.value }))}
+                    />
+                  </label>
+                )}
+                <div className="space-y-1.5 text-sm font-medium">
+                  <span>Delivery company</span>
+                  <SearchableSelect
+                    value={editForm.carrier}
+                    onChange={(val) => setEditForm((f) => ({ ...f, carrier: val as EditableCarrier }))}
+                    options={[
+                      { value: "", label: "Not set" },
+                      { value: "USPS", label: "USPS" },
+                      { value: "UPS", label: "UPS" },
+                      { value: "FEDEX", label: "FedEx" },
+                      { value: "DHL", label: "DHL" },
+                      { value: "OTHER", label: "Other" },
+                    ]}
+                  />
+                </div>
+                <label className="space-y-1.5 text-sm font-medium">
+                  Tracking number
+                  <Input
+                    value={editForm.trackingNumber}
+                    onChange={(e) => setEditForm((f) => ({ ...f, trackingNumber: e.target.value }))}
+                  />
+                </label>
+                <div className="space-y-1.5 text-sm font-medium">
+                  <span>Priority</span>
+                  <SearchableSelect
+                    value={editForm.priority}
+                    onChange={(val) => setEditForm((f) => ({ ...f, priority: val as EditablePriority }))}
+                    options={[
+                      { value: "LOW", label: "Low" },
+                      { value: "NORMAL", label: "Normal" },
+                      { value: "HIGH", label: "High" },
+                      { value: "URGENT", label: "Urgent" },
+                    ]}
+                  />
+                </div>
+                {isAdmin && (
+                  <div className="space-y-1.5 text-sm font-medium">
+                    <span>Return status override</span>
+                    <SearchableSelect
+                      value={editForm.status}
+                      onChange={(val) => setEditForm((f) => ({ ...f, status: val }))}
+                      options={[
+                        { value: "DRAFT", label: "Draft" },
+                        { value: "ACCEPTED", label: "Accepted" },
+                        { value: "AWAITING_SHIPMENT", label: "Awaiting shipment" },
+                        { value: "IN_TRANSIT", label: "In transit" },
+                        { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Delivered awaiting check-in" },
+                        { value: "RECEIVED", label: "Received" },
+                        { value: "INSPECTION_IN_PROGRESS", label: "Inspection in progress" },
+                        { value: "AWAITING_DISPOSITION_APPROVAL", label: "Awaiting next steps" },
+                        { value: "APPROVED_FOR_PROCESSING", label: "Approved for processing" },
+                        { value: "PROCESSING", label: "Processing" },
+                        { value: "COMPLETED", label: "Completed" },
+                        { value: "CANCELLED", label: "Cancelled" },
+                      ]}
+                    />
+                  </div>
+                )}
+                <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                  Return reason
+                  <Input
+                    value={editForm.reasonCategory}
+                    onChange={(e) => setEditForm((f) => ({ ...f, reasonCategory: e.target.value }))}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Section 3: Item Information */}
+            <div className="space-y-3 pt-2 border-t border-border/60">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Product Information</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                  Item title
+                  <Input
+                    value={editForm.itemTitle}
+                    onChange={(e) => setEditForm((f) => ({ ...f, itemTitle: e.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm font-medium">
+                  SKU
+                  <Input
+                    value={editForm.itemSku}
+                    onChange={(e) => setEditForm((f) => ({ ...f, itemSku: e.target.value }))}
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1.5 text-sm font-medium">
+                    Quantity
+                    <Input
+                      type="number"
+                      min="1"
+                      value={editForm.itemQuantity}
+                      onChange={(e) => setEditForm((f) => ({ ...f, itemQuantity: e.target.value }))}
+                    />
+                  </label>
+                  <label className="space-y-1.5 text-sm font-medium">
+                    Price ($)
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={editForm.itemPrice}
+                      onChange={(e) => setEditForm((f) => ({ ...f, itemPrice: e.target.value }))}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {/* Section 4: Notes */}
+            <div className="space-y-3 pt-2 border-t border-border/60">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Notes</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm font-medium">
+                  Customer comments
+                  <Textarea
+                    value={editForm.buyerComments}
+                    onChange={(e) => setEditForm((f) => ({ ...f, buyerComments: e.target.value }))}
+                    rows={3}
+                  />
+                </label>
+                <label className="space-y-1.5 text-sm font-medium">
+                  Internal notes
+                  <Textarea
+                    value={editForm.internalNotes}
+                    onChange={(e) => setEditForm((f) => ({ ...f, internalNotes: e.target.value }))}
+                    rows={3}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setEditOpen(false)} disabled={savingEdit}>
                 Cancel
               </Button>
@@ -890,6 +1147,37 @@ export default function RmaDetailPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Return Confirmation Dialog */}
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete return</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete return Order #{rma.orderId || rma.rmaNumber}? All items, inspection notes, receiving records, and timeline history will be permanently removed. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {deleteError}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteRma}
+              isPending={deleting}
+              loadingText="Deleting…"
+            >
+              Delete return
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

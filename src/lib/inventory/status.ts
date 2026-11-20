@@ -17,6 +17,7 @@ interface StockStatusInput {
   stateTotals: Record<string, number>;
   returnedQuantity?: number;
   scrappedQuantity?: number;
+  hasActiveListings?: boolean;
 }
 
 export function getInventoryStockStatus({
@@ -25,8 +26,9 @@ export function getInventoryStockStatus({
   stateTotals,
   returnedQuantity = 0,
   scrappedQuantity = 0,
+  hasActiveListings = false,
 }: StockStatusInput): InventoryStockStatus {
-  if (available > 0) return "IN_STOCK";
+  if (available > 0 || (hasActiveListings && onHand > 0)) return "IN_STOCK";
   if ((stateTotals.VENDOR_RETURN_PENDING ?? 0) > 0) return "RETURN_TO_SUPPLIER";
   if ((stateTotals.SCRAP_PENDING ?? 0) > 0) return "PENDING_DISPOSAL";
   if (onHand > 0) return "HELD";

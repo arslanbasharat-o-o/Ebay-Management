@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -18,9 +18,9 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Plus, Store, Search, Pencil } from "lucide-react";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Plus, Store, Search, Pencil, Trash2 } from "lucide-react";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 
 interface EbayAccount {
   id: string;
@@ -37,6 +37,8 @@ interface EbayAccount {
 }
 
 export default function AccountsPage() {
+  const role = useUserRole();
+  const isAdmin = role === ROLES.ADMIN;
   const canManageAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_MANAGE);
   const [accounts, setAccounts] = React.useState<EbayAccount[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -47,6 +49,35 @@ export default function AccountsPage() {
   const [submitting, setSubmitting] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [editingAccount, setEditingAccount] = React.useState<EbayAccount | null>(null);
+  const [deleteAccount, setDeleteAccount] = React.useState<EbayAccount | null>(null);
+  const [deletingAccount, setDeletingAccount] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [forceDelete, setForceDelete] = React.useState(false);
+
+  const handleDeleteAccount = async () => {
+    if (!deleteAccount) return;
+    try {
+      setDeletingAccount(true);
+      setDeleteError(null);
+      const url = `/api/accounts/${deleteAccount.id}${forceDelete ? "?force=true" : ""}`;
+      const res = await fetch(url, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (data?.hasLinkedRecords) {
+          setDeleteError(`${data.error} Check below to confirm force delete.`);
+          return;
+        }
+        throw new Error(data?.error || "Failed to delete this eBay account.");
+      }
+      setDeleteAccount(null);
+      setForceDelete(false);
+      await fetchAccounts();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : "Failed to delete this eBay account.");
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
 
   // New account form state
   const [form, setForm] = React.useState({
@@ -251,16 +282,33 @@ export default function AccountsPage() {
                         </TableCell>
                         {canManageAccounts && (
                           <TableCell className="text-right">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="gap-1.5"
-                              onClick={() => openEditDialog(acc)}
-                              aria-label={`Edit ${acc.accountName}`}
-                            >
-                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                              Edit
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="gap-1.5"
+                                onClick={() => openEditDialog(acc)}
+                                aria-label={`Edit ${acc.accountName}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                Edit
+                              </Button>
+                              {isAdmin && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30 px-2"
+                                  onClick={() => {
+                                    setDeleteAccount(acc);
+                                    setDeleteError(null);
+                                    setForceDelete(false);
+                                  }}
+                                  aria-label={`Delete ${acc.accountName}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
@@ -332,6 +380,52 @@ export default function AccountsPage() {
                 </Button>
               </DialogFooter>
             </form>
+          </DialogContent>
+        </Dialog>
+        {/* Delete Account Dialog */}
+        <Dialog open={!!deleteAccount} onOpenChange={(open) => { if (!open) setDeleteAccount(null); }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete eBay account</DialogTitle>
+              <DialogDescription>
+                Are you sure you want to permanently delete &quot;{deleteAccount?.accountName}&quot; ({deleteAccount?.accountCode})?
+              </DialogDescription>
+            </DialogHeader>
+            {deleteAccount && deleteAccount.totalRmas > 0 && (
+              <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400">
+                This account currently has {deleteAccount.totalRmas} return record(s).
+              </div>
+            )}
+            {deleteError && (
+              <div className="space-y-3">
+                <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                  {deleteError}
+                </p>
+                {deleteAccount && deleteAccount.totalRmas > 0 && (
+                  <label className="flex items-center gap-2 text-sm font-medium text-destructive cursor-pointer">
+                    <Checkbox
+                      checked={forceDelete}
+                      onChange={(e) => setForceDelete(e.target.checked)}
+                    />
+                    I understand: force delete this account and its associated test returns
+                  </label>
+                )}
+              </div>
+            )}
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setDeleteAccount(null)} disabled={deletingAccount}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleDeleteAccount}
+                isPending={deletingAccount}
+                loadingText="Deleting…"
+              >
+                Delete account
+              </Button>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>

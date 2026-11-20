@@ -20,7 +20,14 @@ const shipmentIdSchema = z.string().uuid();
 const registerLabelSchema = z.object({
   fileName: z.string().min(1).max(255),
   fileKey: z.string().min(1),
-  mimeType: z.enum(ALLOWED_LABEL_MIME_TYPES),
+  mimeType: z.preprocess((val) => {
+    if (typeof val === "string") {
+      const v = val.toLowerCase().trim();
+      if (v === "image/jpg" || v === "image/pjpeg") return "image/jpeg";
+      return v;
+    }
+    return val;
+  }, z.enum(ALLOWED_LABEL_MIME_TYPES)),
   fileSizeBytes: z.number().int().positive(),
 });
 

@@ -245,9 +245,17 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
         </div>
 
         <script>
-          window.onload = function() {
-            window.print();
-          };
+          function doPrint() {
+            setTimeout(function() {
+              window.focus();
+              window.print();
+            }, 200);
+          }
+          if (document.readyState === "complete") {
+            doPrint();
+          } else {
+            window.addEventListener("load", doPrint);
+          }
         </script>
       </body>
     </html>
@@ -256,6 +264,15 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
   printWindow.document.open();
   printWindow.document.write(html);
   printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => {
+    try {
+      printWindow.focus();
+      printWindow.print();
+    } catch {
+      // Handled by inline script
+    }
+  }, 250);
 }
 
 export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
@@ -461,9 +478,17 @@ export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
         </div>
 
         <script>
-          window.onload = function() {
-            window.print();
-          };
+          function doPrint() {
+            setTimeout(function() {
+              window.focus();
+              window.print();
+            }, 200);
+          }
+          if (document.readyState === "complete") {
+            doPrint();
+          } else {
+            window.addEventListener("load", doPrint);
+          }
         </script>
       </body>
     </html>
@@ -472,4 +497,13 @@ export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
   printWindow.document.open();
   printWindow.document.write(html);
   printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => {
+    try {
+      printWindow.focus();
+      printWindow.print();
+    } catch {
+      // Handled by inline script
+    }
+  }, 250);
 }

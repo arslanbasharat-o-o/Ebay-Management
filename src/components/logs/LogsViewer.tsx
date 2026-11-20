@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Download, Eye, Filter, RefreshCw, Search, Shield, X } from "lucide-react";
+import { Download, Eye, Filter, RefreshCw, Search, Shield, Trash2, X } from "lucide-react";
+import { useUserRole } from "@/components/layout/RoleContext";
+import { ROLES } from "@/lib/rbac/roles";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -82,6 +84,30 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
   const [totalPages, setTotalPages] = React.useState(1);
   const [totalLogs, setTotalLogs] = React.useState(0);
   const [selectedLog, setSelectedLog] = React.useState<AuditLog | null>(null);
+
+  const role = useUserRole();
+  const isAdmin = role === ROLES.ADMIN;
+  const [clearOpen, setClearOpen] = React.useState(false);
+  const [clearing, setClearing] = React.useState(false);
+  const [clearError, setClearError] = React.useState<string | null>(null);
+
+  const handleClearLogs = async () => {
+    try {
+      setClearing(true);
+      setClearError(null);
+      const res = await fetch("/api/logs", { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to clear activity logs.");
+      setClearOpen(false);
+      setLogs([]);
+      setTotalLogs(0);
+      setTotalPages(1);
+    } catch (err: unknown) {
+      setClearError(err instanceof Error ? err.message : "Failed to clear activity logs.");
+    } finally {
+      setClearing(false);
+    }
+  };
 
   const debouncedSearch = useDebounce(search, 300);
 
@@ -224,6 +250,18 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
           Activity logs
         </Heading>
         <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => { setClearError(null); setClearOpen(true); }}
+              disabled={loading || totalLogs === 0}
+              className="gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
+            >
+              <Trash2 className="size-4" />
+              Clear logs
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -542,6 +580,36 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
           </DialogContent>
         </Dialog>
       )}
+      {/* Clear Logs Dialog */}
+      <Dialog open={clearOpen} onOpenChange={setClearOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Clear all activity logs</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete all {totalLogs} activity and audit log entries? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          {clearError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+              {clearError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2 pt-4">
+            <Button type="button" variant="outline" onClick={() => setClearOpen(false)} disabled={clearing}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleClearLogs}
+              isPending={clearing}
+              loadingText="Clearing…"
+            >
+              Clear all logs
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

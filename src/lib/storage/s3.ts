@@ -19,27 +19,25 @@ import { randomUUID } from "crypto";
 import { getRequiredEnv } from "@/lib/config/env";
 
 // Allowed MIME types for private uploads
-export const ALLOWED_LABEL_MIME_TYPES = [
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;
+import {
+  ALLOWED_LABEL_MIME_TYPES,
+  ALLOWED_PHOTO_MIME_TYPES,
+  ALL_ALLOWED_MIME_TYPES,
+  type AllowedMimeType,
+  type AllowedLabelMimeType,
+  type AllowedPhotoMimeType,
+  resolveLabelMimeType,
+} from "./mime";
 
-export const ALLOWED_PHOTO_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;
-
-export const ALL_ALLOWED_MIME_TYPES = [
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-] as const;
-
-export type AllowedMimeType = (typeof ALL_ALLOWED_MIME_TYPES)[number];
+export {
+  ALLOWED_LABEL_MIME_TYPES,
+  ALLOWED_PHOTO_MIME_TYPES,
+  ALL_ALLOWED_MIME_TYPES,
+  type AllowedMimeType,
+  type AllowedLabelMimeType,
+  type AllowedPhotoMimeType,
+  resolveLabelMimeType,
+};
 
 export type StorageBucketType = "labels" | "photos";
 

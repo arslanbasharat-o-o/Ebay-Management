@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 
 const categoryTypes: Record<string, string[]> = {
   RMA: ["RMA", "RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "DISPOSITION_APPROVAL"],
@@ -168,3 +168,29 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const session = await getSession(req);
+    if (!session) {
+      return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
+    }
+    if (session.role !== ROLES.ADMIN) {
+      return NextResponse.json({ error: "Only Admins can clear activity logs." }, { status: 403 });
+    }
+
+    await db.delete(auditLogs);
+
+    return NextResponse.json({
+      success: true,
+      message: "Activity logs have been successfully cleared.",
+    });
+  } catch (error) {
+    console.error("[API_LOGS_DELETE] Failed to clear audit logs:", error);
+    return NextResponse.json(
+      { error: "Failed to clear activity logs." },
+      { status: 500 }
+    );
+  }
+}
+
