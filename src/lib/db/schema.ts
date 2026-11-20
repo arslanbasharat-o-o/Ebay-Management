@@ -589,7 +589,7 @@ export const rmaTrackingEvents = pgTable(
     rmaId: uuid("rma_id")
       .notNull()
       .references(() => rmaRecords.id, { onDelete: "cascade" }),
-    provider: text("provider").notNull().default("17TRACK"),
+    provider: text("provider").notNull().default("INTERNAL"),
     providerEventKey: text("provider_event_key").notNull().unique(),
     carrier: text("carrier"),
     status: text("status").notNull(),

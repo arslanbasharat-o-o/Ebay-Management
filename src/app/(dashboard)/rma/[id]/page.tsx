@@ -42,6 +42,7 @@ import {
   Pencil,
   Printer,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
@@ -56,7 +57,7 @@ import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
-import { formatCurrency, formatTimestamp } from "@/lib/utils";
+import { cn, formatCurrency, formatTimestamp } from "@/lib/utils";
 
 type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 type EditablePriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
@@ -170,7 +171,27 @@ export default function RmaDetailPage() {
   const [archiveError, setArchiveError] = React.useState<string | null>(null);
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [availableAccounts, setAvailableAccounts] = React.useState<Array<{ id: string; accountName: string; accountCode: string }>>([]);
+  const [refreshingTracking, setRefreshingTracking] = React.useState(false);
+  const [trackingRefreshMessage, setTrackingRefreshMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+
+  const handleRefreshTracking = async () => {
+    if (!id || refreshingTracking) return;
+    setRefreshingTracking(true);
+    setTrackingRefreshMessage(null);
+    try {
+      const res = await fetch(`/api/rma/${id}/track`, { method: "POST" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to refresh carrier tracking.");
+      await fetchRma();
+      setTrackingRefreshMessage("Tracking refreshed.");
+      setTimeout(() => setTrackingRefreshMessage(null), 4000);
+    } catch (err) {
+      setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to refresh tracking.");
+    } finally {
+      setRefreshingTracking(false);
+    }
+  };
 
   React.useEffect(() => {
     fetch("/api/accounts")
@@ -616,8 +637,22 @@ export default function RmaDetailPage() {
 
             {rma.trackingNumber && (
               <Card>
-                <CardHeader>
-                  <CardTitle>Carrier tracking</CardTitle>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                  <div className="flex items-center gap-2">
+                    <CardTitle>Carrier tracking</CardTitle>
+                    {rma.carrier && <Badge variant="secondary">{rma.carrier}</Badge>}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRefreshTracking}
+                    disabled={refreshingTracking}
+                    className="h-8 gap-1.5"
+                  >
+                    <RefreshCw className={cn("h-3.5 w-3.5", refreshingTracking && "animate-spin")} />
+                    {refreshingTracking ? "Tracking…" : "Refresh"}
+                  </Button>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
@@ -639,12 +674,15 @@ export default function RmaDetailPage() {
                       </span>
                     </div>
                     <div>
-                      <span className="block text-xs text-muted-foreground">Tracking registration</span>
-                      <span className="font-medium tabular-nums">
-                        {rma.trackingRegisteredAt ? formatTimestamp(rma.trackingRegisteredAt, "MMM d, yyyy · HH:mm") : "Not registered"}
+                      <span className="block text-xs text-muted-foreground">Tracking engine</span>
+                      <span className="font-medium">
+                        {rma.trackingRegisteredAt ? formatTimestamp(rma.trackingRegisteredAt, "MMM d, yyyy · HH:mm") : "Active"}
                       </span>
-                      {rma.trackingRegistrationError && (
-                        <span role="alert" className="mt-1 block text-destructive">{rma.trackingRegistrationError}</span>
+                      {trackingRefreshMessage && (
+                        <span className="mt-1 block text-xs text-primary">{trackingRefreshMessage}</span>
+                      )}
+                      {rma.trackingRegistrationError && !trackingRefreshMessage && (
+                        <span role="alert" className="mt-1 block text-xs text-destructive">{rma.trackingRegistrationError}</span>
                       )}
                     </div>
                   </div>

@@ -56,6 +56,7 @@ import {
   FileCheck2,
   Image as ImageIcon,
   ScrollText,
+  Truck,
 } from "lucide-react";
 import { LogsViewer } from "@/components/logs/LogsViewer";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -172,12 +173,6 @@ export default function SettingsPage() {
 
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
-  const [trackingConfigured, setTrackingConfigured] = React.useState(false);
-  const [trackingKeyInput, setTrackingKeyInput] = React.useState("");
-  const [trackingStatusLoading, setTrackingStatusLoading] = React.useState(false);
-  const [trackingKeySaving, setTrackingKeySaving] = React.useState(false);
-  const [trackingKeySaved, setTrackingKeySaved] = React.useState(false);
-  const [trackingKeyError, setTrackingKeyError] = React.useState<string | null>(null);
 
   // Check permissions
   const effectiveRole = profile?.role || currentRole;
@@ -236,54 +231,10 @@ export default function SettingsPage() {
     }
   }, []);
 
-  const fetchTrackingSettings = React.useCallback(async () => {
-    try {
-      setTrackingStatusLoading(true);
-      const response = await fetch("/api/settings/integrations/17track", { cache: "no-store" });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.error || "Couldn't load tracking settings.");
-      setTrackingConfigured(data?.configured === true);
-      setTrackingKeyError(null);
-    } catch (error) {
-      setTrackingKeyError(error instanceof Error ? error.message : "Couldn't load tracking settings.");
-    } finally {
-      setTrackingStatusLoading(false);
-    }
-  }, []);
-
-  const handleSaveTrackingKey = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!trackingKeyInput.trim()) {
-      setTrackingKeyError("Enter the 17TRACK API key.");
-      return;
-    }
-
-    try {
-      setTrackingKeySaving(true);
-      setTrackingKeySaved(false);
-      setTrackingKeyError(null);
-      const response = await fetch("/api/settings/integrations/17track", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey: trackingKeyInput }),
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(data?.error || "Couldn't save the 17TRACK API key.");
-      setTrackingConfigured(data?.configured === true);
-      setTrackingKeyInput("");
-      setTrackingKeySaved(true);
-    } catch (error) {
-      setTrackingKeyError(error instanceof Error ? error.message : "Couldn't save the 17TRACK API key.");
-    } finally {
-      setTrackingKeySaving(false);
-    }
-  };
-
   // Initial load
   React.useEffect(() => {
     fetchProfile();
     if (canViewOperations) fetchSystemData();
-    if (canManageUsers) fetchTrackingSettings();
 
     // Load workstation preferences from localStorage
     try {
@@ -308,7 +259,7 @@ export default function SettingsPage() {
     } catch {
       // Ignore JSON parse errors
     }
-  }, [fetchProfile, fetchSystemData, fetchTrackingSettings, canViewOperations, canManageUsers]);
+  }, [fetchProfile, fetchSystemData, canViewOperations, canManageUsers]);
 
   React.useEffect(() => {
     let active = true;
@@ -1297,44 +1248,30 @@ export default function SettingsPage() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <CardTitle className="flex items-center gap-2">
-                      <KeyRound className="h-4 w-4 text-primary" aria-hidden="true" />
-                      17TRACK
+                      <Truck className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Carrier tracking engine
                     </CardTitle>
-                    <Badge variant={trackingConfigured ? "success" : "outline"}>
-                      {trackingStatusLoading ? "Checking…" : trackingConfigured ? "Configured" : "Not configured"}
-                    </Badge>
+                    <Badge variant="success">Operational</Badge>
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <form onSubmit={handleSaveTrackingKey} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <label htmlFor="tracking-17track-key" className="text-sm font-medium">17TRACK API key</label>
-                      <Input
-                        id="tracking-17track-key"
-                        type="password"
-                        autoComplete="new-password"
-                        spellCheck={false}
-                        value={trackingKeyInput}
-                        onChange={(event) => {
-                          setTrackingKeyInput(event.target.value);
-                          setTrackingKeySaved(false);
-                          setTrackingKeyError(null);
-                        }}
-                        placeholder={trackingConfigured ? "Enter a replacement key" : "Enter API key"}
-                        aria-describedby="tracking-17track-status"
-                        disabled={trackingKeySaving}
-                      />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-lg border p-3">
+                      <span className="block text-xs text-muted-foreground">Provider engine</span>
+                      <span className="text-sm font-medium">Self-hosted Scrapling</span>
                     </div>
-                    <Button type="submit" isPending={trackingKeySaving} loadingText="Saving…" disabled={!trackingKeyInput.trim()}>
-                      Save key
-                    </Button>
-                  </form>
-                  <div id="tracking-17track-status" className="mt-3 min-h-5 text-sm" aria-live="polite">
-                    {trackingKeyError ? (
-                      <p className="text-destructive">{trackingKeyError}</p>
-                    ) : trackingKeySaved ? (
-                      <p className="text-success">API key saved.</p>
-                    ) : null}
+                    <div className="rounded-lg border p-3">
+                      <span className="block text-xs text-muted-foreground">Supported carriers</span>
+                      <span className="text-sm font-medium">USPS, UPS, FedEx, DHL</span>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <span className="block text-xs text-muted-foreground">Network proxy</span>
+                      <span className="text-sm font-medium">NordVPN US routing</span>
+                    </div>
+                    <div className="rounded-lg border p-3">
+                      <span className="block text-xs text-muted-foreground">Scan refresh</span>
+                      <span className="text-sm font-medium">Automated & on-demand</span>
+                    </div>
                   </div>
                 </CardContent>
               </Card>

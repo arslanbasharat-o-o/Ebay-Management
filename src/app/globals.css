@@ -353,8 +353,8 @@
   }
 
   @keyframes page-settle {
-    from { opacity: 0.55; translate: 0 6px; }
-    to { opacity: 1; translate: none; }
+    from { opacity: 0.98; }
+    to { opacity: 1; }
   }
 
   @keyframes button-feedback-enter {

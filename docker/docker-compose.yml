@@ -50,7 +50,7 @@ services:
       - S3_BUCKET_PHOTOS=${S3_BUCKET_PHOTOS:-}
       - S3_REGION=${S3_REGION:?Set S3_REGION}
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-false}
-      - TRACKING_17TRACK_API_KEY=${TRACKING_17TRACK_API_KEY:-}
+      - TRACKER_SERVICE_URL=${TRACKER_SERVICE_URL:-http://tracker:8000}
     depends_on:
       db:
         condition: service_healthy
@@ -58,6 +58,8 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      tracker:
+        condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 10s
@@ -144,6 +146,20 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - internal_net
+
+  # In-House Carrier Tracking Engine Microservice (Scrapling)
+  tracker:
+    image: ebay-rma-tracker:1.7.8
+    build:
+      context: ../services/tracker
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      - PORT=8000
+      - PROXY_URL=${TRACKER_PROXY_URL:-http://172.16.1.1:18888}
     networks:
       - internal_net
 
