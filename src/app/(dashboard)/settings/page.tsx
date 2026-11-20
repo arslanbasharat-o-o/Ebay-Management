@@ -1276,22 +1276,22 @@ export default function SettingsPage() {
                 <CardContent>
                   <div className="grid grid-cols-1 gap-4 text-center sm:grid-cols-3">
                     <div className="rounded-lg border p-3">
+                      <span className="text-xs text-muted-foreground block">Users</span>
                       <p className="type-metric-value text-foreground">
                         {systemData.counts.usersCount ?? "—"}
                       </p>
-                      <p className="text-xs text-muted-foreground">Users</p>
                     </div>
                     <div className="rounded-lg border p-3">
+                      <span className="text-xs text-muted-foreground block">eBay accounts</span>
                       <p className="type-metric-value text-foreground">
                         {systemData.counts.ebayAccountsCount ?? "—"}
                       </p>
-                      <p className="text-xs text-muted-foreground">eBay accounts</p>
                     </div>
                     <div className="rounded-lg border p-3">
+                      <span className="text-xs text-muted-foreground block">Open returns</span>
                       <p className="type-metric-value text-primary">
                         {systemData.counts.activeRmasCount ?? "—"}
                       </p>
-                      <p className="text-xs text-muted-foreground">Open returns</p>
                     </div>
                   </div>
                 </CardContent>
@@ -1304,49 +1304,31 @@ export default function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <CardTitle className="flex items-center gap-2">
                       <Truck className="h-4 w-4 text-primary" aria-hidden="true" />
-                      Carrier tracking engine
+                      AfterShip carrier tracking integration
                     </CardTitle>
-                    <Badge variant="success">Operational</Badge>
+                    <Badge variant={aftershipStatus?.configured ? "success" : "outline"}>
+                      {aftershipStatus?.configured ? "Configured" : "Not configured"}
+                    </Badge>
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-lg border p-3">
-                      <span className="block text-xs text-muted-foreground">Provider engine</span>
-                      <span className="text-sm font-medium">Self-hosted Scrapling</span>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-sm font-semibold">AfterShip API Key</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Optionally provide your AfterShip API Key for high-volume automated carrier tracking.
+                      </span>
                     </div>
-                    <div className="rounded-lg border p-3">
-                      <span className="block text-xs text-muted-foreground">Supported carriers</span>
-                      <span className="text-sm font-medium">USPS, UPS, FedEx, DHL</span>
-                    </div>
-                    <div className="rounded-lg border p-3">
-                      <span className="block text-xs text-muted-foreground">Network proxy</span>
-                      <span className="text-sm font-medium">NordVPN US routing</span>
-                    </div>
-                    <div className="rounded-lg border p-3">
-                      <span className="block text-xs text-muted-foreground">Scan refresh</span>
-                      <span className="text-sm font-medium">Automated & on-demand</span>
-                    </div>
+                    <Badge variant={aftershipStatus?.configured ? "success" : "outline"}>
+                      {aftershipStatus?.configured
+                        ? aftershipStatus.source === "environment"
+                          ? "Active (Environment)"
+                          : "Active (Database)"
+                        : "Not configured"}
+                    </Badge>
                   </div>
 
-                  <div className="mt-4 pt-4 border-t space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <span className="text-sm font-semibold">AfterShip integration</span>
-                        <span className="block text-xs text-muted-foreground">
-                          Optionally provide your AfterShip API Key for high-volume automated carrier tracking.
-                        </span>
-                      </div>
-                      <Badge variant={aftershipStatus?.configured ? "success" : "outline"}>
-                        {aftershipStatus?.configured
-                          ? aftershipStatus.source === "environment"
-                            ? "Active (Environment)"
-                            : "Active (Database)"
-                          : "Not configured"}
-                      </Badge>
-                    </div>
-
-                    <form onSubmit={handleSaveAftership} className="flex flex-wrap items-center gap-2 pt-1">
+                  <form onSubmit={handleSaveAftership} className="flex flex-wrap items-center gap-2 pt-1">
                       <Input
                         type="password"
                         placeholder={aftershipStatus?.configured ? "•••••••••••••••• (API key saved)" : "Enter AfterShip API Key (as-api-key)..."}
@@ -1373,7 +1355,6 @@ export default function SettingsPage() {
                     {aftershipMessage && (
                       <p className="text-xs font-medium text-primary">{aftershipMessage}</p>
                     )}
-                  </div>
                 </CardContent>
               </Card>
             )}

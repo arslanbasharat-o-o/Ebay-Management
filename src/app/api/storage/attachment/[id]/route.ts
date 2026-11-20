@@ -154,6 +154,8 @@ export async function GET(
       headers.set("Cache-Control", "private, max-age=86400, stale-while-revalidate=604800");
       headers.set("ETag", attachment.id);
       headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("X-Frame-Options", "SAMEORIGIN");
+      headers.set("Content-Security-Policy", "frame-ancestors 'self'");
 
       return new NextResponse(storageObj.stream, {
         status: 200,

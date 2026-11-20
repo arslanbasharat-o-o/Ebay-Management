@@ -141,9 +141,9 @@ function NewRmaForm() {
   const [buyerUsername, setBuyerUsername] = React.useState("");
 
   // Warehouse Path State
-  const [carrier, setCarrier] = React.useState("USPS");
+  const [carrier, setCarrier] = React.useState("");
   const [trackingNumber, setTrackingNumber] = React.useState("");
-  const [reasonCategory, setReasonCategory] = React.useState("Defective / Does not work");
+  const [reasonCategory, setReasonCategory] = React.useState("");
   const [priority, setPriority] = React.useState("NORMAL");
   const [internalNotes, setInternalNotes] = React.useState("");
 
@@ -356,6 +356,12 @@ function NewRmaForm() {
     if (!buyerUsername.trim()) {
       setErrorMessage("Enter the buyer's eBay username.");
       document.getElementById("buyer-username")?.focus();
+      return;
+    }
+
+    if (intakePath === "WAREHOUSE" && !reasonCategory.trim()) {
+      setErrorMessage("Select a return reason.");
+      document.getElementById("reasonCategory")?.focus();
       return;
     }
 

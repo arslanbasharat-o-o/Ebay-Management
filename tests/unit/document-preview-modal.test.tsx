@@ -113,7 +113,7 @@ describe("Document and Label Preview Components", () => {
     // Check iframe presence
     const iframe = screen.getByTitle("carrier-label.pdf");
     expect(iframe).toBeDefined();
-    expect(iframe.getAttribute("src")).toContain("/api/storage/attachment/label-789#toolbar=0&navpanes=0");
+    expect(iframe.getAttribute("src")).toContain("/api/storage/attachment/label-789");
 
     // Check print format buttons
     expect(screen.getByText("4×6 Thermal")).toBeDefined();

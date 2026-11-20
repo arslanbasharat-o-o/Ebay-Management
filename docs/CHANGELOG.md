@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.7.13 — 2026-11-20
+
+### Fixed
+
+- **Document & PDF Preview Rendering**:
+  - Resolved blank white screen bug when previewing PDF documents in Chromium browsers (Chrome, Edge, Electron) by eliminating parent CSS `transform` (`scale(...) rotate(...)`) on the PDF container, allowing Chromium's out-of-process PDFium compositor to render reliably.
+  - Updated `docker/Caddyfile` reverse proxy headers from `X-Frame-Options "DENY"` to `X-Frame-Options "SAMEORIGIN"` and expanded `Content-Security-Policy` with `frame-src 'self' blob: data: https://{$APP_DOMAIN} https://{$S3_PUBLIC_DOMAIN}; frame-ancestors 'self'; object-src 'self' blob: data: https://{$APP_DOMAIN} https://{$S3_PUBLIC_DOMAIN};` to allow internal framing of storage attachments and S3 assets.
+  - Added explicit `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` to `/api/storage/attachment/[id]` response headers.
+
+### Improved
+
+- **Document Preview Modal & Shipping Label Card Redesign**:
+  - Overhauled `DocumentPreviewModal` with a smooth, professional, warehouse-grade interface:
+    - Added dedicated quick-action header buttons: "Pop out" (open in new tab), "Print" (keyboard shortcut `Ctrl+P`/`⌘P`), "Download", and "Close" (`Esc`).
+    - Added label format switcher for PDFs: `4×6 Thermal` (480px width, aspect ratio 4:6) vs `8.5×11 Sheet` (full width/height).
+    - Preserved interactive zoom and rotate controls exclusively for image attachments (`isImage`).
+    - Added non-blocking fallback links (`Open in new window` / `Download`) below the canvas to guarantee operators are never blocked if browser plugins fail.
+  - Redesigned `FilePreviewCard` for shipping labels:
+    - Replaced broken inline `<object>` fallback box with an authentic thermal shipping label presentation featuring crisp SVG barcode routing graphic, label type, filename, size, and hover preview trigger.
+    - Polished two-column layout in RMA detail view so labels and photos fill the grid cleanly without dead space.
+
+
+### Removed
+
+- **Hardcoded Values & Mock Fallback Elimination**:
+  - Removed hardcoded fake carrier tracking fallbacks ("Shipping label created · Carrier awaiting package", "Origin Facility", "Shipment Origin Facility", "Warehouse Receiving Dock") from `src/lib/tracking/carrier-tracker.ts` and `services/tracker/app.py`. When no live scan events exist, returns genuine status `UNKNOWN` with authentic status details and empty event lists instead of fabricated mock checkpoints.
+  - Removed hardcoded placeholder strings ("PDF Shipping Label", "Click to view high-resolution label document", "Verify label", "Open label viewer") from `FilePreviewCard.tsx`, replacing them with dynamic document names, categories, and responsive preview actions.
+  - Removed static mock cards from the Settings diagnostics page and aligned KPI count cards strictly with `AGENTS.md` guidelines.
+  - Replaced hardcoded color hex constants in `ItemsToCheckRings.tsx` and `analytics.ts` with standardized design system tokens (`var(--destructive)`, `var(--ops-chart-violet)`, `var(--ops-chart-amber)`, `var(--ops-chart-green)`, `var(--primary)`).
+  - Removed pre-selected form field defaults (carrier, return reason, country) across RMA Intake and Shipping creation, enforcing explicit operator selections.
+
 ## 1.7.11 — 2026-11-20
 
 ### Added
