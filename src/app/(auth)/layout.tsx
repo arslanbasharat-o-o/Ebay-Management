@@ -1,7 +1,7 @@
 import React from "react";
 import Link from "next/link";
+import { PageTransition } from "@/components/ui/page-transition";
 import { PackageCheck } from "lucide-react";
-import { FloatingPathsBackground } from "@/components/ui/floating-paths";
 
 export default function AuthLayout({
   children,
@@ -9,11 +9,8 @@ export default function AuthLayout({
   children: React.ReactNode;
 }) {
   return (
-    <FloatingPathsBackground
-      position={1}
-      className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10 text-foreground selection:bg-primary/20 selection:text-foreground"
-    >
-      <div className="w-full max-w-md">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-10 text-foreground selection:bg-primary/20 selection:text-foreground">
+      <PageTransition className="w-full max-w-md">
         <Link
           href="/login"
           className="mb-6 flex items-center justify-center gap-2.5 font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90"
@@ -24,7 +21,7 @@ export default function AuthLayout({
           <span className="text-base font-semibold tracking-tight">eBay Management</span>
         </Link>
         {children}
-      </div>
-    </FloatingPathsBackground>
+      </PageTransition>
+    </div>
   );
 }
