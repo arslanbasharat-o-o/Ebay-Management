@@ -57,6 +57,7 @@ COPY --from=builder --chown=nextjs:nodejs /app/runtime-packages/drizzle-orm ./no
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs ./scripts/migrate.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/seed-local-demo.mjs ./scripts/seed-local-demo.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/scripts/clean-operational-data.mjs ./scripts/clean-operational-data.mjs
 
 USER nextjs
 

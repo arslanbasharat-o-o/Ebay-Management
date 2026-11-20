@@ -22,45 +22,122 @@ import {
   ebayAccounts,
   users,
   attachments,
+  physicalReceivingSessions,
 } from "@/lib/db/schema";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 
-async function withInspectionPhotos<T extends { lineItems?: any[] }>(rma: T): Promise<T> {
-  const inspectionSessions = (rma.lineItems || []).flatMap((line: any) => line.inspectionSessions || []);
-  const sessionIds = inspectionSessions.map((inspection: any) => inspection.id).filter(Boolean);
-  if (sessionIds.length === 0) return rma;
+async function withRmaMediaAndPhotos<
+  T extends {
+    id?: string;
+    labelAttachmentId?: string | null;
+    lineItems?: any[];
+    receivingSessions?: any[];
+  }
+>(rma: T): Promise<T & { attachments: any[] }> {
+  const lineItems = rma.lineItems || [];
+  const inspectionSessionsList = lineItems.flatMap((line: any) => line.inspectionSessions || []);
+  const sessionIds = inspectionSessionsList.map((inspection: any) => inspection.id).filter(Boolean);
 
-  const photos = await db
-    .select({
-      id: attachments.id,
-      fileName: attachments.fileName,
-      mimeType: attachments.mimeType,
-      fileSizeBytes: attachments.fileSizeBytes,
-      category: attachments.category,
-      entityId: attachments.entityId,
-    })
-    .from(attachments)
-    .where(and(
-      eq(attachments.entityType, "INSPECTION_SESSION"),
-      eq(attachments.category, "DEFECT_PHOTO"),
-      inArray(attachments.entityId, sessionIds),
-    ))
-    .orderBy(asc(attachments.createdAt));
+  let inspectionPhotos: any[] = [];
+  if (sessionIds.length > 0) {
+    inspectionPhotos = await db
+      .select({
+        id: attachments.id,
+        fileName: attachments.fileName,
+        mimeType: attachments.mimeType,
+        fileSizeBytes: attachments.fileSizeBytes,
+        category: attachments.category,
+        entityId: attachments.entityId,
+      })
+      .from(attachments)
+      .where(
+        and(
+          eq(attachments.entityType, "INSPECTION_SESSION"),
+          eq(attachments.category, "DEFECT_PHOTO"),
+          inArray(attachments.entityId, sessionIds)
+        )
+      )
+      .orderBy(asc(attachments.createdAt));
+  }
 
-  const photosBySession = new Map<string, typeof photos>();
-  for (const photo of photos) {
+  const photosBySession = new Map<string, typeof inspectionPhotos>();
+  for (const photo of inspectionPhotos) {
     const existing = photosBySession.get(photo.entityId) || [];
     existing.push(photo);
     photosBySession.set(photo.entityId, existing);
   }
 
+  const allMedia: any[] = [];
+  const rmaId = rma.id;
+
+  // Direct RMA attachments & labelAttachment
+  if (rmaId) {
+    const rmaDirectConditions = [
+      and(
+        eq(attachments.entityType, "RMA_RECORD"),
+        eq(attachments.entityId, rmaId)
+      ),
+    ];
+    if (rma.labelAttachmentId) {
+      rmaDirectConditions.push(eq(attachments.id, rma.labelAttachmentId));
+    }
+    const directAtts = await db.query.attachments.findMany({
+      where: or(...rmaDirectConditions),
+    });
+    allMedia.push(...directAtts);
+  } else if (rma.labelAttachmentId) {
+    const labelAtt = await db.query.attachments.findFirst({
+      where: eq(attachments.id, rma.labelAttachmentId),
+    });
+    if (labelAtt) allMedia.push(labelAtt);
+  }
+
+  // Receiving session check-in photos
+  let receivingSessionIds: string[] = [];
+  if (rma.receivingSessions && rma.receivingSessions.length > 0) {
+    receivingSessionIds = rma.receivingSessions.map((s: any) => s.id).filter(Boolean);
+  } else if (rmaId) {
+    const dbReceiving = await db.query.physicalReceivingSessions.findMany({
+      where: eq(physicalReceivingSessions.rmaId, rmaId),
+      columns: { id: true },
+    });
+    receivingSessionIds = dbReceiving.map((s) => s.id);
+  }
+
+  if (receivingSessionIds.length > 0) {
+    const receivingPhotos = await db.query.attachments.findMany({
+      where: and(
+        eq(attachments.entityType, "RECEIVING_SESSION"),
+        inArray(attachments.entityId, receivingSessionIds)
+      ),
+    });
+    allMedia.push(...receivingPhotos);
+  }
+
+  allMedia.push(...inspectionPhotos);
+
+  const seenIds = new Set<string>();
+  const attachmentsWithUrls: any[] = [];
+  for (const item of allMedia) {
+    if (!item || !item.id || seenIds.has(item.id)) continue;
+    seenIds.add(item.id);
+    attachmentsWithUrls.push({
+      ...item,
+      viewUrl: `/api/storage/attachment/${item.id}`,
+    });
+  }
+
   return {
     ...rma,
-    lineItems: (rma.lineItems || []).map((line: any) => ({
+    attachments: attachmentsWithUrls,
+    lineItems: lineItems.map((line: any) => ({
       ...line,
       inspectionSessions: (line.inspectionSessions || []).map((inspection: any) => ({
         ...inspection,
-        photos: photosBySession.get(inspection.id) || [],
+        photos: (photosBySession.get(inspection.id) || []).map((p) => ({
+          ...p,
+          viewUrl: `/api/storage/attachment/${p.id}`,
+        })),
       })),
     })),
   };
@@ -226,7 +303,7 @@ export async function GET(
 
       assertRmaReadAccess(session, rma.ebayAccountId);
       const targetLocationsByChannel = await getTargetLocationsByChannel();
-      const rmaWithPhotos = await withInspectionPhotos(rma);
+      const rmaWithPhotos = await withRmaMediaAndPhotos(rma);
 
       // Check SoD for viewer
       const inspectorIds = rma.lineItems.flatMap((l) =>
@@ -261,7 +338,7 @@ export async function GET(
     );
     assertRmaReadAccess(session, approval.rmaRecord.ebayAccountId);
     const targetLocationsByChannel = await getTargetLocationsByChannel();
-    const rmaWithPhotos = await withInspectionPhotos(approval.rmaRecord);
+    const rmaWithPhotos = await withRmaMediaAndPhotos(approval.rmaRecord);
 
     return NextResponse.json({
       success: true,

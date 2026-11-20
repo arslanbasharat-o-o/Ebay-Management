@@ -164,6 +164,18 @@ export const shipmentStatusEnum = pgEnum("shipment_status_enum", SHIPMENT_STATUS
 export const shipmentPurposeEnum = pgEnum("shipment_purpose_enum", [
   "ORDER",
   "SUPPLIER_RETURN",
+  "GIFT",
+]);
+
+/**
+ * Supplier Return & Refund Decision Statuses
+ */
+export const supplierRefundStatusEnum = pgEnum("supplier_refund_status_enum", [
+  "PENDING",
+  "APPROVED_FULL",
+  "APPROVED_PARTIAL",
+  "REPLACEMENT",
+  "REJECTED",
 ]);
 
 /**
@@ -817,6 +829,7 @@ export const dispositionItems = pgTable(
     // Channel-specific routing metadata
     relistEbayAccountId: uuid("relist_ebay_account_id").references(() => ebayAccounts.id),
     relistNewItemId: text("relist_new_item_id"),
+    relistPriceCents: integer("relist_price_cents"),
     vendorId: uuid("vendor_id").references(() => externalVendors.id),
     vendorRmaNumber: text("vendor_rma_number"),
     vendorTrackingNumber: text("vendor_tracking_number"),
@@ -1257,3 +1270,49 @@ export const integrationSettings = pgTable("integration_settings", {
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Supplier Returns & Refunds Tracking Table
+ */
+export const supplierRefunds = pgTable(
+  "supplier_refunds",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    rmaId: uuid("rma_id").references(() => rmaRecords.id, { onDelete: "cascade" }),
+    dispositionItemId: uuid("disposition_item_id").references(() => dispositionItems.id, { onDelete: "set null" }),
+    ebayAccountId: uuid("ebay_account_id").references(() => ebayAccounts.id),
+    orderId: text("order_id").notNull(),
+    vendorId: uuid("vendor_id").references(() => externalVendors.id, { onDelete: "set null" }),
+    vendorName: text("vendor_name").notNull(),
+    vendorRmaNumber: text("vendor_rma_number"),
+    carrier: carrierEnum("carrier"),
+    trackingNumber: text("tracking_number"),
+    status: supplierRefundStatusEnum("status").default("PENDING").notNull(),
+    expectedRefundCents: integer("expected_refund_cents").default(0).notNull(),
+    actualRefundCents: integer("actual_refund_cents"),
+    deductionCents: integer("deduction_cents").default(0).notNull(),
+    deductionReason: text("deduction_reason"),
+    refundReference: text("refund_reference"),
+    itemTitle: text("item_title"),
+    sku: text("sku"),
+    quantity: integer("quantity").default(1).notNull(),
+    notes: text("notes"),
+    sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+    decisionAt: timestamp("decision_at", { withTimezone: true }),
+    refundReceivedAt: timestamp("refund_received_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_supplier_refunds_order_id").on(table.orderId),
+    index("idx_supplier_refunds_rma_id").on(table.rmaId),
+    index("idx_supplier_refunds_status").on(table.status),
+    index("idx_supplier_refunds_vendor_id").on(table.vendorId),
+    index("idx_supplier_refunds_created_at").on(table.createdAt),
+  ]
+);
+
+export type SupplierRefundRecord = typeof supplierRefunds.$inferSelect;
+export type NewSupplierRefundRecord = typeof supplierRefunds.$inferInsert;

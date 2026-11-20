@@ -149,3 +149,63 @@ export async function POST(
     );
   }
 }
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    if (!shipmentIdSchema.safeParse(id).success) {
+      return NextResponse.json({ error: "This shipment link does not look right. Check the link and try again." }, { status: 400 });
+    }
+
+    const cookieStore = await cookies();
+    const sessionToken = await getSessionTokenFromCookies(cookieStore);
+    if (!sessionToken) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
+
+    const session = await validateAndTouchSession(sessionToken);
+    if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
+
+    const shipment = await db.query.outboundShipments.findFirst({
+      where: eq(outboundShipments.id, id),
+      columns: { id: true, ebayAccountId: true, status: true, purpose: true, shipmentNumber: true },
+    });
+    if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
+
+    const isSupplierLabelSubmission = shipment.purpose === "SUPPLIER_RETURN" && (shipment.status === "DRAFT" || shipment.status === "PENDING");
+    assertPermission(
+      session,
+      isSupplierLabelSubmission ? PERMISSIONS.DISPOSITION_PROPOSE : PERMISSIONS.SHIPPING_PACK
+    );
+
+    if (shipment.status === "DISPATCHED" || shipment.status === "CANCELLED") {
+      return NextResponse.json({ error: "This shipment cannot be modified in its current state." }, { status: 409 });
+    }
+
+    if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
+      if (!shipment.ebayAccountId || !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
+        throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
+      }
+    }
+
+    await db
+      .update(outboundShipments)
+      .set({
+        shippingLabelAttachmentId: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(outboundShipments.id, shipment.id));
+
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    console.error("[DELETE /api/shipping/[id]/label] Error:", error);
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    return NextResponse.json(
+      { error: error.message || "Couldn't remove the shipping label. Try again." },
+      { status: error.statusCode || 500 }
+    );
+  }
+}

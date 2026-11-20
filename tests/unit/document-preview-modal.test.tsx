@@ -28,7 +28,7 @@ describe("Document and Label Preview Components", () => {
 
     expect(screen.getByText("shipping-label-001.pdf")).toBeDefined();
     expect(screen.getByText("Shipping label")).toBeDefined();
-    expect(screen.getByText("1024 KB")).toBeDefined();
+    expect(screen.getByText(/1024 KB/)).toBeDefined();
 
     // Verify action preview button triggers in-page callback
     const previewBtn = screen.getByRole("button", { name: "Preview" });

@@ -26,8 +26,10 @@ import { TableSkeletonRows } from "@/components/ui/skeleton";
 
 interface QueueRow {
   id: string;
+  orderId: string;
   rmaNumber: string;
   returnRequestId?: string | null;
+  buyerUsername?: string | null;
   accountName: string;
   carrier?: string | null;
   trackingNumber?: string | null;
@@ -65,8 +67,10 @@ export default function ReceiveAndCheckQueuePage() {
         const needsReview = rma.status === "INSPECTION_IN_PROGRESS" && !rma.receivingClosed;
         return {
           id: rma.id,
+          orderId: rma.orderId || "",
           rmaNumber: rma.rmaNumber,
           returnRequestId: rma.returnRequestId,
+          buyerUsername: rma.buyerUsername,
           accountName: rma.ebayAccount?.accountName || "",
           carrier: rma.carrier,
           trackingNumber: rma.trackingNumber,
@@ -98,7 +102,7 @@ export default function ReceiveAndCheckQueuePage() {
   const query = search.trim().toLowerCase();
   const filtered = queue.filter((row) => {
     if (!query) return true;
-    return [row.rmaNumber, row.returnRequestId, row.accountName, row.trackingNumber].some((value) =>
+    return [row.orderId, row.rmaNumber, row.returnRequestId, row.buyerUsername, row.accountName, row.trackingNumber].some((value) =>
       (value || "").toLowerCase().includes(query)
     );
   });
@@ -120,10 +124,10 @@ export default function ReceiveAndCheckQueuePage() {
             <form onSubmit={handleSearch} className="flex w-full gap-2 sm:w-auto">
               <Input
                 aria-label="Search returns to receive or check"
-                placeholder="Return, account, or tracking"
+                placeholder="Search by eBay order, return ID, or tracking"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                className="w-full sm:w-72"
+                className="w-full sm:w-80"
               />
               <Button type="submit" variant="outline" className="shrink-0 gap-2">
                 <Search className="h-4 w-4" aria-hidden="true" />
@@ -134,7 +138,7 @@ export default function ReceiveAndCheckQueuePage() {
           <Table caption="Returns to receive and check" className="min-w-[60rem]">
             <TableHeader>
               <TableRow>
-                <TableHead>Return number</TableHead>
+                <TableHead>eBay order</TableHead>
                 <TableHead>eBay account</TableHead>
                 <TableHead>Delivery company / tracking</TableHead>
                 <TableHead className="text-right">Items</TableHead>
@@ -161,7 +165,9 @@ export default function ReceiveAndCheckQueuePage() {
                 filtered.map((row) => {
                   return (
                     <TableRow key={row.id}>
-                      <TableCell className="font-semibold font-mono text-primary">{row.rmaNumber}</TableCell>
+                      <TableCell className="font-medium">
+                        <div className="font-semibold text-foreground">{row.orderId ? `Order #${row.orderId}` : "Return"}</div>
+                      </TableCell>
                       <TableCell>{row.accountName}</TableCell>
                       <TableCell>
                         <div className="text-sm">{row.carrier || "—"}</div>

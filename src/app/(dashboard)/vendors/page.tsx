@@ -8,6 +8,8 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -288,24 +290,21 @@ export default function SuppliersPage() {
                 </label>
                 <label className="space-y-1.5 text-sm font-medium sm:col-span-2" htmlFor="supplier-rma-notes">
                   Return notes
-                  <textarea
+                  <Textarea
                     id="supplier-rma-notes"
                     value={form.rmaPolicyNotes || ""}
                     onChange={(event) => updateField("rmaPolicyNotes", event.target.value)}
                     maxLength={2000}
                     rows={3}
-                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </label>
               </div>
               {editingSupplier && (
                 <label className="flex items-center gap-2 text-sm font-medium" htmlFor="supplier-active">
-                  <input
+                  <Checkbox
                     id="supplier-active"
-                    type="checkbox"
                     checked={form.isActive}
                     onChange={(event) => updateField("isActive", event.target.checked)}
-                    className="size-4 rounded border-input accent-primary"
                   />
                   Active
                 </label>

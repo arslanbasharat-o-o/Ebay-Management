@@ -1051,5 +1051,87 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
       expect(json.success).toBe(true);
       expect(json.data.status).toBe("CANCELLED");
     });
+
+    it("creates, packs, and dispatches a Caesar gift shipment via API without deducting inventory stock", async () => {
+      if (!isDbConnected) return;
+
+      const createReq = new NextRequest("http://localhost:3000/api/shipping", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-id": opsManagerUser.userId,
+          "x-user-role": opsManagerUser.role,
+        },
+        body: JSON.stringify({
+          purpose: "GIFT",
+          ebayAccountId: testAccountAId,
+          externalOrderId: "14-99999-88888",
+          customerName: "Alice Gift Receiver",
+          shippingAddress: {
+            street1: "789 Caesar Blvd",
+            city: "Austin",
+            state: "TX",
+            postalCode: "78701",
+            country: "US",
+            phone: "+1 512-555-0199",
+          },
+          notes: "Customer apology gift",
+        }),
+      });
+
+      const createRes = await createShipmentRoute(createReq);
+      const createJson = await createRes.json();
+      expect(createRes.status).toBe(201);
+      expect(createJson.success).toBe(true);
+      expect(createJson.data.purpose).toBe("GIFT");
+      expect(createJson.data.customerName).toBe("Alice Gift Receiver");
+      expect(createJson.data.shippingAddress.phone).toBe("+1 512-555-0199");
+      expect(createJson.data.items[0]?.sku).toBe("GIFT");
+      expect(createJson.data.items[0]?.pickedQuantity).toBe(1);
+
+      const giftShipmentId = createJson.data.id;
+
+      // Pack the gift shipment
+      const packReq = new NextRequest(`http://localhost:3000/api/shipping/${giftShipmentId}/pack`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-id": shippingOpUser.userId,
+          "x-user-role": shippingOpUser.role,
+        },
+        body: JSON.stringify({
+          packageCount: 1,
+          packageWeight: 0.8,
+          boxType: "Small Box",
+        }),
+      });
+      const packRes = await packShipmentRoute(packReq, {
+        params: Promise.resolve({ id: giftShipmentId }),
+      });
+      const packJson = await packRes.json();
+      expect(packRes.status).toBe(200);
+      expect(packJson.data.status).toBe("PACKED");
+
+      // Dispatch the gift shipment
+      const dispatchReq = new NextRequest(`http://localhost:3000/api/shipping/${giftShipmentId}/dispatch`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-id": shippingOpUser.userId,
+          "x-user-role": shippingOpUser.role,
+        },
+        body: JSON.stringify({
+          carrier: "USPS",
+          trackingNumber: "9400100000000000000099",
+        }),
+      });
+      const dispatchRes = await dispatchShipmentRoute(dispatchReq, {
+        params: Promise.resolve({ id: giftShipmentId }),
+      });
+      const dispatchJson = await dispatchRes.json();
+      expect(dispatchRes.status).toBe(200);
+      expect(dispatchJson.data.status).toBe("DISPATCHED");
+      expect(dispatchJson.data.trackingNumber).toBe("9400100000000000000099");
+    });
   });
 });

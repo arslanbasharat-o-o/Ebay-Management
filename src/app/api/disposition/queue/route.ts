@@ -11,7 +11,7 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { db } from "@/lib/db";
 import { dispositionApprovals, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
-import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { ROLES } from "@/lib/rbac/roles";
 
@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
     const pendingDispositions = await db.query.rmaRecords.findMany({
       where: and(
         eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"),
+        or(eq(rmaRecords.intakePath, "WAREHOUSE"), sql`${rmaRecords.intakePath} IS NULL`),
         queueStage,
         buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId),
         locationScope

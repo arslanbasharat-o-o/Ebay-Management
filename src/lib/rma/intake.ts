@@ -16,6 +16,7 @@ import {
   ebayAccounts,
   inventoryListings,
   inventoryProducts,
+  supplierRefunds,
 } from "@/lib/db/schema";
 import { getNextRmaNumber, parseRmaNumber } from "@/lib/db/sequences";
 import {
@@ -569,6 +570,35 @@ export async function createRma(
       .insert(rmaLineItems)
       .values(lineItemValues)
       .returning();
+
+    // Auto-create Supplier Refund record if return is routed directly to supplier
+    if (input.intakePath === "SUPPLIER" && input.supplierName?.trim()) {
+      const totalExpectedCents = insertedLineItems.reduce(
+        (sum, item) => sum + ((item.itemPriceCents ?? 0) * item.expectedQuantity),
+        0
+      );
+      const totalQuantity = insertedLineItems.reduce((sum, item) => sum + item.expectedQuantity, 0);
+      const firstLine = insertedLineItems[0];
+      await activeTx.insert(supplierRefunds).values({
+        rmaId: insertedRma.id,
+        ebayAccountId: input.ebayAccountId,
+        orderId: input.orderId.trim(),
+        vendorName: input.supplierName.trim(),
+        carrier: input.carrier ?? null,
+        trackingNumber: input.trackingNumber?.trim() ?? null,
+        status: "PENDING",
+        expectedRefundCents: totalExpectedCents,
+        itemTitle: firstLine
+          ? (insertedLineItems.length > 1
+              ? `${firstLine.title} (+${insertedLineItems.length - 1} more)`
+              : firstLine.title)
+          : null,
+        sku: firstLine?.sku ?? null,
+        quantity: totalQuantity,
+        notes: input.pathNotes?.trim() ?? (input.supplierDecision ? `Decision: ${input.supplierDecision}` : null),
+        createdBy: actor.userId,
+      });
+    }
 
     // d. Insert Initial RMA Status History Record
     const [insertedHistory] = await activeTx

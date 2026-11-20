@@ -189,7 +189,9 @@ export async function GET(req: NextRequest) {
       }
       item.allocated += balance.allocated;
       item.stateTotals[balance.state] = (item.stateTotals[balance.state] || 0) + balance.onHand;
-      if (balance.state === "AVAILABLE") item.available += Math.max(0, balance.onHand - balance.allocated);
+      if (balance.state === "AVAILABLE" || balance.state === "RESERVED_FOR_LISTING") {
+        item.available += Math.max(0, balance.onHand - balance.allocated);
+      }
       const locationKey = `${balance.locationId}:${balance.state}`;
       const location = item.locations.get(locationKey) ?? {
         locationId: balance.locationId,

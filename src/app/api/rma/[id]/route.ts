@@ -11,10 +11,10 @@ import { assertAccountAccess, assertEbayAccountAccess, assertRmaReadAccess } fro
 import { assertPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
-import { rmaRecords, attachments } from "@/lib/db/schema";
+import { rmaRecords, attachments, inspectionSessions, outboundShipments } from "@/lib/db/schema";
 import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 import { recordAuditLog } from "@/lib/audit/logger";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { registerRmaTracking } from "@/lib/tracking/17track";
 
@@ -79,18 +79,108 @@ export async function GET(
 
     assertRmaReadAccess(session, rma.ebayAccountId);
 
-    // Fetch related attachments and set persistent inline view URLs
-    const entityAttachments = await db.query.attachments.findMany({
-      where: and(
+    // Fetch all related attachments (direct RMA label/attachments, receiving photos, inspection defect photos, and shipment labels)
+    const allAttachmentsList: any[] = [];
+
+    // 1. Direct RMA attachments and label attachment
+    const rmaAttachmentOrConditions = [
+      and(
         eq(attachments.entityType, "RMA_RECORD"),
         eq(attachments.entityId, rma.id)
       ),
+    ];
+    if (rma.labelAttachmentId) {
+      rmaAttachmentOrConditions.push(eq(attachments.id, rma.labelAttachmentId));
+    }
+    const directRmaAttachments = await db.query.attachments.findMany({
+      where: or(...rmaAttachmentOrConditions),
     });
+    allAttachmentsList.push(...directRmaAttachments);
 
-    const attachmentsWithUrls = entityAttachments.map((att) => ({
-      ...att,
-      viewUrl: `/api/storage/attachment/${att.id}`,
-    }));
+    // Sync label attachment linkage if needed
+    if (rma.labelAttachmentId) {
+      await db
+        .update(attachments)
+        .set({ entityType: "RMA_RECORD", entityId: rma.id })
+        .where(
+          and(
+            eq(attachments.id, rma.labelAttachmentId),
+            or(ne(attachments.entityId, rma.id), ne(attachments.entityType, "RMA_RECORD"))
+          )
+        )
+        .catch(() => {});
+    }
+
+    // 2. Receiving session photos
+    const receivingSessionIds = (rma.receivingSessions || []).map((s: any) => s.id).filter(Boolean);
+    if (receivingSessionIds.length > 0) {
+      const receivingPhotos = await db.query.attachments.findMany({
+        where: and(
+          eq(attachments.entityType, "RECEIVING_SESSION"),
+          inArray(attachments.entityId, receivingSessionIds)
+        ),
+      });
+      allAttachmentsList.push(...receivingPhotos);
+    }
+
+    // 3. Inspection defect photos
+    const lineItemIds = (rma.lineItems || []).map((l: any) => l.id).filter(Boolean);
+    if (lineItemIds.length > 0) {
+      const inspectionSessionsList = await db.query.inspectionSessions.findMany({
+        where: inArray(inspectionSessions.rmaLineItemId, lineItemIds),
+        columns: { id: true },
+      });
+      const inspectionSessionIds = inspectionSessionsList.map((s) => s.id);
+      if (inspectionSessionIds.length > 0) {
+        const defectPhotos = await db.query.attachments.findMany({
+          where: and(
+            eq(attachments.entityType, "INSPECTION_SESSION"),
+            inArray(attachments.entityId, inspectionSessionIds)
+          ),
+        });
+        allAttachmentsList.push(...defectPhotos);
+      }
+    }
+
+    // 4. Outbound shipment labels & photos
+    const outboundShipmentsList = await db.query.outboundShipments.findMany({
+      where: eq(outboundShipments.rmaId, rma.id),
+      columns: { id: true, shippingLabelAttachmentId: true },
+    });
+    const shipmentIds = outboundShipmentsList.map((s) => s.id);
+    const shipmentLabelIds = outboundShipmentsList.map((s) => s.shippingLabelAttachmentId).filter(Boolean) as string[];
+
+    if (shipmentIds.length > 0 || shipmentLabelIds.length > 0) {
+      const shipmentOrConditions = [];
+      if (shipmentIds.length > 0) {
+        shipmentOrConditions.push(
+          and(
+            eq(attachments.entityType, "SHIPMENT_ORDER"),
+            inArray(attachments.entityId, shipmentIds)
+          )
+        );
+      }
+      if (shipmentLabelIds.length > 0) {
+        shipmentOrConditions.push(inArray(attachments.id, shipmentLabelIds));
+      }
+      const shipmentAttachments = await db.query.attachments.findMany({
+        where: or(...shipmentOrConditions),
+      });
+      allAttachmentsList.push(...shipmentAttachments);
+    }
+
+    // Deduplicate attachments by id and assign inline view URLs
+    const seenAttachmentIds = new Set<string>();
+    const attachmentsWithUrls: any[] = [];
+    for (const att of allAttachmentsList) {
+      if (!att || !att.id || seenAttachmentIds.has(att.id)) continue;
+      seenAttachmentIds.add(att.id);
+      attachmentsWithUrls.push({
+        ...att,
+        viewUrl: `/api/storage/attachment/${att.id}`,
+      });
+    }
+
     const trackingEvents = [...rma.trackingEvents].sort((left, right) =>
       new Date(right.eventAt ?? right.receivedAt).getTime() - new Date(left.eventAt ?? left.receivedAt).getTime()
     );

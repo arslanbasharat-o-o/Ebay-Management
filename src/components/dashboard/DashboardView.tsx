@@ -2,25 +2,16 @@
 
 import React from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { authClient } from "@/lib/auth/auth-client";
 import type { ResourceLoadState } from "@/lib/ui/resource-state";
 import { Button } from "@/components/ui/button";
-import { DashboardOverviewSkeleton } from "@/components/ui/skeleton";
-import {
-  AlertCircle,
-  Plus,
-} from "lucide-react";
-import { useRouter } from "next/navigation";
+import { AlertCircle, Plus } from "lucide-react";
+import { DashboardOverview } from "@/components/dashboard/DashboardOverview";
 import type { ManagementDashboardMetrics, WorkQueuesData } from "@/lib/dashboard/service";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS, type Permission, type Role } from "@/lib/rbac/roles";
-
-const DashboardOverview = dynamic(
-  () => import("@/components/dashboard/DashboardOverview").then((module) => module.DashboardOverview),
-  { loading: () => <DashboardOverviewSkeleton /> }
-);
 
 interface DashboardViewProps {
   userRole: string;
@@ -49,6 +40,7 @@ export function DashboardView({
   const canViewDispositionMetrics = hasPermission(access, PERMISSIONS.DISPOSITION_VIEW);
   const canViewShippingMetrics = hasPermission(access, PERMISSIONS.SHIPPING_VIEW);
   const canViewInspectionQueue = hasPermission(access, PERMISSIONS.INSPECTION_VIEW);
+  const canViewSupplierReturns = hasPermission(access, PERMISSIONS.RMA_VIEW);
   const canCreateRma = hasPermission(access, PERMISSIONS.RMA_CREATE);
 
   const fetchDashboardData = React.useCallback(async () => {
@@ -123,6 +115,7 @@ export function DashboardView({
           canViewDispositionMetrics={canViewDispositionMetrics}
           canViewShippingMetrics={canViewShippingMetrics}
           canViewInspectionQueue={canViewInspectionQueue}
+          canViewSupplierReturns={canViewSupplierReturns}
           canCreateRma={canCreateRma}
         />
       </div>

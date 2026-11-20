@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppToaster } from "@/components/ui/app-toaster";
+import { VersionSync } from "@/components/layout/VersionSync";
 import { MotionConfig } from "framer-motion";
 
 const inter = Inter({
@@ -35,6 +36,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <MotionConfig reducedMotion="user">
+            <VersionSync />
             <TooltipProvider delayDuration={150}>
               {children}
               <AppToaster />

@@ -1,6 +1,128 @@
 # Changelog
 
-## 1.6.2 — 2026-11-19
+## 1.7.6 — 2026-11-20
+
+### Fixed
+
+- **Return Attachments & Label Visibility**:
+  - Unified RMA attachment aggregation across return details (`/rma/[id]`) and disposition decision pages (`/disposition/[id]`). Returns now query all associated media: direct RMA labels, receiving check-in photos (`RECEIVING_PHOTO`), inspection defect photos (`DEFECT_PHOTO`), and outbound shipment labels.
+  - Linked `rma.labelAttachmentId` explicitly in storage serving RBAC (`/api/storage/attachment/[id]`) and auto-synchronized entity type metadata, resolving missing label previews.
+- **Supplier Return Creation & Button Clean-up**:
+  - Removed premature "Approve and close" and "Reject return" actions from `AWAITING_SUPPLIER_APPROVAL` in `RMA_PROGRESS_ACTIONS`. Supplier returns are now cleanly logged into the system upon creation without extraneous workflow popups.
+  - Standardized action button grouping across the "Return progress" bar to right-align with consistent spacing (`justify-end gap-2.5`).
+- **Prominent Carrier Shipping Label Display**:
+  - Overhauled `FilePreviewCard` for shipping/return labels into a FedEx-style prominent label card (`variant="label"`). Displays high-resolution portrait label preview with carrier badge, file metadata, quick verification triggers, and direct modal enlargement.
+- **Package and Item Photo Gallery**:
+  - Upgraded receiving and inspection photo capture (`PhotoCapture.tsx`) from narrow 48px icons to a large, responsive inspection photo grid with hover previews, file size badges, and one-click enlargement.
+  - Upgraded photo cards in disposition decision view for clear, accessible condition review.
+
+### Added
+
+- **Animated Picture & File Upload Indicator**:
+  - Implemented `UploadAnimation` component in `src/components/ui/upload-animation.tsx` showing an upload arrow transferring into a responsive laptop display in a seamless loop.
+  - Removed extraneous video recording "REC" elements from the animation per user specification.
+  - Integrated into `FileUploadDropzone` and `PhotoCapture` during file upload progress.
+
+## 1.7.5 — 2026-11-20
+
+### Fixed
+
+- **Parcel Slip Printing**:
+  - Removed internal RMA numbers (`RMA-YYYY-XXXXXX`) and shipment numbers (`SHIP-YYYY-XXXXXX`) from all printed slips.
+  - Formatted 4x6 warehouse parcel slips with the customer eBay Order Number (`Order #${orderId}`) prominently framed in the center, alongside carrier, tracking, recipient/buyer, and item line breakdowns.
+  - Added dedicated parcel slip printing in the outbound shipping detail view.
+- **Relisted Inventory Stock Status & Availability**:
+  - Fixed inventory aggregation logic to include relisted stock (`RESERVED_FOR_LISTING`) in available units. Completed relisted items now display `1 available of 1 on hand` and stock status `[In stock]` instead of `[Held]`.
+  - Updated dashboard available stock queries to count relisted warehouse inventory.
+- **Skeletal Loading Glitch on Route Navigation**:
+  - Eliminated the intermediate flash of the Overview dashboard skeleton when navigating between subpages (e.g. clicking RMA, Inventory, or Shipping).
+  - Removed root `(dashboard)/loading.tsx` boundary and moved `DashboardOverviewSkeleton` directly to `(dashboard)/dashboard/loading.tsx`.
+  - Added dedicated route loading skeletons for `inspection`, `refunds`, `supplier-returns`, and `vendors`.
+- **Accessible Hero Label Button in FilePreviewCard**:
+  - Updated hero label card in `FilePreviewCard` to render as an accessible `<button>` element with matching aria labels.
+
+### Added
+
+- **Relist Listing Price in RMA Approval / Disposition**:
+  - Added optional `Listing price ($)` input to the "List on eBay" disposition channel in `disposition/[id]`.
+  - Added `relistPriceCents` column to `disposition_items` schema and automated migration `0024_disposition_relist_price.sql`.
+  - Automatically updates `inventoryListings.listedPriceCents` and `inventoryProducts.ebayPriceCents` upon disposition approval and execution.
+- **Completed Today KPI Metric Card**:
+  - Added an 8th metric card (`Completed today`) to the Overview dashboard linking to `/rma?status=COMPLETED`.
+  - Balanced the dashboard metric card grid to a clean 2x4 layout across desktop and tablet viewports without empty trailing slots.
+- **Floating Paths Animated Background**:
+  - Implemented `FloatingPathsBackground` in `src/components/ui/floating-paths.tsx` using `framer-motion` for authentication screens.
+
+
+### Fixed
+
+- **Card Footer Alignment & Vertical Spacing**:
+  - Removed arbitrary pseudo-selector `[&:not(:first-child)]:pt-0` from `CardFooter` that prevented utility classes from overriding top padding.
+  - Standardized card footer padding across Settings cards (Notification Settings, Password, Profile) to `border-t border-border/60 px-4 py-3.5 sm:px-5 sm:py-4`, eliminating the squashed button appearance and ensuring equal breathing room above and below footer actions.
+
+### Added
+
+- **Automatic Browser Cache Invalidation & Version Sync**:
+  - Added `VersionSync` component in `RootLayout` automatically clearing stale browser CacheStorage and unregistering any legacy service workers.
+  - Automatically detects version upgrades and performs a clean background refresh without requiring users to press Ctrl + Shift + R.
+  - Added global `ChunkLoadError` and dynamic import failure interceptor that catches missing chunk hashes on new deployments and seamlessly reloads the latest bundles.
+  - Implemented `/api/version` endpoint with `no-store, no-cache, must-revalidate` headers and background polling on tab focus.
+  - Configured Next.js 15 App Router `staleTimes: { dynamic: 0 }` and strict `Cache-Control` response headers preventing browsers from caching dynamic document routes.
+
+## 1.7.3 — 2026-11-20
+
+### Fixed
+
+- **Reports Visual Timeline & Baseline Clearance**:
+  - Re-engineered `ReportsTrendChart` using Fritsch-Carlson monotone cubic spline interpolation on a balanced `1180x220` viewport.
+  - Provided a dedicated 12px margin below the $0 baseline so date labels and data points never collide or overlap.
+  - Implemented full mouse tracking with interactive crosshair vertical guides and instant tooltip positioning.
+  - Added clean empty-state messaging when zero returns are recorded, avoiding cluttered baseline point markers.
+
+### Added
+
+- **Unified Date Range Picker**:
+  - Replaced clunky dual native browser date inputs with a unified, keyboard-accessible `DateRangePicker` popover.
+  - Integrated quick range presets (*Today*, *Yesterday*, *Last 7 days*, *Last 30 days*, *This month*, and *Clear*) with a single monthly calendar grid and range hover highlighting.
+- **RMA Parcel Slip & Label Printing Options**:
+  - Added dedicated printer trigger tabs in the *Returns* table between the delivery carrier and tracking number.
+  - Added a **Print parcel slip** action in the Return Details header to print standardized 4x6 warehouse parcel slips with order, carrier, tracking, and item line breakdowns.
+  - Added quick label printing triggers in the *Shipping* list table.
+- **Production Server Deployment & Cleanup**:
+  - Cleaned all local and server demo/transactional data across all tables to start operational metrics fresh from zero.
+  - Deployed release `v1.7.3-20261120` to KVM4 production with updated container images, pruned legacy containers, and verified health across web, PostgreSQL, Redis, and RustFS S3 storage.
+
+### Fixed
+
+- **Reports Analytics & Chart Sizing**:
+  - Re-engineered `ReportsTrendChart` into a compact 150px height layout with continuous multi-day timeline buckets (defaulting to a 14-day date window) to eliminate single-point chart distortion.
+  - Replaced SVG circle elements with responsive HTML overlay circular markers to eliminate aspect-ratio warping and maintain crisp circular data points across all screen sizes.
+  - Redesigned `ReportsDonutChart` into a compact 130px diameter ring with slim 14px stroke and side-by-side category legends with color swatches, item counts, percentages, and tabular amounts.
+  - Removed custom `.dashboard-panel` and `.dashboard-metric` CSS overrides from `reports/page.tsx` and replaced them with standard Tailwind tokens and UI cards (`Card`, `CardContent`).
+  - Added clean empty placeholders matching donut dimensions for balanced column heights across grid viewports.
+
+### Fixed
+
+- **Design System & Color Contrast Unification**:
+  - Eliminated conflicting raw Tailwind colors (`text-emerald-600`, `text-rose-600`, `bg-amber-500`, `bg-purple-500`, etc.) across Supplier returns, Reports, RMA intake, Dashboard, and Shipping.
+  - Replaced hard-coded color blocks with standardized design tokens (`--foreground`, `--muted-foreground`, `--primary`, `--border`, `--background`) to ensure high contrast (>= 4.5:1 ratio) in both light and dark themes.
+  - Replaced unstyled spans with tokenized `Badge` variants (`default`, `secondary`, `success`, `warning`, `destructive`, `info`, `outline`) featuring subtle tinting and accessible contrast.
+  - Unified all KPI metric numbers across Supplier returns and Reports to high-contrast `text-foreground` and tokenized icon containers.
+  - Aligned data visualization palette in Reports with system theme variables.
+
+## 1.7.0 — 2026-11-20
+
+### Added
+
+- Added an **Unsold inventory (10/15 days)** monitor to Reports tracking catalog listings across all 15 eBay accounts with zero orders received within 10 days (warning tier) or 15+ days (critical tier).
+- Integrated automated and on-demand notification dispatching alerting assigned account users and inventory managers of unsold inventory, with built-in 24-hour notification deduplication to prevent alert fatigue.
+- Added a dedicated **User performance report** tab to Reports tracking team member activity, assigned eBay accounts, and workload metrics across returns, check-ins, inspections, and shipments.
+- Added dedicated backend analytics endpoints: `GET/POST /api/reports/stale-inventory` and `GET /api/reports/user-activity`.
+
+### Changed
+
+- Updated `CardContent` default padding to maintain consistent spacing on metric and status cards without card headers.
+- Refined responsive grid column breakpoints and card alignment across 13-inch displays and large desktop screens.
 
 ### Changed
 

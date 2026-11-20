@@ -5,6 +5,8 @@ import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
@@ -891,7 +893,7 @@ export default function InventoryPage() {
               </label>
               <label className="block space-y-1.5 text-sm font-medium">
                 Description <span className="font-normal text-muted-foreground">(optional)</span>
-                <textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input" />
+                <Textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} />
               </label>
               {canViewAccounts && (
                 <div className="space-y-1.5">
@@ -1001,7 +1003,7 @@ export default function InventoryPage() {
               </label>
               <label className="block space-y-1.5 text-sm font-medium">
                 Notes <span className="font-normal text-muted-foreground">(optional)</span>
-                <textarea value={receiptForm.notes} onChange={(event) => setReceiptForm((current) => ({ ...current, notes: event.target.value }))} rows={2} maxLength={1000} className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input" />
+                <Textarea value={receiptForm.notes} onChange={(event) => setReceiptForm((current) => ({ ...current, notes: event.target.value }))} rows={2} maxLength={1000} />
               </label>
               {receiptError && <p role="alert" className="text-sm text-destructive">{receiptError}</p>}
             </div>
@@ -1044,12 +1046,11 @@ export default function InventoryPage() {
               </label>
               <label className="block space-y-1.5 text-sm font-medium">
                 Notes <span className="font-normal text-muted-foreground">(optional)</span>
-                <textarea
+                <Textarea
                   value={adjustForm.notes}
                   onChange={(event) => setAdjustForm((current) => ({ ...current, notes: event.target.value }))}
                   rows={2}
                   maxLength={1000}
-                  className="flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
                 />
               </label>
               <p className="text-xs text-muted-foreground">
@@ -1154,7 +1155,7 @@ export default function InventoryPage() {
                       <Input type="number" min="0" step="0.01" value={listingForm.listedPriceUsd} onChange={(event) => setListingForm((current) => ({ ...current, listedPriceUsd: event.target.value }))} disabled={!canManagePrices} placeholder={canManagePrices ? "" : "No price permission"} />
                     </label>
                     <label className="flex items-center gap-2 pt-6 text-sm font-medium">
-                      <input type="checkbox" className="size-4 rounded border-input" checked={listingForm.isActive} onChange={(event) => setListingForm((current) => ({ ...current, isActive: event.target.checked }))} />
+                      <Checkbox checked={listingForm.isActive} onChange={(event) => setListingForm((current) => ({ ...current, isActive: event.target.checked }))} />
                       Active listing
                     </label>
                   </div>

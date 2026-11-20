@@ -18,7 +18,7 @@ import {
   rmaRecords,
   inspectionSessions,
 } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, or } from "drizzle-orm";
 import { getStorageObject, resolveBucketName, generatePresignedViewUrl } from "@/lib/storage/s3";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -81,7 +81,10 @@ export async function GET(
     // Scoped RBAC checks based on entity type
     if (attachment.entityType === "RMA_RECORD") {
       const rma = await db.query.rmaRecords.findFirst({
-        where: eq(rmaRecords.id, attachment.entityId),
+        where: or(
+          eq(rmaRecords.id, attachment.entityId),
+          eq(rmaRecords.labelAttachmentId, attachment.id)
+        ),
         columns: { ebayAccountId: true },
       });
       if (rma?.ebayAccountId && session.assignedAccountIds && session.assignedAccountIds.length > 0) {

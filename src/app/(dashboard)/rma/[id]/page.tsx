@@ -10,7 +10,9 @@ import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   Dialog,
@@ -34,10 +36,13 @@ import {
   AlertCircle,
   AlertTriangle,
   Archive,
+  CircleDollarSign,
   Clock,
   ShieldCheck,
   Pencil,
+  Printer,
 } from "lucide-react";
+import { printReturnParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
@@ -96,20 +101,6 @@ const RMA_PROGRESS_ACTIONS: Partial<
       label: "Carrier reports delivered",
       reason: "Carrier reports delivery; physical check-in is pending.",
       permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
-    },
-  ],
-  AWAITING_SUPPLIER_APPROVAL: [
-    {
-      toStatus: "COMPLETED",
-      label: "Approve and close",
-      reason: "Supplier return reviewed and approved after the item was sent to the supplier.",
-      permissions: [PERMISSIONS.DISPOSITION_APPROVE],
-    },
-    {
-      toStatus: "CANCELLED",
-      label: "Reject return",
-      reason: "Supplier return rejected during review.",
-      permissions: [PERMISSIONS.DISPOSITION_APPROVE],
     },
   ],
   PROCESSING: [
@@ -224,7 +215,8 @@ export default function RmaDetailPage() {
 
   const handleArchiveRma = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!rma?.id || archiveConfirmation.trim() !== rma.rmaNumber || archiveReason.trim().length < 5) return;
+    const requiredConfirmation = rma?.orderId || rma?.rmaNumber;
+    if (!rma?.id || !requiredConfirmation || archiveConfirmation.trim() !== requiredConfirmation || archiveReason.trim().length < 5) return;
 
     try {
       setArchiving(true);
@@ -281,8 +273,9 @@ export default function RmaDetailPage() {
   );
   const receivingClosed = (rma.statusHistory || []).some(isReceivingClosureEvent);
   const isReceivable =
-    PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status) ||
-    (rma.status === "RECEIVED" && hasOutstandingUnits && !receivingClosed);
+    rma.intakePath === "WAREHOUSE" &&
+    (PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status) ||
+      (rma.status === "RECEIVED" && hasOutstandingUnits && !receivingClosed));
   const progressActions = (RMA_PROGRESS_ACTIONS[rma.status as RmaStatus] ?? []).filter(
     ({ toStatus, permissions }) =>
       authorization &&
@@ -317,8 +310,8 @@ export default function RmaDetailPage() {
           <PageBackLink href="/rma" label="Back to returns" />
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="min-w-0">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="type-page-title break-all font-mono">{rma.rmaNumber}</h1>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h1 className="type-page-title break-all">Order #{rma.orderId || "Return"}</h1>
                 <RmaStatusBadge status={rma.status} />
                 {rma.duplicateWarningFlag && (
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-warning">
@@ -332,6 +325,31 @@ export default function RmaDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                className="gap-2"
+                onClick={() =>
+                  printReturnParcelSlip({
+                    rmaNumber: rma.rmaNumber,
+                    orderId: rma.orderId,
+                    accountName: rma.ebayAccount?.accountName,
+                    buyerUsername: rma.buyerUsername,
+                    buyerName: rma.buyerName,
+                    carrier: rma.carrier,
+                    trackingNumber: rma.trackingNumber,
+                    intakePath: rma.intakePath,
+                    createdAt: rma.createdAt,
+                    items: rma.lineItems?.map((li: any) => ({
+                      sku: li.sku,
+                      title: li.title,
+                      quantity: li.expectedQuantity || 1,
+                    })),
+                  })
+                }
+              >
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                Print parcel slip
+              </Button>
               {authorization?.role === "ADMIN" && !rma.isArchived && (rma.status === "COMPLETED" || rma.status === "CANCELLED") && (
                 <Button
                   variant="outline"
@@ -353,6 +371,14 @@ export default function RmaDetailPage() {
                   Edit return
                 </Button>
               )}
+              {rma.intakePath === "SUPPLIER" && (
+                <Button asChild variant="outline" className="gap-2">
+                  <Link href="/refunds">
+                    <CircleDollarSign className="h-4 w-4" aria-hidden="true" />
+                    Supplier refunds
+                  </Link>
+                </Button>
+              )}
               {isReceivable && canConfirmReceiving && (
                 <Button asChild className="gap-2">
                   <Link href={`/receiving/${rma.id}`}>
@@ -366,12 +392,16 @@ export default function RmaDetailPage() {
         </div>
 
         {progressActions.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Return progress</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex flex-wrap gap-2">
+          <Card className="border border-border/80">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="space-y-0.5">
+                <CardTitle className="text-base font-semibold">Return progress</CardTitle>
+                {progressActions.some((action) => action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") && (
+                  <p className="text-xs text-muted-foreground">Carrier delivery does not complete physical check-in.</p>
+                )}
+                {transitionError && <p role="alert" className="text-xs text-destructive">{transitionError}</p>}
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
                 {progressActions.map((action) => (
                   <Button
                     key={action.toStatus}
@@ -385,10 +415,6 @@ export default function RmaDetailPage() {
                   </Button>
                 ))}
               </div>
-              {progressActions.some((action) => action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") && (
-                <p className="text-sm text-muted-foreground">Carrier delivery does not complete physical check-in.</p>
-              )}
-              {transitionError && <p role="alert" className="text-sm text-destructive">{transitionError}</p>}
             </CardContent>
           </Card>
         )}
@@ -586,38 +612,140 @@ export default function RmaDetailPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   Labels and files
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
                 {!rma.attachments || rma.attachments.length === 0 ? (
                   <div className="text-sm text-muted-foreground py-4 text-center">
-                    No labels or files have been added to this return.
+                    No labels or files added to this return.
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    {rma.attachments.map((att: any) => (
-                      <FilePreviewCard
-                        key={att.id}
-                        file={{
-                          url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                          fileName: att.fileName,
-                          mimeType: att.mimeType,
-                          fileSizeBytes: att.fileSizeBytes,
-                          category: att.category,
-                        }}
-                        onPreview={() =>
-                          setPreviewFile({
-                            url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                            fileName: att.fileName,
-                            mimeType: att.mimeType,
-                            fileSizeBytes: att.fileSizeBytes,
-                            category: att.category,
-                          })
-                        }
-                      />
-                    ))}
+                  <div className="space-y-4">
+                    {/* Separate shipping labels from other photos/files for maximum clarity */}
+                    {rma.attachments.some((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL") && (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Shipping & return labels
+                        </span>
+                        <div className="flex flex-col gap-3">
+                          {rma.attachments
+                            .filter((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL")
+                            .map((att: any) => (
+                              <FilePreviewCard
+                                key={att.id}
+                                variant="label"
+                                file={{
+                                  url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                  fileName: att.fileName,
+                                  mimeType: att.mimeType,
+                                  fileSizeBytes: att.fileSizeBytes,
+                                  category: att.category,
+                                }}
+                                onPreview={() =>
+                                  setPreviewFile({
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  })
+                                }
+                              />
+                            ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Package & Inspection Photos Gallery */}
+                    {rma.attachments.some((att: any) => att.category === "RECEIVING_PHOTO" || att.category === "DEFECT_PHOTO") && (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Package and item photos
+                        </span>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                          {rma.attachments
+                            .filter((att: any) => att.category === "RECEIVING_PHOTO" || att.category === "DEFECT_PHOTO")
+                            .map((att: any) => (
+                              <div
+                                key={att.id}
+                                onClick={() =>
+                                  setPreviewFile({
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  })
+                                }
+                                className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={att.viewUrl || `/api/storage/attachment/${att.id}`}
+                                  alt={att.fileName}
+                                  loading="lazy"
+                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                />
+                                <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 text-white">
+                                  <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
+                                  <span className="text-[10px] text-zinc-300">
+                                    {att.category === "RECEIVING_PHOTO" ? "Check-in photo" : "Defect photo"}
+                                    {att.fileSizeBytes ? ` • ${(att.fileSizeBytes / 1024).toFixed(0)} KB` : ""}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Any other miscellaneous documents */}
+                    {rma.attachments.some(
+                      (att: any) =>
+                        att.category !== "RETURN_LABEL" &&
+                        att.category !== "CARRIER_LABEL" &&
+                        att.category !== "RECEIVING_PHOTO" &&
+                        att.category !== "DEFECT_PHOTO"
+                    ) && (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Additional files
+                        </span>
+                        <div className="space-y-2">
+                          {rma.attachments
+                            .filter(
+                              (att: any) =>
+                                att.category !== "RETURN_LABEL" &&
+                                att.category !== "CARRIER_LABEL" &&
+                                att.category !== "RECEIVING_PHOTO" &&
+                                att.category !== "DEFECT_PHOTO"
+                            )
+                            .map((att: any) => (
+                              <FilePreviewCard
+                                key={att.id}
+                                file={{
+                                  url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                  fileName: att.fileName,
+                                  mimeType: att.mimeType,
+                                  fileSizeBytes: att.fileSizeBytes,
+                                  category: att.category,
+                                }}
+                                onPreview={() =>
+                                  setPreviewFile({
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  })
+                                }
+                              />
+                            ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </CardContent>
@@ -746,11 +874,10 @@ export default function RmaDetailPage() {
               </label>
               <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
                 Internal notes
-                <textarea
+                <Textarea
                   value={editForm.internalNotes}
                   onChange={(event) => setEditForm((form) => ({ ...form, internalNotes: event.target.value }))}
                   rows={4}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
                 />
               </label>
             </div>
@@ -786,9 +913,9 @@ export default function RmaDetailPage() {
               </p>
             )}
             <label className="block space-y-1.5 text-sm font-medium">
-              Type <span className="font-mono">{rma.rmaNumber}</span> to confirm
+              Type <span className="font-mono">{rma.orderId || rma.rmaNumber}</span> to confirm
               <Input
-                aria-label="Type return number to confirm"
+                aria-label="Type order number to confirm"
                 value={archiveConfirmation}
                 onChange={(event) => setArchiveConfirmation(event.target.value)}
                 autoComplete="off"
@@ -796,13 +923,12 @@ export default function RmaDetailPage() {
             </label>
             <label className="block space-y-1.5 text-sm font-medium">
               Cleanup reason
-              <textarea
+              <Textarea
                 aria-label="Cleanup reason"
                 value={archiveReason}
                 onChange={(event) => setArchiveReason(event.target.value)}
                 rows={3}
                 maxLength={500}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
               />
             </label>
             <DialogFooter>
@@ -814,7 +940,7 @@ export default function RmaDetailPage() {
                 variant="destructive"
                 isPending={archiving}
                 loadingText="Archiving…"
-                disabled={archiveConfirmation.trim() !== rma.rmaNumber || archiveReason.trim().length < 5}
+                disabled={archiveConfirmation.trim() !== (rma.orderId || rma.rmaNumber) || archiveReason.trim().length < 5}
               >
                 Archive return and remove reserved stock
               </Button>

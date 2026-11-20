@@ -102,9 +102,9 @@ export function DashboardOverviewSkeleton() {
     <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group space-y-5">
       <span className="sr-only">Loading dashboard</span>
 
-      {/* Row of 6 KPI Metric Cards */}
-      <div aria-hidden="true" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {Array.from({ length: 6 }, (_, index) => (
+      {/* Row of 7 KPI Metric Cards */}
+      <div aria-hidden="true" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+        {Array.from({ length: 7 }, (_, index) => (
           <div key={index} className="dashboard-panel dashboard-metric min-w-0 rounded-xl border p-3.5 sm:p-4">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="mt-3 h-7 w-16" />
@@ -112,8 +112,8 @@ export function DashboardOverviewSkeleton() {
         ))}
       </div>
 
-      {/* 3 Chart & Queue Panels */}
-      <div aria-hidden="true" className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {/* 4 Chart & Queue Panels */}
+      <div aria-hidden="true" className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {/* Panel 1: Returns by eBay account (horizontal bar chart skeleton) */}
         <div className={panelClass}>
           <div className="mb-4 flex items-center justify-between">
@@ -132,7 +132,27 @@ export function DashboardOverviewSkeleton() {
           </div>
         </div>
 
-        {/* Panel 2: Item processing (dot graph and breakdown list) */}
+        {/* Panel 2: Warehouse intake (radial rings chart skeleton) */}
+        <div className={panelClass}>
+          <div className="mb-3 flex items-center justify-between">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="size-8 rounded-lg" />
+          </div>
+          <div className="flex flex-1 items-center justify-center py-4">
+            <div className="relative flex size-44 items-center justify-center rounded-full border-8 border-muted/60">
+              <div className="flex size-32 items-center justify-center rounded-full border-8 border-muted/50">
+                <div className="flex size-20 items-center justify-center rounded-full border-8 border-muted/40">
+                  <div className="flex flex-col items-center justify-center">
+                    <Skeleton className="h-6 w-10" />
+                    <Skeleton className="mt-1 h-2.5 w-12" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Panel 3: Warehouse processing (dot graph and breakdown list) */}
         <div className={panelClass}>
           <div className="mb-4 flex items-center justify-between">
             <Skeleton className="h-4 w-36" />
@@ -149,7 +169,7 @@ export function DashboardOverviewSkeleton() {
             <Skeleton className="h-2.5 w-full rounded-full" />
             {/* Breakdown rows */}
             <div className="divide-y divide-border/60">
-              {Array.from({ length: 4 }, (_, i) => (
+              {Array.from({ length: 3 }, (_, i) => (
                 <div key={i} className="flex items-center justify-between gap-3 py-1.5">
                   <div className="flex items-center gap-2">
                     <Skeleton className="h-2 w-2 rounded-xs shrink-0" />
@@ -165,22 +185,24 @@ export function DashboardOverviewSkeleton() {
           </div>
         </div>
 
-        {/* Panel 3: Items to check (concentric radial rings chart skeleton) */}
-        <div className={cn(panelClass, "md:col-span-2 lg:col-span-1")}>
-          <div className="mb-3 flex items-center justify-between">
-            <Skeleton className="h-4 w-28" />
-            <Skeleton className="size-8 rounded-lg" />
+        {/* Panel 4: Supplier returns */}
+        <div className={panelClass}>
+          <div className="mb-4 flex items-center justify-between">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-24" />
           </div>
-          <div className="flex flex-1 items-center justify-center py-4">
-            <div className="relative flex size-44 items-center justify-center rounded-full border-8 border-muted/60">
-              <div className="flex size-32 items-center justify-center rounded-full border-8 border-muted/50">
-                <div className="flex size-20 items-center justify-center rounded-full border-8 border-muted/40">
-                  <div className="flex flex-col items-center justify-center">
-                    <Skeleton className="h-6 w-10" />
-                    <Skeleton className="mt-1 h-2.5 w-12" />
-                  </div>
+          <div className="flex-1 space-y-3 py-1">
+            <div className="grid grid-cols-2 gap-2">
+              <Skeleton className="h-14 rounded-lg" />
+              <Skeleton className="h-14 rounded-lg" />
+            </div>
+            <div className="divide-y divide-border/60 pt-2">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="flex items-center justify-between gap-3 py-2">
+                  <Skeleton className="h-3.5 w-24" />
+                  <Skeleton className="h-5 w-16 rounded-md" />
                 </div>
-              </div>
+              ))}
             </div>
           </div>
         </div>

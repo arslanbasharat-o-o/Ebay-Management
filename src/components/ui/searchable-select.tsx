@@ -160,7 +160,7 @@ export function SearchableSelect({
             }
           }}
           className={cn(
-            "flex h-11 min-h-[44px] w-full items-center justify-between rounded-lg border border-input bg-card px-3.5 py-2.5 text-base text-left shadow-2xs transition-colors duration-[var(--motion-fast)]",
+            "flex h-9 w-full min-w-0 items-center justify-between rounded-lg border border-input bg-card px-3 py-1.5 text-xs sm:text-sm text-left shadow-2xs transition-colors duration-[var(--motion-fast)]",
             "hover:border-foreground/40",
             "focus:outline-none focus-visible:outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20",
             "disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-60",

@@ -10,7 +10,9 @@ import { PageErrorState } from "@/components/ui/page-error-state";
 import { DispositionDetailSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import {
   ShieldAlert,
   CheckCircle2,
@@ -21,11 +23,15 @@ import {
   Plus,
   Minus,
   Check,
+  Eye,
+  FileText,
+  Camera,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { FilePreviewCard } from "@/components/ui/file-preview-card";
 
 type DispositionChannel =
   | "RESTOCK"
@@ -108,6 +114,7 @@ export default function SplitDispositionReviewPage() {
   // Metadata
   const [relistAccountId, setRelistAccountId] = React.useState("");
   const [relistNewItemId, setRelistNewItemId] = React.useState("");
+  const [relistPrice, setRelistPrice] = React.useState("");
   const [vendorId, setVendorId] = React.useState("");
   const [vendorRmaNumber, setVendorRmaNumber] = React.useState("");
   const [scrapReason, setScrapReason] = React.useState("");
@@ -171,6 +178,7 @@ export default function SplitDispositionReviewPage() {
               if (channel === "RELIST") {
                 if (item.relistEbayAccountId) setRelistAccountId(item.relistEbayAccountId);
                 if (item.relistNewItemId) setRelistNewItemId(item.relistNewItemId);
+                if (item.relistPriceCents != null) setRelistPrice((item.relistPriceCents / 100).toFixed(2));
               } else if (channel === "RETURN_TO_VENDOR") {
                 if (item.vendorId) setVendorId(item.vendorId);
                 if (item.vendorRmaNumber) setVendorRmaNumber(item.vendorRmaNumber);
@@ -360,6 +368,12 @@ export default function SplitDispositionReviewPage() {
           if (channel === "RELIST") {
             item.relistEbayAccountId = relistAccountId;
             item.relistNewItemId = relistNewItemId.trim();
+            if (relistPrice.trim()) {
+              const num = parseFloat(relistPrice.trim());
+              if (!isNaN(num) && num >= 0) {
+                item.relistPriceCents = Math.round(num * 100);
+              }
+            }
           } else if (channel === "RETURN_TO_VENDOR") {
             item.vendorId = vendorId;
             item.vendorRmaNumber = vendorRmaNumber.trim() || undefined;
@@ -514,11 +528,11 @@ export default function SplitDispositionReviewPage() {
           <div className="min-w-0">
             <h1 className="type-page-title">{pageTitle}</h1>
             <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">{rma.orderId ? `Order #${rma.orderId}` : "Return"}</span>
+              <span aria-hidden="true" className="text-border">·</span>
               <span className="break-words">{rma.ebayAccount?.accountName || "eBay account"}</span>
               <span aria-hidden="true" className="text-border">·</span>
               <span>{receivedQty} {receivedQty === 1 ? "item" : "items"} received</span>
-              <span aria-hidden="true" className="text-border">·</span>
-              <span className="font-mono text-xs tabular-nums text-foreground">{rma.rmaNumber}</span>
             </div>
           </div>
         </div>
@@ -614,6 +628,96 @@ export default function SplitDispositionReviewPage() {
           </div>
         )}
 
+        {/* Return Labels & Check-In Verification Card */}
+        {rma.attachments && rma.attachments.length > 0 && (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span>Return labels and check-in verification</span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {/* Shipping & Return Labels */}
+              {rma.attachments.some((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL") && (
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Shipping & return labels
+                  </span>
+                  <div className="flex flex-col sm:flex-row flex-wrap gap-4">
+                    {rma.attachments
+                      .filter((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL")
+                      .map((att: any) => (
+                        <FilePreviewCard
+                          key={att.id}
+                          variant="label"
+                          file={{
+                            url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                            fileName: att.fileName,
+                            mimeType: att.mimeType,
+                            fileSizeBytes: att.fileSizeBytes,
+                            category: att.category,
+                          }}
+                          onPreview={() =>
+                            setPreviewPhoto({
+                              url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                              fileName: att.fileName,
+                              mimeType: att.mimeType,
+                              fileSizeBytes: att.fileSizeBytes,
+                              category: att.category,
+                            })
+                          }
+                        />
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Package Check-in Photos */}
+              {rma.attachments.some((att: any) => att.category === "RECEIVING_PHOTO") && (
+                <div className="space-y-2">
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Package check-in photos
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                    {rma.attachments
+                      .filter((att: any) => att.category === "RECEIVING_PHOTO")
+                      .map((att: any) => (
+                        <div
+                          key={att.id}
+                          onClick={() =>
+                            setPreviewPhoto({
+                              url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                              fileName: att.fileName,
+                              mimeType: att.mimeType,
+                              fileSizeBytes: att.fileSizeBytes,
+                              category: att.category,
+                            })
+                          }
+                          className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={att.viewUrl || `/api/storage/attachment/${att.id}`}
+                            alt={att.fileName}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 text-white">
+                            <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
+                            <span className="text-[10px] text-zinc-300">
+                              {(att.fileSizeBytes / 1024).toFixed(0)} KB • Click to enlarge
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
         <Card className={canEditProposal && isOverAllocated ? "border-destructive/40" : ""}>
           <CardHeader className="pb-3">
             <CardTitle className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -703,27 +807,33 @@ export default function SplitDispositionReviewPage() {
                       <div className="mt-3 border-t border-border/60 pt-3">
                         <p className="mb-2 text-xs font-medium text-muted-foreground">Inspection photos</p>
                         {inspectionPhotos.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
                             {inspectionPhotos.map((photo: any) => (
                               <button
                                 key={photo.id}
                                 type="button"
                                 aria-label={`Preview ${photo.fileName}`}
                                 onClick={() => setPreviewPhoto({
-                                  url: `/api/storage/attachment/${photo.id}`,
+                                  url: photo.viewUrl || `/api/storage/attachment/${photo.id}`,
                                   fileName: photo.fileName,
                                   mimeType: photo.mimeType,
                                   fileSizeBytes: photo.fileSizeBytes,
                                   category: photo.category,
                                 })}
-                                className="h-20 w-20 overflow-hidden rounded-md border border-border bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-background shadow-sm transition-all hover:scale-[1.03] hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
                               >
                                 <img
-                                  src={`/api/storage/attachment/${photo.id}`}
+                                  src={photo.viewUrl || `/api/storage/attachment/${photo.id}`}
                                   alt={photo.fileName}
-                                  className="h-full w-full object-cover"
+                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                                   loading="lazy"
                                 />
+                                <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 text-white">
+                                  <span className="truncate text-xs font-medium text-white">{photo.fileName}</span>
+                                  <span className="text-[10px] text-zinc-300">
+                                    {(photo.fileSizeBytes / 1024).toFixed(0)} KB • Click to enlarge
+                                  </span>
+                                </div>
                               </button>
                             ))}
                           </div>
@@ -903,7 +1013,7 @@ export default function SplitDispositionReviewPage() {
                     </div>
 
                     {channel === "RELIST" && (
-                      <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                      <div className="grid gap-3 pt-1 sm:grid-cols-3">
                         <div className="space-y-1.5">
                           <label className="block text-xs font-medium text-foreground">
                             eBay account <span className="text-destructive">*</span>
@@ -930,6 +1040,21 @@ export default function SplitDispositionReviewPage() {
                             disabled={!canEditProposal || submitting}
                             onChange={(event) => setRelistNewItemId(event.target.value)}
                             placeholder="Item listing number"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-medium text-foreground">
+                            Listing price ($)
+                          </label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={relistPrice}
+                            disabled={!canEditProposal || submitting}
+                            onChange={(event) => setRelistPrice(event.target.value)}
+                            placeholder="0.00"
                             className="h-9 text-xs"
                           />
                         </div>
@@ -981,13 +1106,13 @@ export default function SplitDispositionReviewPage() {
                         <label className="block text-xs font-medium text-foreground">
                           Reason for disposal <span className="text-destructive">*</span>
                         </label>
-                        <textarea
+                        <Textarea
                           value={scrapReason}
                           disabled={!canEditProposal || submitting}
                           onChange={(event) => setScrapReason(event.target.value)}
                           rows={2}
                           placeholder="Why is this item being disposed of?"
-                          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-xs focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
+                          className="min-h-[60px] text-xs"
                         />
                       </div>
                     )}
@@ -1002,12 +1127,11 @@ export default function SplitDispositionReviewPage() {
         {existingApproval?.status === "PENDING" && canApprove && !isViewerInspector && !isViewerRequester && (
           <label className="space-y-2 text-sm font-medium">
             Why reject this suggestion?
-            <textarea
+            <Textarea
               value={rejectionReason}
               disabled={submitting}
               onChange={(event) => setRejectionReason(event.target.value)}
               rows={2}
-              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus-visible:outline-none focus:border-input focus-visible:border-input"
             />
           </label>
         )}
