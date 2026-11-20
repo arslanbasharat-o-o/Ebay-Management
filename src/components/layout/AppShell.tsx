@@ -8,7 +8,6 @@ import { SidebarContext, SidebarProvider } from "./SidebarContext";
 import { ROLES, type Role } from "@/lib/rbac/roles";
 import type { Permission } from "@/lib/rbac/roles";
 import { PageTransition } from "@/components/ui/page-transition";
-import { FloatingPaths } from "@/components/ui/floating-paths";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -38,8 +37,7 @@ function AppShellInner({
   const effectivePermissions = userPermissions ?? auth?.permissions;
 
   return (
-    <div className="operations-shell relative flex min-h-screen flex-col bg-background">
-      <FloatingPaths position={-1} />
+    <div className="operations-shell flex min-h-screen flex-col bg-background">
       <Navbar
         userRole={effectiveRole ?? userRole}
         userEmail={effectiveEmail}
@@ -48,7 +46,7 @@ function AppShellInner({
         assignedAccountsCount={assignedAccountsCount}
         onLogout={onLogout}
       />
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col md:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <Sidebar role={effectiveRole} permissions={effectivePermissions} />
         <main className="min-w-0 flex-1 px-3 py-3.5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
           <PageTransition className="min-w-0">{children}</PageTransition>

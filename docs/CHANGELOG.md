@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.10 — 2026-11-20
+
+### Removed
+
+- **Floating Paths Animated Background**:
+  - Completely removed the experimental floating paths background lines and component (`src/components/ui/floating-paths.tsx`).
+  - Restored clean, uncluttered standard layout across authentication (`/login`, `/2fa`) and operational dashboard (`AppShell`) without background SVG animations.
+
 ## 1.7.9 — 2026-11-20
 
 ### Improved
