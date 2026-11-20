@@ -41,6 +41,7 @@ import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
+import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -143,7 +144,7 @@ export default function ShippingWorkstationDetailPage() {
     setLabelUploading(true);
     setLabelUploadError(null);
     try {
-      const mimeType = file.type || "application/pdf";
+      const mimeType = resolveLabelMimeType(file.name, file.type);
       const presignRes = await fetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

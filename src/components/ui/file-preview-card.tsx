@@ -36,12 +36,12 @@ export function FilePreviewCard({
   variant = "auto",
 }: FilePreviewCardProps) {
   const isImage =
-    file.mimeType?.startsWith("image/") ||
-    /\.(jpe?g|png|webp|gif|svg)$/i.test(file.fileName);
+    /\.(jpe?g|png|webp|gif|svg|bmp)$/i.test(file.fileName) ||
+    Boolean(file.mimeType?.startsWith("image/"));
 
   const isPdf =
-    file.mimeType === "application/pdf" ||
-    /\.pdf$/i.test(file.fileName);
+    !isImage &&
+    (file.mimeType === "application/pdf" || /\.pdf$/i.test(file.fileName));
 
   const isShippingLabel =
     variant === "label" ||

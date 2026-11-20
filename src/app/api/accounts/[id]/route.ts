@@ -1,12 +1,24 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { and, eq, ne, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, isUniqueViolation } from "@/lib/db";
-import { ebayAccounts } from "@/lib/db/schema";
+import {
+  ebayAccounts,
+  userEbayAccountAssignments,
+  inventoryListings,
+  rmaRecords,
+  rmaLineItems,
+  rmaStatusHistory,
+  rmaTrackingEvents,
+  outboundShipments,
+  supplierRefunds,
+  dispositionApprovals,
+  physicalReceivingSessions,
+} from "@/lib/db/schema";
 import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 
 import { databaseId } from "@/lib/validation";
@@ -120,5 +132,100 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     console.error("Accounts PATCH error:", error);
     return NextResponse.json({ error: error.message || "Couldn't update this eBay account. Try again." }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const session = await getSession(req);
+    if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
+    assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);
+    if (session.role !== ROLES.ADMIN) {
+      return NextResponse.json({ error: "Only Admins can delete eBay accounts." }, { status: 403 });
+    }
+
+    const { id } = await params;
+    if (!databaseId.safeParse(id).success) {
+      return NextResponse.json({ error: "Invalid account ID." }, { status: 400 });
+    }
+
+    const [account] = await db.select().from(ebayAccounts).where(eq(ebayAccounts.id, id)).limit(1);
+    if (!account) return NextResponse.json({ error: "Couldn't find this eBay account." }, { status: 404 });
+
+    const { searchParams } = new URL(req.url);
+    const force = searchParams.get("force") === "true";
+
+    // Check if account has RMAs
+    const [rmaCountResult] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(rmaRecords)
+      .where(eq(rmaRecords.ebayAccountId, id));
+    const rmaCount = rmaCountResult?.count ?? 0;
+
+    if (rmaCount > 0 && !force) {
+      return NextResponse.json(
+        {
+          error: `This eBay account has ${rmaCount} associated return${rmaCount === 1 ? "" : "s"}. Delete or reassign those returns first, or confirm force delete.`,
+          hasLinkedRecords: true,
+          rmaCount,
+        },
+        { status: 400 }
+      );
+    }
+
+    await db.transaction(async (tx) => {
+      // If force delete is requested, clean linked test returns
+      if (force && rmaCount > 0) {
+        const rmas = await tx.select({ id: rmaRecords.id }).from(rmaRecords).where(eq(rmaRecords.ebayAccountId, id));
+        const rmaIds = rmas.map((r) => r.id);
+        if (rmaIds.length > 0) {
+          await tx.delete(supplierRefunds).where(inArray(supplierRefunds.rmaId, rmaIds));
+          await tx.delete(outboundShipments).where(inArray(outboundShipments.rmaId, rmaIds));
+          await tx.delete(dispositionApprovals).where(inArray(dispositionApprovals.rmaId, rmaIds));
+          await tx.delete(physicalReceivingSessions).where(inArray(physicalReceivingSessions.rmaId, rmaIds));
+          await tx.delete(rmaTrackingEvents).where(inArray(rmaTrackingEvents.rmaId, rmaIds));
+          await tx.delete(rmaStatusHistory).where(inArray(rmaStatusHistory.rmaId, rmaIds));
+          await tx.delete(rmaLineItems).where(inArray(rmaLineItems.rmaId, rmaIds));
+          await tx.delete(rmaRecords).where(inArray(rmaRecords.id, rmaIds));
+        }
+      }
+
+      // Clean shipments and supplier refunds pointing directly to account
+      await tx.delete(supplierRefunds).where(eq(supplierRefunds.ebayAccountId, id));
+      await tx.delete(outboundShipments).where(eq(outboundShipments.ebayAccountId, id));
+
+      // Clean user assignments and inventory listings
+      await tx.delete(userEbayAccountAssignments).where(eq(userEbayAccountAssignments.ebayAccountId, id));
+      await tx.delete(inventoryListings).where(eq(inventoryListings.ebayAccountId, id));
+
+      // Delete the account
+      await tx.delete(ebayAccounts).where(eq(ebayAccounts.id, id));
+
+      await recordAuditLog({
+        actorId: session.userId,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: "EBAY_ACCOUNT_DELETED",
+        entityType: "EBAY_ACCOUNT",
+        entityId: id,
+        metadata: {
+          accountName: account.accountName,
+          accountCode: account.accountCode,
+          sellerUsername: account.sellerUsername,
+        },
+      }, tx);
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `eBay account "${account.accountName}" has been deleted.`,
+    });
+  } catch (error: any) {
+    if (error instanceof ForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
+    console.error("Accounts DELETE error:", error);
+    return NextResponse.json(
+      { error: error.message || "Failed to delete this eBay account." },
+      { status: 500 }
+    );
   }
 }

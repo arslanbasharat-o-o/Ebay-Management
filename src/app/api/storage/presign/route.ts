@@ -10,6 +10,7 @@ import {
   generatePresignedUploadUrl,
   ALLOWED_LABEL_MIME_TYPES,
   ALLOWED_PHOTO_MIME_TYPES,
+  resolveLabelMimeType,
   type StorageBucketType,
 } from "@/lib/storage/s3";
 import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
@@ -180,15 +181,19 @@ export async function POST(req: NextRequest) {
     const isLabel = category === "RETURN_LABEL" || category === "CARRIER_LABEL";
     const bucketType: StorageBucketType = isLabel ? "labels" : "photos";
 
-    // Validate MIME types against category whitelist
-    if (isLabel && !(ALLOWED_LABEL_MIME_TYPES as readonly string[]).includes(mimeType)) {
+    // Normalize and validate MIME types
+    const effectiveMimeType = isLabel
+      ? resolveLabelMimeType(fileName, mimeType)
+      : mimeType.trim().toLowerCase();
+
+    if (isLabel && !(ALLOWED_LABEL_MIME_TYPES as readonly string[]).includes(effectiveMimeType)) {
       return NextResponse.json(
         { error: "Use a PDF, JPG, PNG, or WebP file for the shipping label." },
         { status: 400 }
       );
     }
 
-    if (!isLabel && !(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(mimeType)) {
+    if (!isLabel && !(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(effectiveMimeType)) {
       return NextResponse.json(
         { error: "Use a JPG, PNG, or WebP file for the photo." },
         { status: 400 }
@@ -199,7 +204,7 @@ export async function POST(req: NextRequest) {
       bucketType,
       category,
       fileName,
-      mimeType,
+      mimeType: effectiveMimeType,
       fileSizeBytes,
       entityType,
       entityId,

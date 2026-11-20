@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.7.7 — 2026-11-20
+
+### Added
+
+- **Multi-Format Shipping Label Upload (PDF & Images)**:
+  - Extended shipping and return label uploading to natively support PDF and all standard image formats (JPEG, JPG, PNG, WebP) across the entire application: RMA intake (`/rma/new`), outbound shipment creation (`/shipping`), carrier label attachment (`/shipping/[id]`), and direct attachment serving (`/api/storage/attachment/[id]`).
+  - Added `resolveLabelMimeType` in `src/lib/storage/mime.ts` to canonicalize file extensions and browser MIME aliases (e.g. `image/jpg`, `image/pjpeg`, empty MIME types) to allowed storage MIME types.
+  - Updated `FileUploadDropzone` accept attribute and validation filter to accept `application/pdf, .pdf, image/*, .jpg, .jpeg, .png, .webp` without false format rejections or native OS file picker filtering issues.
+  - Enhanced `DocumentPreviewModal` and `FilePreviewCard` to accurately differentiate image files from PDFs, preventing images with generic or inherited MIME types from opening in PDF iframes.
+- **PDF Preview & Cross-Browser Print Functions**:
+  - Replaced restrictive Nginx `X-Frame-Options: DENY` with `SAMEORIGIN` and expanded `Content-Security-Policy` with `frame-src 'self' blob: data: https://ebay.txparts.io https://storage.ebay.txparts.io; frame-ancestors 'self';`, enabling instant, reliable iframe embedding of PDF shipping labels and return documents.
+  - Upgraded `DocumentPreviewModal` with `<object>` and fallback iframe rendering, blob URL safety normalization, and an automatic timeout fallback preventing infinite loading spinners when browser PDF plugins swallow DOM load events.
+  - Overhauled printing for both PDF and image documents: PDF printing uses dedicated iframe print triggers with graceful native PDF window fallbacks, while image printing uses dual timeout triggers.
+  - Upgraded `printReturnParcelSlip` and `printShippingParcelSlip` with state-aware dual print event triggers ensuring warehouse thermal/standard slips print immediately in all modern browsers.
+- **Admin Record Deletion & Full Edit Controls**:
+  - Implemented `DELETE /api/rma/[id]` for Admin-only transactional cascade deletion of return records and associated inspection, disposition, shipment, and receiving data.
+  - Implemented `DELETE /api/accounts/[id]` for Admin-only deletion of eBay accounts, including cascade cleanup with `?force=true`.
+  - Implemented `DELETE /api/inventory/items/[id]` for Admin-only inventory product and balance deletion.
+  - Expanded `PATCH /api/rma/[id]` to give administrators full authority to edit order details, eBay accounts, buyer information, carriers, tracking, notes, line items, and override return status.
+  - Added UI delete buttons and edit dialogs in RMA list, RMA details, Accounts, and Inventory pages.
+- **Activity Log Purging & Database Migration**:
+  - Implemented `DELETE /api/logs` (Admin-restricted) and added "Clear logs" destructive action in `LogsViewer`.
+  - Added migration `0025_allow_audit_log_cleanup.sql` to drop append-only PostgreSQL triggers preventing administrative log clearing.
+- **Floating Paths Animated Background**:
+  - Integrated `FloatingPaths` into `AppShell` across all dashboard routes.
+- **Overview KPI Completion & Neutral Root Skeleton**:
+  - Filled the 8th KPI metric card slot in `DashboardOverview` with `Completed today`, maintaining strict compliance with `AGENTS.md` (no descriptions or filler copy).
+  - Replaced the root `src/app/loading.tsx` dashboard skeleton with a neutral wireframe loader to prevent the Overview skeleton from flashing when navigating to other pages.
+
 ## 1.7.6 — 2026-11-20
 
 ### Fixed

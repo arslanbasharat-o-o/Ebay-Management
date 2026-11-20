@@ -102,9 +102,9 @@ export function DashboardOverviewSkeleton() {
     <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group space-y-5">
       <span className="sr-only">Loading dashboard</span>
 
-      {/* Row of 7 KPI Metric Cards */}
-      <div aria-hidden="true" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-        {Array.from({ length: 7 }, (_, index) => (
+      {/* Row of 8 KPI Metric Cards */}
+      <div aria-hidden="true" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
+        {Array.from({ length: 8 }, (_, index) => (
           <div key={index} className="dashboard-panel dashboard-metric min-w-0 rounded-xl border p-3.5 sm:p-4">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="mt-3 h-7 w-16" />

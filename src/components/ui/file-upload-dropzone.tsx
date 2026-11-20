@@ -29,7 +29,7 @@ export interface FileUploadDropzoneProps {
 }
 
 const DEFAULT_MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-const DEFAULT_ACCEPT = ".pdf,image/png,image/jpeg,image/webp";
+const DEFAULT_ACCEPT = "application/pdf,.pdf,image/*,.jpg,.jpeg,.png,.webp";
 
 export function FileUploadDropzone({
   id,
@@ -71,17 +71,44 @@ export function FileUploadDropzone({
 
     if (accept) {
       const acceptedTypes = accept.split(",").map((t) => t.trim().toLowerCase());
-      const fileExt = `.${candidate.name.split(".").pop()?.toLowerCase() || ""}`;
+      const rawExt = candidate.name.split(".").pop()?.toLowerCase() || "";
+      const fileExt = `.${rawExt}`;
       const fileMime = candidate.type.toLowerCase();
 
+      const isPdfCandidate = fileExt === ".pdf" || fileMime === "application/pdf";
+      const isImageCandidate =
+        ["jpg", "jpeg", "png", "webp", "gif", "bmp"].includes(rawExt) ||
+        fileMime.startsWith("image/");
+
       const isAllowed = acceptedTypes.some((type) => {
+        if (type === "application/pdf" || type === ".pdf") return isPdfCandidate;
+        if (type === "image/*") return isImageCandidate;
         if (type.startsWith(".")) {
-          return fileExt === type;
+          return (
+            fileExt === type ||
+            (type === ".jpg" && fileExt === ".jpeg") ||
+            (type === ".jpeg" && fileExt === ".jpg")
+          );
         }
         if (type.endsWith("/*")) {
           return fileMime.startsWith(type.replace("/*", ""));
         }
-        return fileMime === type;
+        if (type === "image/jpeg") {
+          return (
+            fileMime === "image/jpeg" ||
+            fileMime === "image/jpg" ||
+            fileMime === "image/pjpeg" ||
+            fileExt === ".jpg" ||
+            fileExt === ".jpeg"
+          );
+        }
+        if (type === "image/png") {
+          return fileMime === "image/png" || fileExt === ".png";
+        }
+        if (type === "image/webp") {
+          return fileMime === "image/webp" || fileExt === ".webp";
+        }
+        return fileMime === type || fileExt === type;
       });
 
       if (!isAllowed) {
