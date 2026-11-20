@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.11 — 2026-11-20
+
+### Removed
+
+- **Repo-wide Dead Code Elimination**:
+  - Removed 8 completely unused/orphaned files:
+    - `src/components/ui/form-field.tsx` (unused form field wrapper component).
+    - `src/lib/ai/stream-response.ts` (orphaned AI stream response helper).
+    - `src/lib/api/fetch-with-timeout.ts` (dead timeout fetch wrapper).
+    - `src/lib/api/request-dedup.ts` (unused promise deduplication utility).
+    - `src/lib/queue/background-jobs.ts` (dormant background Redis queue helper).
+    - `src/lib/telemetry/tracer.ts` (unused OpenTelemetry tracing wrapper).
+    - `src/lib/telemetry/web-vitals.ts` (unused web vitals beacon).
+    - `src/lib/ui/use-virtual-list.ts` (unreferenced virtual list DOM hook).
+  - Cleared unused imports, unused local variables, and unreferenced destructured parameters across all dashboard pages, API routes, library core modules, and integration/unit test files.
+  - Verified 0 remaining compiler warnings/errors under `tsc --noEmit --noUnusedLocals` and full pass rate across all 44 unit test suites (474 tests).
+
 ## 1.7.10 — 2026-11-20
 
 ### Removed

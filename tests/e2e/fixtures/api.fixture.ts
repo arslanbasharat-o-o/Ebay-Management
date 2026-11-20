@@ -1,5 +1,5 @@
 import { APIRequestContext, APIResponse } from "@playwright/test";
-import { TEST_USERS, TestUser, loginViaApi } from "./auth.fixture";
+import { TestUser, loginViaApi } from "./auth.fixture";
 
 export class ApiHelper {
   private request: APIRequestContext;

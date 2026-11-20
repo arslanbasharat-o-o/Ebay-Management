@@ -818,8 +818,6 @@ export async function executeInventoryMovement(
         .for("update");
 
       if (units.length !== sortedIds.length) {
-        const foundSet = new Set(units.map((u) => u.id));
-        const missing = sortedIds.filter((id) => !foundSet.has(id));
         throw new SerializedUnitNotFoundError(
           "Couldn't find one or more selected items. Reload the page and try again."
         );

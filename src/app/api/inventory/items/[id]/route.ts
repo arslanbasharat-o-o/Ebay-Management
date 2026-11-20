@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { attachments, inventoryBalances, inventoryListings, inventoryProducts, rmaLineItems } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 
 const updateSchema = z.object({

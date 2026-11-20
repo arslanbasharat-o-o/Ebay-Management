@@ -1,4 +1,3 @@
-import { mergeTests } from "@playwright/test";
 import { authTest, AuthFixtures, TEST_USERS, E2E_BASE_URL, generateTotp, loginViaUI, loginViaApi, authenticateContext, nextE2eClientIp, setE2eClientIp } from "./auth.fixture";
 import { dbHelper } from "./db.fixture";
 import { ApiHelper } from "./api.fixture";

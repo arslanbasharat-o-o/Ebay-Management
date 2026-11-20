@@ -5,7 +5,6 @@ import {
   ABSOLUTE_LIFETIME_SECONDS,
 } from "@/lib/auth/session-guard";
 import { redis } from "@/lib/redis";
-import { db } from "@/lib/db";
 
 const redisStore = new Map<string, any>();
 const dbUsers = new Map<string, any>();

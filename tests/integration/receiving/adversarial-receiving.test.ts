@@ -8,8 +8,6 @@ import {
   InvalidReceivingLocationError,
   LineItemNotFoundError,
   InvalidReceivedQuantityError,
-  SerializedIntakeMismatchError,
-  DuplicateSerialIntakeError,
 } from "@/lib/receiving/session";
 import { SoDViolationError } from "@/lib/rbac/sod";
 import { ForbiddenError } from "@/lib/rbac/permissions";
@@ -19,10 +17,7 @@ import {
   rmaLineItems,
   inventoryBalances,
   inventoryMovements,
-  serializedUnits,
   physicalReceivingSessions,
-  physicalReceivingItems,
-  rmaStatusHistory,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 

@@ -13,7 +13,6 @@ import {
   warehouseLocations,
   users,
   auditLogs,
-  outboundShipments,
 } from "@/lib/db/schema";
 import {
   listReports,
@@ -33,7 +32,6 @@ import ExcelJS from "exceljs";
 import { eq, desc } from "drizzle-orm";
 
 describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F44)", () => {
-  let isDbConnected = false;
   const ts = Date.now();
 
   let account1Id: string;
@@ -48,8 +46,7 @@ describe("Milestone 6 Integration: 19 Operational Reports & Streaming Exports (F
   let testRmaNumber: string;
 
   beforeAll(async () => {
-    const ping = await pool.query("SELECT 1;");
-    if (ping.rows.length > 0) isDbConnected = true;
+    await pool.query("SELECT 1;");
 
     // 1. Create warehouse location
     const [loc] = await db

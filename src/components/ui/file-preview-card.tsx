@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Eye, FileText, Image as ImageIcon, Trash2, Download, Printer, Tag } from "lucide-react";
+import { Eye, FileText, Trash2, Download, Printer, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { DocumentPreviewFile } from "@/components/ui/document-preview-modal";

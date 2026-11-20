@@ -5,8 +5,6 @@ import {
   revokeSingleSession,
   setUserAccountStatus,
   resetUserMfa,
-  IDLE_TIMEOUT_SECONDS,
-  ABSOLUTE_LIFETIME_SECONDS,
 } from "@/lib/auth/session-guard";
 
 // Accurate in-memory Redis mock replicating real Redis semantics

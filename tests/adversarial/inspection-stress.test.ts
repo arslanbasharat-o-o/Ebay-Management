@@ -29,14 +29,12 @@ import {
   submitInspectionChecklist,
   getRmaInspectionDetails,
   getInspectionSessionById,
-  getInspectionQueue,
   RmaNotReadyForInspectionError,
   UnreceivedLineItemInspectionError,
   InspectionEngineError,
 } from "@/lib/inspection/engine";
 import { createRma, type RmaStatus } from "@/lib/rma/intake";
-import { closePhysicalReceiving, confirmPhysicalReceiving } from "@/lib/receiving/session";
-import { transitionRmaStatus } from "@/lib/rma/lifecycle";
+import { confirmPhysicalReceiving } from "@/lib/receiving/session";
 import { assertInspectorCannotApprove, SoDViolationError } from "@/lib/rbac/sod";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";

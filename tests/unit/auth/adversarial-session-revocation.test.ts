@@ -1,12 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   validateAndTouchSession,
-  revokeAllUserSessions,
-  setUserAccountStatus,
-  resetUserMfa,
 } from "@/lib/auth/session-guard";
 import { redis } from "@/lib/redis";
-import { db } from "@/lib/db";
 
 // Accurate in-memory Redis store replicating exact Redis behavior:
 // INCR on non-existent key sets to 0 then increments to 1.
@@ -103,7 +99,7 @@ vi.mock("@/lib/db", () => ({
       set: vi.fn((values: any) => ({
         where: vi.fn(async () => {
           // If updating users sessionVersion
-          for (const [id, u] of dbUsers.entries()) {
+          for (const [, u] of dbUsers.entries()) {
             if (values.status) u.status = values.status;
             if (values.twoFactorEnabled !== undefined) u.twoFactorEnabled = values.twoFactorEnabled;
             // simulate sql`${users.sessionVersion} + 1`

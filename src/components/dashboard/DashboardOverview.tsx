@@ -11,7 +11,7 @@ import { BarChart } from "@/components/ui/bar-chart";
 import { ItemsToCheckRings } from "@/components/dashboard/ItemsToCheckRings";
 import { NextStepsDotGraph } from "@/components/dashboard/NextStepsDotGraph";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
-import { ContentSkeleton, Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
+import { Skeleton, TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import {
   Table,
@@ -189,7 +189,6 @@ export function DashboardOverview({
   ].filter((card) => card.show);
 
   const accounts = metrics?.accountDistribution ?? [];
-  const maxAccountReturns = Math.max(1, ...accounts.map((account) => account.count));
   const dispositions = [...(metrics?.dispositionSplits ?? [])].sort((a, b) => b.totalUnits - a.totalUnits);
   const dispositionTotal = dispositions.reduce((sum, item) => sum + item.totalUnits, 0);
   const panelCount = 1 + Number(canViewInspectionQueue) + Number(canViewDispositionMetrics) + Number(canViewSupplierReturns);

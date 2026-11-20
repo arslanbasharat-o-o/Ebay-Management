@@ -33,7 +33,6 @@ import {
 import {
   PackageCheck,
   FileText,
-  AlertCircle,
   AlertTriangle,
   Archive,
   CircleDollarSign,
@@ -42,7 +41,6 @@ import {
   Pencil,
   Printer,
   Trash2,
-  RefreshCw,
   Eye,
 } from "lucide-react";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
@@ -59,7 +57,7 @@ import {
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
 import { CarrierTrackingProgressBar } from "@/components/rma/CarrierTrackingProgressBar";
-import { cn, formatCurrency, formatTimestamp } from "@/lib/utils";
+import { formatCurrency, formatTimestamp } from "@/lib/utils";
 
 type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
 type EditablePriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";

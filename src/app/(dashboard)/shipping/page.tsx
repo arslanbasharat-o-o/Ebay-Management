@@ -7,11 +7,11 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -27,16 +27,10 @@ import {
   Plus,
   ArrowRight,
   ArrowLeft,
-  Truck,
-  CheckCircle2,
-  Clock,
   AlertTriangle,
-  XCircle,
   Box,
   Printer,
   X,
-  FileText,
-  Check,
   Gift,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,7 +38,6 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
-import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -67,7 +60,6 @@ type ShipmentLine = { sku: string; quantity: number };
 const emptyLine: ShipmentLine = { sku: "", quantity: 1 };
 
 export default function ShippingListPage() {
-  const role = useUserRole();
   const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);

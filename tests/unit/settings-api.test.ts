@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
-import { ROLES, PERMISSIONS } from "@/lib/rbac/roles";
+import { ROLES } from "@/lib/rbac/roles";
 
 // Mock session guard
 const mockSession = {

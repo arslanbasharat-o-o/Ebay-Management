@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { getReportsAnalytics } from "@/lib/reports/analytics";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { NextRequest } from "next/server";

@@ -7,7 +7,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertAccountAccess, assertEbayAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { assertEbayAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertPermission } from "@/lib/rbac/permissions";
 import { db } from "@/lib/db";
 import {
@@ -26,7 +26,6 @@ import {
   supplierRefunds,
   serializedUnits,
 } from "@/lib/db/schema";
-import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { and, eq, or, inArray, ne } from "drizzle-orm";
 import { z } from "zod";

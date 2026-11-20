@@ -7,7 +7,7 @@
  * QUARANTINE through the inventory ledger.
  */
 
-import { eq, and, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
+import { eq, and, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   rmaRecords,

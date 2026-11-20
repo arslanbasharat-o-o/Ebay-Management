@@ -10,9 +10,6 @@ import {
   formatRmaNumber,
   parseRmaNumber,
   isValidRmaNumber,
-  InvalidYearError,
-  InvalidSequenceError,
-  InvalidRmaFormatError,
 } from "@/lib/db/sequences";
 
 describe("Adversarial Stress Test: F14 Sequential RMA Generator", () => {

@@ -14,7 +14,6 @@ import { rmaRecords } from "@/lib/db/schema";
 import {
   transitionRmaStatus,
   InvalidRmaTransitionError,
-  VALID_RMA_TRANSITIONS,
 } from "@/lib/rma/lifecycle";
 import { RmaValidationError, type RmaStatus } from "@/lib/rma/intake";
 import { eq } from "drizzle-orm";

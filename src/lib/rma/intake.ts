@@ -27,7 +27,6 @@ import {
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
-  ForbiddenError,
   hasPermission,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";

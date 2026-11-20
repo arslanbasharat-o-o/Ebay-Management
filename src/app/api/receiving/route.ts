@@ -14,7 +14,6 @@ import { db } from "@/lib/db";
 import {
   physicalReceivingSessions,
   rmaRecords,
-  attachments,
 } from "@/lib/db/schema";
 import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import {

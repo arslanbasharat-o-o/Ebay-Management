@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from "@playwright/test";
+import { chromium } from "@playwright/test";
 import { execSync } from "node:child_process";
 import { Pool } from "pg";
 

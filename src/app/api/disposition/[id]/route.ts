@@ -14,13 +14,9 @@ import { db } from "@/lib/db";
 import {
   externalVendors,
   dispositionApprovals,
-  dispositionItems,
   rmaRecords,
-  rmaLineItems,
-  inspectionSessions,
   warehouseLocations,
   ebayAccounts,
-  users,
   attachments,
   physicalReceivingSessions,
 } from "@/lib/db/schema";

@@ -47,7 +47,7 @@ vi.mock("@/lib/db", () => ({
     update: vi.fn((table: any) => ({
       set: vi.fn((values: any) => ({
         where: vi.fn(async () => {
-          for (const [id, u] of dbUsers.entries()) {
+          for (const [, u] of dbUsers.entries()) {
             if (values.twoFactorEnabled !== undefined) {
               u.twoFactorEnabled = values.twoFactorEnabled;
             }

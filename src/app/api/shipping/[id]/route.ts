@@ -21,7 +21,6 @@ import {
 } from "@/lib/db/schema";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { SHIPMENT_RESERVATION_STATUSES } from "@/lib/shipping/states";
-import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 
 async function getSession(req: NextRequest) {
   const testUserId = req.headers.get("x-user-id");

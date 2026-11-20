@@ -15,20 +15,18 @@ import {
   DuplicateReturnRequestError,
   DuplicateTrackingWarningError,
   RmaValidationError,
-  RmaNotFoundError,
   type CreateRmaInput,
   type RmaStatus,
 } from "@/lib/rma/intake";
 import {
   transitionRmaStatus,
   InvalidRmaTransitionError,
-  VALID_RMA_TRANSITIONS,
 } from "@/lib/rma/lifecycle";
 import {
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { ROLES } from "@/lib/rbac/roles";
 import {
   rmaRecords,
   rmaLineItems,
@@ -37,7 +35,7 @@ import {
   users,
   auditLogs,
 } from "@/lib/db/schema";
-import { eq, and, sql, inArray } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 
 describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", () => {
   let isDbConnected = false;
@@ -48,7 +46,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
   let accountBId: string;
 
   // Test Users
-  let superAdminUser: { id: string; email: string };
   let opsManagerUser: { id: string; email: string };
   let operatorAUser: { id: string; email: string };
   let operatorBUser: { id: string; email: string };
@@ -56,7 +53,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
   let inspectorUser: { id: string; email: string };
 
   // Contexts
-  let superAdminContext: UserSessionContext;
   let opsManagerContext: UserSessionContext;
   let operatorAContext: UserSessionContext;
   let operatorBContext: UserSessionContext;
@@ -103,7 +99,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
 
     const insertedUsers = await db.insert(users).values(userSeeds).returning();
 
-    superAdminUser = insertedUsers.find((u) => u.role === ROLES.ADMIN)!;
     opsManagerUser = insertedUsers.find((u) => u.role === ROLES.MANAGER)!;
     operatorAUser = insertedUsers.find((u) => u.id === `u-opA-${RUN_ID}`)!;
     operatorBUser = insertedUsers.find((u) => u.id === `u-opB-${RUN_ID}`)!;
@@ -111,14 +106,6 @@ describe("CHALLENGER M3-1: Adversarial RMA Intake, Scoping & FSM Stress Tests", 
     inspectorUser = insertedUsers.find((u) => u.role === ROLES.WAREHOUSE_STAFF)!;
 
     // Contexts
-    superAdminContext = {
-      userId: superAdminUser.id,
-      role: ROLES.ADMIN,
-      email: superAdminUser.email,
-      assignedAccountIds: [],
-      assignedLocationIds: [],
-    };
-
     opsManagerContext = {
       userId: opsManagerUser.id,
       role: ROLES.MANAGER,

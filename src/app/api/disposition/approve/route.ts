@@ -2,8 +2,7 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
-import { SoDViolationError } from "@/lib/rbac/sod";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 /**
  * POST /api/disposition/approve

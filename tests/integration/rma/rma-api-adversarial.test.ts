@@ -3,7 +3,6 @@ import { NextRequest } from "next/server";
 import { pool, db } from "@/lib/db";
 import {
   POST as createRmaHandler,
-  GET as listRmaHandler,
 } from "@/app/api/rma/route";
 import { POST as transitionRmaHandler } from "@/app/api/rma/[id]/status/route";
 import {

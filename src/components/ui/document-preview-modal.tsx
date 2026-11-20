@@ -12,7 +12,6 @@ import {
   FileText,
   Image as ImageIcon,
   RotateCcw,
-  Tag,
   AlertTriangle,
   Loader2,
 } from "lucide-react";

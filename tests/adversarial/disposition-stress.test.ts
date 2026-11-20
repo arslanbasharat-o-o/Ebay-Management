@@ -11,13 +11,11 @@ import { pool, db } from "@/lib/db";
 import {
   createDispositionProposal as proposeDisposition,
   approveDisposition,
-  createAndApproveDisposition,
   ConservationOfQuantityViolationError,
   NoReceivedStockError,
   InvalidDispositionQuantityError,
   InvalidDispositionChannelError,
   MissingChannelMetadataError,
-  DispositionNotFoundError,
   DispositionAlreadyProcessedError,
   InvalidRmaStateForDispositionError,
   SerializedDispositionMismatchError,
@@ -29,24 +27,17 @@ import {
   releaseRelistReservation,
 } from "@/lib/inventory/relist-lock";
 import {
-  assertInspectorCannotApprove,
   assertScrapApprovalAuthorized,
-  SoDViolationError,
 } from "@/lib/rbac/sod";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import {
-  rmaRecords,
   rmaLineItems,
   dispositionApprovals,
   dispositionItems,
-  physicalReceivingSessions,
-  inspectionSessions,
-  inventoryBalances,
   inventoryMovements,
-  serializedUnits,
 } from "@/lib/db/schema";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 
 describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress Tests", () => {
   let isDbConnected = false;

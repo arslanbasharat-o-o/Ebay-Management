@@ -6,7 +6,7 @@
  * physical receipt.
  */
 
-import { eq, sql, and, like, desc, or, isNull, isNotNull } from "drizzle-orm";
+import { eq, sql, and, desc, or, isNull, isNotNull } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   dispositionApprovals,
@@ -30,10 +30,8 @@ import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
 import {
-  canTransitionRmaStatus,
-  getValidNextStatuses,
-  isTerminalRmaStatus,
   VALID_RMA_TRANSITIONS,
+  canTransitionRmaStatus,
 } from "./states";
 import {
   type RmaStatus,
