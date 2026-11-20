@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageBackLink } from "@/components/ui/page-back-link";
@@ -29,12 +29,10 @@ import {
   Clock,
   Check,
   Send,
-  ShieldCheck,
   Upload,
   ExternalLink,
   Copy,
   FileText,
-  Gift,
   Printer,
 } from "lucide-react";
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
@@ -45,7 +43,7 @@ import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -74,8 +72,6 @@ function getCarrierTrackingUrl(carrier: string | null | undefined, tracking: str
 export default function ShippingWorkstationDetailPage() {
   const params = useParams();
   const id = params?.id as string;
-  const router = useRouter();
-  const role = useUserRole();
   const canPick = useUserPermission(PERMISSIONS.SHIPPING_PICK);
   const canPack = useUserPermission(PERMISSIONS.SHIPPING_PACK);
   const canDispatch = useUserPermission(PERMISSIONS.SHIPPING_DISPATCH);

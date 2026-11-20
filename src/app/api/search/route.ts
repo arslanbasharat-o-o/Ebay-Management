@@ -1,7 +1,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { executeGlobalSearch, type SearchEntityType } from "@/lib/search/service";
+import { executeGlobalSearch } from "@/lib/search/service";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import type { Role } from "@/lib/rbac/roles";
 

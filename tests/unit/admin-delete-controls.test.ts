@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 
 describe("Admin Delete Controls & Edit Powers", () => {
   it("validates that inventory stock status considers active eBay listings as in stock", async () => {

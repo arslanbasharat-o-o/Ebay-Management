@@ -22,7 +22,6 @@ import {
 import {
   executeInventoryMovement,
   transitionSerializedUnitState,
-  type InventoryState,
 } from "@/lib/inventory/ledger";
 import { getNextShipmentNumber } from "@/lib/db/sequences";
 import {
@@ -32,7 +31,7 @@ import {
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertAccountAccess, assertEbayAccountAccess, assertLocationAccess, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
+import { assertEbayAccountAccess, assertLocationAccess, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { recordAuditLog } from "@/lib/audit/logger";
 import {
   canPerformShipmentAction,

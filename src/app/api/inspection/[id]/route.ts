@@ -13,7 +13,6 @@ import {
   getInspectionSessionById,
   InspectionEngineError,
 } from "@/lib/inspection/engine";
-import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 
 export async function GET(
   req: NextRequest,

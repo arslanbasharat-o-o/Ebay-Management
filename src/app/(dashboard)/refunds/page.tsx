@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission } from "@/components/layout/RoleContext";
-import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
+import type { ResourceLoadState } from "@/lib/ui/resource-state";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";

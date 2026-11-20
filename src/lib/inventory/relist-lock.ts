@@ -7,7 +7,7 @@
 
 import { eq, and, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
-import { inventoryBalances, inventoryMovements, serializedUnits } from "@/lib/db/schema";
+import { inventoryBalances } from "@/lib/db/schema";
 import {
   executeInventoryMovement,
   type InventoryMovementRecord,

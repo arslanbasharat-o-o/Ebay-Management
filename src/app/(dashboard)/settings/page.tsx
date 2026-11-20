@@ -24,13 +24,6 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@/components/ui/tabs";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   User,
@@ -41,9 +34,7 @@ import {
   Sun,
   Moon,
   Laptop,
-  Building2,
   Users,
-  Search,
   Check,
   AlertCircle,
   Server,

@@ -9,9 +9,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { db, pool } from "@/lib/db";
 import {
   rmaRecords,
-  rmaLineItems,
   outboundShipments,
-  outboundShipmentItems,
   serializedUnits,
   dispositionApprovals,
   dispositionItems,
@@ -21,7 +19,6 @@ import {
   users,
 } from "@/lib/db/schema";
 import { createRma } from "@/lib/rma/intake";
-import { createShipmentOrder } from "@/lib/shipping/engine";
 import { executeGlobalSearch } from "@/lib/search/service";
 import { ROLES } from "@/lib/rbac/roles";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
@@ -30,7 +27,6 @@ import { GET as searchRoute } from "@/app/api/search/route";
 import { eq } from "drizzle-orm";
 
 describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41)", () => {
-  let isDbConnected = false;
   const ts = Date.now();
 
   // Test accounts
@@ -66,8 +62,7 @@ describe("Milestone 6 Integration: Global Search Across 9 Identifiers (F40–F41
   const testVendorRma = `VRMA-SRCH-${ts}`;
 
   beforeAll(async () => {
-    const ping = await pool.query("SELECT 1;");
-    if (ping.rows.length > 0) isDbConnected = true;
+    await pool.query("SELECT 1;");
 
     // 1. Create test location
     const [loc] = await db

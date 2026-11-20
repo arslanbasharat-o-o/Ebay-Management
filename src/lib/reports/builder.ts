@@ -8,19 +8,15 @@ import {
   inventoryMovements,
   warehouseLocations,
   dispositionItems,
-  dispositionApprovals,
   externalVendors,
   outboundShipments,
   physicalReceivingItems,
-  physicalReceivingSessions,
   users,
-  inventoryProducts,
 } from "@/lib/db/schema";
 import { formatReportValue } from "@/lib/ui/display-labels";
 import {
   eq,
   and,
-  or,
   inArray,
   notInArray,
   gte,
@@ -29,7 +25,6 @@ import {
   sql,
   desc,
   count,
-  sum,
 } from "drizzle-orm";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { ForbiddenError, hasPermission } from "@/lib/rbac/permissions";

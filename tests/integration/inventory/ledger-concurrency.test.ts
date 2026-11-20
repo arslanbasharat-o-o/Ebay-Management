@@ -7,12 +7,8 @@ import {
   InsufficientStockError,
 } from "@/lib/inventory/ledger";
 import {
-  warehouseLocations,
-  users,
   inventoryBalances,
-  inventoryMovements,
 } from "@/lib/db/schema";
-import * as schema from "@/lib/db/schema";
 
 describe("F15-F17: Authoritative Inventory Ledger Concurrency & Stress Integration Tests", () => {
   let isDbConnected = false;

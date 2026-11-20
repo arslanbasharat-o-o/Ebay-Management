@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { rmaRecords, rmaTrackingEvents } from "@/lib/db/schema";
 import { handleCarrierDeliveryUpdate } from "@/lib/receiving/session";

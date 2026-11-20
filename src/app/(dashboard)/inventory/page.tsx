@@ -88,18 +88,6 @@ type AccountOption = { id: string; accountName: string; accountCode: string; isA
 
 type ViewFilter = "AVAILABLE" | "HELD" | "SUPPLIER_RETURN" | "DISPOSAL" | "OUT";
 
-const stateLabels: Record<string, string> = {
-  AVAILABLE: "Available stock",
-  QUARANTINE: "Quarantine",
-  RESERVED_FOR_LISTING: "Reserved for listing",
-  RESERVED_FOR_SHIPMENT: "Reserved for shipment",
-  REPAIR_HOLD: "Repair hold",
-  VENDOR_RETURN_PENDING: "Supplier return",
-  SCRAP_PENDING: "Pending disposal",
-  SCRAPPED: "Disposed",
-  SHIPPED: "Shipped",
-};
-
 const stockStatusDisplay: Record<
   InventoryStockStatus,
   { label: string; variant: "success" | "warning" | "outline" | "info" | "destructive" | "secondary"; Icon: typeof CheckCircle2 }

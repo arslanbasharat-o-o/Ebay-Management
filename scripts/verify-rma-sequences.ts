@@ -25,10 +25,6 @@ async function main() {
     getCurrentRmaSequence,
     parseRmaNumber,
     isValidRmaNumber,
-    formatRmaNumber,
-    InvalidYearError,
-    InvalidSequenceError,
-    InvalidRmaFormatError,
   } = sequenceModule;
 
   console.log("================================================================================");

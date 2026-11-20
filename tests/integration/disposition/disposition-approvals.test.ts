@@ -10,29 +10,19 @@ import { pool, db } from "@/lib/db";
 import {
   createDispositionProposal as proposeDisposition,
   approveDisposition,
-  createAndApproveDisposition,
   ConservationOfQuantityViolationError,
-  NoReceivedStockError,
   SerializedDispositionMismatchError,
 } from "@/lib/disposition/engine";
 import {
   rmaRecords,
   rmaLineItems,
   dispositionApprovals,
-  dispositionItems,
-  physicalReceivingSessions,
-  physicalReceivingItems,
-  inspectionSessions,
   auditLogs,
-  inventoryBalances,
-  inventoryMovements,
   serializedUnits,
-  rmaStatusHistory,
 } from "@/lib/db/schema";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
-import { SoDViolationError } from "@/lib/rbac/sod";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 
 describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration Tests", () => {
   let isDbConnected = false;

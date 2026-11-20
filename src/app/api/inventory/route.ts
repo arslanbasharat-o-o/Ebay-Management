@@ -16,7 +16,6 @@ import { getInventorySession } from "@/lib/inventory/http";
 import { assertEbayAccountAccess, assertLocationAccess, buildAccountScopeFilter, buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 import { databaseId } from "@/lib/validation";
 
 const createProductSchema = z.object({

@@ -12,7 +12,6 @@ import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCa
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableHeader,
@@ -24,7 +23,7 @@ import {
 import { type PackageCondition } from "@/lib/receiving/session";
 import { Check, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { ReceivingWorkstationSkeleton } from "@/components/ui/skeleton";
 
@@ -36,7 +35,6 @@ export default function ReceivingWorkstationPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
-  const role = useUserRole();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
 
   const [rma, setRma] = React.useState<any>(null);

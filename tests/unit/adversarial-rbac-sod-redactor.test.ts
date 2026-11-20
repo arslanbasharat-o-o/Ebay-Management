@@ -7,8 +7,6 @@ import {
 import {
   assertPermission,
   hasPermission,
-  hasAllPermissions,
-  hasAnyPermission,
   resolvePermissions,
   ForbiddenError,
   type UserSessionContext,
@@ -43,7 +41,6 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
   const locDock1 = "loc-dock-001";
   const locInspectionBay = "loc-insp-001";
   const locAvailableStock = "loc-stock-001";
-  const locScrapCage = "loc-scrap-001";
   const locShippingDock = "loc-ship-001";
 
   const ebayOperatorAlphaBeta: UserSessionContext = {

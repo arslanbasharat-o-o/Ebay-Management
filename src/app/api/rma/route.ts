@@ -8,10 +8,8 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
-  assertAccountAccess,
   assertEbayAccountAccess,
   assertRmaReadAccess,
-  buildAccountScopeFilter,
   buildRmaReadScopeFilter,
 } from "@/lib/rbac/scoping";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";

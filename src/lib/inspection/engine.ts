@@ -16,7 +16,6 @@ import {
   attachments,
   serializedUnits,
   physicalReceivingSessions,
-  physicalReceivingItems,
   ebayAccounts,
   users,
   warehouseLocations,

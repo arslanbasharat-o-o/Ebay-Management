@@ -12,10 +12,6 @@ import {
   buildAccountScopeFilter,
 } from "@/lib/rbac/scoping";
 import {
-  assertPermission,
-  hasPermission,
-  hasAllPermissions,
-  hasAnyPermission,
   resolvePermissions,
   ForbiddenError,
   type UserSessionContext,
@@ -416,7 +412,6 @@ describe("CHALLENGER M1 FIX: Adversarial RBAC, Scoping, and SoD Stress Harness",
   describe("Adversarial Stress: Account & Location Scoping Guards", () => {
     const validAccountAlpha = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
     const validAccountBeta = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
-    const unassignedAccount = "cccccccc-cccc-cccc-cccc-cccccccccccc";
 
     const ebayOp: UserSessionContext = {
       userId: "op-1",

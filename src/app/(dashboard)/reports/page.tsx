@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -24,13 +24,10 @@ import {
   Filter,
   FileSpreadsheet,
   Search,
-  ArrowRight,
   TrendingUp,
   Package,
   RotateCcw,
-  RefreshCw,
   Building2,
-  Trash2,
   Clock,
   Users,
   Bell,
@@ -127,7 +124,6 @@ function isCurrencyKey(key: string) {
 }
 
 export default function ReportsPage() {
-  const role = useUserRole();
   const canExportReports = useUserPermission(PERMISSIONS.REPORT_EXPORT);
 
   // Tab View Mode

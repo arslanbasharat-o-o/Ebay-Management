@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it } from "vitest";
 import { detectCarrier, normalizeTrackingNumber, trackShipment } from "@/lib/tracking/carrier-tracker";
 
 describe("In-House Carrier Tracking Engine", () => {

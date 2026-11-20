@@ -11,7 +11,6 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { db } from "@/lib/db";
 import { physicalReceivingSessions, attachments } from "@/lib/db/schema";
-import { generatePresignedViewUrl, resolveBucketName } from "@/lib/storage/s3";
 import { and, eq } from "drizzle-orm";
 
 export async function GET(

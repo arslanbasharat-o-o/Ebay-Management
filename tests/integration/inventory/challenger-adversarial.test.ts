@@ -1,28 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Client } from "pg";
 import { getTestEnv } from "../../support/env";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   executeInventoryMovement,
-  getInventoryBalance,
-  getCanonicalBalanceKey,
   InsufficientStockError,
-  LedgerError,
 } from "@/lib/inventory/ledger";
-import * as schema from "@/lib/db/schema";
-import {
-  inventoryBalances,
-  inventoryMovements,
-  warehouseLocations,
-  users,
-  serializedUnits,
-} from "@/lib/db/schema";
 
 const CONNECTION_STRING = getTestEnv("TEST_DATABASE_URL");
 
 describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger & Serialized Tracking", () => {
   let client: Client;
-  let db: NodePgDatabase<typeof schema> & { $client: Client };
 
   const locAId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
   const locBId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
@@ -31,7 +18,6 @@ describe("ADVERSARIAL STRESS CHALLENGE: Inventory Ledger & Serialized Tracking",
   beforeAll(async () => {
     client = new Client({ connectionString: CONNECTION_STRING });
     await client.connect();
-    db = drizzle(client, { schema });
 
     // Seed test user
     await client.query(`

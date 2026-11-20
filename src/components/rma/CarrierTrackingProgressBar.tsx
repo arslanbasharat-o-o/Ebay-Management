@@ -7,7 +7,6 @@ import {
   Truck,
   MapPin,
   CheckCircle2,
-  AlertTriangle,
   RefreshCw,
   Copy,
   ChevronDown,

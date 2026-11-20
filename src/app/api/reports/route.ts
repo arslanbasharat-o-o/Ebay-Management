@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { listReports } from "@/lib/reports/builder";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
-import { ROLES, type Role } from "@/lib/rbac/roles";
+import type { Role } from "@/lib/rbac/roles";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
   const testUserId = req.headers.get("x-user-id");

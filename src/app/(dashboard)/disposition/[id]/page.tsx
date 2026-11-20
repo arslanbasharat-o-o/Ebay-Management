@@ -25,7 +25,6 @@ import {
   Check,
   Eye,
   FileText,
-  Camera,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";

@@ -15,11 +15,7 @@ import { pool, db } from "@/lib/db";
 import {
   createDispositionProposal as proposeDisposition,
   approveDisposition,
-  createAndApproveDisposition,
   ConservationOfQuantityViolationError,
-  NoReceivedStockError,
-  InvalidDispositionQuantityError,
-  InvalidRmaStateForDispositionError,
   type DispositionItemInput,
 } from "@/lib/disposition/engine";
 import {
@@ -32,10 +28,8 @@ import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import {
   rmaRecords,
   rmaLineItems,
-  dispositionApprovals,
   dispositionItems,
   inventoryMovements,
-  inventoryBalances,
 } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
 import { NextRequest } from "next/server";
