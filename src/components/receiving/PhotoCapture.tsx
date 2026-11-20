@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Camera, Trash2, Upload, Loader2, Image as ImageIcon, Eye } from "lucide-react";
+import { Camera, Trash2, Eye, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { UploadAnimation } from "@/components/ui/upload-animation";
+import { cn } from "@/lib/utils";
 
 export interface CapturedPhoto {
   fileName: string;
@@ -65,7 +67,7 @@ export function PhotoCapture({
 
         const { data: presignData } = await presignRes.json();
 
-        // 2. Upload file directly to S3/MinIO
+        // 2. Upload file directly to S3/MinIO/RustFS
         const uploadRes = await fetch(presignData.uploadUrl, {
           method: "PUT",
           headers: presignData.uploadHeaders || { "Content-Type": file.type || "image/jpeg" },
@@ -91,7 +93,7 @@ export function PhotoCapture({
       setError(err.message || "Couldn't upload the photo. Try again.");
     } finally {
       setUploading(false);
-      // Reset input
+      // Reset input so user can re-select if needed
       e.target.value = "";
     }
   };
@@ -109,106 +111,112 @@ export function PhotoCapture({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3 items-center">
+      {/* Prominent Photo Gallery Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
         {photos.map((photo, idx) => (
           <div
             key={idx}
-            className="relative group border border-border rounded-lg p-2.5 bg-card flex items-center gap-2.5 max-w-[260px]"
+            className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm transition-all hover:border-primary/60 hover:shadow-md"
           >
             {photo.previewUrl ? (
-              <button
-                type="button"
-                onClick={() =>
-                  setPreviewFile({
-                    url: photo.previewUrl!,
-                    fileName: photo.fileName,
-                    mimeType: photo.mimeType,
-                    fileSizeBytes: photo.fileSizeBytes,
-                    category: entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO",
-                  })
-                }
-                title={`Preview ${photo.fileName}`}
-                className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-border group-hover:border-primary/50 transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
-              >
+              <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={photo.previewUrl}
                   alt={photo.fileName}
-                  width={48}
-                  height={48}
                   loading="lazy"
                   decoding="async"
-                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                />
-                <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Eye className="h-4 w-4 text-white" aria-hidden="true" />
-                </div>
-              </button>
-            ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40">
-                <ImageIcon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-              </div>
-            )}
-            <div className="min-w-0 flex-1 overflow-hidden">
-              <button
-                type="button"
-                onClick={() => {
-                  if (photo.previewUrl) {
+                  onClick={() =>
                     setPreviewFile({
-                      url: photo.previewUrl,
+                      url: photo.previewUrl!,
                       fileName: photo.fileName,
                       mimeType: photo.mimeType,
                       fileSizeBytes: photo.fileSizeBytes,
                       category: entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO",
-                    });
+                    })
                   }
-                }}
-                className="block text-left text-xs font-medium truncate hover:text-primary hover:underline focus:outline-none"
-              >
-                {photo.fileName}
-              </button>
-              <div className="text-xs tabular-nums text-muted-foreground">
-                {(photo.fileSizeBytes / 1024).toFixed(0)} KB
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105 cursor-pointer"
+                />
+
+                {/* Top Actions: Delete Button */}
+                <div className="absolute top-2 right-2 z-10">
+                  <Button
+                    type="button"
+                    disabled={disabled}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemove(idx);
+                    }}
+                    aria-label={`Remove ${photo.fileName}`}
+                    size="icon"
+                    className="h-7 w-7 rounded-full bg-black/65 text-white backdrop-blur-sm hover:bg-destructive hover:text-white transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+
+                {/* Bottom Overlay with File Info & Enlarge action */}
+                <div
+                  onClick={() =>
+                    setPreviewFile({
+                      url: photo.previewUrl!,
+                      fileName: photo.fileName,
+                      mimeType: photo.mimeType,
+                      fileSizeBytes: photo.fileSizeBytes,
+                      category: entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO",
+                    })
+                  }
+                  className="absolute inset-x-0 bottom-0 z-10 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 text-white cursor-pointer transition-opacity"
+                >
+                  <p className="truncate text-xs font-medium text-white" title={photo.fileName}>
+                    {photo.fileName}
+                  </p>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-300">
+                    <span className="tabular-nums">{(photo.fileSizeBytes / 1024).toFixed(0)} KB</span>
+                    <span className="flex items-center gap-1 font-medium text-primary-foreground group-hover:underline">
+                      <Eye className="h-3 w-3" />
+                      Enlarge
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-3 text-center text-muted-foreground">
+                <ImageIcon className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate text-xs font-medium">{photo.fileName}</span>
               </div>
-            </div>
-            <Button
-              type="button"
-              disabled={disabled}
-              onClick={() => handleRemove(idx)}
-              aria-label={`Remove ${photo.fileName}`}
-              variant="icon"
-              size="icon"
-              className="size-8 rounded-md text-muted-foreground hover:text-destructive"
-            >
-              <Trash2 aria-hidden="true" className="h-4 w-4" />
-            </Button>
+            )}
           </div>
         ))}
 
+        {/* Matching Add Photos Drop Card */}
         <label
-          className={`border border-dashed rounded-lg px-4 py-3 flex items-center gap-2 text-sm font-medium cursor-pointer transition-colors ${
-            disabled || uploading
-              ? "opacity-70 cursor-not-allowed bg-muted/20"
-              : "hover:bg-muted/50 border-border"
-          }`}
+          className={cn(
+            "relative flex aspect-square cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border/80 bg-muted/15 p-3 text-center transition-all hover:border-primary/60 hover:bg-primary/5 focus-within:ring-2 focus-within:ring-primary",
+            (disabled || uploading) && "cursor-not-allowed opacity-60 bg-muted/20"
+          )}
         >
           {uploading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
-              <span>Uploading…</span>
-            </>
+            <div className="flex flex-col items-center justify-center gap-2 p-2">
+              <UploadAnimation size="sm" text="Uploading…" />
+            </div>
           ) : (
-            <>
-              <Camera className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span>Add photos</span>
-            </>
+            <div className="flex flex-col items-center gap-2 p-2">
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary transition-transform group-hover:scale-105">
+                <Camera className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <span className="block text-xs font-semibold text-foreground">Add photos</span>
+                <span className="block text-[10px] text-muted-foreground mt-0.5">JPG, PNG, WebP</span>
+              </div>
+            </div>
           )}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
             multiple
             capture="environment"
-            className="hidden"
+            className="sr-only"
             onChange={handleFileSelect}
             disabled={disabled || uploading}
           />

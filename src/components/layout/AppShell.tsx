@@ -48,7 +48,7 @@ function AppShellInner({
       />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <Sidebar role={effectiveRole} permissions={effectivePermissions} />
-        <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 sm:py-6 lg:px-7 lg:py-7">
+        <main className="min-w-0 flex-1 px-3 py-3.5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">
           <PageTransition className="min-w-0">{children}</PageTransition>
         </main>
       </div>

@@ -31,6 +31,7 @@ import {
   shipmentPicks,
   attachments,
   notifications,
+  supplierRefunds,
 } from "./schema";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
@@ -134,6 +135,7 @@ export const userWarehouseLocationAssignmentsRelations = relations(
 export const externalVendorsRelations = relations(externalVendors, ({ many }) => ({
   dispositionItems: many(dispositionItems),
   outboundShipments: many(outboundShipments),
+  supplierRefunds: many(supplierRefunds),
 }));
 
 export const rmaSequencesRelations = relations(rmaSequences, ({ many }) => ({
@@ -159,6 +161,7 @@ export const rmaRecordsRelations = relations(rmaRecords, ({ one, many }) => ({
   dispositionApprovals: many(dispositionApprovals),
   trackingEvents: many(rmaTrackingEvents),
   outboundShipments: many(outboundShipments),
+  supplierRefunds: many(supplierRefunds),
 }));
 
 export const rmaTrackingEventsRelations = relations(rmaTrackingEvents, ({ one }) => ({
@@ -442,6 +445,29 @@ export const attachmentsRelations = relations(attachments, ({ one }) => ({
 export const notificationsRelations = relations(notifications, ({ one }) => ({
   user: one(users, {
     fields: [notifications.userId],
+    references: [users.id],
+  }),
+}));
+
+export const supplierRefundsRelations = relations(supplierRefunds, ({ one }) => ({
+  rma: one(rmaRecords, {
+    fields: [supplierRefunds.rmaId],
+    references: [rmaRecords.id],
+  }),
+  ebayAccount: one(ebayAccounts, {
+    fields: [supplierRefunds.ebayAccountId],
+    references: [ebayAccounts.id],
+  }),
+  vendor: one(externalVendors, {
+    fields: [supplierRefunds.vendorId],
+    references: [externalVendors.id],
+  }),
+  createdByUser: one(users, {
+    fields: [supplierRefunds.createdBy],
+    references: [users.id],
+  }),
+  updatedByUser: one(users, {
+    fields: [supplierRefunds.updatedBy],
     references: [users.id],
   }),
 }));

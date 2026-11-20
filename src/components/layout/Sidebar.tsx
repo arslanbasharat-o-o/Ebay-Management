@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   Building2,
   Boxes,
+  CircleDollarSign,
   FileBarChart2,
   LayoutDashboard,
   PackageCheck,
@@ -46,6 +47,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
       { title: "Processing", href: "/disposition", icon: Split, permission: PERMISSIONS.DISPOSITION_VIEW },
       { title: "Shipping", href: "/shipping", icon: Send, permission: PERMISSIONS.SHIPPING_VIEW },
       { title: "Inventory", href: "/inventory", icon: Boxes, permission: PERMISSIONS.INVENTORY_VIEW },
+      { title: "Supplier returns", href: "/refunds", icon: CircleDollarSign, permission: PERMISSIONS.RMA_VIEW },
     ],
   },
   {

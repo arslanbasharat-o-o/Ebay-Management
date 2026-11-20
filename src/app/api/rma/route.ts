@@ -81,6 +81,7 @@ const listRmaQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(RMA_LIST_STATUSES).optional(),
   accountId: z.string().uuid().optional(),
+  destination: z.enum(["ALL", "WAREHOUSE", "SUPPLIER", "DISPOSED"]).optional(),
   q: z.string().trim().max(200).optional(),
 });
 
@@ -120,7 +121,14 @@ export async function GET(req: NextRequest) {
         { status: 400 }
       );
     }
-    const { page, limit, status: statusFilter, accountId: accountFilter, q: query } = parsedQuery.data;
+    const {
+      page,
+      limit,
+      status: statusFilter,
+      accountId: accountFilter,
+      destination: destinationFilter,
+      q: query,
+    } = parsedQuery.data;
     const offset = (page - 1) * limit;
 
     // Enforce account scoping
@@ -134,6 +142,10 @@ export async function GET(req: NextRequest) {
     if (accountFilter) {
       assertRmaReadAccess(session, accountFilter, "query RMAs for this account");
       conditions.push(eq(rmaRecords.ebayAccountId, accountFilter));
+    }
+
+    if (destinationFilter && destinationFilter !== "ALL") {
+      conditions.push(eq(rmaRecords.intakePath, destinationFilter));
     }
 
     if (statusFilter && statusFilter !== "ALL") {

@@ -67,7 +67,7 @@ export default function DispositionQueuePage() {
           <Table caption="Returns waiting for processing">
             <TableHeader>
               <TableRow>
-                <TableHead>Return number</TableHead>
+                <TableHead>eBay order</TableHead>
                 <TableHead>eBay account</TableHead>
                 <TableHead>Checked by</TableHead>
                 <TableHead>Condition</TableHead>
@@ -99,8 +99,8 @@ export default function DispositionQueuePage() {
                   );
                   return (
                     <TableRow key={rma.id}>
-                      <TableCell className="font-mono text-sm font-medium tabular-nums">
-                        {rma.rmaNumber}
+                      <TableCell className="font-medium">
+                        <div className="font-semibold text-foreground">{rma.orderId ? `Order #${rma.orderId}` : "Return"}</div>
                       </TableCell>
                       <TableCell>{rma.ebayAccount?.accountName || "eBay account"}</TableCell>
                       <TableCell className="text-sm">

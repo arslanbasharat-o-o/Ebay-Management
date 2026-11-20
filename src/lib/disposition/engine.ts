@@ -24,6 +24,7 @@ import {
   inventoryListings,
   outboundShipments,
   outboundShipmentItems,
+  supplierRefunds,
 } from "@/lib/db/schema";
 import { getNextShipmentNumber } from "@/lib/db/sequences";
 import { getDefaultLocationId, type DefaultLocationType } from "@/lib/warehouse/default-location";
@@ -152,6 +153,7 @@ export interface DispositionItemInput {
   // Channel-specific metadata
   relistEbayAccountId?: string; // Required for RELIST
   relistNewItemId?: string;     // Optional new eBay Item ID
+  relistPriceCents?: number | null; // Optional listing price in cents
   vendorId?: string;            // Required for RETURN_TO_VENDOR
   vendorRmaNumber?: string;     // Required for RETURN_TO_VENDOR
   vendorTrackingNumber?: string;
@@ -789,6 +791,7 @@ export async function createDispositionProposal(
             conditionGrade: item.conditionGrade ?? null,
             relistEbayAccountId: item.relistEbayAccountId ?? null,
             relistNewItemId: item.relistNewItemId ?? null,
+            relistPriceCents: item.relistPriceCents ?? null,
             vendorId: item.vendorId ?? null,
             vendorRmaNumber: item.vendorRmaNumber ?? null,
             vendorTrackingNumber: item.vendorTrackingNumber ?? null,
@@ -813,6 +816,7 @@ export async function createDispositionProposal(
           conditionGrade: item.conditionGrade ?? null,
           relistEbayAccountId: item.relistEbayAccountId ?? null,
           relistNewItemId: item.relistNewItemId ?? null,
+          relistPriceCents: item.relistPriceCents ?? null,
           vendorId: item.vendorId ?? null,
           vendorRmaNumber: item.vendorRmaNumber ?? null,
           vendorTrackingNumber: item.vendorTrackingNumber ?? null,
@@ -953,6 +957,34 @@ async function ensureSupplierReturnDrafts(params: {
     }
 
     createdShipmentIds.push(shipment.id);
+
+    // Track RTV return in Supplier Refunds
+    const firstDispItem = vendorItems[0];
+    const firstLine = firstDispItem ? params.lineMap.get(firstDispItem.rmaLineItemId) : undefined;
+    const totalExpectedCents = vendorItems.reduce((sum, di) => {
+      const l = params.lineMap.get(di.rmaLineItemId);
+      return sum + ((l?.itemPriceCents ?? 0) * di.quantity);
+    }, 0);
+    const totalQuantity = vendorItems.reduce((sum, di) => sum + di.quantity, 0);
+
+    await params.tx.insert(supplierRefunds).values({
+      rmaId: params.rma.id,
+      dispositionItemId: firstDispItem?.id ?? null,
+      ebayAccountId: params.rma.ebayAccountId,
+      orderId: params.rma.orderId,
+      vendorId: vendor.id,
+      vendorName: vendor.vendorName,
+      vendorRmaNumber: firstDispItem?.vendorRmaNumber ?? null,
+      trackingNumber: firstDispItem?.vendorTrackingNumber ?? null,
+      status: "PENDING",
+      expectedRefundCents: totalExpectedCents,
+      itemTitle: firstLine ? firstLine.title : "RTV auto part",
+      sku: firstLine?.sku ?? null,
+      quantity: totalQuantity,
+      notes: "Created from warehouse inspection RTV disposition.",
+      createdBy: params.actor.userId,
+    });
+
     await publishWorkflowNotification({
       category: "SHIPPING",
       type: "SUPPLIER_RETURN_DRAFTED",
@@ -1405,13 +1437,14 @@ export async function approveDisposition(
             }
 
             if (channel === "RELIST" && item.relistEbayAccountId) {
+              const priceCents = item.relistPriceCents ?? null;
               await tx
                 .insert(inventoryListings)
                 .values({
                   inventoryProductId: productId,
                   ebayAccountId: item.relistEbayAccountId,
                   ebayItemId: item.relistNewItemId ?? null,
-                  listedPriceCents: null,
+                  listedPriceCents: priceCents,
                   isActive: true,
                   createdBy: approver.userId,
                   createdAt: new Date(),
@@ -1420,12 +1453,19 @@ export async function approveDisposition(
                 .onConflictDoUpdate({
                   target: [inventoryListings.inventoryProductId, inventoryListings.ebayAccountId],
                   set: {
-                    // Keep an existing price/item ID when the relist didn't collect them.
                     ...(item.relistNewItemId ? { ebayItemId: item.relistNewItemId } : {}),
+                    ...(priceCents != null ? { listedPriceCents: priceCents } : {}),
                     isActive: true,
                     updatedAt: new Date(),
                   },
                 });
+
+              if (priceCents != null) {
+                await tx
+                  .update(inventoryProducts)
+                  .set({ ebayPriceCents: priceCents, updatedAt: new Date() })
+                  .where(eq(inventoryProducts.id, productId));
+              }
             }
           }
         }

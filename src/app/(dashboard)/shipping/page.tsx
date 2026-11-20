@@ -26,21 +26,26 @@ import {
   Search,
   Plus,
   ArrowRight,
+  ArrowLeft,
   Truck,
   CheckCircle2,
   Clock,
   AlertTriangle,
   XCircle,
   Box,
+  Printer,
   X,
-  Upload,
   FileText,
   Check,
+  Gift,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
+import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccountOption {
@@ -94,11 +99,37 @@ export default function ShippingListPage() {
     mimeType: string;
     fileSizeBytes: number;
     previewUrl?: string;
+    viewUrl?: string;
   } | null>(null);
   const [uploadingLabel, setUploadingLabel] = React.useState(false);
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
+  const [createModalMode, setCreateModalMode] = React.useState<"select" | "regular" | "gift">("select");
+
+  // Form states for Gift Shipment Modal
+  const [giftCustomerName, setGiftCustomerName] = React.useState("");
+  const [giftEbayOrderId, setGiftEbayOrderId] = React.useState("");
+  const [giftEbayAccountId, setGiftEbayAccountId] = React.useState("");
+  const [giftCustomerPhone, setGiftCustomerPhone] = React.useState("");
+  const [giftStreet1, setGiftStreet1] = React.useState("");
+  const [giftStreet2, setGiftStreet2] = React.useState("");
+  const [giftCity, setGiftCity] = React.useState("");
+  const [giftState, setGiftState] = React.useState("");
+  const [giftPostalCode, setGiftPostalCode] = React.useState("");
+  const [giftCountry, setGiftCountry] = React.useState("United States");
+  const [giftCarrier, setGiftCarrier] = React.useState<string>("");
+  const [giftTrackingNumber, setGiftTrackingNumber] = React.useState("");
+  const [giftNotes, setGiftNotes] = React.useState("");
+  const [giftLabelAttachment, setGiftLabelAttachment] = React.useState<{
+    fileName: string;
+    fileKey: string;
+    mimeType: string;
+    fileSizeBytes: number;
+    previewUrl?: string;
+    viewUrl?: string;
+  } | null>(null);
+  const [uploadingGiftLabel, setUploadingGiftLabel] = React.useState(false);
   const requestId = React.useRef(0);
 
   const fetchShipments = React.useCallback(async () => {
@@ -187,8 +218,7 @@ export default function ShippingListPage() {
     setLines((current) => (current.length > 1 ? current.filter((_, i) => i !== index) : current));
   };
 
-  const handleLabelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleLabelUpload = async (file: File) => {
     if (!file) return;
 
     try {
@@ -232,6 +262,7 @@ export default function ShippingListPage() {
         mimeType: file.type || "application/pdf",
         fileSizeBytes: file.size,
         previewUrl,
+        viewUrl: previewUrl,
       });
       toast.success("Shipping label attached.");
     } catch (err: any) {
@@ -240,7 +271,6 @@ export default function ShippingListPage() {
       toast.error(msg);
     } finally {
       setUploadingLabel(false);
-      e.target.value = "";
     }
   };
 
@@ -282,6 +312,7 @@ export default function ShippingListPage() {
 
       toast.success("Shipment order created.");
       setShowCreateModal(false);
+      setCreateModalMode("select");
       setCustomerName("");
       setExternalOrderId("");
       setEbayAccountId("");
@@ -291,6 +322,162 @@ export default function ShippingListPage() {
       fetchInventory();
     } catch (err: any) {
       const msg = err.message || "Couldn't create the shipment. Try again.";
+      setCreateError(msg);
+      toast.error(msg);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleGiftLabelUpload = async (file: File) => {
+    if (!file) return;
+
+    try {
+      setUploadingGiftLabel(true);
+      setCreateError(null);
+
+      const presignRes = await fetch("/api/storage/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type || "application/pdf",
+          fileSizeBytes: file.size,
+          category: "CARRIER_LABEL",
+          entityType: "SHIPMENT_ORDER",
+        }),
+      });
+
+      if (!presignRes.ok) {
+        const err = await presignRes.json();
+        throw new Error(err.error || "Couldn't prepare the label upload. Try again.");
+      }
+
+      const presignData = await presignRes.json();
+      const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
+
+      const uploadRes = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
+        body: file,
+      });
+
+      if (!uploadRes.ok) {
+        throw new Error(`Couldn't upload the label file (storage returned ${uploadRes.status}). Try again.`);
+      }
+
+      const previewUrl = URL.createObjectURL(file);
+      setGiftLabelAttachment({
+        fileName: file.name,
+        fileKey,
+        mimeType: file.type || "application/pdf",
+        fileSizeBytes: file.size,
+        previewUrl,
+        viewUrl: previewUrl,
+      });
+      toast.success("Shipping label attached.");
+    } catch (err: any) {
+      const msg = err.message || "Failed to upload label.";
+      setCreateError(msg);
+      toast.error(msg);
+    } finally {
+      setUploadingGiftLabel(false);
+    }
+  };
+
+  const handleCreateGiftShipment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (creating) return;
+    setCreateError(null);
+
+    if (!giftEbayAccountId) {
+      const msg = "Select an eBay account.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (!giftEbayOrderId.trim()) {
+      const msg = "Enter an eBay order number.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (!giftCustomerName.trim()) {
+      const msg = "Enter the customer name.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (!giftStreet1.trim() || !giftCity.trim() || !giftState.trim() || !giftPostalCode.trim()) {
+      const msg = "Enter the complete delivery address.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (!giftCustomerPhone.trim()) {
+      const msg = "Enter the customer phone number.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    setCreating(true);
+
+    try {
+      const res = await fetch("/api/shipping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          purpose: "GIFT",
+          ebayAccountId: giftEbayAccountId,
+          externalOrderId: giftEbayOrderId.trim(),
+          customerName: giftCustomerName.trim(),
+          shippingAddress: {
+            name: giftCustomerName.trim(),
+            street1: giftStreet1.trim(),
+            street2: giftStreet2.trim() || undefined,
+            city: giftCity.trim(),
+            state: giftState.trim(),
+            postalCode: giftPostalCode.trim(),
+            country: giftCountry.trim() || "United States",
+            phone: giftCustomerPhone.trim(),
+          },
+          carrier: giftCarrier || undefined,
+          trackingNumber: giftTrackingNumber.trim() || undefined,
+          labelAttachment: giftLabelAttachment || undefined,
+          notes: giftNotes.trim() || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Couldn't create the gift shipment. Try again.");
+      }
+
+      toast.success("Gift shipment order created.");
+      setShowCreateModal(false);
+      setCreateModalMode("select");
+      setGiftCustomerName("");
+      setGiftEbayOrderId("");
+      setGiftEbayAccountId("");
+      setGiftCustomerPhone("");
+      setGiftStreet1("");
+      setGiftStreet2("");
+      setGiftCity("");
+      setGiftState("");
+      setGiftPostalCode("");
+      setGiftCountry("United States");
+      setGiftCarrier("");
+      setGiftTrackingNumber("");
+      setGiftNotes("");
+      setGiftLabelAttachment(null);
+      fetchShipments();
+    } catch (err: any) {
+      const msg = err.message || "Couldn't create the gift shipment. Try again.";
       setCreateError(msg);
       toast.error(msg);
     } finally {
@@ -336,7 +523,14 @@ export default function ShippingListPage() {
             </h1>
           </div>
           {canCreateShipment && (
-            <Button size="sm" onClick={() => setShowCreateModal(true)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setCreateModalMode("select");
+                setCreateError(null);
+                setShowCreateModal(true);
+              }}
+            >
               <Plus className="h-4 w-4 mr-1" aria-hidden="true" />
               New shipment
             </Button>
@@ -350,7 +544,7 @@ export default function ShippingListPage() {
               <Search aria-hidden="true" className="absolute left-3 top-3 size-4 text-muted-foreground" />
               <Input
                 aria-label="Search shipments"
-                placeholder="Shipment, tracking, or customer"
+                placeholder="Search by eBay order, shipment, customer, or tracking"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -428,8 +622,8 @@ export default function ShippingListPage() {
           <Table caption="Shipments">
             <TableHeader>
               <TableRow>
-                <TableHead>Shipment number</TableHead>
-                <TableHead>Order details</TableHead>
+                <TableHead>eBay order / recipient</TableHead>
+                <TableHead>Shipment details</TableHead>
                 <TableHead>Items</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Delivery company and tracking</TableHead>
@@ -448,42 +642,94 @@ export default function ShippingListPage() {
 
                   return (
                     <TableRow key={shp.id}>
-                      <TableCell className="font-mono font-semibold text-primary">
-                        <Link href={`/shipping/${shp.id}`} className="hover:underline flex items-center gap-1.5">
-                          <Package className="h-4 w-4" aria-hidden="true" />
-                          {shp.shipmentNumber}
+                      <TableCell className="font-medium">
+                        <Link href={`/shipping/${shp.id}`} className="hover:underline flex items-center gap-1.5 font-semibold text-foreground hover:text-primary">
+                          <Package className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+                          {shp.externalOrderId ? `Order #${shp.externalOrderId}` : shp.customerName || "Shipment"}
                         </Link>
                       </TableCell>
                       <TableCell>
-                        <div className="font-medium text-sm">{shp.customerName || shp.externalOrderId || "Shipment"}</div>
-                        {shp.externalOrderId && shp.customerName && (
-                          <div className="text-xs text-muted-foreground font-mono">
-                            Order: {shp.externalOrderId}
-                          </div>
-                        )}
+                        <div className="flex flex-col items-start gap-1">
+                          {shp.customerName && shp.externalOrderId && (
+                            <div className="font-medium text-sm text-foreground">
+                              {shp.customerName}
+                            </div>
+                          )}
+                          {shp.purpose === "GIFT" ? (
+                            <Badge variant="secondary">
+                              Gift (Caesar)
+                            </Badge>
+                          ) : shp.purpose === "SUPPLIER_RETURN" ? (
+                            <Badge variant="outline">
+                              Supplier return
+                            </Badge>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Regular shipment</span>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>
-                        <div className="text-xs font-medium">
-                          {shp.items?.length || 0} items • {totalPick}/{totalReq} gathered
-                        </div>
-                        <div className="text-xs text-muted-foreground truncate max-w-[200px]">
-                          {shp.items?.map((i: any) => `${i.sku} (${i.pickedQuantity}/${i.requestedQuantity})`).join(", ")}
-                        </div>
+                        {shp.purpose === "GIFT" ? (
+                          <div className="text-xs font-medium text-foreground">
+                            Gift package
+                          </div>
+                        ) : (
+                          <>
+                            <div className="text-xs font-medium">
+                              {shp.items?.length || 0} items • {totalPick}/{totalReq} gathered
+                            </div>
+                            <div className="text-xs text-muted-foreground truncate max-w-[200px]">
+                              {shp.items?.map((i: any) => `${i.sku} (${i.pickedQuantity}/${i.requestedQuantity})`).join(", ")}
+                            </div>
+                          </>
+                        )}
                       </TableCell>
                       <TableCell>{getStatusBadge(shp.status)}</TableCell>
                       <TableCell>
-                        {shp.carrier ? (
-                          <div className="text-xs">
-                            <span className="font-semibold">{shp.carrier}:</span>{" "}
-                            {shp.trackingNumber ? (
-                              <span className="font-mono">{shp.trackingNumber}</span>
-                            ) : (
-                              <span className="text-muted-foreground">No tracking number</span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">No delivery company selected</span>
-                        )}
+                        <div className="flex items-center justify-between gap-1.5">
+                          {shp.carrier ? (
+                            <div className="text-xs">
+                              <span className="font-semibold">{shp.carrier}:</span>{" "}
+                              {shp.trackingNumber ? (
+                                <span className="font-mono">{shp.trackingNumber}</span>
+                              ) : (
+                                <span className="text-muted-foreground">No tracking number</span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">No delivery company</span>
+                          )}
+                          {(shp.shippingLabelAttachment?.viewUrl || shp.trackingNumber) && (
+                            <button
+                              type="button"
+                              title="Print shipping label"
+                              aria-label={`Print shipping label for order ${shp.referenceOrderId || "outbound"}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (shp.shippingLabelAttachment?.viewUrl) {
+                                  window.open(shp.shippingLabelAttachment.viewUrl, "_blank");
+                                } else {
+                                  printShippingParcelSlip({
+                                    orderId: shp.referenceOrderId || "N/A",
+                                    carrier: shp.carrier,
+                                    trackingNumber: shp.trackingNumber,
+                                    createdAt: shp.createdAt,
+                                    weightGrams: shp.packageWeightGrams,
+                                    items: shp.items?.map((it: any) => ({
+                                      sku: it.sku,
+                                      title: it.title,
+                                      quantity: it.quantity,
+                                    })),
+                                  });
+                                }
+                              }}
+                              className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                            >
+                              <Printer className="size-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-xs tabular-nums text-muted-foreground">
                         {new Date(shp.createdAt).toLocaleDateString()}
@@ -515,283 +761,663 @@ export default function ShippingListPage() {
         <Dialog
           open={showCreateModal}
           onOpenChange={(open) => {
-            if (!creating) setShowCreateModal(open);
+            if (!creating) {
+              setShowCreateModal(open);
+              if (!open) {
+                setCreateModalMode("select");
+                setCreateError(null);
+              }
+            }
           }}
         >
           <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl lg:max-w-5xl w-[96vw] sm:p-0">
-            <DialogHeader className="shrink-0 border-b border-border px-6 py-4 pr-14">
-              <DialogTitle className="flex items-center gap-2">
-                <Package className="h-5 w-5 text-primary" aria-hidden="true" />
-                New shipment
-              </DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleCreateShipment} className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5">
-                {createError && (
-                  <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{createError}</span>
-                  </div>
-                )}
-
-                {/* 2-Column Responsive Layout */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Column 1: Order & Customer Details */}
-                  <div className="space-y-4">
-                    <div className="border-b border-border pb-1.5">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Order and customer
-                      </span>
-                    </div>
-
-                    {accountListAvailable && (
-                      <div>
-                        <label htmlFor="shipmentEbayAccount" className="mb-1 block text-sm font-medium">
-                          eBay account
-                        </label>
-                        <SearchableSelect
-                          id="shipmentEbayAccount"
-                          name="shipmentEbayAccount"
-                          value={ebayAccountId}
-                          onChange={(val) => setEbayAccountId(val)}
-                          placeholder="Select eBay account"
-                          options={[
-                            { value: "", label: "No eBay account selected" },
-                            ...accounts.map((account) => ({
-                              value: account.id,
-                              label: account.accountName,
-                              subLabel: account.accountCode,
-                            })),
-                          ]}
-                          required={requiresAccount}
-                        />
-                        {accounts.length === 0 && (
-                          <p className="mt-1 text-xs text-muted-foreground">No active eBay accounts are available.</p>
-                        )}
+            {createModalMode === "select" ? (
+              <>
+                <DialogHeader className="shrink-0 border-b border-border px-6 py-4 pr-14">
+                  <DialogTitle className="flex items-center gap-2">
+                    <Package className="h-5 w-5 text-primary" aria-hidden="true" />
+                    New shipment
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="p-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateError(null);
+                        setCreateModalMode("regular");
+                      }}
+                      className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 text-left transition-all hover:border-primary/50 hover:bg-accent/40 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                        <Package className="h-6 w-6" aria-hidden="true" />
                       </div>
-                    )}
-                    {accountsUnavailable && (
-                      <p role="alert" className="text-sm text-destructive">
-                        Couldn&apos;t load eBay accounts. Reload the page before linking an account to this shipment.
-                      </p>
-                    )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-base font-semibold text-foreground">Regular shipment</div>
+                      </div>
+                    </button>
 
-                    <div>
-                      <label htmlFor="externalOrderId" className="mb-1 block text-sm font-medium">
-                        eBay order number
-                      </label>
-                      <Input
-                        id="externalOrderId"
-                        placeholder="e.g. 14-12345-67890"
-                        value={externalOrderId}
-                        onChange={(event) => setExternalOrderId(event.target.value)}
-                      />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateError(null);
+                        setCreateModalMode("gift");
+                      }}
+                      className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 text-left transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                        <Gift className="h-6 w-6" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 flex-1 flex items-center gap-2">
+                        <span className="text-base font-semibold text-foreground">Gift shipment</span>
+                        <Badge variant="secondary" className="text-[10px]">
+                          Caesar
+                        </Badge>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+                <DialogFooter className="shrink-0 gap-2 border-t bg-muted/10 p-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowCreateModal(false)}
+                  >
+                    Cancel
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : createModalMode === "gift" ? (
+              <form onSubmit={handleCreateGiftShipment} className="flex min-h-0 flex-1 flex-col">
+                <DialogHeader className="shrink-0 border-b border-border px-6 py-3.5 pr-14 flex flex-row items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 text-xs"
+                      onClick={() => setCreateModalMode("select")}
+                      disabled={creating}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                      Shipment types
+                    </Button>
+                    <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+                      <Gift className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Gift shipment (Caesar)
+                    </DialogTitle>
+                  </div>
+                </DialogHeader>
+
+                <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5">
+                  {createError && (
+                    <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{createError}</span>
+                    </div>
+                  )}
+
+                  {/* 2-Column Responsive Layout */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Column 1: eBay Order & Customer */}
+                    <div className="space-y-4">
+                      <div className="border-b border-border pb-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Order and customer
+                        </span>
+                      </div>
+
+                      {accountListAvailable && (
+                        <div>
+                          <label htmlFor="giftEbayAccount" className="mb-1 block text-sm font-medium">
+                            eBay account *
+                          </label>
+                          <SearchableSelect
+                            id="giftEbayAccount"
+                            name="giftEbayAccount"
+                            aria-label="eBay account"
+                            value={giftEbayAccountId}
+                            onChange={(val) => setGiftEbayAccountId(val)}
+                            placeholder="Select eBay account"
+                            options={[
+                              { value: "", label: "Select an eBay account" },
+                              ...accounts.map((account) => ({
+                                value: account.id,
+                                label: account.accountName,
+                                subLabel: account.accountCode,
+                              })),
+                            ]}
+                            required
+                          />
+                          {accounts.length === 0 && (
+                            <p className="mt-1 text-xs text-muted-foreground">No active eBay accounts are available.</p>
+                          )}
+                        </div>
+                      )}
+                      {accountsUnavailable && (
+                        <p role="alert" className="text-sm text-destructive">
+                          Couldn&apos;t load eBay accounts. Reload the page before creating this gift shipment.
+                        </p>
+                      )}
+
+                      <div>
+                        <label htmlFor="giftEbayOrderId" className="mb-1 block text-sm font-medium">
+                          eBay order number *
+                        </label>
+                        <Input
+                          id="giftEbayOrderId"
+                          placeholder="e.g. 14-12345-67890"
+                          value={giftEbayOrderId}
+                          onChange={(e) => setGiftEbayOrderId(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="giftCustomerName" className="mb-1 block text-sm font-medium">
+                          Customer name *
+                        </label>
+                        <Input
+                          id="giftCustomerName"
+                          placeholder="Recipient full name"
+                          value={giftCustomerName}
+                          onChange={(e) => setGiftCustomerName(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="giftCustomerPhone" className="mb-1 block text-sm font-medium">
+                          Customer phone number *
+                        </label>
+                        <Input
+                          id="giftCustomerPhone"
+                          placeholder="e.g. +1 (555) 012-3456"
+                          value={giftCustomerPhone}
+                          onChange={(e) => setGiftCustomerPhone(e.target.value)}
+                          required
+                        />
+                      </div>
                     </div>
 
-                    <div>
-                      <label htmlFor="customer-name" className="mb-1 block text-sm font-medium">
-                        Order or customer name
-                      </label>
-                      <Input
-                        id="customer-name"
-                        placeholder="e.g. Order #1234 or Buyer Name"
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                      />
+                    {/* Column 2: Customer Address */}
+                    <div className="space-y-4">
+                      <div className="border-b border-border pb-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Customer address
+                        </span>
+                      </div>
+
+                      <div>
+                        <label htmlFor="giftStreet1" className="mb-1 block text-sm font-medium">
+                          Street address *
+                        </label>
+                        <Input
+                          id="giftStreet1"
+                          placeholder="House number and street name"
+                          value={giftStreet1}
+                          onChange={(e) => setGiftStreet1(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="giftStreet2" className="mb-1 block text-sm font-medium">
+                          Apt, suite, unit (optional)
+                        </label>
+                        <Input
+                          id="giftStreet2"
+                          placeholder="Apartment, suite, unit, building, floor"
+                          value={giftStreet2}
+                          onChange={(e) => setGiftStreet2(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="giftCity" className="mb-1 block text-sm font-medium">
+                            City *
+                          </label>
+                          <Input
+                            id="giftCity"
+                            placeholder="City"
+                            value={giftCity}
+                            onChange={(e) => setGiftCity(e.target.value)}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="giftState" className="mb-1 block text-sm font-medium">
+                            State / Province *
+                          </label>
+                          <Input
+                            id="giftState"
+                            placeholder="State"
+                            value={giftState}
+                            onChange={(e) => setGiftState(e.target.value)}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label htmlFor="giftPostalCode" className="mb-1 block text-sm font-medium">
+                            Postal / ZIP code *
+                          </label>
+                          <Input
+                            id="giftPostalCode"
+                            placeholder="ZIP or postal code"
+                            value={giftPostalCode}
+                            onChange={(e) => setGiftPostalCode(e.target.value)}
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="giftCountry" className="mb-1 block text-sm font-medium">
+                            Country
+                          </label>
+                          <Input
+                            id="giftCountry"
+                            placeholder="Country"
+                            value={giftCountry}
+                            onChange={(e) => setGiftCountry(e.target.value)}
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Column 2: Shipping Label */}
-                  <div className="space-y-4">
-                    <div className="border-b border-border pb-1.5">
+                  {/* Section 2: Delivery Details & Optional Shipping Label */}
+                  <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="border-b border-border/60 pb-1.5">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Shipping label
+                        Delivery details and label (optional)
                       </span>
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">
-                        Shipping label (optional)
-                      </label>
-                      <div className="flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
-                        {labelAttachment ? (
-                          <div className="w-full">
-                            <FilePreviewCard
-                              file={{
-                                url: labelAttachment.previewUrl || "",
-                                fileName: labelAttachment.fileName,
-                                mimeType: labelAttachment.mimeType,
-                                fileSizeBytes: labelAttachment.fileSizeBytes,
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="space-y-3">
+                        <div>
+                          <label htmlFor="giftCarrier" className="mb-1 block text-sm font-medium">
+                            Delivery company (optional)
+                          </label>
+                          <Select value={giftCarrier} onValueChange={(val) => setGiftCarrier(val)}>
+                            <SelectTrigger id="giftCarrier">
+                              <SelectValue placeholder="Choose delivery company" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="USPS">USPS</SelectItem>
+                              <SelectItem value="UPS">UPS</SelectItem>
+                              <SelectItem value="FEDEX">FedEx</SelectItem>
+                              <SelectItem value="DHL">DHL</SelectItem>
+                              <SelectItem value="OTHER">Other</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div>
+                          <label htmlFor="giftTrackingNumber" className="mb-1 block text-sm font-medium">
+                            Tracking number (optional)
+                          </label>
+                          <Input
+                            id="giftTrackingNumber"
+                            placeholder="e.g. 9400 1000 0000 0000 0000 00"
+                            value={giftTrackingNumber}
+                            onChange={(e) => setGiftTrackingNumber(e.target.value)}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="giftNotes" className="mb-1 block text-sm font-medium">
+                            Shipping notes (optional)
+                          </label>
+                          <Input
+                            id="giftNotes"
+                            placeholder="e.g. Caesar gift for buyer"
+                            value={giftNotes}
+                            onChange={(e) => setGiftNotes(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">
+                          Shipping label (optional)
+                        </label>
+                        <FileUploadDropzone
+                          title="Attach shipping label"
+                          hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                          uploading={uploadingGiftLabel}
+                          uploadingText="Uploading label…"
+                          file={
+                            giftLabelAttachment
+                              ? {
+                                  url: giftLabelAttachment.previewUrl || "",
+                                  fileName: giftLabelAttachment.fileName,
+                                  mimeType: giftLabelAttachment.mimeType,
+                                  fileSizeBytes: giftLabelAttachment.fileSizeBytes,
+                                  category: "CARRIER_LABEL",
+                                }
+                              : null
+                          }
+                          onFileSelect={handleGiftLabelUpload}
+                          onPreview={() => {
+                            if (giftLabelAttachment) {
+                              setPreviewFile({
+                                url: giftLabelAttachment.previewUrl || "",
+                                fileName: giftLabelAttachment.fileName,
+                                mimeType: giftLabelAttachment.mimeType,
+                                fileSizeBytes: giftLabelAttachment.fileSizeBytes,
                                 category: "CARRIER_LABEL",
-                              }}
-                              onPreview={() =>
-                                setPreviewFile({
-                                  url: labelAttachment.previewUrl || "",
+                              });
+                            }
+                          }}
+                          onRemove={() => setGiftLabelAttachment(null)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="shrink-0 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowCreateModal(false)}
+                    disabled={creating}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    isPending={creating}
+                    loadingText="Creating gift shipment…"
+                    disabled={!giftEbayAccountId || !giftEbayOrderId.trim() || !giftCustomerName.trim() || !giftStreet1.trim() || !giftCustomerPhone.trim()}
+                  >
+                    <Gift className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Create shipment
+                  </Button>
+                </DialogFooter>
+              </form>
+            ) : (
+              <form onSubmit={handleCreateShipment} className="flex min-h-0 flex-1 flex-col">
+                <DialogHeader className="shrink-0 border-b border-border px-6 py-3.5 pr-14 flex flex-row items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 text-xs"
+                      onClick={() => setCreateModalMode("select")}
+                      disabled={creating}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                      Shipment types
+                    </Button>
+                    <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+                      <Package className="h-4 w-4 text-primary" aria-hidden="true" />
+                      Regular shipment
+                    </DialogTitle>
+                  </div>
+                </DialogHeader>
+                <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5">
+                  {createError && (
+                    <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{createError}</span>
+                    </div>
+                  )}
+
+                  {/* 2-Column Responsive Layout */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Column 1: Order & Customer Details */}
+                    <div className="space-y-4">
+                      <div className="border-b border-border pb-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Order and customer
+                        </span>
+                      </div>
+
+                      {accountListAvailable && (
+                        <div>
+                          <label htmlFor="shipmentEbayAccount" className="mb-1 block text-sm font-medium">
+                            eBay account
+                          </label>
+                          <SearchableSelect
+                            id="shipmentEbayAccount"
+                            name="shipmentEbayAccount"
+                            value={ebayAccountId}
+                            onChange={(val) => setEbayAccountId(val)}
+                            placeholder="Select eBay account"
+                            options={[
+                              { value: "", label: "No eBay account selected" },
+                              ...accounts.map((account) => ({
+                                value: account.id,
+                                label: account.accountName,
+                                subLabel: account.accountCode,
+                              })),
+                            ]}
+                            required={requiresAccount}
+                          />
+                          {accounts.length === 0 && (
+                            <p className="mt-1 text-xs text-muted-foreground">No active eBay accounts are available.</p>
+                          )}
+                        </div>
+                      )}
+                      {accountsUnavailable && (
+                        <p role="alert" className="text-sm text-destructive">
+                          Couldn&apos;t load eBay accounts. Reload the page before linking an account to this shipment.
+                        </p>
+                      )}
+
+                      <div>
+                        <label htmlFor="externalOrderId" className="mb-1 block text-sm font-medium">
+                          eBay order number
+                        </label>
+                        <Input
+                          id="externalOrderId"
+                          placeholder="e.g. 14-12345-67890"
+                          value={externalOrderId}
+                          onChange={(event) => setExternalOrderId(event.target.value)}
+                        />
+                      </div>
+
+                      <div>
+                        <label htmlFor="customer-name" className="mb-1 block text-sm font-medium">
+                          Order or customer name
+                        </label>
+                        <Input
+                          id="customer-name"
+                          placeholder="e.g. Order #1234 or Buyer Name"
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Column 2: Shipping Label */}
+                    <div className="space-y-4">
+                      <div className="border-b border-border pb-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Shipping label
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">
+                          Shipping label (optional)
+                        </label>
+                        <FileUploadDropzone
+                          title="Attach shipping label"
+                          hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                          uploading={uploadingLabel}
+                          uploadingText="Uploading label…"
+                          file={
+                            labelAttachment
+                              ? {
+                                  url: labelAttachment.previewUrl || labelAttachment.viewUrl || "",
                                   fileName: labelAttachment.fileName,
                                   mimeType: labelAttachment.mimeType,
                                   fileSizeBytes: labelAttachment.fileSizeBytes,
                                   category: "CARRIER_LABEL",
-                                })
-                              }
-                              onRemove={() => setLabelAttachment(null)}
-                            />
-                          </div>
-                        ) : (
-                          <label className="flex cursor-pointer flex-col items-center gap-1.5 py-1">
-                            <Upload className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                            <span className="text-xs font-medium">
-                              {uploadingLabel ? "Uploading label…" : "Attach shipping label"}
-                            </span>
-                            <span className="text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
-                            <input
-                              type="file"
-                              accept=".pdf,image/png,image/jpeg,image/webp"
-                              className="hidden"
-                              onChange={handleLabelUpload}
-                              disabled={uploadingLabel}
-                            />
-                          </label>
-                        )}
+                                }
+                              : null
+                          }
+                          onFileSelect={handleLabelUpload}
+                          onPreview={() => {
+                            if (labelAttachment) {
+                              setPreviewFile({
+                                url: labelAttachment.previewUrl || labelAttachment.viewUrl || "",
+                                fileName: labelAttachment.fileName,
+                                mimeType: labelAttachment.mimeType,
+                                fileSizeBytes: labelAttachment.fileSizeBytes,
+                                category: "CARRIER_LABEL",
+                              });
+                            }
+                          }}
+                          onRemove={() => setLabelAttachment(null)}
+                        />
                       </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Items to Ship Section */}
-                <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
-                  <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
-                    <div>
-                      <div className="text-sm font-semibold text-foreground">Items to ship</div>
-                      <div className="text-xs text-muted-foreground">Items are reserved from available stock upon creation</div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={addLine}
-                      disabled={inventoryState.status !== "ready" || lines.length >= inventory.length || lines.some((line) => !line.sku)}
-                    >
-                      <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                      Add item
-                    </Button>
-                  </div>
-
-                  {inventoryError && (
-                    <div role="alert" className="space-y-2">
-                      <p className="text-sm text-destructive">{inventoryError}</p>
-                      <Button type="button" variant="outline" size="sm" onClick={fetchInventory}>
-                        Try again
+                  {/* Items to Ship Section */}
+                  <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                      <div>
+                        <div className="text-sm font-semibold text-foreground">Items to ship</div>
+                        <div className="text-xs text-muted-foreground">Items are reserved from available stock upon creation</div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={addLine}
+                        disabled={inventoryState.status !== "ready" || lines.length >= inventory.length || lines.some((line) => !line.sku)}
+                      >
+                        <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                        Add item
                       </Button>
                     </div>
-                  )}
 
-                  {inventoryState.status === "ready" && inventory.length === 0 && (
-                    <p className="py-2 text-center text-sm text-muted-foreground">
-                      No inventory items have stock available to ship.
-                    </p>
-                  )}
+                    {inventoryError && (
+                      <div role="alert" className="space-y-2">
+                        <p className="text-sm text-destructive">{inventoryError}</p>
+                        <Button type="button" variant="outline" size="sm" onClick={fetchInventory}>
+                          Try again
+                        </Button>
+                      </div>
+                    )}
 
-                  <div className="space-y-2.5">
-                    {lines.map((line, index) => {
-                      const option = inventory.find((item) => item.sku === line.sku);
-                      const takenSkus = lines.filter((_, i) => i !== index).map((other) => other.sku);
-                      return (
-                        <div key={index} className="rounded-lg border border-border/70 bg-background/80 p-3 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-muted-foreground">Item {index + 1}</span>
-                            {lines.length > 1 && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 px-2 text-xs text-destructive hover:text-destructive"
-                                onClick={() => removeLine(index)}
-                                aria-label={`Remove item ${index + 1}`}
-                              >
-                                <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                                Remove
-                              </Button>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-12 gap-3 items-end">
-                            <div className="col-span-8 sm:col-span-9">
-                              <label htmlFor={`ship-item-${index}`} className="mb-1 block text-xs font-medium">Inventory item *</label>
-                              <SearchableSelect
-                                id={`ship-item-${index}`}
-                                aria-label="Inventory item"
-                                value={line.sku}
-                                onChange={(val) => {
-                                  const next = inventory.find((item) => item.sku === val);
-                                  updateLine(index, {
-                                    sku: val,
-                                    quantity: next ? Math.min(Math.max(1, line.quantity), next.available) : line.quantity,
-                                  });
-                                }}
-                                disabled={inventoryState.status !== "ready"}
-                                required
-                                placeholder={inventoryState.status === "loading" ? "Loading inventory…" : "Select an inventory item"}
-                                searchPlaceholder="Search SKU or name..."
-                                triggerClassName="h-9 text-xs"
-                                options={inventory
-                                  .filter((item) => item.sku === line.sku || !takenSkus.includes(item.sku))
-                                  .map((item) => ({
-                                    value: item.sku,
-                                    label: item.name,
-                                    subLabel: item.sku,
-                                    description: `${item.available} in stock`,
-                                  }))}
-                              />
+                    {inventoryState.status === "ready" && inventory.length === 0 && (
+                      <p className="py-2 text-center text-sm text-muted-foreground">
+                        No inventory items have stock available to ship.
+                      </p>
+                    )}
+
+                    <div className="space-y-2.5">
+                      {lines.map((line, index) => {
+                        const option = inventory.find((item) => item.sku === line.sku);
+                        const takenSkus = lines.filter((_, i) => i !== index).map((other) => other.sku);
+                        return (
+                          <div key={index} className="rounded-lg border border-border/70 bg-background/80 p-3 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-muted-foreground">Item {index + 1}</span>
+                              {lines.length > 1 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 px-2 text-xs text-destructive hover:text-destructive"
+                                  onClick={() => removeLine(index)}
+                                  aria-label={`Remove item ${index + 1}`}
+                                >
+                                  <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                                  Remove
+                                </Button>
+                              )}
                             </div>
-                            <div className="col-span-4 sm:col-span-3">
-                              <label htmlFor={`ship-qty-${index}`} className="mb-1 block text-xs font-medium">Quantity *</label>
-                              <div className="flex items-center gap-1.5">
-                                <Input
-                                  id={`ship-qty-${index}`}
-                                  type="number"
-                                  min="1"
-                                  max={option?.available}
-                                  value={line.quantity}
-                                  onFocus={(e) => e.target.select()}
-                                  onChange={(event) => updateLine(index, { quantity: parseInt(event.target.value, 10) || 0 })}
+                            <div className="grid grid-cols-12 gap-3 items-end">
+                              <div className="col-span-8 sm:col-span-9">
+                                <label htmlFor={`ship-item-${index}`} className="mb-1 block text-xs font-medium">Inventory item *</label>
+                                <SearchableSelect
+                                  id={`ship-item-${index}`}
+                                  aria-label="Inventory item"
+                                  value={line.sku}
+                                  onChange={(val) => {
+                                    const next = inventory.find((item) => item.sku === val);
+                                    updateLine(index, {
+                                      sku: val,
+                                      quantity: next ? Math.min(Math.max(1, line.quantity), next.available) : line.quantity,
+                                    });
+                                  }}
+                                  disabled={inventoryState.status !== "ready"}
                                   required
-                                  disabled={!line.sku}
-                                  className="h-9 text-xs"
+                                  placeholder={inventoryState.status === "loading" ? "Loading inventory…" : "Select an inventory item"}
+                                  searchPlaceholder="Search SKU or name..."
+                                  triggerClassName="h-9 text-xs"
+                                  options={inventory
+                                    .filter((item) => item.sku === line.sku || !takenSkus.includes(item.sku))
+                                    .map((item) => ({
+                                      value: item.sku,
+                                      label: item.name,
+                                      subLabel: item.sku,
+                                      description: `${item.available} in stock`,
+                                    }))}
                                 />
-                                {option && (
-                                  <span className="shrink-0 text-xs font-medium text-muted-foreground whitespace-nowrap">
-                                    / {option.available}
-                                  </span>
-                                )}
+                              </div>
+                              <div className="col-span-4 sm:col-span-3">
+                                <label htmlFor={`ship-qty-${index}`} className="mb-1 block text-xs font-medium">Quantity *</label>
+                                <div className="flex items-center gap-1.5">
+                                  <Input
+                                    id={`ship-qty-${index}`}
+                                    type="number"
+                                    min="1"
+                                    max={option?.available}
+                                    value={line.quantity}
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(event) => updateLine(index, { quantity: parseInt(event.target.value, 10) || 0 })}
+                                    required
+                                    disabled={!line.sku}
+                                    className="h-9 text-xs"
+                                  />
+                                  {option && (
+                                    <span className="shrink-0 text-xs font-medium text-muted-foreground whitespace-nowrap">
+                                      / {option.available}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <DialogFooter className="shrink-0 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowCreateModal(false)}
-                  disabled={creating}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  isPending={creating}
-                  loadingText="Creating shipment…"
-                  disabled={inventoryState.status !== "ready" || inventory.length === 0 || (requiresAccount && !accountListAvailable)}
-                >
-                  <Package className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  Create shipment
-                </Button>
-              </DialogFooter>
-            </form>
+                <DialogFooter className="shrink-0 gap-2 border-t bg-muted/10 p-4 sm:space-x-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowCreateModal(false)}
+                    disabled={creating}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    isPending={creating}
+                    loadingText="Creating shipment…"
+                    disabled={inventoryState.status !== "ready" || inventory.length === 0 || (requiresAccount && !accountListAvailable)}
+                  >
+                    <Package className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Create shipment
+                  </Button>
+                </DialogFooter>
+              </form>
+            )}
           </DialogContent>
         </Dialog>
       </div>

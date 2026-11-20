@@ -7,6 +7,7 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -315,11 +316,9 @@ export default function AccountsPage() {
               </div>
               {editingAccount && (
                 <label className="flex items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={form.isActive}
                     onChange={(event) => setForm((current) => ({ ...current, isActive: event.target.checked }))}
-                    className="h-4 w-4 accent-primary focus:outline-none focus-visible:outline-none"
                   />
                   Account is active
                 </label>

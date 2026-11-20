@@ -137,7 +137,10 @@ export async function GET(req: NextRequest) {
     }
 
     const incomingRmas = await db.query.rmaRecords.findMany({
-      where: receivingStatusFilter,
+      where: and(
+        receivingStatusFilter,
+        or(eq(rmaRecords.intakePath, "WAREHOUSE"), sql`${rmaRecords.intakePath} IS NULL`)
+      ),
       orderBy: [desc(rmaRecords.updatedAt)],
       with: {
         ebayAccount: true,

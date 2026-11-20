@@ -50,6 +50,7 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   RMA_SUPPLIER_REVIEW: Building2,
   SUPPLIER_RETURN_DRAFTED: Package,
   SUPPLIER_RETURN_LABEL_ADDED: Package,
+  STALE_INVENTORY_WARNING: Clock,
 };
 
 function notificationMeta(notification: NotificationItem) {

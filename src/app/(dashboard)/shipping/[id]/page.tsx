@@ -34,9 +34,13 @@ import {
   ExternalLink,
   Copy,
   FileText,
+  Gift,
+  Printer,
 } from "lucide-react";
+import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
+import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -133,8 +137,7 @@ export default function ShippingWorkstationDetailPage() {
     }
   }, [id]);
 
-  const handleCarrierLabelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleCarrierLabelUpload = async (file: File) => {
     if (!file) return;
 
     setLabelUploading(true);
@@ -186,7 +189,20 @@ export default function ShippingWorkstationDetailPage() {
       );
     } finally {
       setLabelUploading(false);
-      e.target.value = "";
+    }
+  };
+
+  const handleRemoveLabel = async () => {
+    try {
+      const res = await fetch(`/api/shipping/${id}/label`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Couldn't remove the shipping label.");
+      }
+      setShippingLabelAttachmentId(null);
+      await fetchShipment();
+    } catch (err: any) {
+      setLabelUploadError(err.message || "Couldn't remove the shipping label.");
     }
   };
 
@@ -353,6 +369,7 @@ export default function ShippingWorkstationDetailPage() {
   const isPacked = shipment.status === "PACKED" || shipment.status === "DISPATCHED";
   const isDispatched = shipment.status === "DISPATCHED";
   const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
+  const isGiftShipment = shipment.purpose === "GIFT";
   const awaitingSupplierLabel = isSupplierReturn && shipment.status === "DRAFT";
   const shipmentCanBePicked = !awaitingSupplierLabel && canPerformShipmentAction(shipment.status, "PICK");
   const shipmentCanBePacked = canPerformShipmentAction(shipment.status, "PACK");
@@ -388,8 +405,12 @@ export default function ShippingWorkstationDetailPage() {
           <PageBackLink href="/shipping" label="Back to shipments" />
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h1 className="type-page-title break-all font-mono">{shipment.shipmentNumber}</h1>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h1 className="type-page-title break-all">
+                  {shipment.externalOrderId
+                    ? `Order #${shipment.externalOrderId}`
+                    : shipment.customerName || "Shipment"}
+                </h1>
                 <Badge
                   variant={
                     shipment.status === "DISPATCHED"
@@ -407,19 +428,50 @@ export default function ShippingWorkstationDetailPage() {
                 >
                   {formatDisplayValue(shipment.status)}
                 </Badge>
+                {isGiftShipment && (
+                  <Badge variant="secondary">
+                    Gift (Caesar)
+                  </Badge>
+                )}
               </div>
             </div>
-            {canCancel && !isSupplierReturn && shipmentCanBeCancelled && shipment.status !== "CANCELLED" && (
+            <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                className="text-destructive hover:bg-destructive/5"
-                onClick={() => setShowCancelModal(true)}
+                className="gap-2"
+                onClick={() =>
+                  printShippingParcelSlip({
+                    orderId: shipment.externalOrderId,
+                    accountName: shipment.ebayAccount?.accountName,
+                    carrier: shipment.carrier,
+                    trackingNumber: shipment.trackingNumber,
+                    recipientName: shipment.customerName,
+                    destinationAddress: shipment.destinationAddress,
+                    createdAt: shipment.createdAt,
+                    items: shipment.items?.map((item: any) => ({
+                      sku: item.sku,
+                      title: item.title,
+                      quantity: item.quantityRequired || 1,
+                    })),
+                  })
+                }
               >
-                <Ban className="h-4 w-4 mr-1" aria-hidden="true" />
-                Cancel shipment
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                Print parcel slip
               </Button>
-            )}
+              {canCancel && !isSupplierReturn && shipmentCanBeCancelled && shipment.status !== "CANCELLED" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:bg-destructive/5"
+                  onClick={() => setShowCancelModal(true)}
+                >
+                  <Ban className="h-4 w-4 mr-1" aria-hidden="true" />
+                  Cancel shipment
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -464,22 +516,39 @@ export default function ShippingWorkstationDetailPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {canSubmitDisposition ? (
-                <>
-                  <Input
-                    id="supplier-return-label"
-                    aria-label="Supplier-provided return label"
-                    type="file"
-                    accept="application/pdf,image/jpeg,image/png,image/webp"
-                    onChange={handleCarrierLabelUpload}
-                    disabled={labelUploading || !!shippingLabelAttachmentId}
-                  />
-                  {labelUploading && <p className="text-muted-foreground">Uploading label…</p>}
-                  {labelUploadError && <p role="alert" className="text-destructive">{labelUploadError}</p>}
-                </>
-              ) : (
-                <p>This shipment is waiting for its supplier-provided label.</p>
-              )}
-              {shipment.shippingLabelAttachment?.viewUrl && (
+                <FileUploadDropzone
+                  title="Attach supplier return label"
+                  hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                  uploading={labelUploading}
+                  uploadingText="Uploading label…"
+                  error={labelUploadError}
+                  disabled={labelUploading}
+                  file={
+                    shipment.shippingLabelAttachment?.viewUrl
+                      ? {
+                          url: shipment.shippingLabelAttachment.viewUrl,
+                          fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
+                          mimeType: shipment.shippingLabelAttachment.mimeType,
+                          fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                          category: "CARRIER_LABEL",
+                        }
+                      : null
+                  }
+                  onFileSelect={handleCarrierLabelUpload}
+                  onPreview={() => {
+                    if (shipment.shippingLabelAttachment?.viewUrl) {
+                      setPreviewFile({
+                        url: shipment.shippingLabelAttachment.viewUrl,
+                        fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
+                        mimeType: shipment.shippingLabelAttachment.mimeType,
+                        fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                        category: "CARRIER_LABEL",
+                      });
+                    }
+                  }}
+                  onRemove={handleRemoveLabel}
+                />
+              ) : shipment.shippingLabelAttachment?.viewUrl ? (
                 <FilePreviewCard
                   file={{
                     url: shipment.shippingLabelAttachment.viewUrl,
@@ -496,6 +565,8 @@ export default function ShippingWorkstationDetailPage() {
                     category: "CARRIER_LABEL",
                   })}
                 />
+              ) : (
+                <p className="text-muted-foreground">This shipment is waiting for its supplier-provided label.</p>
               )}
             </CardContent>
           </Card>
@@ -507,7 +578,7 @@ export default function ShippingWorkstationDetailPage() {
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                {isSupplierReturn ? "Supplier details" : "Order details"}
+                {isSupplierReturn ? "Supplier details" : isGiftShipment ? "Gift order details" : "Order details"}
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm space-y-2">
@@ -528,18 +599,35 @@ export default function ShippingWorkstationDetailPage() {
                     <span className="font-medium text-foreground">{shipment.vendor.contactPerson}</span>
                   </div>
                 )}
-                {isSupplierReturn && shipment.rmaRecord?.rmaNumber && (
+                {isSupplierReturn && shipment.rmaRecord && (
                   <div>
-                    <span className="block text-xs text-muted-foreground">RMA number</span>
+                    <span className="block text-xs text-muted-foreground">Original order</span>
                     <Link href={`/rma/${shipment.rmaRecord.id}`} className="font-mono font-medium text-primary hover:underline">
-                      {shipment.rmaRecord.rmaNumber}
+                      {shipment.rmaRecord.orderId ? `Order #${shipment.rmaRecord.orderId}` : "View return"}
                     </Link>
                   </div>
                 )}
-                {isSupplierReturn && shipment.shippingAddress?.street1 && (
+                {shipment.shippingAddress?.phone && (
                   <div>
-                    <span className="block text-xs text-muted-foreground">Supplier address</span>
-                    <span className="font-medium text-foreground">{shipment.shippingAddress.street1}</span>
+                    <span className="block text-xs text-muted-foreground">Customer phone</span>
+                    <span className="font-medium text-foreground">{shipment.shippingAddress.phone}</span>
+                  </div>
+                )}
+                {shipment.shippingAddress?.street1 && (
+                  <div className="sm:col-span-2">
+                    <span className="block text-xs text-muted-foreground">
+                      {isSupplierReturn ? "Supplier address" : "Customer address"}
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {[
+                        shipment.shippingAddress.street1,
+                        shipment.shippingAddress.street2,
+                        [shipment.shippingAddress.city, shipment.shippingAddress.state, shipment.shippingAddress.postalCode].filter(Boolean).join(", "),
+                        shipment.shippingAddress.country,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </div>
                 )}
                 {shipment.ebayAccount?.accountName && (
@@ -823,24 +911,38 @@ export default function ShippingWorkstationDetailPage() {
                   {packingError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{packingError}</p>}
 
                   <div className="space-y-2">
-                    <label htmlFor="carrier-label" className="flex items-center gap-1.5 text-sm font-medium">
-                      <Upload className="h-4 w-4" aria-hidden="true" />
-                      Shipping label (optional)
-                    </label>
-                    <Input
-                      id="carrier-label"
-                      type="file"
-                      accept="application/pdf,image/jpeg,image/png,image/webp"
-                      onChange={handleCarrierLabelUpload}
-                      disabled={!shipmentCanUploadLabel || !isFullyPicked || packingLoading || labelUploading || !!shippingLabelAttachmentId}
+                    <FileUploadDropzone
+                      title="Attach shipping label (optional)"
+                      hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                      uploading={labelUploading}
+                      uploadingText="Uploading shipping label…"
+                      error={labelUploadError}
+                      disabled={!shipmentCanUploadLabel || !isFullyPicked || packingLoading || labelUploading}
+                      file={
+                        shipment.shippingLabelAttachment?.viewUrl
+                          ? {
+                              url: shipment.shippingLabelAttachment.viewUrl,
+                              fileName: shipment.shippingLabelAttachment.fileName || "Shipping label",
+                              mimeType: shipment.shippingLabelAttachment.mimeType,
+                              fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                              category: "CARRIER_LABEL",
+                            }
+                          : null
+                      }
+                      onFileSelect={handleCarrierLabelUpload}
+                      onPreview={() => {
+                        if (shipment.shippingLabelAttachment?.viewUrl) {
+                          setPreviewFile({
+                            url: shipment.shippingLabelAttachment.viewUrl,
+                            fileName: shipment.shippingLabelAttachment.fileName || "Shipping label",
+                            mimeType: shipment.shippingLabelAttachment.mimeType,
+                            fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                            category: "CARRIER_LABEL",
+                          });
+                        }
+                      }}
+                      onRemove={handleRemoveLabel}
                     />
-                    {labelUploading && <p className="text-sm text-muted-foreground">Uploading shipping label…</p>}
-                    {shippingLabelAttachmentId && (
-                      <p className="text-sm text-success">
-                        Shipping label will be added when you finish packing.
-                      </p>
-                    )}
-                    {labelUploadError && <p role="alert" className="text-sm text-destructive">{labelUploadError}</p>}
                   </div>
 
                   <div className="flex justify-end">

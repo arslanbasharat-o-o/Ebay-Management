@@ -18,12 +18,21 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { Plus, Search, AlertTriangle } from "lucide-react";
-import { formatTimestamp } from "@/lib/utils";
+import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { formatTimestamp, cn } from "@/lib/utils";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
+import { printReturnParcelSlip } from "@/lib/ui/print-label";
 
 function formatItemCount(count: number | undefined, noun = "item") {
   const quantity = count || 1;
@@ -42,6 +51,8 @@ export default function RmaListPage() {
   const [search, setSearch] = useStickyState("rma.search", "");
   const [statusFilter, setStatusFilter] = useStickyState("rma.statusFilter", "ALL");
   const [accountFilter, setAccountFilter] = useStickyState("rma.accountFilter", "ALL");
+  const [destinationFilter, setDestinationFilter] = useStickyState("rma.destinationFilter", "ALL");
+  const [showTypeModal, setShowTypeModal] = React.useState(false);
   const requestId = React.useRef(0);
 
   React.useEffect(() => {
@@ -63,6 +74,7 @@ export default function RmaListPage() {
       if (search) params.set("q", search);
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (accountFilter !== "ALL") params.set("accountId", accountFilter);
+      if (destinationFilter !== "ALL") params.set("destination", destinationFilter);
 
       const res = await fetch(`/api/rma?${params.toString()}`);
       const json = await res.json().catch(() => null);
@@ -78,7 +90,7 @@ export default function RmaListPage() {
         message: e instanceof Error ? e.message : "Couldn't load the returns. Try again.",
       });
     }
-  }, [search, statusFilter, accountFilter]);
+  }, [search, statusFilter, accountFilter, destinationFilter]);
 
   React.useEffect(() => {
     const timer = setTimeout(fetchRmas, 250);
@@ -96,11 +108,9 @@ export default function RmaListPage() {
             <h1 className="type-page-title">Returns</h1>
           </div>
           {canCreateRma && (
-            <Button asChild className="gap-2">
-              <Link href="/rma/new">
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                New return
-              </Link>
+            <Button onClick={() => setShowTypeModal(true)} className="gap-2">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New return
             </Button>
           )}
         </div>
@@ -112,7 +122,7 @@ export default function RmaListPage() {
               <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <Input
                 aria-label="Search returns"
-                placeholder="Return, order, eBay request, or tracking"
+                placeholder="Search by eBay order, return ID, buyer, or tracking"
                 className="pl-9"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -138,6 +148,21 @@ export default function RmaListPage() {
                   />
                 </div>
               )}
+              <div className="w-full sm:w-48">
+                <SearchableSelect
+                  aria-label="Filter returns by destination"
+                  value={destinationFilter}
+                  onChange={(val) => setDestinationFilter(val)}
+                  placeholder="Filter by destination"
+                  searchPlaceholder="Search destination..."
+                  options={[
+                    { value: "ALL", label: "All destinations" },
+                    { value: "WAREHOUSE", label: "Warehouse" },
+                    { value: "SUPPLIER", label: "Supplier" },
+                    { value: "DISPOSED", label: "Disposed" },
+                  ]}
+                />
+              </div>
               <div className="w-full sm:w-56">
                 <SearchableSelect
                   aria-label="Filter returns by status"
@@ -152,7 +177,7 @@ export default function RmaListPage() {
                     { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
                     { value: "RECEIVED", label: "Checked in" },
                     { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
-                    { value: "AWAITING_SUPPLIER_APPROVAL", label: "Waiting for admin approval" },
+                    { value: "AWAITING_SUPPLIER_APPROVAL", label: "Supplier approval" },
                     { value: "COMPLETED", label: "Complete" },
                     { value: "CANCELLED", label: "Canceled" },
                   ]}
@@ -167,9 +192,10 @@ export default function RmaListPage() {
           <Table caption="Returns" className="min-w-[58rem]">
             <TableHeader>
               <TableRow>
-                <TableHead>Return number</TableHead>
+                <TableHead>eBay order</TableHead>
                 <TableHead>eBay account</TableHead>
-                <TableHead>eBay return / order number</TableHead>
+                <TableHead>Destination</TableHead>
+                <TableHead>eBay return ID</TableHead>
                 <TableHead>Buyer eBay name</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Items</TableHead>
@@ -179,24 +205,24 @@ export default function RmaListPage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={8} label="Loading returns" />
+                <TableSkeletonRows columns={9} label="Loading returns" />
               ) : loadError ? (
-                <TableStateRow colSpan={8}>
+                <TableStateRow colSpan={9}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : rmas.length === 0 ? (
-                <TableStateRow colSpan={8} className="text-sm text-muted-foreground">
+                <TableStateRow colSpan={9} className="text-sm text-muted-foreground">
                   No returns match these filters. Clear filters or create a return to begin.
                 </TableStateRow>
               ) : (
                 rmas.map((rma) => (
                   <TableRow key={rma.id}>
-                    <TableCell className="font-medium text-primary">
-                      <Link href={`/rma/${rma.id}`} className="hover:underline flex items-center gap-1">
-                        {rma.rmaNumber}
+                    <TableCell className="font-medium">
+                      <Link href={`/rma/${rma.id}`} className="hover:underline flex items-center gap-1.5 font-semibold text-foreground hover:text-primary">
+                        <span>{rma.orderId ? `Order #${rma.orderId}` : "Return"}</span>
                         {rma.duplicateWarningFlag && (
                           <span title="This tracking number is already linked to an active return.">
                             <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
@@ -206,8 +232,16 @@ export default function RmaListPage() {
                     </TableCell>
                     <TableCell>{rma.ebayAccount?.accountName || "Unknown"}</TableCell>
                     <TableCell>
-                      <div className="font-mono text-xs">{rma.returnRequestId}</div>
-                      <div className="text-xs text-muted-foreground">{rma.orderId}</div>
+                      <Badge variant={rma.intakePath === "WAREHOUSE" ? "default" : "secondary"}>
+                        {rma.intakePath === "SUPPLIER"
+                          ? "Supplier"
+                          : rma.intakePath === "DISPOSED"
+                          ? "Disposed"
+                          : "Warehouse"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <span className="font-mono text-xs text-muted-foreground">{rma.returnRequestId || "—"}</span>
                     </TableCell>
                     <TableCell>{rma.buyerUsername}</TableCell>
                     <TableCell>
@@ -215,8 +249,37 @@ export default function RmaListPage() {
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
                     <TableCell>
-                      <div className="font-mono text-xs">{rma.carrier || "—"}</div>
-                      <div className="text-xs text-muted-foreground truncate max-w-[120px]">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-mono text-xs font-semibold text-foreground">{rma.carrier || "—"}</span>
+                        <button
+                          type="button"
+                          title="Print return parcel label"
+                          aria-label={`Print return parcel label for order ${rma.orderId || rma.rmaNumber}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            printReturnParcelSlip({
+                              rmaNumber: rma.rmaNumber,
+                              orderId: rma.orderId,
+                              accountName: rma.ebayAccount?.accountName,
+                              buyerUsername: rma.buyerUsername,
+                              carrier: rma.carrier,
+                              trackingNumber: rma.trackingNumber,
+                              intakePath: rma.intakePath,
+                              createdAt: rma.createdAt,
+                              items: rma.lineItems?.map((li: any) => ({
+                                sku: li.sku,
+                                title: li.title,
+                                quantity: li.expectedQuantity || 1,
+                              })),
+                            });
+                          }}
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          <Printer className="size-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate max-w-[120px] font-mono">
                         {rma.trackingNumber || "—"}
                       </div>
                     </TableCell>
@@ -230,6 +293,67 @@ export default function RmaListPage() {
           </Table>
         </Card>
       </div>
+
+      <Dialog open={showTypeModal} onOpenChange={setShowTypeModal}>
+        <DialogContent className="max-w-2xl p-0 gap-0 overflow-hidden">
+          <DialogHeader className="p-6 pb-2">
+            <DialogTitle>Select return destination</DialogTitle>
+          </DialogHeader>
+
+          <div className="p-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Link
+                href="/rma/new?type=warehouse"
+                onClick={() => setShowTypeModal(false)}
+                className="group flex items-center gap-3.5 rounded-xl border border-border bg-card p-4 text-left transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                  <PackageCheck className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-foreground">Warehouse</div>
+                </div>
+              </Link>
+
+              <Link
+                href="/rma/new?type=supplier"
+                onClick={() => setShowTypeModal(false)}
+                className="group flex items-center gap-3.5 rounded-xl border border-border bg-card p-4 text-left transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                  <Building2 className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-foreground">Supplier</div>
+                </div>
+              </Link>
+
+              <Link
+                href="/rma/new?type=disposed"
+                onClick={() => setShowTypeModal(false)}
+                className="group flex items-center gap-3.5 rounded-xl border border-border bg-card p-4 text-left transition-all hover:border-primary/50 hover:bg-primary/5 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                  <Trash2 className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-foreground">Disposed</div>
+                </div>
+              </Link>
+            </div>
+          </div>
+
+          <DialogFooter className="shrink-0 border-t bg-muted/10 p-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowTypeModal(false)}
+            >
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

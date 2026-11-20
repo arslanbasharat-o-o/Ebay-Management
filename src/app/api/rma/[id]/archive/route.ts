@@ -46,7 +46,7 @@ export async function POST(
     const result = await db.transaction(async (tx) => {
       const [rma] = await tx.select().from(rmaRecords).where(eq(rmaRecords.id, id)).for("update");
       if (!rma) return { error: "Couldn't find this return.", status: 404 } as const;
-      if (rma.rmaNumber !== parsed.data.confirmationNumber) {
+      if (rma.rmaNumber !== parsed.data.confirmationNumber && rma.orderId !== parsed.data.confirmationNumber) {
         return { error: "The confirmation number doesn't match this return.", status: 409 } as const;
       }
       if (rma.isArchived) return { archived: true, rmaNumber: rma.rmaNumber, reversedUnits: 0 } as const;

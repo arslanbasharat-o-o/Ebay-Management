@@ -17,49 +17,68 @@ import { attachments, outboundShipments } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-const createShipmentSchema = z.object({
-  ebayAccountId: z.string().uuid().optional().nullable(),
-  externalOrderId: z.string().optional().nullable(),
-  customerName: z.string().optional().nullable(),
-  shippingAddress: z
-    .object({
-      name: z.string().optional().nullable(),
-      street1: z.string().optional().nullable(),
-      street2: z.string().optional().nullable(),
-      city: z.string().optional().nullable(),
-      state: z.string().optional().nullable(),
-      postalCode: z.string().optional().nullable(),
-      country: z.string().optional().nullable(),
-      phone: z.string().optional().nullable(),
-    })
-    .optional()
-    .nullable(),
-  carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
-  trackingNumber: z.string().optional().nullable(),
-  packageCount: z.number().int().positive().default(1),
-  notes: z.string().optional().nullable(),
-  idempotencyKey: z.string().optional().nullable(),
-  labelAttachment: z
-    .object({
-      fileName: z.string().min(1).max(255),
-      fileKey: z.string().min(1),
-      mimeType: z.string().min(1),
-      fileSizeBytes: z.number().int().positive(),
-    })
-    .optional()
-    .nullable(),
-  items: z
-    .array(
-      z.object({
-        sku: z.string().min(1, "Enter a SKU."),
-        quantity: z.number().int().positive("Enter a whole-number quantity greater than 0."),
-        locationId: z.string().uuid().optional().nullable(),
-        serializedUnitIds: z.array(z.string().uuid()).optional(),
-        isSerialized: z.boolean().optional(),
+const createShipmentSchema = z
+  .object({
+    ebayAccountId: z.string().uuid().optional().nullable(),
+    externalOrderId: z.string().optional().nullable(),
+    customerName: z.string().optional().nullable(),
+    purpose: z.enum(["ORDER", "SUPPLIER_RETURN", "GIFT"]).default("ORDER"),
+    shippingAddress: z
+      .object({
+        name: z.string().optional().nullable(),
+        street1: z.string().optional().nullable(),
+        street2: z.string().optional().nullable(),
+        city: z.string().optional().nullable(),
+        state: z.string().optional().nullable(),
+        postalCode: z.string().optional().nullable(),
+        country: z.string().optional().nullable(),
+        phone: z.string().optional().nullable(),
       })
-    )
-    .min(1, "Add at least one item."),
-});
+      .optional()
+      .nullable(),
+    carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
+    trackingNumber: z.string().optional().nullable(),
+    packageCount: z.number().int().positive().default(1),
+    notes: z.string().optional().nullable(),
+    idempotencyKey: z.string().optional().nullable(),
+    labelAttachment: z
+      .object({
+        fileName: z.string().min(1).max(255),
+        fileKey: z.string().min(1),
+        mimeType: z.string().min(1),
+        fileSizeBytes: z.number().int().positive(),
+      })
+      .optional()
+      .nullable(),
+    items: z
+      .array(
+        z.object({
+          sku: z.string().min(1, "Enter a SKU."),
+          quantity: z.number().int().positive("Enter a whole-number quantity greater than 0."),
+          locationId: z.string().uuid().optional().nullable(),
+          serializedUnitIds: z.array(z.string().uuid()).optional(),
+          isSerialized: z.boolean().optional(),
+        })
+      )
+      .optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.purpose === "GIFT") {
+        return (
+          Boolean(data.ebayAccountId) &&
+          Boolean(data.externalOrderId?.trim()) &&
+          Boolean(data.customerName?.trim()) &&
+          Boolean(data.shippingAddress?.street1?.trim()) &&
+          Boolean(data.shippingAddress?.phone?.trim())
+        );
+      }
+      return Array.isArray(data.items) && data.items.length > 0;
+    },
+    {
+      message: "Check all required shipment details and try again.",
+    }
+  );
 
 const listShipmentsQuerySchema = z.object({
   status: z.enum([...SHIPMENT_STATUSES, "OPEN"]).optional(),
@@ -174,7 +193,8 @@ export async function POST(req: NextRequest) {
       packageCount: data.packageCount,
       notes: data.notes,
       idempotencyKey: data.idempotencyKey,
-      items: data.items,
+      items: data.items || [],
+      purpose: data.purpose,
       actorId: session.userId,
       userContext: session,
     });

@@ -10,6 +10,7 @@ import {
   physicalReceivingSessions,
   ebayAccounts,
   rmaStatusHistory,
+  supplierRefunds,
 } from "@/lib/db/schema";
 import { eq, and, or, inArray, notInArray, sql, count, desc, gte, exists, like } from "drizzle-orm";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
@@ -18,6 +19,24 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { TERMINAL_RMA_STATUSES } from "@/lib/rma/states";
 
+export interface SupplierReturnsSummary {
+  totalPending: number;
+  pendingCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  totalExpectedCents: number;
+  totalRefundedCents: number;
+  recent: Array<{
+    id: string;
+    orderId: string;
+    vendorName: string;
+    status: string;
+    expectedRefundCents: number;
+    actualRefundCents?: number | null;
+    createdAt: Date | string;
+  }>;
+}
+
 export interface ManagementDashboardMetrics {
   totalActiveRmas: number;
   quarantineUnits: number;
@@ -25,11 +44,14 @@ export interface ManagementDashboardMetrics {
   availableStockUnits: number;
   dispatchedToday: number;
   intakeToday: number;
+  completedToday?: number;
+  supplierReturnsSummary?: SupplierReturnsSummary;
   accountDistribution: Array<{ accountName: string; count: number }>;
   dispositionSplits: Array<{ channel: string; totalUnits: number }>;
   recentActiveRmas: Array<{
     id: string;
     rmaNumber: string;
+    orderId?: string | null;
     accountName: string | null;
     buyerUsername: string;
     status: string;
@@ -137,13 +159,16 @@ export async function getManagementDashboardMetrics(
       )
     ) : [undefined];
 
-  // Available stock units
+  // Available stock units (including units relisted and active on eBay)
   const [availableSum] = canViewInventory ? await db
     .select({
       units: sql<number>`coalesce(sum(${inventoryBalances.quantityOnHand}), 0)::int`,
     })
     .from(inventoryBalances)
-    .where(and(eq(inventoryBalances.state, "AVAILABLE"), inventoryLocationFilter)) : [undefined];
+    .where(and(
+      inArray(inventoryBalances.state, ["AVAILABLE", "RESERVED_FOR_LISTING"]),
+      inventoryLocationFilter
+    )) : [undefined];
 
   // Start of today UTC
   const startOfToday = new Date();
@@ -169,6 +194,18 @@ export async function getManagementDashboardMetrics(
     .where(
       and(
         gte(rmaRecords.createdAt, startOfToday),
+        rmaAccountFilter
+      )
+    ) : [undefined];
+
+  // Completed today
+  const [completedTodayCount] = canViewRmas ? await db
+    .select({ count: count() })
+    .from(rmaRecords)
+    .where(
+      and(
+        eq(rmaRecords.status, "COMPLETED"),
+        gte(rmaRecords.updatedAt, startOfToday),
         rmaAccountFilter
       )
     ) : [undefined];
@@ -219,6 +256,7 @@ export async function getManagementDashboardMetrics(
     .select({
       id: rmaRecords.id,
       rmaNumber: rmaRecords.rmaNumber,
+      orderId: rmaRecords.orderId,
       accountName: ebayAccounts.accountName,
       buyerUsername: rmaRecords.buyerUsername,
       status: rmaRecords.status,
@@ -236,6 +274,79 @@ export async function getManagementDashboardMetrics(
     .orderBy(desc(rmaRecords.createdAt))
     .limit(8) : [];
 
+  // Supplier returns and refund metrics
+  let supplierReturnsSummary: SupplierReturnsSummary | undefined = undefined;
+  if (canViewRmas) {
+    const refundAccountFilter = isOperator
+      ? assigned.length > 0
+        ? inArray(supplierRefunds.ebayAccountId, assigned)
+        : sql`1 = 0`
+      : undefined;
+
+    const [pendingCountRes] = await db
+      .select({ count: count() })
+      .from(supplierRefunds)
+      .where(and(eq(supplierRefunds.status, "PENDING"), refundAccountFilter));
+
+    const [approvedCountRes] = await db
+      .select({
+        count: count(),
+        refundedCents: sql<number>`coalesce(sum(${supplierRefunds.actualRefundCents}), 0)::int`,
+      })
+      .from(supplierRefunds)
+      .where(
+        and(
+          or(
+            eq(supplierRefunds.status, "APPROVED_FULL"),
+            eq(supplierRefunds.status, "APPROVED_PARTIAL"),
+            eq(supplierRefunds.status, "REPLACEMENT")
+          ),
+          refundAccountFilter
+        )
+      );
+
+    const [rejectedCountRes] = await db
+      .select({ count: count() })
+      .from(supplierRefunds)
+      .where(and(eq(supplierRefunds.status, "REJECTED"), refundAccountFilter));
+
+    const [totalExpectedRes] = await db
+      .select({
+        expectedCents: sql<number>`coalesce(sum(${supplierRefunds.expectedRefundCents}), 0)::int`,
+      })
+      .from(supplierRefunds)
+      .where(and(refundAccountFilter));
+
+    const recentSupplierRefunds = await db
+      .select({
+        id: supplierRefunds.id,
+        orderId: supplierRefunds.orderId,
+        vendorName: supplierRefunds.vendorName,
+        status: supplierRefunds.status,
+        expectedRefundCents: supplierRefunds.expectedRefundCents,
+        actualRefundCents: supplierRefunds.actualRefundCents,
+        createdAt: supplierRefunds.createdAt,
+      })
+      .from(supplierRefunds)
+      .where(and(refundAccountFilter))
+      .orderBy(desc(supplierRefunds.createdAt))
+      .limit(5);
+
+    const pendingCount = Number(pendingCountRes?.count ?? 0);
+    const approvedCount = Number(approvedCountRes?.count ?? 0);
+    const rejectedCount = Number(rejectedCountRes?.count ?? 0);
+
+    supplierReturnsSummary = {
+      totalPending: pendingCount,
+      pendingCount,
+      approvedCount,
+      rejectedCount,
+      totalExpectedCents: Number(totalExpectedRes?.expectedCents ?? 0),
+      totalRefundedCents: Number(approvedCountRes?.refundedCents ?? 0),
+      recent: recentSupplierRefunds,
+    };
+  }
+
   return {
     totalActiveRmas: Number(activeRmaCount?.count ?? 0),
     quarantineUnits: Number(quarantineSum?.units ?? 0),
@@ -243,14 +354,16 @@ export async function getManagementDashboardMetrics(
     availableStockUnits: Number(availableSum?.units ?? 0),
     dispatchedToday: Number(dispatchedCount?.count ?? 0),
     intakeToday: Number(intakeCount?.count ?? 0),
+    completedToday: Number(completedTodayCount?.count ?? 0),
+    supplierReturnsSummary,
     accountDistribution: accountDistribution.map((a) => ({
       accountName: a.accountName,
       count: Number(a.count),
     })),
     dispositionSplits: dispositionSplits.map((d) => ({
-          channel: d.channel,
-          totalUnits: Number(d.totalUnits),
-        })),
+      channel: d.channel,
+      totalUnits: Number(d.totalUnits),
+    })),
     recentActiveRmas,
   };
 }
@@ -271,22 +384,34 @@ export async function getRoleWorkQueues(user: UserSessionContext): Promise<WorkQ
       .from(rmaRecords)
       .leftJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
       .where(and(
-        eq(rmaRecords.status, "INSPECTION_IN_PROGRESS"),
-        eq(rmaRecords.isArchived, false),
-        exists(
-          db
-            .select({ id: rmaStatusHistory.id })
-            .from(rmaStatusHistory)
-            .where(and(
-              eq(rmaStatusHistory.rmaId, rmaRecords.id),
-              eq(rmaStatusHistory.oldStatus, "RECEIVED"),
-              eq(rmaStatusHistory.newStatus, "INSPECTION_IN_PROGRESS"),
-              or(
-                sql`${rmaStatusHistory.metadata}->>'receivingClosed' = 'true'`,
-                like(rmaStatusHistory.reason, "Receiving closed:%")
-              )
-            ))
+        or(
+          inArray(rmaRecords.status, [
+            "ACCEPTED",
+            "AWAITING_SHIPMENT",
+            "IN_TRANSIT",
+            "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
+            "RECEIVED",
+          ]),
+          and(
+            eq(rmaRecords.status, "INSPECTION_IN_PROGRESS"),
+            exists(
+              db
+                .select({ id: rmaStatusHistory.id })
+                .from(rmaStatusHistory)
+                .where(and(
+                  eq(rmaStatusHistory.rmaId, rmaRecords.id),
+                  eq(rmaStatusHistory.oldStatus, "RECEIVED"),
+                  eq(rmaStatusHistory.newStatus, "INSPECTION_IN_PROGRESS"),
+                  or(
+                    sql`${rmaStatusHistory.metadata}->>'receivingClosed' = 'true'`,
+                    like(rmaStatusHistory.reason, "Receiving closed:%")
+                  )
+                ))
+            )
+          )
         ),
+        or(eq(rmaRecords.intakePath, "WAREHOUSE"), sql`${rmaRecords.intakePath} IS NULL`),
+        eq(rmaRecords.isArchived, false),
         isLocationScopedOperationalUser(user)
           ? user.assignedLocationIds.length === 0
             ? sql`1 = 0`

@@ -9,6 +9,7 @@ import { UserManagement } from "@/components/settings/UserManagement";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -676,7 +677,7 @@ export default function SettingsPage() {
                         </p>
                       </div>
                     </CardContent>
-                    <CardFooter className="border-t pt-4">
+                    <CardFooter className="border-t border-border/60 px-4 py-3.5 sm:px-5 sm:py-4">
                       <Button type="submit" size="sm" isPending={savingName} loadingText="Saving…">
                         Save name
                       </Button>
@@ -772,7 +773,7 @@ export default function SettingsPage() {
                         />
                       </div>
                     </CardContent>
-                    <CardFooter className="border-t pt-4">
+                    <CardFooter className="border-t border-border/60 px-4 py-3.5 sm:px-5 sm:py-4">
                       <Button type="submit" size="sm" isPending={updatingPassword} loadingText="Saving…">
                         Save password
                       </Button>
@@ -1025,12 +1026,10 @@ export default function SettingsPage() {
                     <label htmlFor="hq-photos-toggle" className="text-sm font-medium text-foreground">
                       High-resolution photos
                     </label>
-                    <input
+                    <Checkbox
                       id="hq-photos-toggle"
-                      type="checkbox"
                       checked={highQualityPhotos}
                       onChange={(e) => setHighQualityPhotos(e.target.checked)}
-                      className="h-4 w-4 rounded border-input"
                     />
                   </div>
                 </CardContent>
@@ -1085,12 +1084,10 @@ export default function SettingsPage() {
                         Packages marked delivered.
                       </p>
                     </div>
-                    <input
+                    <Checkbox
                       id="notification-intake"
-                      type="checkbox"
                       checked={notifIntake}
                       onChange={(e) => setNotifIntake(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1102,12 +1099,10 @@ export default function SettingsPage() {
                         Count mismatches or unexpected items.
                       </p>
                     </div>
-                    <input
+                    <Checkbox
                       id="notification-discrepancy"
-                      type="checkbox"
                       checked={notifDiscrepancy}
                       onChange={(e) => setNotifDiscrepancy(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1119,12 +1114,10 @@ export default function SettingsPage() {
                         Returns waiting for manager approval.
                       </p>
                     </div>
-                    <input
+                    <Checkbox
                       id="notification-approvals"
-                      type="checkbox"
                       checked={notifApprovals}
                       onChange={(e) => setNotifApprovals(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1136,12 +1129,10 @@ export default function SettingsPage() {
                         Supplier returns and replacements ready to ship.
                       </p>
                     </div>
-                    <input
+                    <Checkbox
                       id="notification-shipping"
-                      type="checkbox"
                       checked={notifShipping}
                       onChange={(e) => setNotifShipping(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
 
@@ -1153,12 +1144,10 @@ export default function SettingsPage() {
                         Password or two-step sign-in changes, and new sign-ins.
                       </p>
                     </div>
-                    <input
+                    <Checkbox
                       id="notification-security"
-                      type="checkbox"
                       checked={notifSecurity}
                       onChange={(e) => setNotifSecurity(e.target.checked)}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-primary focus:outline-none focus-visible:outline-none"
                     />
                   </div>
                 </div>
@@ -1168,11 +1157,9 @@ export default function SettingsPage() {
                   <p className="text-sm font-medium text-foreground">Where to get updates</p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={channelInApp}
                         onChange={(e) => setChannelInApp(e.target.checked)}
-                        className="h-4 w-4 shrink-0 accent-primary focus:outline-none focus-visible:outline-none"
                       />
                       <div>
                         <p className="text-sm font-medium text-foreground">In the app</p>
@@ -1188,7 +1175,7 @@ export default function SettingsPage() {
                   </div>
                 </div>
               </CardContent>
-              <CardFooter className="border-t pt-4">
+              <CardFooter className="border-t border-border/60 px-4 py-3.5 sm:px-5 sm:py-4">
                 <Button size="sm" onClick={handleSaveNotifications} isPending={notifSaving} loadingText="Saving…" isSuccess={notifSaved} successText="Saved">
                   Save notification settings
                 </Button>

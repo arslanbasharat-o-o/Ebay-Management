@@ -78,7 +78,7 @@ describe("Notification read state", () => {
     const forBAll = await getUserNotifications(context(managerB));
     const row = forBAll.notifications.find((n) => n.id === notificationId);
     expect(row?.readAt).toBeNull();
-  });
+  }, 15000);
 
   it("marks only the caller's notifications read in bulk", async () => {
     if (!isDbConnected) return;

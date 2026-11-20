@@ -12,6 +12,7 @@ import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCa
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableHeader,
@@ -380,8 +381,7 @@ export default function ReceivingWorkstationPage() {
           <PageBackLink href="/receiving" label="Back to receive & check" />
           <div className="min-w-0">
             <h1 className="type-page-title">
-              Check in return —{" "}
-              <span className="break-all font-mono">{rma.rmaNumber}</span>
+              Check in return — {rma.orderId ? `Order #${rma.orderId}` : "Return"}
             </h1>
           </div>
         </div>

@@ -10,16 +10,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { Badge } from "@/components/ui/badge";
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Plus, Trash2, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
+  Plus,
+  Trash2,
+  AlertCircle,
+  PackageCheck,
+  Building2,
+  ArrowLeft,
+} from "lucide-react";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
-import { FilePreviewCard } from "@/components/ui/file-preview-card";
+import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/utils";
 
 interface LineItemForm {
   lineNumber: number;
@@ -45,6 +49,12 @@ interface CatalogItemOption {
   description: string | null;
   ebayPriceCents: number | null;
   listings: CatalogListingOption[];
+}
+
+interface VendorOption {
+  id: string;
+  vendorName: string;
+  vendorCode: string;
 }
 
 const newLine = (lineNumber: number): LineItemForm => ({
@@ -74,30 +84,78 @@ interface EbayAccountOption {
   isActive: boolean;
 }
 
-export default function NewRmaPage() {
+type IntakePath = "WAREHOUSE" | "SUPPLIER" | "DISPOSED";
+
+const DISPOSAL_REASONS = [
+  "Customer kept item (courtesy / low value)",
+  "Damaged / destroyed beyond repair",
+  "Biohazard / unsafe to return",
+  "Carrier lost in transit / written off",
+  "Scrapped at customer site",
+  "Other write-off",
+];
+
+const SUPPLIER_DECISIONS = [
+  "Full refund approved",
+  "Replacement unit promised",
+  "Repair / RMA accepted",
+  "Store credit issued",
+  "Scrap and credit",
+  "Pending supplier inspection",
+];
+
+function NewRmaForm() {
   const router = useRouter();
+
+  // Intake Path State (Upfront selection)
+  const [intakePath, setIntakePath] = React.useState<IntakePath>("WAREHOUSE");
+
+  React.useEffect(() => {
+    try {
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const t = params.get("type")?.toUpperCase();
+        if (t === "SUPPLIER") setIntakePath("SUPPLIER");
+        else if (t === "DISPOSED") setIntakePath("DISPOSED");
+        else if (t === "WAREHOUSE") setIntakePath("WAREHOUSE");
+      }
+    } catch {}
+  }, []);
+
   const [loading, setLoading] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [validationAttempted, setValidationAttempted] = React.useState(false);
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
+  const [vendors, setVendors] = React.useState<VendorOption[]>([]);
   const [catalog, setCatalog] = React.useState<CatalogItemOption[]>([]);
   const [catalogLoadState, setCatalogLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const [accountsLoadState, setAccountsLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const accountsLoading = accountsLoadState.status === "loading";
   const accountsUnavailable = accountsLoadState.status === "unavailable" || accountsLoadState.status === "restricted";
 
-  // Form State
+  // Core Form State
   const [ebayAccountId, setEbayAccountId] = React.useState("");
   const [returnRequestId, setReturnRequestId] = React.useState("");
   const [orderId, setOrderId] = React.useState("");
   const [buyerUsername, setBuyerUsername] = React.useState("");
+
+  // Warehouse Path State
   const [carrier, setCarrier] = React.useState("USPS");
   const [trackingNumber, setTrackingNumber] = React.useState("");
   const [reasonCategory, setReasonCategory] = React.useState("Defective / Does not work");
   const [priority, setPriority] = React.useState("NORMAL");
   const [internalNotes, setInternalNotes] = React.useState("");
 
-  // Label upload state
+  // Supplier Path State
+  const [supplierName, setSupplierName] = React.useState("");
+  const [supplierDecision, setSupplierDecision] = React.useState(SUPPLIER_DECISIONS[0]);
+  const [customSupplierDecision, setCustomSupplierDecision] = React.useState("");
+
+  // Disposed Path State
+  const [disposalReason, setDisposalReason] = React.useState(DISPOSAL_REASONS[0]);
+  const [pathNotes, setPathNotes] = React.useState("");
+
+  // Label upload state (Warehouse or Supplier label)
   const [uploadingLabel, setUploadingLabel] = React.useState(false);
   const [labelAttachment, setLabelAttachment] = React.useState<{
     fileName: string;
@@ -113,21 +171,12 @@ export default function NewRmaPage() {
   const [overrideDuplicate, setOverrideDuplicate] = React.useState(false);
   const [overrideNotes, setOverrideNotes] = React.useState("");
 
-  // Return destination state
-  type IntakePath = "WAREHOUSE" | "SUPPLIER" | "DISPOSED";
-  const [pathDialogOpen, setPathDialogOpen] = React.useState(false);
-  const [intakePath, setIntakePath] = React.useState<IntakePath>("WAREHOUSE");
-  const [supplierName, setSupplierName] = React.useState("");
-  const [supplierDecision, setSupplierDecision] = React.useState("");
-  const [pathNotes, setPathNotes] = React.useState("");
-  const [pathError, setPathError] = React.useState<string | null>(null);
-
   // Multi-line Items State
   const [lines, setLines] = React.useState<LineItemForm[]>([newLine(1)]);
 
+  // Load eBay Accounts
   React.useEffect(() => {
     let mounted = true;
-
     fetch("/api/accounts")
       .then(async (res) => {
         if (!res.ok) throw new Error("Couldn't load the eBay accounts.");
@@ -140,6 +189,38 @@ export default function NewRmaPage() {
         if (mounted) setAccountsLoadState({ status: "unavailable" });
       });
 
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Load Vendors for Supplier Return
+  React.useEffect(() => {
+    let mounted = true;
+    fetch("/api/vendors")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (mounted && Array.isArray(data?.vendors)) {
+          setVendors(
+            data.vendors.map((v: any) => ({
+              id: v.id,
+              vendorName: v.vendorName,
+              vendorCode: v.vendorCode,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Load Catalog Items
+  React.useEffect(() => {
+    let mounted = true;
     fetch("/api/inventory/catalog")
       .then(async (res) => {
         const data = await res.json().catch(() => null);
@@ -184,7 +265,6 @@ export default function NewRmaPage() {
     setLines((prev) => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
   };
 
-  // Account drives which listing (item id and price) a catalog line prefills from.
   const selectAccount = (accountId: string) => {
     setEbayAccountId(accountId);
     setLines((prev) =>
@@ -200,15 +280,13 @@ export default function NewRmaPage() {
   };
 
   // Pre-signed S3 Label Upload Handler
-  const handleLabelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleLabelUpload = async (file: File) => {
     if (!file) return;
 
     try {
       setUploadingLabel(true);
       setErrorMessage(null);
 
-      // 1. Get Pre-Signed PUT URL
       const presignRes = await fetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -229,7 +307,6 @@ export default function NewRmaPage() {
       const presignData = await presignRes.json();
       const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
 
-      // 2. Direct PUT to S3 / MinIO
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
         headers: uploadHeaders || { "Content-Type": file.type || "application/pdf" },
@@ -255,17 +332,62 @@ export default function NewRmaPage() {
     }
   };
 
-  // Submit Intake Handler: validates, then asks where the return is going.
+  // Direct Submit Handler (No popup)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const form = e.currentTarget;
     setValidationAttempted(true);
     setErrorMessage(null);
+
     if (!ebayAccountId) {
       setErrorMessage("Choose an eBay account before creating the return.");
       document.getElementById("ebayAccountId")?.focus();
       return;
     }
+
+    if (!orderId.trim()) {
+      setErrorMessage("Enter the eBay order number.");
+      document.getElementById("order-id")?.focus();
+      return;
+    }
+
+    if (!buyerUsername.trim()) {
+      setErrorMessage("Enter the buyer's eBay username.");
+      document.getElementById("buyer-username")?.focus();
+      return;
+    }
+
+    if (intakePath === "SUPPLIER") {
+      if (!supplierName.trim()) {
+        setErrorMessage("Enter or select the supplier.");
+        document.getElementById("supplier-name")?.focus();
+        return;
+      }
+      const effectiveDecision = (supplierDecision === "OTHER" ? customSupplierDecision : supplierDecision) || "";
+      if (!effectiveDecision.trim()) {
+        setErrorMessage("Enter the supplier decision.");
+        document.getElementById("supplier-decision")?.focus();
+        return;
+      }
+      if (!trackingNumber.trim()) {
+        setErrorMessage("Enter the supplier return tracking number.");
+        document.getElementById("tracking-number")?.focus();
+        return;
+      }
+    }
+
+    if (intakePath === "DISPOSED") {
+      if (!pathNotes.trim()) {
+        setErrorMessage("Enter a note explaining why this return was already disposed of.");
+        document.getElementById("path-notes-disposed")?.focus();
+        return;
+      }
+    }
+
+    if (lines.length === 0) {
+      setErrorMessage("Add at least one product to this return.");
+      return;
+    }
+
     if (lines.some((line) => line.mode === "catalog" && !line.inventoryProductId)) {
       setErrorMessage("Select a catalog item or switch the line to a custom item.");
       const invalidIdx = lines.findIndex((line) => line.mode === "catalog" && !line.inventoryProductId);
@@ -274,47 +396,48 @@ export default function NewRmaPage() {
       }
       return;
     }
-    const invalidField = form.querySelector<HTMLElement>(":invalid");
-    if (invalidField) {
-      setErrorMessage("Complete all required fields before creating the return.");
-      invalidField.focus();
-      return;
-    }
-    setPathError(null);
-    setPathDialogOpen(true);
-  };
 
-  const submitReturn = async () => {
-    setPathError(null);
-    if (intakePath === "SUPPLIER" && (!supplierName.trim() || !supplierDecision.trim())) {
-      setPathError("Enter the supplier and the supplier decision.");
+    if (lines.some((line) => line.mode === "custom" && !line.title.trim())) {
+      setErrorMessage("Enter an item title for all custom items.");
       return;
     }
-    if (intakePath === "SUPPLIER" && !trackingNumber.trim()) {
-      setPathError("Enter the supplier return tracking number.");
-      return;
-    }
-    if (intakePath === "DISPOSED" && !pathNotes.trim()) {
-      setPathError("Enter a note explaining why the return was already disposed of.");
-      return;
-    }
+
     setLoading(true);
 
     try {
+      const effectiveSupplierDecision =
+        intakePath === "SUPPLIER"
+          ? supplierDecision === "OTHER"
+            ? customSupplierDecision.trim()
+            : (supplierDecision || "").trim()
+          : undefined;
+
+      const effectiveReasonCategory =
+        intakePath === "DISPOSED"
+          ? disposalReason
+          : intakePath === "SUPPLIER"
+            ? "Returned to supplier"
+            : reasonCategory;
+
+      const effectivePathNotes =
+        intakePath === "WAREHOUSE"
+          ? undefined
+          : pathNotes.trim() || undefined;
+
       const payload = {
         ebayAccountId,
-        returnRequestId,
-        orderId,
-        buyerUsername,
-        carrier,
-        trackingNumber: trackingNumber || undefined,
+        returnRequestId: returnRequestId.trim() || orderId.trim(),
+        orderId: orderId.trim(),
+        buyerUsername: buyerUsername.trim(),
+        carrier: intakePath === "DISPOSED" ? undefined : (carrier || undefined),
+        trackingNumber: intakePath === "DISPOSED" ? undefined : (trackingNumber.trim() || undefined),
         priority,
-        reasonCategory,
-        internalNotes,
+        reasonCategory: effectiveReasonCategory,
+        internalNotes: internalNotes.trim() || undefined,
         intakePath,
-        supplierName: intakePath === "SUPPLIER" ? supplierName : undefined,
-        supplierDecision: intakePath === "SUPPLIER" ? supplierDecision : undefined,
-        pathNotes: intakePath === "WAREHOUSE" ? undefined : pathNotes,
+        supplierName: intakePath === "SUPPLIER" ? supplierName.trim() : undefined,
+        supplierDecision: effectiveSupplierDecision,
+        pathNotes: effectivePathNotes,
         overrideDuplicateTracking: overrideDuplicate,
         duplicateResolutionNotes: overrideNotes || undefined,
         labelAttachment: labelAttachment || undefined,
@@ -339,24 +462,22 @@ export default function NewRmaPage() {
 
       if (!res.ok) {
         if (json.requiresOverride) {
-          setPathDialogOpen(false);
           setDuplicateWarning(json.error);
           return;
         }
         throw new Error(json.error || "Couldn't create the return. Try again.");
       }
 
-      setPathDialogOpen(false);
       toast.success(
         intakePath === "DISPOSED"
           ? "Return logged as disposed."
           : intakePath === "SUPPLIER"
-            ? "Supplier return sent for approval."
-            : "Return created."
+            ? "Supplier return submitted."
+            : "Warehouse return created."
       );
       router.push(`/rma/${json.data.id}`);
     } catch (err: any) {
-      setPathError(err.message);
+      setErrorMessage(err.message);
     } finally {
       setLoading(false);
     }
@@ -376,16 +497,105 @@ export default function NewRmaPage() {
         }}
         className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12"
       >
-        <div>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="ghost" size="sm" className="h-8 px-2 text-xs">
+            <Link href="/rma">
+              <ArrowLeft className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+              Returns
+            </Link>
+          </Button>
           <h1 className="type-page-title">Create a return</h1>
         </div>
 
         {errorMessage && (
           <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{errorMessage}</span>
           </div>
         )}
+
+        {/* STEP 1: Upfront Destination Selection */}
+        <div>
+          <label className="text-sm font-semibold text-foreground mb-2 block">
+            Return destination *
+          </label>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4" role="radiogroup" aria-label="Return destination">
+            {/* Option 1: Warehouse */}
+            <button
+              type="button"
+              onClick={() => {
+                setIntakePath("WAREHOUSE");
+                setErrorMessage(null);
+              }}
+              className={cn(
+                "group flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all focus:outline-none focus-visible:ring-2",
+                intakePath === "WAREHOUSE"
+                  ? "border-primary bg-primary/5 shadow-xs ring-1 ring-primary/20"
+                  : "border-border bg-card hover:border-primary/40 hover:bg-muted/30"
+              )}
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <PackageCheck className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                <span className="font-semibold text-foreground text-sm">Warehouse</span>
+                {intakePath === "WAREHOUSE" && (
+                  <Badge variant="default" className="text-[10px] py-0">Active</Badge>
+                )}
+              </div>
+            </button>
+
+            {/* Option 2: Supplier */}
+            <button
+              type="button"
+              onClick={() => {
+                setIntakePath("SUPPLIER");
+                setErrorMessage(null);
+              }}
+              className={cn(
+                "group flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all focus:outline-none focus-visible:ring-2",
+                intakePath === "SUPPLIER"
+                  ? "border-primary bg-primary/5 shadow-xs ring-1 ring-primary/20"
+                  : "border-border bg-card hover:border-primary/40 hover:bg-muted/30"
+              )}
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <Building2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                <span className="font-semibold text-foreground text-sm">Supplier</span>
+                {intakePath === "SUPPLIER" && (
+                  <Badge variant="default" className="text-[10px] py-0">Active</Badge>
+                )}
+              </div>
+            </button>
+
+            {/* Option 3: Disposed */}
+            <button
+              type="button"
+              onClick={() => {
+                setIntakePath("DISPOSED");
+                setErrorMessage(null);
+              }}
+              className={cn(
+                "group flex items-center gap-3.5 rounded-xl border p-4 text-left transition-all focus:outline-none focus-visible:ring-2",
+                intakePath === "DISPOSED"
+                  ? "border-primary bg-primary/5 shadow-xs ring-1 ring-primary/20"
+                  : "border-border bg-card hover:border-primary/40 hover:bg-muted/30"
+              )}
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <Trash2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                <span className="font-semibold text-foreground text-sm">Disposed</span>
+                {intakePath === "DISPOSED" && (
+                  <Badge variant="default" className="text-[10px] py-0">Active</Badge>
+                )}
+              </div>
+            </button>
+          </div>
+        </div>
 
         {duplicateWarning && (
           <div className="flex flex-col gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
@@ -395,12 +605,10 @@ export default function NewRmaPage() {
             </div>
             <p>{duplicateWarning}</p>
             <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 id="override"
                 checked={overrideDuplicate}
                 onChange={(e) => setOverrideDuplicate(e.target.checked)}
-                className="rounded"
               />
               <label htmlFor="override" className="cursor-pointer text-sm font-medium">
                 Allow this duplicate with a manager&apos;s approval
@@ -417,10 +625,10 @@ export default function NewRmaPage() {
           </div>
         )}
 
-        {/* Section 1: Account & Return Identification */}
+        {/* Section 1: Core Order & Account Identification */}
         <Card>
           <CardHeader>
-            <CardTitle>Return and account details</CardTitle>
+            <CardTitle>eBay order details</CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -428,6 +636,7 @@ export default function NewRmaPage() {
               <SearchableSelect
                 id="ebayAccountId"
                 name="ebayAccountId"
+                aria-label="eBay account"
                 value={ebayAccountId}
                 onChange={(val) => selectAccount(val)}
                 disabled={accountsLoading || accountsUnavailable || accounts.length === 0}
@@ -454,123 +663,378 @@ export default function NewRmaPage() {
             </div>
 
             <div>
-              <label htmlFor="return-request-id" className="text-sm font-medium">eBay return request number</label>
-              <Input
-                id="return-request-id"
-                value={returnRequestId}
-                onChange={(e) => setReturnRequestId(e.target.value)}
-                required
-                className="mt-1"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="order-id" className="text-sm font-medium">eBay order number</label>
+              <label htmlFor="order-id" className="text-sm font-medium">eBay order number *</label>
               <Input
                 id="order-id"
+                placeholder="e.g. 14-12345-67890"
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
                 required
-                className="mt-1"
+                className="mt-1 font-mono"
               />
             </div>
 
             <div>
-              <label htmlFor="buyer-username" className="text-sm font-medium">Buyer&apos;s eBay name</label>
+              <label htmlFor="buyer-username" className="text-sm font-medium">Buyer&apos;s eBay name *</label>
               <Input
                 id="buyer-username"
+                placeholder="e.g. buyer_username"
                 value={buyerUsername}
                 onChange={(e) => setBuyerUsername(e.target.value)}
                 required
                 className="mt-1"
               />
             </div>
+
+            <div>
+              <label htmlFor="return-request-id" className="text-sm font-medium">
+                eBay return request ID <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+              </label>
+              <Input
+                id="return-request-id"
+                placeholder="Leave blank to use order number"
+                value={returnRequestId}
+                onChange={(e) => setReturnRequestId(e.target.value)}
+                className="mt-1 font-mono"
+              />
+            </div>
           </CardContent>
         </Card>
 
-        {/* Section 2: Carrier Logistics & Label Upload */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Return shipping</CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="carrier" className="text-sm font-medium">Delivery company</label>
-              <SearchableSelect
-                id="carrier"
-                name="carrier"
-                value={carrier}
-                onChange={(val) => setCarrier(val)}
-                placeholder="Select delivery company"
-                searchPlaceholder="Search delivery company..."
-                options={[
-                  { value: "USPS", label: "USPS" },
-                  { value: "UPS", label: "UPS" },
-                  { value: "FEDEX", label: "FedEx" },
-                  { value: "DHL", label: "DHL" },
-                  { value: "OTHER", label: "Other delivery company" },
-                ]}
-                className="mt-1"
-              />
-            </div>
+        {/* Section 2: Destination-Tailored Form */}
 
-            <div>
-              <label htmlFor="tracking-number" className="text-sm font-medium">Tracking number</label>
-              <Input
-                id="tracking-number"
-                value={trackingNumber}
-                onChange={(e) => setTrackingNumber(e.target.value)}
-                className="mt-1 font-mono text-sm"
-              />
-            </div>
+        {/* PATH A: Returning to Warehouse */}
+        {intakePath === "WAREHOUSE" && (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle>Return shipping to warehouse</CardTitle>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="carrier" className="text-sm font-medium">Delivery company</label>
+                  <SearchableSelect
+                    id="carrier"
+                    name="carrier"
+                    value={carrier}
+                    onChange={(val) => setCarrier(val)}
+                    placeholder="Select delivery company"
+                    searchPlaceholder="Search delivery company..."
+                    options={[
+                      { value: "USPS", label: "USPS" },
+                      { value: "UPS", label: "UPS" },
+                      { value: "FEDEX", label: "FedEx" },
+                      { value: "DHL", label: "DHL" },
+                      { value: "OTHER", label: "Other delivery company" },
+                    ]}
+                    className="mt-1"
+                  />
+                </div>
 
-            <div className="col-span-1 md:col-span-2">
-              <label className="text-sm font-medium">Return shipping label</label>
-              <div className="mt-1 flex min-h-28 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 p-4">
-                {labelAttachment ? (
-                  <div className="w-full">
-                    <FilePreviewCard
-                      file={{
-                        url: labelAttachment.previewUrl || "",
-                        fileName: labelAttachment.fileName,
-                        mimeType: labelAttachment.mimeType,
-                        fileSizeBytes: labelAttachment.fileSizeBytes,
-                        category: "RETURN_LABEL",
-                      }}
-                      onPreview={() =>
-                        setPreviewFile({
-                          url: labelAttachment.previewUrl || "",
-                          fileName: labelAttachment.fileName,
-                          mimeType: labelAttachment.mimeType,
-                          fileSizeBytes: labelAttachment.fileSizeBytes,
-                          category: "RETURN_LABEL",
-                        })
+                <div>
+                  <label htmlFor="tracking-number" className="text-sm font-medium">Tracking number</label>
+                  <Input
+                    id="tracking-number"
+                    placeholder="e.g. 9400100000000000000000"
+                    value={trackingNumber}
+                    onChange={(e) => setTrackingNumber(e.target.value)}
+                    className="mt-1 font-mono text-sm"
+                  />
+                </div>
+
+                <div className="col-span-1 md:col-span-2">
+                  <label className="text-sm font-medium">Return shipping label (optional)</label>
+                  <div className="mt-1">
+                    <FileUploadDropzone
+                      title="Add return label"
+                      hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                      uploading={uploadingLabel}
+                      uploadingText="Uploading label…"
+                      file={
+                        labelAttachment
+                          ? {
+                              url: labelAttachment.previewUrl || "",
+                              fileName: labelAttachment.fileName,
+                              mimeType: labelAttachment.mimeType,
+                              fileSizeBytes: labelAttachment.fileSizeBytes,
+                              category: "RETURN_LABEL",
+                            }
+                          : null
                       }
+                      onFileSelect={handleLabelUpload}
+                      onPreview={() => {
+                        if (labelAttachment) {
+                          setPreviewFile({
+                            url: labelAttachment.previewUrl || "",
+                            fileName: labelAttachment.fileName,
+                            mimeType: labelAttachment.mimeType,
+                            fileSizeBytes: labelAttachment.fileSizeBytes,
+                            category: "RETURN_LABEL",
+                          });
+                        }
+                      }}
                       onRemove={() => setLabelAttachment(null)}
                     />
                   </div>
-                ) : (
-                  <label className="flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 py-2 text-center">
-                    <Upload className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-                    <span className="block text-sm font-semibold text-foreground">
-                      {uploadingLabel ? "Uploading…" : "Add return label"}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">PDF, PNG, JPEG, or WebP · max 10 MB</span>
-                    <input
-                      type="file"
-                      accept=".pdf,image/png,image/jpeg,image/webp"
-                      className="sr-only"
-                      onChange={handleLabelUpload}
-                      disabled={uploadingLabel}
-                    />
-                  </label>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+                </div>
+              </CardContent>
+            </Card>
 
-        {/* Section 3: Multi-Line Products */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Reason and notes</CardTitle>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="reasonCategory" className="text-sm font-medium">Return reason *</label>
+                  <SearchableSelect
+                    id="reasonCategory"
+                    name="reasonCategory"
+                    value={reasonCategory}
+                    onChange={(val) => setReasonCategory(val)}
+                    placeholder="Select return reason"
+                    searchPlaceholder="Search reason..."
+                    options={[
+                      { value: "Defective / Does not work", label: "Defective / Does not work" },
+                      { value: "Doesn't fit", label: "Doesn't fit" },
+                      { value: "Wrong item sent", label: "Wrong item sent" },
+                      { value: "Changed mind", label: "Changed mind" },
+                      { value: "Not as described", label: "Not as described" },
+                      { value: "Arrived damaged", label: "Arrived damaged" },
+                      { value: "Missing parts or pieces", label: "Missing parts or pieces" },
+                      { value: "Other", label: "Other reason" },
+                    ]}
+                    className="mt-1"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="priority" className="text-sm font-medium">Priority</label>
+                  <SearchableSelect
+                    id="priority"
+                    name="priority"
+                    value={priority}
+                    onChange={(val) => setPriority(val)}
+                    placeholder="Select priority"
+                    searchPlaceholder="Search priority..."
+                    options={[
+                      { value: "LOW", label: "Low" },
+                      { value: "NORMAL", label: "Normal" },
+                      { value: "HIGH", label: "High" },
+                      { value: "URGENT", label: "Urgent" },
+                    ]}
+                    className="mt-1"
+                  />
+                </div>
+
+                <div className="col-span-1 md:col-span-2">
+                  <label htmlFor="internalNotes" className="text-sm font-medium">Internal notes (optional)</label>
+                  <Textarea
+                    id="internalNotes"
+                    placeholder="Add operational notes or instructions for the warehouse check-in team..."
+                    value={internalNotes}
+                    onChange={(e) => setInternalNotes(e.target.value)}
+                    rows={2}
+                    className="mt-1"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
+
+        {/* PATH B: Returning to Supplier */}
+        {intakePath === "SUPPLIER" && (
+          <>
+            <Card>
+              <CardHeader>
+                <CardTitle>Supplier details and decision</CardTitle>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="supplier-name" className="text-sm font-medium">Supplier / Vendor *</label>
+                  <Input
+                    id="supplier-name"
+                    placeholder="Enter supplier name or choose below"
+                    value={supplierName}
+                    onChange={(e) => setSupplierName(e.target.value)}
+                    required
+                    className="mt-1"
+                  />
+                  {vendors.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <span className="text-xs text-muted-foreground mr-1 self-center">Registered:</span>
+                      {vendors.slice(0, 6).map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setSupplierName(v.vendorName)}
+                          className="rounded-md border border-border bg-muted/30 px-2 py-0.5 text-xs text-secondary-foreground hover:bg-accent hover:text-foreground transition-colors"
+                        >
+                          {v.vendorName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="supplier-decision" className="text-sm font-medium">Supplier decision *</label>
+                  <SearchableSelect
+                    id="supplier-decision"
+                    name="supplier-decision"
+                    value={supplierDecision}
+                    onChange={(val) => setSupplierDecision(val)}
+                    placeholder="Select supplier decision"
+                    searchPlaceholder="Search decision..."
+                    options={[
+                      ...SUPPLIER_DECISIONS.map((d) => ({ value: d, label: d })),
+                      { value: "OTHER", label: "Other decision (specify below)" },
+                    ]}
+                    className="mt-1"
+                  />
+                  {supplierDecision === "OTHER" && (
+                    <Input
+                      placeholder="Specify supplier decision..."
+                      value={customSupplierDecision}
+                      onChange={(e) => setCustomSupplierDecision(e.target.value)}
+                      required
+                      className="mt-2"
+                    />
+                  )}
+                </div>
+
+                <div className="col-span-1 md:col-span-2">
+                  <label htmlFor="path-notes" className="text-sm font-medium">Supplier notes / return authorization</label>
+                  <Textarea
+                    id="path-notes"
+                    placeholder="Add supplier return authorization notes, return RMA #, or refund conditions..."
+                    value={pathNotes}
+                    onChange={(e) => setPathNotes(e.target.value)}
+                    rows={2}
+                    className="mt-1"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Supplier return label and tracking</CardTitle>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="carrier" className="text-sm font-medium">Delivery company *</label>
+                  <SearchableSelect
+                    id="carrier"
+                    name="carrier"
+                    value={carrier}
+                    onChange={(val) => setCarrier(val)}
+                    placeholder="Select delivery company"
+                    searchPlaceholder="Search delivery company..."
+                    options={[
+                      { value: "USPS", label: "USPS" },
+                      { value: "UPS", label: "UPS" },
+                      { value: "FEDEX", label: "FedEx" },
+                      { value: "DHL", label: "DHL" },
+                      { value: "OTHER", label: "Other delivery company" },
+                    ]}
+                    className="mt-1"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="tracking-number" className="text-sm font-medium">Supplier return tracking number *</label>
+                  <Input
+                    id="tracking-number"
+                    placeholder="e.g. 1Z9999999999999999"
+                    value={trackingNumber}
+                    onChange={(e) => setTrackingNumber(e.target.value)}
+                    required
+                    className="mt-1 font-mono text-sm"
+                  />
+                </div>
+
+                <div className="col-span-1 md:col-span-2">
+                  <label className="text-sm font-medium">Supplier return label</label>
+                  <div className="mt-1">
+                    <FileUploadDropzone
+                      title="Attach supplier return label"
+                      hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                      uploading={uploadingLabel}
+                      uploadingText="Uploading label…"
+                      file={
+                        labelAttachment
+                          ? {
+                              url: labelAttachment.previewUrl || "",
+                              fileName: labelAttachment.fileName,
+                              mimeType: labelAttachment.mimeType,
+                              fileSizeBytes: labelAttachment.fileSizeBytes,
+                              category: "RETURN_LABEL",
+                            }
+                          : null
+                      }
+                      onFileSelect={handleLabelUpload}
+                      onPreview={() => {
+                        if (labelAttachment) {
+                          setPreviewFile({
+                            url: labelAttachment.previewUrl || "",
+                            fileName: labelAttachment.fileName,
+                            mimeType: labelAttachment.mimeType,
+                            fileSizeBytes: labelAttachment.fileSizeBytes,
+                            category: "RETURN_LABEL",
+                          });
+                        }
+                      }}
+                      onRemove={() => setLabelAttachment(null)}
+                    />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
+
+        {/* PATH C: Already Disposed */}
+        {intakePath === "DISPOSED" && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Disposal details</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label htmlFor="disposal-reason" className="text-sm font-medium">Why was this return disposed of? *</label>
+                <SearchableSelect
+                  id="disposal-reason"
+                  name="disposal-reason"
+                  value={disposalReason}
+                  onChange={(val) => setDisposalReason(val)}
+                  placeholder="Select reason for disposal"
+                  searchPlaceholder="Search reason..."
+                  options={DISPOSAL_REASONS.map((r) => ({ value: r, label: r }))}
+                  className="mt-1"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="path-notes-disposed" className="text-sm font-medium">
+                  Disposal explanation and notes *
+                </label>
+                <Textarea
+                  id="path-notes-disposed"
+                  placeholder="Explain why the item was disposed of (e.g. buyer was granted courtesy refund, item damaged beyond repair, biohazard, etc.)..."
+                  value={pathNotes}
+                  onChange={(e) => setPathNotes(e.target.value)}
+                  rows={4}
+                  required
+                  className="mt-1"
+                />
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Section 3: Multi-Line Products (Common to all paths) */}
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle>Items in this return</CardTitle>
@@ -705,103 +1169,20 @@ export default function NewRmaPage() {
           <Button type="button" variant="outline" onClick={() => router.back()}>
             Cancel
           </Button>
-          <Button type="submit" isPending={loading} loadingText="Saving return…" className="px-6">
-            Create return
+          <Button
+            type="submit"
+            isPending={loading}
+            loadingText="Saving return…"
+            className="px-6"
+          >
+            {intakePath === "DISPOSED"
+              ? "Log return as disposed"
+              : intakePath === "SUPPLIER"
+                ? "Submit supplier return"
+                : "Create return"}
           </Button>
         </div>
       </form>
-
-      <Dialog open={pathDialogOpen} onOpenChange={(open) => { if (!loading) setPathDialogOpen(open); }}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Return destination</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="grid gap-2" role="group" aria-label="Return destination">
-              {([
-                { value: "WAREHOUSE", label: "Returning to warehouse" },
-                { value: "SUPPLIER", label: "Returning to supplier" },
-                { value: "DISPOSED", label: "Already disposed" },
-              ] as const).map((option) => (
-                <Button
-                  key={option.value}
-                  type="button"
-                  variant={intakePath === option.value ? "secondary" : "outline"}
-                  className="h-auto justify-start py-3"
-                  aria-pressed={intakePath === option.value}
-                  onClick={() => { setIntakePath(option.value); setPathError(null); }}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-
-            {intakePath === "SUPPLIER" && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="supplier-name" className="text-sm font-medium">Supplier</label>
-                  <Input
-                    id="supplier-name"
-                    value={supplierName}
-                    onChange={(e) => setSupplierName(e.target.value)}
-                    className="mt-1"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="supplier-decision" className="text-sm font-medium">Supplier decision</label>
-                  <Input
-                    id="supplier-decision"
-                    value={supplierDecision}
-                    onChange={(e) => setSupplierDecision(e.target.value)}
-                    className="mt-1"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label htmlFor="path-notes" className="text-sm font-medium">Notes</label>
-                  <textarea
-                    id="path-notes"
-                    value={pathNotes}
-                    onChange={(e) => setPathNotes(e.target.value)}
-                    rows={3}
-                    className="mt-1 flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:border-input"
-                  />
-                </div>
-              </div>
-            )}
-
-            {intakePath === "DISPOSED" && (
-              <div>
-                <label htmlFor="path-notes" className="text-sm font-medium">Notes</label>
-                <textarea
-                  id="path-notes"
-                  value={pathNotes}
-                  onChange={(e) => setPathNotes(e.target.value)}
-                  rows={3}
-                  required
-                  className="mt-1 flex w-full rounded-lg border border-input bg-background px-3 py-2 text-sm transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:border-input"
-                />
-              </div>
-            )}
-
-            {pathError && (
-              <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
-                <AlertCircle className="h-4 w-4" aria-hidden="true" />
-                {pathError}
-              </p>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setPathDialogOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={submitReturn} isPending={loading} loadingText="Saving return…">
-              {intakePath === "DISPOSED" ? "Dispose" : intakePath === "SUPPLIER" ? "Request approval" : "Create return"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <DocumentPreviewModal
         file={previewFile}
@@ -810,4 +1191,8 @@ export default function NewRmaPage() {
       />
     </AppShell>
   );
+}
+
+export default function NewRmaPage() {
+  return <NewRmaForm />;
 }

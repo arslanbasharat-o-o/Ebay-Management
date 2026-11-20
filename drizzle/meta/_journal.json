@@ -155,6 +155,27 @@
       "when": 1795068814829,
       "tag": "0021_shiny_the_phantom",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795105000000,
+      "tag": "0022_gift_shipment_purpose",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795115000000,
+      "tag": "0023_supplier_refunds",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795179000000,
+      "tag": "0024_disposition_relist_price",
+      "breakpoints": true
     }
   ]
 }

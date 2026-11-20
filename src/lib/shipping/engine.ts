@@ -183,7 +183,8 @@ export interface CreateShipmentParams {
   trackingNumber?: string | null;
   packageCount?: number;
   notes?: string | null;
-  items: CreateShipmentItemInput[];
+  items?: CreateShipmentItemInput[];
+  purpose?: "ORDER" | "SUPPLIER_RETURN" | "GIFT";
   actorId: string;
   userContext?: UserSessionContext;
   idempotencyKey?: string | null;
@@ -227,7 +228,7 @@ export interface ShipmentWithItems {
   id: string;
   shipmentNumber: string;
   ebayAccountId: string | null;
-  purpose: "ORDER" | "SUPPLIER_RETURN";
+  purpose: "ORDER" | "SUPPLIER_RETURN" | "GIFT";
   vendorId: string | null;
   rmaId: string | null;
   dispositionApprovalId: string | null;
@@ -319,20 +320,39 @@ export async function createShipmentOrder(
     params.customerName?.trim() ||
     (params.externalOrderId?.trim() ? `Order ${params.externalOrderId.trim()}` : "Shipment Order");
 
-  if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
-    throw new ShippingError("Add at least one item to the shipment.", 400, "EMPTY_LINE_ITEMS");
-  }
-
-  for (const item of params.items) {
-    if (!item.sku || !item.sku.trim()) {
-      throw new ShippingError("Enter an item code for each item.", 400, "INVALID_SKU");
+  if (params.purpose === "GIFT") {
+    if (!params.customerName?.trim()) {
+      throw new ShippingError("Enter the customer name for the gift shipment.", 400, "CUSTOMER_NAME_REQUIRED");
     }
-    if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
-      throw new ShippingError(
-        `Enter a whole-number quantity greater than 0 for ${item.sku}.`,
-        400,
-        "INVALID_QUANTITY"
-      );
+    if (!params.externalOrderId?.trim()) {
+      throw new ShippingError("Enter the eBay order number for the gift shipment.", 400, "ORDER_NUMBER_REQUIRED");
+    }
+    if (!params.ebayAccountId?.trim()) {
+      throw new ShippingError("Choose an eBay account for the gift shipment.", 400, "EBAY_ACCOUNT_REQUIRED");
+    }
+    const addr = params.shippingAddress;
+    if (!addr?.street1?.trim() || !addr?.city?.trim() || !addr?.state?.trim() || !addr?.postalCode?.trim()) {
+      throw new ShippingError("Enter the complete customer delivery address.", 400, "ADDRESS_REQUIRED");
+    }
+    if (!addr?.phone?.trim()) {
+      throw new ShippingError("Enter the customer phone number for the gift shipment.", 400, "PHONE_REQUIRED");
+    }
+  } else {
+    if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
+      throw new ShippingError("Add at least one item to the shipment.", 400, "EMPTY_LINE_ITEMS");
+    }
+
+    for (const item of params.items) {
+      if (!item.sku || !item.sku.trim()) {
+        throw new ShippingError("Enter an item code for each item.", 400, "INVALID_SKU");
+      }
+      if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+        throw new ShippingError(
+          `Enter a whole-number quantity greater than 0 for ${item.sku}.`,
+          400,
+          "INVALID_QUANTITY"
+        );
+      }
     }
   }
 
@@ -358,6 +378,62 @@ export async function createShipmentOrder(
     // A. Generate gapless shipment number
     const shipmentNumber = await getNextShipmentNumber(tx);
 
+    if (params.purpose === "GIFT") {
+      const [shipment] = await tx
+        .insert(outboundShipments)
+        .values({
+          shipmentNumber,
+          ebayAccountId: params.ebayAccountId?.trim() || null,
+          externalOrderId: params.externalOrderId?.trim() || null,
+          customerName: resolvedCustomerName,
+          shippingAddress: params.shippingAddress || {},
+          carrier: params.carrier || null,
+          trackingNumber: params.trackingNumber?.trim() || null,
+          status: "PENDING",
+          purpose: "GIFT",
+          packageCount: params.packageCount ?? 1,
+          notes: params.notes?.trim() || "Gift shipment (Caesar)",
+          idempotencyKey: params.idempotencyKey?.trim() || null,
+          createdBy: params.actorId,
+        })
+        .returning();
+
+      if (!shipment) {
+        throw new ShippingError("Couldn't create this shipment. Try again.", 500);
+      }
+
+      await tx
+        .insert(outboundShipmentItems)
+        .values({
+          shipmentId: shipment.id,
+          sku: "GIFT",
+          requestedQuantity: 1,
+          pickedQuantity: 1,
+          packedQuantity: 0,
+          isSerialized: false,
+        });
+
+      await recordAuditLog(
+        {
+          actorId: params.actorId,
+          action: "SHIPMENT_ORDER_CREATED",
+          entityType: "OUTBOUND_SHIPMENT",
+          entityId: shipment.id,
+          metadata: {
+            shipmentNumber,
+            purpose: "GIFT",
+            ebayAccountId: shipment.ebayAccountId,
+            externalOrderId: shipment.externalOrderId,
+            customerName: shipment.customerName,
+            packageCount: shipment.packageCount,
+          },
+        },
+        tx
+      );
+
+      return getShipmentById(shipment.id, tx);
+    }
+
     // B. Resolve warehouse location for each line item and verify stock availability
     interface ResolvedItemReservation {
       item: CreateShipmentItemInput;
@@ -367,10 +443,11 @@ export async function createShipmentOrder(
 
     const resolvedItems: ResolvedItemReservation[] = [];
     const plannedByBalance = new Map<string, number>();
+    const orderItems = params.items ?? [];
 
     // Reserve the planned stock for explicitly selected locations first so an
     // earlier auto-allocated line cannot consume stock promised to a later line.
-    for (const item of params.items) {
+    for (const item of orderItems) {
       const locationId = item.locationId?.trim();
       if (!locationId) continue;
 
@@ -392,7 +469,7 @@ export async function createShipmentOrder(
       }
     }
 
-    for (const item of params.items) {
+    for (const item of orderItems) {
       const normSku = item.sku.trim().toUpperCase();
 
       let targetLocId = item.locationId?.trim();
@@ -1042,6 +1119,10 @@ export async function confirmDispatch(
         ?.map((p) => p.serializedUnitId)
         .filter((id): id is string => Boolean(id)) || [];
 
+      if (shipment.purpose === "GIFT") {
+        continue;
+      }
+
       if (shipment.purpose === "SUPPLIER_RETURN") {
         const dispositionItem = item.sourceDispositionItem;
         const locationId = dispositionItem?.targetLocationId;
@@ -1439,6 +1520,16 @@ export async function assertShipmentLocationAccess(
   }
 
   const client = transaction ?? db;
+  const [lockedShipment] = await client
+    .select({ purpose: outboundShipments.purpose })
+    .from(outboundShipments)
+    .where(eq(outboundShipments.id, shipmentId))
+    .limit(1);
+
+  if (lockedShipment?.purpose === "GIFT") {
+    return;
+  }
+
   const reservations = await client
     .select({ locationId: inventoryMovements.sourceLocationId })
     .from(inventoryMovements)
@@ -1553,7 +1644,7 @@ export async function listShipments(
             notInArray(dispositionItems.targetLocationId, assigned)
           ));
         conditions.push(
-          or(exists(reservations), exists(supplierReturnLocations))!,
+          or(exists(reservations), exists(supplierReturnLocations), eq(outboundShipments.purpose, "GIFT"))!,
           notExists(outOfScopeReservations),
           notExists(outOfScopeSupplierLocations),
           notExists(outOfScopePicks)

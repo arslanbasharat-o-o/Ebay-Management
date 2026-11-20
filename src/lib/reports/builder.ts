@@ -14,6 +14,7 @@ import {
   physicalReceivingItems,
   physicalReceivingSessions,
   users,
+  inventoryProducts,
 } from "@/lib/db/schema";
 import { formatReportValue } from "@/lib/ui/display-labels";
 import {
@@ -344,9 +345,11 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
       { key: "itemId", label: "eBay item number" },
       { key: "sku", label: "Item ID" },
       { key: "title", label: "Item name" },
+      { key: "itemPrice", label: "eBay listing price" },
       { key: "returnCount", label: "Returns" },
       { key: "unitsExpected", label: "Items expected" },
       { key: "unitsReceived", label: "Items checked in" },
+      { key: "totalReturnValue", label: "Total return value" },
     ],
     async execute(filters, user) {
       const allowedAccounts = getEffectiveAccountFilter(user, filters.accountId, filters.accountIds);
@@ -364,9 +367,11 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
           itemId: rmaLineItems.itemId,
           sku: rmaLineItems.sku,
           title: rmaLineItems.title,
+          itemPrice: sql<number>`coalesce(max(${rmaLineItems.itemPriceCents}), 0)::int`,
           returnCount: count(rmaLineItems.id),
           unitsExpected: sql<number>`coalesce(sum(${rmaLineItems.expectedQuantity}), 0)::int`,
           unitsReceived: sql<number>`coalesce(sum(${rmaLineItems.receivedQuantity}), 0)::int`,
+          totalReturnValue: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)::int`,
         })
         .from(rmaLineItems)
         .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
