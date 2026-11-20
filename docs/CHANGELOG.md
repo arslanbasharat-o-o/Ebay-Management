@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.9 — 2026-11-20
+
+### Improved
+
+- **Floating Paths Animated Background Overhaul**:
+  - Implemented the full 36-path mathematical flowing ribbon in `FloatingPaths` and `FloatingPathsBackground` with Framer Motion `motion.path` line-drawing and path offset animation.
+  - Calibrated theme-adaptive ambient opacity (0.06 to 0.24) with `currentColor` inheritance and soft radial edge masking to ensure soft visual depth across all dark and light backgrounds without obscuring cards or text.
+  - Added full responsive coverage with `preserveAspectRatio="xMidYMid slice"` and deterministic staggered durations to eliminate React SSR hydration mismatches.
+- **Walmart-Style Stepper Progress Bar for Carrier Tracking**:
+  - Replaced the plain tabular tracking card on `/rma/[id]` with a horizontal 5-stage progress stepper (`CarrierTrackingProgressBar`) inspired by the Walmart mobile app.
+  - Visual stages: *Return created* → *Carrier received* → *In transit* → *Out for delivery* → *Delivered* with proportional progress fill, glowing active-stage ring (emerald for delivery, primary blue for transit), and completion checkmarks.
+  - Added copyable tracking number badge with one-click clipboard copy, carrier chip, collapsible scan activity log, and manual "Mark delivered" override for receiving staff.
+- **Carrier Tracking Event Deduplication & Deterministic Keys**:
+  - Fixed infinite event duplication on "Refresh" by switching dynamic fallback timestamps to deterministic SHA-256 keys (`rmaId|trackingNumber|LABEL_CREATED`).
+  - Added pre-insert database duplicate filtering on `(status, description)` to prevent redundant carrier scan rows from ever accumulating.
+- **Labels & Files Full-Width Layout Overhaul**:
+  - Re-architected the "Labels and files" section across RMA details (`/rma/[id]`) and disposition review (`/disposition/[id]`) to dynamically utilize the full card width, eliminating large empty dead space.
+  - Implemented responsive side-by-side two-column split (`grid-cols-1 lg:grid-cols-2`) when both shipping labels and package check-in/defect photos are attached, placing the label on the left and photos gallery on the right.
+  - For standalone views, shipping labels and photos expand across full width with balanced responsive subgrids.
+  - Added attachment count badges to section headers (`Shipping & return labels`, `Package and item photos`, `Additional files`).
+- **Live PDF Shipping Label Preview & Direct Actions in FilePreviewCard**:
+  - Removed restrictive `max-w-sm sm:max-w-md` constraints from `FilePreviewCard`, allowing it to naturally fill its container.
+  - Implemented live embedded PDF preview via `<object>` with graceful loading and fallback states, rendering barcodes, carrier logos, and shipping addresses inline without forcing popup clicks.
+  - Added direct **Print** and **Save/Download** action buttons to `FilePreviewCard` headers with automated hidden-iframe print dispatch and direct download helpers.
+  - Streamlined action buttons and removed duplicate/redundant trigger labels.
+- **Package & Item Photo Gallery Presentation**:
+  - Upgraded photo cards with structured `aspect-[4/3]`, semi-transparent category tags ("Check-in photo" / "Defect photo"), hover zoom overlays, keyboard accessibility, and direct modal preview enlargement.
+
 ## 1.7.8 — 2026-11-20
 
 ### Removed

@@ -43,6 +43,7 @@ import {
   Printer,
   Trash2,
   RefreshCw,
+  Eye,
 } from "lucide-react";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
@@ -57,6 +58,7 @@ import {
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
 } from "@/lib/receiving/states";
+import { CarrierTrackingProgressBar } from "@/components/rma/CarrierTrackingProgressBar";
 import { cn, formatCurrency, formatTimestamp } from "@/lib/utils";
 
 type EditableCarrier = "" | "USPS" | "UPS" | "FEDEX" | "DHL" | "OTHER";
@@ -172,6 +174,7 @@ export default function RmaDetailPage() {
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [availableAccounts, setAvailableAccounts] = React.useState<Array<{ id: string; accountName: string; accountCode: string }>>([]);
   const [refreshingTracking, setRefreshingTracking] = React.useState(false);
+  const [markingDelivered, setMarkingDelivered] = React.useState(false);
   const [trackingRefreshMessage, setTrackingRefreshMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
 
@@ -190,6 +193,28 @@ export default function RmaDetailPage() {
       setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to refresh tracking.");
     } finally {
       setRefreshingTracking(false);
+    }
+  };
+
+  const handleMarkDelivered = async () => {
+    if (!id || markingDelivered) return;
+    setMarkingDelivered(true);
+    setTrackingRefreshMessage(null);
+    try {
+      const res = await fetch(`/api/rma/${id}/track`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "MARK_DELIVERED" }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to mark as delivered.");
+      await fetchRma();
+      setTrackingRefreshMessage("Marked delivered.");
+      setTimeout(() => setTrackingRefreshMessage(null), 4000);
+    } catch (err) {
+      setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to mark delivered.");
+    } finally {
+      setMarkingDelivered(false);
     }
   };
 
@@ -637,72 +662,27 @@ export default function RmaDetailPage() {
 
             {rma.trackingNumber && (
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-                  <div className="flex items-center gap-2">
-                    <CardTitle>Carrier tracking</CardTitle>
-                    {rma.carrier && <Badge variant="secondary">{rma.carrier}</Badge>}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleRefreshTracking}
-                    disabled={refreshingTracking}
-                    className="h-8 gap-1.5"
-                  >
-                    <RefreshCw className={cn("h-3.5 w-3.5", refreshingTracking && "animate-spin")} />
-                    {refreshingTracking ? "Tracking…" : "Refresh"}
-                  </Button>
+                <CardHeader className="pb-3">
+                  <CardTitle>Carrier tracking</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
-                    <div>
-                      <span className="block text-xs text-muted-foreground">Latest status</span>
-                      <span className="font-medium">{rma.trackingStatus || "Waiting for carrier update"}</span>
-                      {rma.trackingStatusDetail && <span className="mt-1 block text-muted-foreground">{rma.trackingStatusDetail}</span>}
-                    </div>
-                    <div>
-                      <span className="block text-xs text-muted-foreground">Latest carrier scan</span>
-                      <span className="font-medium tabular-nums">
-                        {rma.trackingEventAt ? formatTimestamp(rma.trackingEventAt, "MMM d, yyyy · HH:mm") : "—"}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-xs text-muted-foreground">Last provider update</span>
-                      <span className="font-medium tabular-nums">
-                        {rma.trackingUpdatedAt ? formatTimestamp(rma.trackingUpdatedAt, "MMM d, yyyy · HH:mm") : "—"}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="block text-xs text-muted-foreground">Tracking engine</span>
-                      <span className="font-medium">
-                        {rma.trackingRegisteredAt ? formatTimestamp(rma.trackingRegisteredAt, "MMM d, yyyy · HH:mm") : "Active"}
-                      </span>
-                      {trackingRefreshMessage && (
-                        <span className="mt-1 block text-xs text-primary">{trackingRefreshMessage}</span>
-                      )}
-                      {rma.trackingRegistrationError && !trackingRefreshMessage && (
-                        <span role="alert" className="mt-1 block text-xs text-destructive">{rma.trackingRegistrationError}</span>
-                      )}
-                    </div>
-                  </div>
-                  {rma.trackingEvents?.length ? (
-                    <ol className="divide-y divide-border border-t border-border">
-                      {rma.trackingEvents.slice(0, 8).map((event: any) => (
-                        <li key={event.id} className="grid grid-cols-1 gap-1 py-3 text-sm sm:grid-cols-[1fr_auto] sm:gap-4">
-                          <div className="min-w-0">
-                            <p className="font-medium">{event.description || event.status}</p>
-                            {event.location && <p className="text-muted-foreground">{event.location}</p>}
-                          </div>
-                          <time className="text-xs tabular-nums text-muted-foreground sm:text-right">
-                            {event.eventAt ? formatTimestamp(event.eventAt, "MMM d, yyyy · HH:mm") : "Time unavailable"}
-                          </time>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p className="border-t border-border pt-3 text-sm text-muted-foreground">No carrier scans received yet.</p>
-                  )}
+                <CardContent>
+                  <CarrierTrackingProgressBar
+                    carrier={rma.carrier}
+                    trackingNumber={rma.trackingNumber}
+                    trackingStatus={rma.trackingStatus}
+                    trackingStatusDetail={rma.trackingStatusDetail}
+                    trackingEventAt={rma.trackingEventAt}
+                    trackingUpdatedAt={rma.trackingUpdatedAt}
+                    trackingRegisteredAt={rma.trackingRegisteredAt}
+                    events={rma.trackingEvents ?? []}
+                    onRefresh={handleRefreshTracking}
+                    isRefreshing={refreshingTracking}
+                    refreshMessage={trackingRefreshMessage}
+                    errorMessage={rma.trackingRegistrationError}
+                    canMarkDelivered={canConfirmReceiving || canUpdateRma}
+                    onMarkDelivered={handleMarkDelivered}
+                    isMarkingDelivered={markingDelivered}
+                  />
                 </CardContent>
               </Card>
             )}
@@ -754,144 +734,302 @@ export default function RmaDetailPage() {
 
             {/* Inbound Shipping Labels & Document Attachments */}
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
                 <CardTitle className="flex items-center gap-2">
                   <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   Labels and files
                 </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {!rma.attachments || rma.attachments.length === 0 ? (
-                  <div className="text-sm text-muted-foreground py-4 text-center">
-                    No labels or files added to this return.
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {/* Separate shipping labels from other photos/files for maximum clarity */}
-                    {rma.attachments.some((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL") && (
-                      <div className="space-y-2">
-                        <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Shipping & return labels
-                        </span>
-                        <div className="flex flex-col gap-3">
-                          {rma.attachments
-                            .filter((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL")
-                            .map((att: any) => (
-                              <FilePreviewCard
-                                key={att.id}
-                                variant="label"
-                                file={{
-                                  url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                                  fileName: att.fileName,
-                                  mimeType: att.mimeType,
-                                  fileSizeBytes: att.fileSizeBytes,
-                                  category: att.category,
-                                }}
-                                onPreview={() =>
-                                  setPreviewFile({
-                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                                    fileName: att.fileName,
-                                    mimeType: att.mimeType,
-                                    fileSizeBytes: att.fileSizeBytes,
-                                    category: att.category,
-                                  })
-                                }
-                              />
-                            ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Package & Inspection Photos Gallery */}
-                    {rma.attachments.some((att: any) => att.category === "RECEIVING_PHOTO" || att.category === "DEFECT_PHOTO") && (
-                      <div className="space-y-2">
-                        <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Package and item photos
-                        </span>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                          {rma.attachments
-                            .filter((att: any) => att.category === "RECEIVING_PHOTO" || att.category === "DEFECT_PHOTO")
-                            .map((att: any) => (
-                              <div
-                                key={att.id}
-                                onClick={() =>
-                                  setPreviewFile({
-                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                                    fileName: att.fileName,
-                                    mimeType: att.mimeType,
-                                    fileSizeBytes: att.fileSizeBytes,
-                                    category: att.category,
-                                  })
-                                }
-                                className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={att.viewUrl || `/api/storage/attachment/${att.id}`}
-                                  alt={att.fileName}
-                                  loading="lazy"
-                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                                />
-                                <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 text-white">
-                                  <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
-                                  <span className="text-[10px] text-zinc-300">
-                                    {att.category === "RECEIVING_PHOTO" ? "Check-in photo" : "Defect photo"}
-                                    {att.fileSizeBytes ? ` • ${(att.fileSizeBytes / 1024).toFixed(0)} KB` : ""}
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Any other miscellaneous documents */}
-                    {rma.attachments.some(
-                      (att: any) =>
-                        att.category !== "RETURN_LABEL" &&
-                        att.category !== "CARRIER_LABEL" &&
-                        att.category !== "RECEIVING_PHOTO" &&
-                        att.category !== "DEFECT_PHOTO"
-                    ) && (
-                      <div className="space-y-2">
-                        <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Additional files
-                        </span>
-                        <div className="space-y-2">
-                          {rma.attachments
-                            .filter(
-                              (att: any) =>
-                                att.category !== "RETURN_LABEL" &&
-                                att.category !== "CARRIER_LABEL" &&
-                                att.category !== "RECEIVING_PHOTO" &&
-                                att.category !== "DEFECT_PHOTO"
-                            )
-                            .map((att: any) => (
-                              <FilePreviewCard
-                                key={att.id}
-                                file={{
-                                  url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                                  fileName: att.fileName,
-                                  mimeType: att.mimeType,
-                                  fileSizeBytes: att.fileSizeBytes,
-                                  category: att.category,
-                                }}
-                                onPreview={() =>
-                                  setPreviewFile({
-                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                                    fileName: att.fileName,
-                                    mimeType: att.mimeType,
-                                    fileSizeBytes: att.fileSizeBytes,
-                                    category: att.category,
-                                  })
-                                }
-                              />
-                            ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                {rma.attachments && rma.attachments.length > 0 && (
+                  <Badge variant="secondary" className="font-mono text-xs">
+                    {rma.attachments.length} {rma.attachments.length === 1 ? "file" : "files"}
+                  </Badge>
                 )}
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {!rma.attachments || rma.attachments.length === 0 ? (
+                  <p className="text-sm text-muted-foreground py-4 text-center">
+                    No labels or files added to this return.
+                  </p>
+                ) : (() => {
+                  const labelAttachments = rma.attachments.filter(
+                    (att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL"
+                  );
+                  const photoAttachments = rma.attachments.filter(
+                    (att: any) => att.category === "RECEIVING_PHOTO" || att.category === "DEFECT_PHOTO"
+                  );
+                  const otherAttachments = rma.attachments.filter(
+                    (att: any) =>
+                      att.category !== "RETURN_LABEL" &&
+                      att.category !== "CARRIER_LABEL" &&
+                      att.category !== "RECEIVING_PHOTO" &&
+                      att.category !== "DEFECT_PHOTO"
+                  );
+                  const hasBothLabelsAndPhotos = labelAttachments.length > 0 && photoAttachments.length > 0;
+
+                  return (
+                    <div className="space-y-6">
+                      {hasBothLabelsAndPhotos ? (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                          {/* Left Column: Shipping & Return Labels */}
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                Shipping & return labels
+                              </span>
+                              <Badge variant="secondary" className="text-xs font-mono">
+                                {labelAttachments.length}
+                              </Badge>
+                            </div>
+                            <div className="space-y-3">
+                              {labelAttachments.map((att: any) => (
+                                <FilePreviewCard
+                                  key={att.id}
+                                  variant="label"
+                                  className="w-full"
+                                  file={{
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  }}
+                                  onPreview={() =>
+                                    setPreviewFile({
+                                      url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                      fileName: att.fileName,
+                                      mimeType: att.mimeType,
+                                      fileSizeBytes: att.fileSizeBytes,
+                                      category: att.category,
+                                    })
+                                  }
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Right Column: Package and Item Photos */}
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                Package and item photos
+                              </span>
+                              <Badge variant="secondary" className="text-xs font-mono">
+                                {photoAttachments.length}
+                              </Badge>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3.5">
+                              {photoAttachments.map((att: any) => (
+                                <div
+                                  key={att.id}
+                                  onClick={() =>
+                                    setPreviewFile({
+                                      url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                      fileName: att.fileName,
+                                      mimeType: att.mimeType,
+                                      fileSizeBytes: att.fileSizeBytes,
+                                      category: att.category,
+                                    })
+                                  }
+                                  className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary"
+                                  role="button"
+                                  tabIndex={0}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      setPreviewFile({
+                                        url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                        fileName: att.fileName,
+                                        mimeType: att.mimeType,
+                                        fileSizeBytes: att.fileSizeBytes,
+                                        category: att.category,
+                                      });
+                                    }
+                                  }}
+                                  aria-label={`Preview ${att.fileName}`}
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={att.viewUrl || `/api/storage/attachment/${att.id}`}
+                                    alt={att.fileName}
+                                    loading="lazy"
+                                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                  />
+                                  <div className="absolute top-2 left-2">
+                                    <span className="inline-flex items-center rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                                      {att.category === "RECEIVING_PHOTO" ? "Check-in photo" : "Defect photo"}
+                                    </span>
+                                  </div>
+                                  <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 backdrop-blur-[0.5px] transition-opacity group-hover:opacity-100">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/80 px-3 py-1 text-xs font-medium text-white shadow-md">
+                                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                      Enlarge
+                                    </span>
+                                  </div>
+                                  <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 text-white">
+                                    <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
+                                    <span className="text-[10px] text-zinc-300">
+                                      {att.fileSizeBytes ? `${(att.fileSizeBytes / 1024).toFixed(0)} KB` : ""}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {/* Standalone Shipping Labels */}
+                          {labelAttachments.length > 0 && (
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Shipping & return labels
+                                </span>
+                                <Badge variant="secondary" className="text-xs font-mono">
+                                  {labelAttachments.length}
+                                </Badge>
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {labelAttachments.map((att: any) => (
+                                  <FilePreviewCard
+                                    key={att.id}
+                                    variant="label"
+                                    className="w-full"
+                                    file={{
+                                      url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                      fileName: att.fileName,
+                                      mimeType: att.mimeType,
+                                      fileSizeBytes: att.fileSizeBytes,
+                                      category: att.category,
+                                    }}
+                                    onPreview={() =>
+                                      setPreviewFile({
+                                        url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                        fileName: att.fileName,
+                                        mimeType: att.mimeType,
+                                        fileSizeBytes: att.fileSizeBytes,
+                                        category: att.category,
+                                      })
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Standalone Package Photos Gallery */}
+                          {photoAttachments.length > 0 && (
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                  Package and item photos
+                                </span>
+                                <Badge variant="secondary" className="text-xs font-mono">
+                                  {photoAttachments.length}
+                                </Badge>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                                {photoAttachments.map((att: any) => (
+                                  <div
+                                    key={att.id}
+                                    onClick={() =>
+                                      setPreviewFile({
+                                        url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                        fileName: att.fileName,
+                                        mimeType: att.mimeType,
+                                        fileSizeBytes: att.fileSizeBytes,
+                                        category: att.category,
+                                      })
+                                    }
+                                    className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary"
+                                    role="button"
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        setPreviewFile({
+                                          url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                          fileName: att.fileName,
+                                          mimeType: att.mimeType,
+                                          fileSizeBytes: att.fileSizeBytes,
+                                          category: att.category,
+                                        });
+                                      }
+                                    }}
+                                    aria-label={`Preview ${att.fileName}`}
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={att.viewUrl || `/api/storage/attachment/${att.id}`}
+                                      alt={att.fileName}
+                                      loading="lazy"
+                                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                    />
+                                    <div className="absolute top-2 left-2">
+                                      <span className="inline-flex items-center rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                                        {att.category === "RECEIVING_PHOTO" ? "Check-in photo" : "Defect photo"}
+                                      </span>
+                                    </div>
+                                    <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 backdrop-blur-[0.5px] transition-opacity group-hover:opacity-100">
+                                      <span className="inline-flex items-center gap-1.5 rounded-full bg-black/80 px-3 py-1 text-xs font-medium text-white shadow-md">
+                                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                        Enlarge
+                                      </span>
+                                    </div>
+                                    <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 text-white">
+                                      <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
+                                      <span className="text-[10px] text-zinc-300">
+                                        {att.fileSizeBytes ? `${(att.fileSizeBytes / 1024).toFixed(0)} KB` : ""}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+
+                      {/* Additional Miscellaneous Files */}
+                      {otherAttachments.length > 0 && (
+                        <div className="space-y-3 pt-3 border-t border-border">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Additional files
+                            </span>
+                            <Badge variant="secondary" className="text-xs font-mono">
+                              {otherAttachments.length}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {otherAttachments.map((att: any) => (
+                              <FilePreviewCard
+                                key={att.id}
+                                className="w-full"
+                                file={{
+                                  url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                  fileName: att.fileName,
+                                  mimeType: att.mimeType,
+                                  fileSizeBytes: att.fileSizeBytes,
+                                  category: att.category,
+                                }}
+                                onPreview={() =>
+                                  setPreviewFile({
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  })
+                                }
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
           </div>

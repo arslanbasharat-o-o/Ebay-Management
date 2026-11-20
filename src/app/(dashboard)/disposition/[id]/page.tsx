@@ -631,89 +631,249 @@ export default function SplitDispositionReviewPage() {
         {/* Return Labels & Check-In Verification Card */}
         {rma.attachments && rma.attachments.length > 0 && (
           <Card>
-            <CardHeader className="pb-3">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="flex items-center gap-2 text-base font-semibold">
                 <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <span>Return labels and check-in verification</span>
               </CardTitle>
+              <Badge variant="secondary" className="font-mono text-xs">
+                {rma.attachments.length} {rma.attachments.length === 1 ? "file" : "files"}
+              </Badge>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {/* Shipping & Return Labels */}
-              {rma.attachments.some((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL") && (
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Shipping & return labels
-                  </span>
-                  <div className="flex flex-col sm:flex-row flex-wrap gap-4">
-                    {rma.attachments
-                      .filter((att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL")
-                      .map((att: any) => (
-                        <FilePreviewCard
-                          key={att.id}
-                          variant="label"
-                          file={{
-                            url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                            fileName: att.fileName,
-                            mimeType: att.mimeType,
-                            fileSizeBytes: att.fileSizeBytes,
-                            category: att.category,
-                          }}
-                          onPreview={() =>
-                            setPreviewPhoto({
-                              url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                              fileName: att.fileName,
-                              mimeType: att.mimeType,
-                              fileSizeBytes: att.fileSizeBytes,
-                              category: att.category,
-                            })
-                          }
-                        />
-                      ))}
-                  </div>
-                </div>
-              )}
+            <CardContent className="space-y-6">
+              {(() => {
+                const labelAttachments = rma.attachments.filter(
+                  (att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL"
+                );
+                const checkInPhotos = rma.attachments.filter(
+                  (att: any) => att.category === "RECEIVING_PHOTO" || att.category === "DEFECT_PHOTO"
+                );
+                const hasBoth = labelAttachments.length > 0 && checkInPhotos.length > 0;
 
-              {/* Package Check-in Photos */}
-              {rma.attachments.some((att: any) => att.category === "RECEIVING_PHOTO") && (
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Package check-in photos
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
-                    {rma.attachments
-                      .filter((att: any) => att.category === "RECEIVING_PHOTO")
-                      .map((att: any) => (
-                        <div
-                          key={att.id}
-                          onClick={() =>
-                            setPreviewPhoto({
-                              url: att.viewUrl || `/api/storage/attachment/${att.id}`,
-                              fileName: att.fileName,
-                              mimeType: att.mimeType,
-                              fileSizeBytes: att.fileSizeBytes,
-                              category: att.category,
-                            })
-                          }
-                          className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={att.viewUrl || `/api/storage/attachment/${att.id}`}
-                            alt={att.fileName}
-                            loading="lazy"
-                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 text-white">
-                            <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
-                            <span className="text-[10px] text-zinc-300">
-                              {(att.fileSizeBytes / 1024).toFixed(0)} KB • Click to enlarge
+                return (
+                  <div className="space-y-6">
+                    {hasBoth ? (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                        {/* Shipping & Return Labels */}
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Shipping & return labels
                             </span>
+                            <Badge variant="secondary" className="text-xs font-mono">
+                              {labelAttachments.length}
+                            </Badge>
+                          </div>
+                          <div className="space-y-3">
+                            {labelAttachments.map((att: any) => (
+                              <FilePreviewCard
+                                key={att.id}
+                                variant="label"
+                                className="w-full"
+                                file={{
+                                  url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                  fileName: att.fileName,
+                                  mimeType: att.mimeType,
+                                  fileSizeBytes: att.fileSizeBytes,
+                                  category: att.category,
+                                }}
+                                onPreview={() =>
+                                  setPreviewPhoto({
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  })
+                                }
+                              />
+                            ))}
                           </div>
                         </div>
-                      ))}
+
+                        {/* Package Check-in Photos */}
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Package check-in photos
+                            </span>
+                            <Badge variant="secondary" className="text-xs font-mono">
+                              {checkInPhotos.length}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3.5">
+                            {checkInPhotos.map((att: any) => (
+                              <div
+                                key={att.id}
+                                onClick={() =>
+                                  setPreviewPhoto({
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  })
+                                }
+                                className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary"
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setPreviewPhoto({
+                                      url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                      fileName: att.fileName,
+                                      mimeType: att.mimeType,
+                                      fileSizeBytes: att.fileSizeBytes,
+                                      category: att.category,
+                                    });
+                                  }
+                                }}
+                                aria-label={`View photo ${att.fileName}`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={att.viewUrl || `/api/storage/attachment/${att.id}`}
+                                  alt={att.fileName}
+                                  loading="lazy"
+                                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                />
+                                <div className="absolute top-2 left-2">
+                                  <span className="inline-flex items-center rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                                    {att.category === "RECEIVING_PHOTO" ? "Check-in photo" : "Defect photo"}
+                                  </span>
+                                </div>
+                                <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 backdrop-blur-[0.5px] transition-opacity group-hover:opacity-100">
+                                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black/80 px-3 py-1 text-xs font-medium text-white shadow-md">
+                                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Enlarge
+                                  </span>
+                                </div>
+                                <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 text-white">
+                                  <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
+                                  <span className="text-[10px] text-zinc-300">
+                                    {att.fileSizeBytes ? `${(att.fileSizeBytes / 1024).toFixed(0)} KB` : ""}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {labelAttachments.length > 0 && (
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                Shipping & return labels
+                              </span>
+                              <Badge variant="secondary" className="text-xs font-mono">
+                                {labelAttachments.length}
+                              </Badge>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              {labelAttachments.map((att: any) => (
+                                <FilePreviewCard
+                                  key={att.id}
+                                  variant="label"
+                                  className="w-full"
+                                  file={{
+                                    url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                    fileName: att.fileName,
+                                    mimeType: att.mimeType,
+                                    fileSizeBytes: att.fileSizeBytes,
+                                    category: att.category,
+                                  }}
+                                  onPreview={() =>
+                                    setPreviewPhoto({
+                                      url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                      fileName: att.fileName,
+                                      mimeType: att.mimeType,
+                                      fileSizeBytes: att.fileSizeBytes,
+                                      category: att.category,
+                                    })
+                                  }
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {checkInPhotos.length > 0 && (
+                          <div className="space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                Package check-in photos
+                              </span>
+                              <Badge variant="secondary" className="text-xs font-mono">
+                                {checkInPhotos.length}
+                              </Badge>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+                              {checkInPhotos.map((att: any) => (
+                                <div
+                                  key={att.id}
+                                  onClick={() =>
+                                    setPreviewPhoto({
+                                      url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                      fileName: att.fileName,
+                                      mimeType: att.mimeType,
+                                      fileSizeBytes: att.fileSizeBytes,
+                                      category: att.category,
+                                    })
+                                  }
+                                  className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-border/80 bg-muted/20 shadow-sm cursor-pointer transition-all hover:border-primary/60 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-primary"
+                                  role="button"
+                                  tabIndex={0}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      setPreviewPhoto({
+                                        url: att.viewUrl || `/api/storage/attachment/${att.id}`,
+                                        fileName: att.fileName,
+                                        mimeType: att.mimeType,
+                                        fileSizeBytes: att.fileSizeBytes,
+                                        category: att.category,
+                                      });
+                                    }
+                                  }}
+                                  aria-label={`View photo ${att.fileName}`}
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={att.viewUrl || `/api/storage/attachment/${att.id}`}
+                                    alt={att.fileName}
+                                    loading="lazy"
+                                    className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                  />
+                                  <div className="absolute top-2 left-2">
+                                    <span className="inline-flex items-center rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                                      {att.category === "RECEIVING_PHOTO" ? "Check-in photo" : "Defect photo"}
+                                    </span>
+                                  </div>
+                                  <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 backdrop-blur-[0.5px] transition-opacity group-hover:opacity-100">
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/80 px-3 py-1 text-xs font-medium text-white shadow-md">
+                                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                                      Enlarge
+                                    </span>
+                                  </div>
+                                  <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 text-white">
+                                    <span className="truncate text-xs font-medium text-white">{att.fileName}</span>
+                                    <span className="text-[10px] text-zinc-300">
+                                      {att.fileSizeBytes ? `${(att.fileSizeBytes / 1024).toFixed(0)} KB` : ""}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </CardContent>
           </Card>
         )}
