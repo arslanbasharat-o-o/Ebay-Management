@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   RefreshCw,
   Copy,
+  ExternalLink,
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
@@ -187,6 +188,16 @@ export function CarrierTrackingProgressBar({
             </button>
             {copied && <span className="text-[10px] font-medium text-emerald-500">Copied</span>}
           </div>
+          <a
+            href={`https://www.aftership.com/track/${(carrier || "auto").toLowerCase()}/${trackingNumber}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            title="View tracking on AfterShip"
+          >
+            <ExternalLink className="size-3" />
+            <span>AfterShip</span>
+          </a>
           {isDelivered && (
             <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">
               Delivered

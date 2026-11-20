@@ -2,6 +2,14 @@
 
 ## 1.7.11 — 2026-11-20
 
+### Added
+
+- **AfterShip Carrier Tracking Integration**:
+  - Integrated official AfterShip tracking API support in `src/lib/tracking/carrier-tracker.ts` and `services/tracker/app.py`.
+  - Added secure encrypted database storage and API route (`/api/settings/integrations/aftership`) for admin AfterShip API keys with fallback to `AFTERSHIP_API_KEY` environment variable.
+  - Added Settings UI management card in the App status diagnostics tab for configuring, viewing, and clearing AfterShip API credentials.
+  - Added 1-click external AfterShip tracking shortcut button directly on the Walmart-style carrier progress bar card.
+
 ### Removed
 
 - **Repo-wide Dead Code Elimination**:
