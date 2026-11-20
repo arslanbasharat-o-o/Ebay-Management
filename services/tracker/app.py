@@ -28,6 +28,7 @@ app = FastAPI(
 )
 
 PROXY_URL = os.getenv("PROXY_URL", "").strip() or None
+AFTERSHIP_API_KEY = os.getenv("AFTERSHIP_API_KEY", "").strip() or None
 
 
 class TrackRequest(BaseModel):
@@ -168,6 +169,49 @@ def query_parcelsapp_universal(tracking_number: str) -> Optional[Dict[str, Any]]
     return None
 
 
+def query_aftership_api(tracking_number: str, carrier: str) -> Optional[Dict[str, Any]]:
+    key = AFTERSHIP_API_KEY
+    if not key or not cffi_requests:
+        return None
+
+    slug = (carrier or "").lower()
+    if slug == "other" or not slug:
+        slug = "auto"
+
+    headers = {
+        "aftership-api-key": key,
+        "as-api-key": key,
+        "Content-Type": "application/json",
+    }
+    proxies = {"http": PROXY_URL, "https": PROXY_URL} if PROXY_URL else None
+
+    try:
+        resp = cffi_requests.get(
+            f"https://api.aftership.com/v4/trackings/{slug}/{tracking_number}",
+            headers=headers,
+            proxies=proxies,
+            timeout=10,
+        )
+        if resp.status_code == 404:
+            resp = cffi_requests.post(
+                "https://api.aftership.com/v4/trackings",
+                headers=headers,
+                json={"tracking": {"tracking_number": tracking_number, "slug": slug}},
+                proxies=proxies,
+                timeout=10,
+            )
+
+        if resp.status_code in (200, 201):
+            data = resp.json()
+            tracking = (data or {}).get("data", {}).get("tracking")
+            if tracking:
+                return tracking
+    except Exception:
+        pass
+
+    return None
+
+
 def parse_normalized_status(status_str: str) -> str:
     s = (status_str or "").lower()
     if any(k in s for k in ["delivered", "arrived at destination", "package delivered"]):
@@ -208,7 +252,40 @@ def track_shipment(
     carrier_param = (request.carrier if request else carrier) or None
     detected_carrier = detect_carrier(tracking_number, carrier_param)
 
-    # 1. Attempt stealth scraping / multi-carrier lookup
+    # 1. Attempt AfterShip API query if configured
+    aftership_data = query_aftership_api(tracking_number, detected_carrier)
+    if aftership_data:
+        checkpoints = aftership_data.get("checkpoints") or []
+        events: List[TrackingEvent] = []
+        for cp in checkpoints:
+            msg = cp.get("message") or cp.get("subtag_message") or cp.get("tag") or "In transit"
+            loc = ", ".join(filter(None, [cp.get("city"), cp.get("state"), cp.get("country_name")])) or cp.get("location")
+            ts = cp.get("checkpoint_time")
+            events.append(TrackingEvent(
+                status=parse_normalized_status(cp.get("tag") or msg),
+                description=msg,
+                location=loc,
+                eventAt=ts,
+            ))
+
+        tag = aftership_data.get("tag") or ""
+        overall_status = parse_normalized_status(tag)
+        latest = events[-1] if events else None
+        delivered_at = latest.eventAt if overall_status == "DELIVERED" and latest else None
+
+        return TrackResponse(
+            success=True,
+            trackingNumber=tracking_number,
+            carrier=detected_carrier,
+            status=overall_status,
+            statusDetail=latest.description if latest else (aftership_data.get("subtag_message") or "In transit"),
+            location=latest.location if latest else None,
+            eventAt=latest.eventAt if latest else None,
+            deliveredAt=delivered_at,
+            events=events,
+        )
+
+    # 2. Attempt stealth scraping / multi-carrier lookup
     data = query_parcelsapp_universal(tracking_number)
 
     if data and "states" in data and len(data["states"]) > 0:

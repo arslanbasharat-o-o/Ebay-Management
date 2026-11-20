@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { rmaRecords, rmaTrackingEvents } from "@/lib/db/schema";
+import { integrationSettings, rmaRecords, rmaTrackingEvents } from "@/lib/db/schema";
+import { decryptIntegrationSecret } from "@/lib/settings/integration-secret";
 import { handleCarrierDeliveryUpdate } from "@/lib/receiving/session";
 import type { Carrier } from "@/lib/shipping/engine";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
@@ -152,8 +153,111 @@ async function queryUniversalAggregator(trackingNumber: string): Promise<Record<
   return null;
 }
 
+function parseAfterShipStatus(tag?: string | null): TrackingStatus {
+  const norm = (tag || "").toLowerCase();
+  if (norm === "delivered") return "DELIVERED";
+  if (norm === "outfordelivery") return "OUT_FOR_DELIVERY";
+  if (norm === "intransit" || norm === "attemptfail" || norm === "availableforpickup") return "IN_TRANSIT";
+  if (norm === "inforeceived" || norm === "pending") return "LABEL_CREATED";
+  if (norm === "exception" || norm === "expired") return "EXCEPTION";
+  return parseStatus(tag);
+}
+
+export async function getAfterShipApiKey(): Promise<string | null> {
+  const envKey = process.env.AFTERSHIP_API_KEY?.trim();
+  if (envKey) return envKey;
+
+  try {
+    const row = await db.query.integrationSettings.findFirst({
+      where: eq(integrationSettings.settingKey, "aftership.api_key"),
+    });
+    if (row?.encryptedValue) {
+      return decryptIntegrationSecret(row.encryptedValue).trim();
+    }
+  } catch {
+    // If decryption fails or not configured, return null
+  }
+  return null;
+}
+
+export async function queryAfterShipApi(
+  trackingNumber: string,
+  carrier: Carrier,
+  apiKey: string
+): Promise<CarrierTrackingResult | null> {
+  const slug = carrier === "OTHER" ? "auto" : carrier.toLowerCase();
+  const clean = normalizeTrackingNumber(trackingNumber);
+
+  try {
+    // 1. Try to fetch existing tracking from AfterShip
+    let res = await fetch(`https://api.aftership.com/v4/trackings/${slug}/${clean}`, {
+      method: "GET",
+      headers: {
+        "aftership-api-key": apiKey,
+        "as-api-key": apiKey,
+        "Content-Type": "application/json",
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    // 2. If not registered yet on AfterShip, register the tracking
+    if (res.status === 404 || !res.ok) {
+      res = await fetch("https://api.aftership.com/v4/trackings", {
+        method: "POST",
+        headers: {
+          "aftership-api-key": apiKey,
+          "as-api-key": apiKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          tracking: {
+            tracking_number: clean,
+            slug,
+          },
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    }
+
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const tracking = json?.data?.tracking;
+    if (!tracking) return null;
+
+    const checkpoints = Array.isArray(tracking.checkpoints) ? tracking.checkpoints : [];
+    const events: NormalizedTrackingEvent[] = checkpoints.map((cp: any) => ({
+      status: parseAfterShipStatus(cp.tag || cp.subtag || cp.message),
+      description: cp.message || cp.subtag_message || cp.tag || "In transit",
+      location: [cp.city, cp.state, cp.country_name || cp.country_iso3].filter(Boolean).join(", ") || cp.location || null,
+      eventAt: cp.checkpoint_time ? new Date(cp.checkpoint_time) : null,
+      rawPayload: cp,
+    }));
+
+    const overallStatus = parseAfterShipStatus(tracking.tag);
+    const latestEvent = events[events.length - 1] || events[0];
+    const deliveredAt = overallStatus === "DELIVERED"
+      ? (events.find((e) => e.status === "DELIVERED")?.eventAt ?? new Date())
+      : null;
+
+    return {
+      success: true,
+      trackingNumber: clean,
+      carrier,
+      status: overallStatus,
+      statusDetail: latestEvent?.description ?? tracking.subtag_message ?? "In transit",
+      location: latestEvent?.location ?? null,
+      eventAt: latestEvent?.eventAt ?? new Date(),
+      deliveredAt,
+      events,
+      raw: json,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Queries the in-house Scrapling tracking microservice or falls back to direct query.
+ * Queries AfterShip API (if configured), in-house Scrapling microservice, or universal stealth aggregator.
  */
 export async function trackShipment(
   trackingNumber: string,
@@ -161,9 +265,19 @@ export async function trackShipment(
 ): Promise<CarrierTrackingResult> {
   const number = normalizeTrackingNumber(trackingNumber);
   const carrier = detectCarrier(number, carrierHint);
+
+  // 1. Prioritize AfterShip Official API if configured
+  const afterShipKey = await getAfterShipApiKey();
+  if (afterShipKey) {
+    const afterShipResult = await queryAfterShipApi(number, carrier, afterShipKey);
+    if (afterShipResult && afterShipResult.success) {
+      return afterShipResult;
+    }
+  }
+
   const trackerServiceUrl = process.env.TRACKER_SERVICE_URL?.trim();
 
-  // 1. Try In-House Python Scrapling Microservice if configured
+  // 2. Try In-House Python Scrapling Microservice if configured
   if (trackerServiceUrl) {
     try {
       const response = await fetch(`${trackerServiceUrl}/track`, {

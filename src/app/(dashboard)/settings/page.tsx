@@ -165,6 +165,12 @@ export default function SettingsPage() {
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
 
+  // AfterShip Integration state
+  const [aftershipStatus, setAftershipStatus] = React.useState<{ configured: boolean; source: string; updatedAt?: string } | null>(null);
+  const [aftershipApiKey, setAftershipApiKey] = React.useState("");
+  const [savingAftership, setSavingAftership] = React.useState(false);
+  const [aftershipMessage, setAftershipMessage] = React.useState<string | null>(null);
+
   // Check permissions
   const effectiveRole = profile?.role || currentRole;
   const canManageUsers = useUserPermission(PERMISSIONS.USER_MANAGE);
@@ -273,6 +279,64 @@ export default function SettingsPage() {
       });
     return () => { active = false; };
   }, []);
+
+  const fetchAftershipStatus = React.useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings/integrations/aftership");
+      if (res.ok) {
+        const data = await res.json();
+        setAftershipStatus(data);
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (canViewOperations) {
+      void fetchAftershipStatus();
+    }
+  }, [canViewOperations, fetchAftershipStatus]);
+
+  const handleSaveAftership = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aftershipApiKey.trim()) return;
+    setSavingAftership(true);
+    setAftershipMessage(null);
+    try {
+      const res = await fetch("/api/settings/integrations/aftership", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: aftershipApiKey.trim() }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Failed to save API key");
+      setAftershipApiKey("");
+      setAftershipMessage("AfterShip API key saved securely.");
+      await fetchAftershipStatus();
+      setTimeout(() => setAftershipMessage(null), 3500);
+    } catch (err: any) {
+      setAftershipMessage(err.message || "Failed to save API key");
+    } finally {
+      setSavingAftership(false);
+    }
+  };
+
+  const handleRemoveAftership = async () => {
+    setSavingAftership(true);
+    try {
+      const res = await fetch("/api/settings/integrations/aftership", { method: "DELETE" });
+      if (res.ok) {
+        setAftershipMessage("AfterShip API key removed.");
+        await fetchAftershipStatus();
+        setTimeout(() => setAftershipMessage(null), 3500);
+      }
+    } catch {
+      // Ignore
+    } finally {
+      setSavingAftership(false);
+    }
+  };
 
   // Save profile name
   const handleSaveName = async (e: React.FormEvent) => {
@@ -1263,6 +1327,52 @@ export default function SettingsPage() {
                       <span className="block text-xs text-muted-foreground">Scan refresh</span>
                       <span className="text-sm font-medium">Automated & on-demand</span>
                     </div>
+                  </div>
+
+                  <div className="mt-4 pt-4 border-t space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-sm font-semibold">AfterShip integration</span>
+                        <span className="block text-xs text-muted-foreground">
+                          Optionally provide your AfterShip API Key for high-volume automated carrier tracking.
+                        </span>
+                      </div>
+                      <Badge variant={aftershipStatus?.configured ? "success" : "outline"}>
+                        {aftershipStatus?.configured
+                          ? aftershipStatus.source === "environment"
+                            ? "Active (Environment)"
+                            : "Active (Database)"
+                          : "Not configured"}
+                      </Badge>
+                    </div>
+
+                    <form onSubmit={handleSaveAftership} className="flex flex-wrap items-center gap-2 pt-1">
+                      <Input
+                        type="password"
+                        placeholder={aftershipStatus?.configured ? "•••••••••••••••• (API key saved)" : "Enter AfterShip API Key (as-api-key)..."}
+                        value={aftershipApiKey}
+                        onChange={(e) => setAftershipApiKey(e.target.value)}
+                        className="max-w-md h-9 text-xs font-mono"
+                      />
+                      <Button type="submit" size="sm" disabled={savingAftership || !aftershipApiKey.trim()} className="h-9 text-xs">
+                        {savingAftership ? "Saving…" : "Save API key"}
+                      </Button>
+                      {aftershipStatus?.configured && aftershipStatus.source === "database" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleRemoveAftership}
+                          disabled={savingAftership}
+                          className="h-9 text-xs text-destructive hover:bg-destructive/10"
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </form>
+                    {aftershipMessage && (
+                      <p className="text-xs font-medium text-primary">{aftershipMessage}</p>
+                    )}
                   </div>
                 </CardContent>
               </Card>
