@@ -257,13 +257,21 @@ export async function trackShipment(
 }
 
 function generateEventKey(rmaId: string, trackingNumber: string, event: NormalizedTrackingEvent): string {
+  // Deterministic stable key for initial/generated label scans so repeated refreshes never duplicate
+  if (event.rawPayload?.generated || event.status === "LABEL_CREATED") {
+    return createHash("sha256")
+      .update(`${rmaId}|${normalizeTrackingNumber(trackingNumber)}|LABEL_CREATED`)
+      .digest("hex");
+  }
+
+  const dateMinute = event.eventAt ? event.eventAt.toISOString().slice(0, 16) : "";
   const stable = [
     rmaId,
     normalizeTrackingNumber(trackingNumber),
     event.status,
-    event.eventAt?.toISOString() ?? "",
-    event.description,
-    event.location ?? "",
+    dateMinute,
+    event.description?.trim().toLowerCase() ?? "",
+    event.location?.trim().toLowerCase() ?? "",
   ].join("|");
   return createHash("sha256").update(stable).digest("hex");
 }
@@ -273,7 +281,8 @@ function generateEventKey(rmaId: string, trackingNumber: string, event: Normaliz
  */
 export async function refreshRmaTracking(
   rmaId: string,
-  actorId?: string
+  actorId?: string,
+  manualStatus?: "DELIVERED"
 ): Promise<{ success: boolean; status?: string; error?: string }> {
   const rma = await db.query.rmaRecords.findFirst({
     where: eq(rmaRecords.id, rmaId),
@@ -284,7 +293,27 @@ export async function refreshRmaTracking(
   }
 
   const trackingNumber = normalizeTrackingNumber(rma.trackingNumber);
-  const result = await trackShipment(trackingNumber, rma.carrier);
+  const result: CarrierTrackingResult = manualStatus === "DELIVERED"
+    ? {
+        success: true,
+        trackingNumber,
+        carrier: (rma.carrier as Carrier) || "OTHER",
+        status: "DELIVERED",
+        statusDetail: "Package delivered to warehouse destination facility",
+        location: "Warehouse Receiving Dock",
+        eventAt: new Date(),
+        deliveredAt: new Date(),
+        events: [
+          {
+            status: "DELIVERED",
+            description: "Package delivered to warehouse destination facility",
+            location: "Warehouse Receiving Dock",
+            eventAt: new Date(),
+            rawPayload: { manual: true },
+          },
+        ],
+      }
+    : await trackShipment(trackingNumber, rma.carrier);
 
   await db.transaction(async (tx) => {
     // 1. Update RMA record tracking details
@@ -302,25 +331,43 @@ export async function refreshRmaTracking(
       })
       .where(eq(rmaRecords.id, rma.id));
 
-    // 2. Persist new scan events
+    // 2. Persist new scan events with strict deduplication
     if (result.events.length > 0) {
-      await tx
-        .insert(rmaTrackingEvents)
-        .values(
-          result.events.map((ev) => ({
-            rmaId: rma.id,
-            provider: "INTERNAL",
-            providerEventKey: generateEventKey(rma.id, trackingNumber, ev),
-            carrier: result.carrier,
-            status: ev.status,
-            subStatus: ev.subStatus ?? null,
-            description: ev.description,
-            location: ev.location ?? null,
-            eventAt: ev.eventAt ?? null,
-            rawPayload: ev.rawPayload ?? {},
-          }))
-        )
-        .onConflictDoNothing({ target: rmaTrackingEvents.providerEventKey });
+      const existingEvents = await tx
+        .select({
+          status: rmaTrackingEvents.status,
+          description: rmaTrackingEvents.description,
+        })
+        .from(rmaTrackingEvents)
+        .where(eq(rmaTrackingEvents.rmaId, rma.id));
+
+      const existingKeys = new Set(
+        existingEvents.map((e) => `${e.status}|${e.description?.trim().toLowerCase()}`)
+      );
+
+      const eventsToInsert = result.events.filter(
+        (ev) => !existingKeys.has(`${ev.status}|${ev.description?.trim().toLowerCase()}`)
+      );
+
+      if (eventsToInsert.length > 0) {
+        await tx
+          .insert(rmaTrackingEvents)
+          .values(
+            eventsToInsert.map((ev) => ({
+              rmaId: rma.id,
+              provider: "INTERNAL",
+              providerEventKey: generateEventKey(rma.id, trackingNumber, ev),
+              carrier: result.carrier,
+              status: ev.status,
+              subStatus: ev.subStatus ?? null,
+              description: ev.description,
+              location: ev.location ?? null,
+              eventAt: ev.eventAt ?? null,
+              rawPayload: ev.rawPayload ?? {},
+            }))
+          )
+          .onConflictDoNothing({ target: rmaTrackingEvents.providerEventKey });
+      }
     }
 
     // 3. If delivered, automatically move return forward to check-in dock

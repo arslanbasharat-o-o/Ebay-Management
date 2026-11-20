@@ -16,7 +16,9 @@ export async function POST(
   try {
     const { id } = await params;
     const cookieStore = await cookies();
-    const sessionToken = await getSessionTokenFromCookies(cookieStore);
+    const sessionToken =
+      request.headers.get("x-session-token") ||
+      (await getSessionTokenFromCookies(cookieStore));
 
     if (!sessionToken) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
@@ -28,6 +30,17 @@ export async function POST(
     }
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
+
+    let manualStatus: "DELIVERED" | undefined = undefined;
+    try {
+      const body = await request.json().catch(() => null);
+      if (body?.action === "MARK_DELIVERED") {
+        assertPermission(session, PERMISSIONS.RECEIVING_CONFIRM);
+        manualStatus = "DELIVERED";
+      }
+    } catch {
+      // Optional body
+    }
 
     const rma = await db.query.rmaRecords.findFirst({
       where: eq(rmaRecords.id, id),
@@ -43,7 +56,7 @@ export async function POST(
       return NextResponse.json({ error: "No tracking number is assigned to this return." }, { status: 400 });
     }
 
-    await refreshRmaTracking(rma.id, session.userId);
+    await refreshRmaTracking(rma.id, session.userId, manualStatus);
 
     const updatedRma = await db.query.rmaRecords.findFirst({
       where: eq(rmaRecords.id, id),
