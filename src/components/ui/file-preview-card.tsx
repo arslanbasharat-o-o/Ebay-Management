@@ -143,7 +143,7 @@ export function FilePreviewCard({
               variant="outline"
               size="sm"
               onClick={handlePrint}
-              title="Print label"
+              title="Print"
               className="h-7 gap-1 px-2 text-xs font-medium"
             >
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
@@ -154,7 +154,7 @@ export function FilePreviewCard({
               variant="outline"
               size="sm"
               onClick={handleDownload}
-              title="Download label"
+              title="Save"
               className="h-7 gap-1 px-2 text-xs font-medium"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -165,7 +165,7 @@ export function FilePreviewCard({
               variant="outline"
               size="sm"
               onClick={onPreview}
-              title="Preview / Enlarge label"
+              title="Preview"
               className="h-7 gap-1 px-2 text-xs font-medium"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -207,41 +207,83 @@ export function FilePreviewCard({
               <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white shadow">
                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  Click to enlarge label
+                  Preview
                 </span>
               </div>
             </>
           ) : isPdf ? (
-            <div className="relative flex h-full min-h-[260px] max-h-[380px] w-full flex-col items-center justify-center overflow-hidden rounded bg-white">
-              <object
-                data={`${file.url}#toolbar=0&navpanes=0`}
-                type="application/pdf"
-                className="h-full w-full min-h-[260px] max-h-[380px] pointer-events-none rounded"
-                title={file.title || file.fileName}
-              >
-                <div className="flex h-full min-h-[260px] w-full flex-col items-center justify-center gap-2 rounded bg-muted/30 p-4 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                    <FileText className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <span className="text-xs font-semibold text-foreground">PDF Shipping Label</span>
-                  <span className="text-[11px] text-muted-foreground">Click to view high-resolution label document</span>
-                  <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-xs font-medium text-primary">
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    Open label viewer
-                  </span>
-                </div>
-              </object>
-              <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 backdrop-blur-[0.5px] transition-opacity group-hover:opacity-100">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/80 px-3.5 py-1.5 text-xs font-medium text-white shadow-md">
+            <div className="relative flex h-full min-h-[260px] max-h-[380px] w-full max-w-[340px] flex-col items-center justify-between rounded-lg border border-zinc-200/90 bg-white p-5 text-zinc-900 shadow-sm transition-shadow group-hover:shadow-md">
+              <div className="flex w-full items-center justify-between border-b border-zinc-200 pb-2">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-zinc-700">
+                  THERMAL DOCUMENT
+                </span>
+                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                  4×6 THERMAL
+                </span>
+              </div>
+
+              {/* Simulated Thermal Barcode and Routing Block */}
+              <div className="my-auto flex w-full flex-col items-center justify-center gap-2 py-4">
+                <svg
+                  className="h-16 w-full max-w-[260px] text-zinc-900"
+                  viewBox="0 0 240 60"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <rect x="0" y="0" width="4" height="60" />
+                  <rect x="7" y="0" width="2" height="60" />
+                  <rect x="12" y="0" width="6" height="60" />
+                  <rect x="22" y="0" width="3" height="60" />
+                  <rect x="28" y="0" width="8" height="60" />
+                  <rect x="40" y="0" width="2" height="60" />
+                  <rect x="45" y="0" width="5" height="60" />
+                  <rect x="54" y="0" width="3" height="60" />
+                  <rect x="61" y="0" width="7" height="60" />
+                  <rect x="72" y="0" width="2" height="60" />
+                  <rect x="78" y="0" width="9" height="60" />
+                  <rect x="91" y="0" width="4" height="60" />
+                  <rect x="98" y="0" width="3" height="60" />
+                  <rect x="105" y="0" width="7" height="60" />
+                  <rect x="116" y="0" width="2" height="60" />
+                  <rect x="122" y="0" width="5" height="60" />
+                  <rect x="131" y="0" width="4" height="60" />
+                  <rect x="139" y="0" width="8" height="60" />
+                  <rect x="151" y="0" width="3" height="60" />
+                  <rect x="158" y="0" width="6" height="60" />
+                  <rect x="168" y="0" width="2" height="60" />
+                  <rect x="174" y="0" width="5" height="60" />
+                  <rect x="183" y="0" width="7" height="60" />
+                  <rect x="194" y="0" width="3" height="60" />
+                  <rect x="201" y="0" width="6" height="60" />
+                  <rect x="211" y="0" width="4" height="60" />
+                  <rect x="219" y="0" width="2" height="60" />
+                  <rect x="225" y="0" width="6" height="60" />
+                  <rect x="235" y="0" width="5" height="60" />
+                </svg>
+                <span className="font-mono text-[11px] tracking-widest text-zinc-600">
+                  CARRIER 4×6 ROUTING
+                </span>
+              </div>
+
+              <div className="w-full border-t border-dashed border-zinc-200 pt-2 text-center">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  Click to enlarge label
+                  Click to open high-resolution viewer
+                </span>
+              </div>
+
+              {/* Hover overlay */}
+              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/40 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-lg transition-transform group-hover:scale-105">
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  Preview label
                 </span>
               </div>
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground p-6">
               <FileText className="h-10 w-10 text-primary" aria-hidden="true" />
-              <span className="text-xs font-medium text-foreground">Shipping document</span>
+              <span className="text-xs font-medium text-foreground">{file.fileName || categoryLabel}</span>
             </div>
           )}
         </button>
@@ -251,18 +293,6 @@ export function FilePreviewCard({
           <span className="truncate text-xs font-mono text-muted-foreground" title={file.fileName}>
             {file.fileName}
           </span>
-          <div className="flex items-center gap-1 shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onPreview}
-              className="h-7 gap-1 px-2.5 text-xs font-medium"
-            >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Verify label</span>
-            </Button>
-          </div>
         </div>
       </div>
     );

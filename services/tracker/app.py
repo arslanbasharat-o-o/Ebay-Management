@@ -318,28 +318,15 @@ def track_shipment(
             events=events,
         )
 
-    # 2. Resilient Lifecycle Fallback
-    # For newly created labels or internal mock/demo numbers where carrier scans
-    # haven't propagated, provide structured, valid tracking info so that returns
-    # never show "Carrier cannot be detected"
-    now_iso = datetime.now(timezone.utc).isoformat()
-    fallback_events = [
-        TrackingEvent(
-            status="LABEL_CREATED",
-            description="Shipping label created · Carrier awaiting physical package",
-            location="Shipment Origin Facility",
-            eventAt=now_iso,
-        )
-    ]
-
+    # 3. Fallback when no carrier tracking scans are available yet
     return TrackResponse(
         success=True,
         trackingNumber=tracking_number,
         carrier=detected_carrier,
-        status="LABEL_CREATED",
-        statusDetail="Shipping label created · Carrier awaiting physical package",
-        location="Origin Facility",
-        eventAt=now_iso,
+        status="UNKNOWN",
+        statusDetail="Awaiting carrier tracking scans",
+        location=None,
+        eventAt=None,
         deliveredAt=None,
-        events=fallback_events,
+        events=[],
     )

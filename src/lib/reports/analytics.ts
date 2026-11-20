@@ -91,13 +91,12 @@ export interface ReportsAnalyticsData {
 }
 
 const ACCOUNT_COLORS = [
-  "#3B82F6", // Primary Blue
-  "#6366F1", // Indigo
-  "#0EA5E9", // Sky
-  "#14B8A6", // Teal
-  "#8B5CF6", // Purple
-  "#D97706", // Amber
-  "#64748B", // Slate
+  "var(--primary)",
+  "var(--ops-chart-violet)",
+  "var(--ops-chart-cyan)",
+  "var(--ops-chart-green)",
+  "var(--ops-chart-amber)",
+  "var(--muted-foreground)",
 ];
 
 const DISPOSITION_COLORS: Record<string, string> = {

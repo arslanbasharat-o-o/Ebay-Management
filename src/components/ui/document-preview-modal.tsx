@@ -14,6 +14,8 @@ import {
   RotateCcw,
   AlertTriangle,
   Loader2,
+  ExternalLink,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -97,20 +99,18 @@ export function DocumentPreviewModal({
     return file.fileName.toLowerCase().endsWith(".pdf") || file.url.toLowerCase().includes(".pdf");
   }, [file, isImage]);
 
+  // Direct clean PDF URL for iframe rendering
   const pdfSourceUrl = React.useMemo(() => {
     if (!file?.url) return "";
-    if (file.url.startsWith("blob:") || file.url.startsWith("data:")) {
-      return file.url;
-    }
-    return file.url.includes("#") ? file.url : `${file.url}#toolbar=0&navpanes=0`;
+    return file.url;
   }, [file?.url]);
 
-  // Safety fallback: Some browser PDF plugins do not dispatch DOM load events on iframes/objects
+  // Safety fallback for PDF load event: Chromium PDF plugin does not always emit standard DOM load events
   React.useEffect(() => {
     if (!isOpen || !isPdf) return undefined;
     const timer = setTimeout(() => {
       setLoading(false);
-    }, 1500);
+    }, 1200);
     return () => clearTimeout(timer);
   }, [isOpen, isPdf, file?.url]);
 
@@ -128,22 +128,37 @@ export function DocumentPreviewModal({
   };
   const handleRotate = () => setRotation((r) => (r + 90) % 360);
 
+  const handleOpenInNewWindow = React.useCallback(() => {
+    if (!file?.url) return;
+    window.open(file.url, "_blank", "noopener,noreferrer");
+  }, [file?.url]);
+
+  const handleDownload = React.useCallback(() => {
+    if (!file) return;
+    const a = document.createElement("a");
+    a.href = file.url;
+    a.download = file.fileName || "download";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, [file]);
+
   const handlePrint = React.useCallback(() => {
     if (!file) return;
 
     if (isPdf) {
-      // 1. First attempt: Direct print on the existing PDF iframe
+      // 1. Direct print on the existing PDF iframe
       if (iframeRef.current?.contentWindow) {
         try {
           iframeRef.current.contentWindow.focus();
           iframeRef.current.contentWindow.print();
           return;
         } catch {
-          // Cross-origin / isolated browser PDF viewer restriction, proceed to dedicated handlers
+          // Cross-origin / sandboxed PDF viewer restriction, fall through to dedicated iframe
         }
       }
 
-      // 2. Second attempt: Create a hidden dedicated iframe pointing directly to the PDF file URL
+      // 2. Hidden dedicated print iframe
       try {
         const printIframe = document.createElement("iframe");
         printIframe.style.position = "fixed";
@@ -166,7 +181,9 @@ export function DocumentPreviewModal({
               printWin.onload = () => {
                 try {
                   printWin.print();
-                } catch {}
+                } catch {
+                  // Ignore
+                }
               };
             }
           }
@@ -175,7 +192,9 @@ export function DocumentPreviewModal({
         setTimeout(() => {
           try {
             document.body.removeChild(printIframe);
-          } catch {}
+          } catch {
+            // Ignore
+          }
         }, 60000);
         return;
       } catch {
@@ -185,7 +204,7 @@ export function DocumentPreviewModal({
       }
     }
 
-    // For Image files:
+    // 3. For Image files:
     const printIframe = document.createElement("iframe");
     printIframe.style.position = "fixed";
     printIframe.style.right = "0";
@@ -247,13 +266,17 @@ export function DocumentPreviewModal({
       try {
         printIframe.contentWindow?.focus();
         printIframe.contentWindow?.print();
-      } catch {}
+      } catch {
+        // Ignore
+      }
     }, 400);
 
     setTimeout(() => {
       try {
         document.body.removeChild(printIframe);
-      } catch {}
+      } catch {
+        // Ignore
+      }
     }, 60000);
   }, [file, isPdf, labelFormat, rotation]);
 
@@ -264,17 +287,17 @@ export function DocumentPreviewModal({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
-      } else if (e.key === "+" || e.key === "=") {
+      } else if (isImage && (e.key === "+" || e.key === "=")) {
         e.preventDefault();
         setZoom((z) => Math.min(3, +(z + 0.25).toFixed(2)));
-      } else if (e.key === "-" || e.key === "_") {
+      } else if (isImage && (e.key === "-" || e.key === "_")) {
         e.preventDefault();
         setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)));
-      } else if (e.key === "0") {
+      } else if (isImage && e.key === "0") {
         e.preventDefault();
         setZoom(1);
         setRotation(0);
-      } else if (e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey) {
+      } else if (isImage && e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setRotation((r) => (r + 90) % 360);
       } else if (e.key.toLowerCase() === "p" && (e.metaKey || e.ctrlKey)) {
@@ -285,38 +308,30 @@ export function DocumentPreviewModal({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, handlePrint]);
-
-  const handleDownload = () => {
-    if (!file) return;
-    const a = document.createElement("a");
-    a.href = file.url;
-    a.download = file.fileName || "download";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  };
+  }, [isOpen, isImage, onClose, handlePrint]);
 
   if (!isOpen || !file) return null;
 
   return (
     <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           className={cn(
-            "fixed left-[50%] top-[50%] z-50 flex h-[92vh] w-[96vw] max-w-5xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+            "fixed left-[50%] top-[50%] z-50 flex h-[94vh] w-[96vw] max-w-6xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
           )}
           aria-label={file.fileName}
         >
           {/* Header */}
-          <div className="flex shrink-0 items-center justify-between border-b border-border bg-muted/40 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              {isPdf ? (
-                <FileText className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              ) : (
-                <ImageIcon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              )}
+          <div className="flex shrink-0 items-center justify-between border-b border-border bg-muted/40 px-5 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                {isPdf ? (
+                  <FileText className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <ImageIcon className="h-5 w-5" aria-hidden="true" />
+                )}
+              </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="truncate text-sm font-semibold text-foreground">
@@ -340,9 +355,20 @@ export function DocumentPreviewModal({
                 type="button"
                 variant="outline"
                 size="sm"
+                onClick={handleOpenInNewWindow}
+                title="Open in new window"
+                className="h-8 gap-1.5 px-2.5 text-xs font-medium"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Pop out</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
                 onClick={handlePrint}
-                title="Print label (Ctrl+P / Cmd+P)"
-                className="h-8 gap-1 px-2.5 text-xs font-medium"
+                title="Print document (Ctrl+P / Cmd+P)"
+                className="h-8 gap-1.5 px-2.5 text-xs font-medium"
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Print</span>
@@ -353,7 +379,7 @@ export function DocumentPreviewModal({
                 size="sm"
                 onClick={handleDownload}
                 title="Download file"
-                className="h-8 gap-1 px-2.5 text-xs font-medium"
+                className="h-8 gap-1.5 px-2.5 text-xs font-medium"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Download</span>
@@ -372,67 +398,75 @@ export function DocumentPreviewModal({
             </div>
           </div>
 
-          {/* Controls Bar */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-4 py-2">
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleZoomOut}
-                disabled={zoom <= 0.5}
-                title="Zoom out (-)"
-                className="h-7 w-7"
-              >
-                <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-              <span className="w-12 text-center font-mono text-xs tabular-nums text-muted-foreground">
-                {Math.round(zoom * 100)}%
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleZoomIn}
-                disabled={zoom >= 3}
-                title="Zoom in (+)"
-                className="h-7 w-7"
-              >
-                <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleResetZoom}
-                title="Reset zoom (0)"
-                className="h-7 w-7"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={handleRotate}
-                title="Rotate 90° (R)"
-                className="h-7 w-7"
-              >
-                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            </div>
+          {/* Subtoolbar Controls */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-5 py-2">
+            {isImage ? (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleZoomOut}
+                  disabled={zoom <= 0.5}
+                  title="Zoom out (-)"
+                  className="h-7 w-7"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <span className="w-12 text-center font-mono text-xs tabular-nums text-muted-foreground">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleZoomIn}
+                  disabled={zoom >= 3}
+                  title="Zoom in (+)"
+                  className="h-7 w-7"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleResetZoom}
+                  title="Reset zoom (0)"
+                  className="h-7 w-7"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleRotate}
+                  title="Rotate 90° (R)"
+                  className="h-7 w-7"
+                >
+                  <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">PDF viewer</span>
+                <span>•</span>
+                <span>Native high-resolution render</span>
+              </div>
+            )}
 
             {/* Print format selector */}
             <div className="flex items-center gap-2">
-              <span className="hidden text-xs text-muted-foreground sm:inline">Print format:</span>
-              <div className="inline-flex rounded-md border border-border bg-card p-0.5 text-xs">
+              <span className="hidden text-xs text-muted-foreground sm:inline">Format:</span>
+              <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setLabelFormat("thermal")}
                   className={cn(
-                    "rounded px-2 py-0.5 font-medium transition-colors",
+                    "rounded-md px-2.5 py-1 font-medium transition-colors",
                     labelFormat === "thermal"
-                      ? "bg-primary text-primary-foreground"
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -442,9 +476,9 @@ export function DocumentPreviewModal({
                   type="button"
                   onClick={() => setLabelFormat("standard")}
                   className={cn(
-                    "rounded px-2 py-0.5 font-medium transition-colors",
+                    "rounded-md px-2.5 py-1 font-medium transition-colors",
                     labelFormat === "standard"
-                      ? "bg-primary text-primary-foreground"
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -454,23 +488,25 @@ export function DocumentPreviewModal({
             </div>
           </div>
 
-          {/* Main Viewer Area */}
-          <div className="relative flex flex-1 items-center justify-center overflow-auto bg-muted/10 p-4">
+          {/* Main Viewer Canvas */}
+          <div className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-zinc-950/80 p-4 sm:p-6">
             {loading && !hasError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/50 backdrop-blur-[1px]">
-                <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
-                <span className="text-xs text-muted-foreground">Loading preview…</span>
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background/60 backdrop-blur-sm">
+                <Loader2 className="h-7 w-7 animate-spin text-primary" aria-hidden="true" />
+                <span className="text-xs text-muted-foreground">Loading document…</span>
               </div>
             )}
 
             {hasError ? (
-              <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
-                <AlertTriangle className="h-8 w-8 text-destructive" aria-hidden="true" />
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-8 text-center shadow-lg">
+                <AlertTriangle className="h-9 w-9 text-destructive" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-semibold text-foreground">Preview could not be loaded</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">The file may be inaccessible or still uploading.</p>
+                  <p className="text-sm font-semibold text-foreground">Document could not be displayed</p>
+                  <p className="mt-1 text-xs text-muted-foreground max-w-sm">
+                    The file may be in an unsupported format or your browser has blocked embedded frame rendering.
+                  </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
                   <Button
                     type="button"
                     variant="outline"
@@ -479,33 +515,38 @@ export function DocumentPreviewModal({
                       setHasError(false);
                       setLoading(true);
                     }}
+                    className="gap-1.5"
                   >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     Retry
                   </Button>
-                  <Button type="button" size="sm" onClick={handleDownload}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleOpenInNewWindow}
+                    className="gap-1.5"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    Open in new window
+                  </Button>
+                  <Button type="button" size="sm" onClick={handleDownload} className="gap-1.5">
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Download file
                   </Button>
                 </div>
               </div>
             ) : isPdf ? (
-              <div
-                className={cn(
-                  "flex h-full w-full items-center justify-center transition-transform duration-150",
-                  labelFormat === "thermal" ? "max-w-[480px]" : "max-w-[800px]"
-                )}
-                style={{
-                  transform: `scale(${zoom}) rotate(${rotation}deg)`,
-                  transformOrigin: "center center",
-                }}
-              >
-                <object
-                  data={pdfSourceUrl}
-                  type="application/pdf"
-                  onLoad={() => setLoading(false)}
-                  onError={() => {
-                    setLoading(false);
-                  }}
-                  className="h-full min-h-[560px] w-full rounded-lg border border-border bg-white shadow-lg"
+              <div className="flex h-full w-full flex-col items-center justify-center">
+                {/* Note: In Chromium, CSS transforms on parents of PDF iframes cause blank white renders.
+                    We avoid transform on the PDF container completely. */}
+                <div
+                  className={cn(
+                    "flex h-full w-full flex-col items-center justify-center transition-all duration-200",
+                    labelFormat === "thermal"
+                      ? "max-w-[480px] max-h-[720px] aspect-[4/6]"
+                      : "max-w-5xl max-h-[82vh]"
+                  )}
                 >
                   <iframe
                     ref={iframeRef}
@@ -516,9 +557,31 @@ export function DocumentPreviewModal({
                       setLoading(false);
                       setHasError(true);
                     }}
-                    className="h-full min-h-[560px] w-full rounded-lg border border-border bg-white shadow-lg"
+                    className="h-full w-full rounded-xl border border-zinc-200/40 bg-white shadow-2xl"
                   />
-                </object>
+                </div>
+
+                {/* Helper fallback action bar below viewer */}
+                <div className="mt-3 flex items-center justify-center gap-2 text-xs text-zinc-400">
+                  <span>Having trouble viewing?</span>
+                  <button
+                    type="button"
+                    onClick={handleOpenInNewWindow}
+                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    Open in new window
+                  </button>
+                  <span>·</span>
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" />
+                    Download
+                  </button>
+                </div>
               </div>
             ) : (
               <div
@@ -541,7 +604,7 @@ export function DocumentPreviewModal({
                     setHasError(true);
                   }}
                   className={cn(
-                    "max-h-[76vh] max-w-[88vw] rounded-lg object-contain shadow-md",
+                    "max-h-[78vh] max-w-[88vw] rounded-xl object-contain shadow-2xl transition-opacity duration-200",
                     loading && "opacity-0"
                   )}
                 />

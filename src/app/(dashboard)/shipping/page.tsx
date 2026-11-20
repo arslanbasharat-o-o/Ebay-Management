@@ -110,7 +110,7 @@ export default function ShippingListPage() {
   const [giftCity, setGiftCity] = React.useState("");
   const [giftState, setGiftState] = React.useState("");
   const [giftPostalCode, setGiftPostalCode] = React.useState("");
-  const [giftCountry, setGiftCountry] = React.useState("United States");
+  const [giftCountry, setGiftCountry] = React.useState("");
   const [giftCarrier, setGiftCarrier] = React.useState<string>("");
   const [giftTrackingNumber, setGiftTrackingNumber] = React.useState("");
   const [giftNotes, setGiftNotes] = React.useState("");

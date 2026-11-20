@@ -17,11 +17,11 @@ interface ItemsToCheckRingsProps {
 }
 
 const RING_PALETTE = [
-  "#F43F5E", // Rose (outer)
-  "#8B5CF6", // Violet
-  "#F59E0B", // Amber
-  "#10B981", // Emerald
-  "#3B82F6", // Blue (inner)
+  "var(--destructive)",
+  "var(--ops-chart-violet)",
+  "var(--ops-chart-amber)",
+  "var(--ops-chart-green)",
+  "var(--primary)",
 ];
 
 export function ItemsToCheckRings({ queue, className = "" }: ItemsToCheckRingsProps) {
@@ -43,7 +43,7 @@ export function ItemsToCheckRings({ queue, className = "" }: ItemsToCheckRingsPr
       name,
       value: count,
       total: queue.length,
-      color: RING_PALETTE[index % RING_PALETTE.length] ?? "#3B82F6",
+      color: RING_PALETTE[index % RING_PALETTE.length] ?? "var(--primary)",
     }));
   }, [queue]);
 

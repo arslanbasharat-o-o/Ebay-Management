@@ -344,40 +344,21 @@ export async function trackShipment(
     };
   }
 
-  // 3. Resilient Lifecycle Fallback:
-  // For freshly created labels, demo testing, or awaiting initial carrier scan.
-  const now = new Date();
-  const fallbackEvents: NormalizedTrackingEvent[] = [
-    {
-      status: "LABEL_CREATED",
-      description: "Shipping label created · Carrier awaiting package",
-      location: "Origin Facility",
-      eventAt: now,
-      rawPayload: { generated: true },
-    },
-  ];
-
+  // 3. Fallback when no carrier tracking scans are available yet
   return {
     success: true,
     trackingNumber: number,
     carrier,
-    status: "LABEL_CREATED",
-    statusDetail: "Shipping label created · Carrier awaiting package",
-    location: "Origin Facility",
-    eventAt: now,
+    status: "UNKNOWN",
+    statusDetail: "Awaiting carrier tracking scans",
+    location: null,
+    eventAt: null,
     deliveredAt: null,
-    events: fallbackEvents,
+    events: [],
   };
 }
 
 function generateEventKey(rmaId: string, trackingNumber: string, event: NormalizedTrackingEvent): string {
-  // Deterministic stable key for initial/generated label scans so repeated refreshes never duplicate
-  if (event.rawPayload?.generated || event.status === "LABEL_CREATED") {
-    return createHash("sha256")
-      .update(`${rmaId}|${normalizeTrackingNumber(trackingNumber)}|LABEL_CREATED`)
-      .digest("hex");
-  }
-
   const dateMinute = event.eventAt ? event.eventAt.toISOString().slice(0, 16) : "";
   const stable = [
     rmaId,
@@ -413,15 +394,15 @@ export async function refreshRmaTracking(
         trackingNumber,
         carrier: (rma.carrier as Carrier) || "OTHER",
         status: "DELIVERED",
-        statusDetail: "Package delivered to warehouse destination facility",
-        location: "Warehouse Receiving Dock",
+        statusDetail: "Package delivered to destination",
+        location: null,
         eventAt: new Date(),
         deliveredAt: new Date(),
         events: [
           {
             status: "DELIVERED",
-            description: "Package delivered to warehouse destination facility",
-            location: "Warehouse Receiving Dock",
+            description: "Package delivered to destination",
+            location: null,
             eventAt: new Date(),
             rawPayload: { manual: true },
           },
@@ -431,16 +412,25 @@ export async function refreshRmaTracking(
 
   await db.transaction(async (tx) => {
     // 1. Update RMA record tracking details
+    // Do not downgrade a DELIVERED return to UNKNOWN if carrier scans temporarily return no data
+    const shouldPreserveDelivered = rma.trackingStatus === "DELIVERED" && result.status === "UNKNOWN";
+
     await tx
       .update(rmaRecords)
       .set({
         carrier: result.carrier,
-        trackingStatus: result.status,
-        trackingStatusDetail: result.statusDetail ?? null,
-        trackingEventAt: result.eventAt ?? null,
+        trackingStatus: shouldPreserveDelivered ? "DELIVERED" : result.status,
+        trackingStatusDetail: shouldPreserveDelivered
+          ? (rma.trackingStatusDetail || "Package delivered to warehouse destination facility")
+          : (result.statusDetail ?? null),
+        trackingEventAt: shouldPreserveDelivered
+          ? (rma.trackingEventAt || new Date())
+          : (result.eventAt ?? null),
         trackingUpdatedAt: new Date(),
-        trackingRegisteredAt: new Date(),
-        trackingRegistrationError: null,
+        trackingRegisteredAt: rma.trackingRegisteredAt ?? new Date(),
+        trackingRegistrationError: result.status === "UNKNOWN" && !shouldPreserveDelivered
+          ? "Carrier scans not yet available"
+          : null,
         updatedAt: new Date(),
       })
       .where(eq(rmaRecords.id, rma.id));

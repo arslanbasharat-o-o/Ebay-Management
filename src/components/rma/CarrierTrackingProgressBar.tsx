@@ -116,6 +116,25 @@ function deduplicateEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[
   return result;
 }
 
+function getCarrierOfficialUrl(carrier?: string | null, number?: string): string | null {
+  if (!number) return null;
+  const clean = number.trim();
+  const c = (carrier || "").toUpperCase();
+  if (c === "UPS" || clean.startsWith("1Z")) {
+    return `https://www.ups.com/track?loc=en_US&tracknum=${clean}`;
+  }
+  if (c === "USPS" || /^(9[2-5]\d{20}|\d{20}|\d{22})$/.test(clean)) {
+    return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${clean}`;
+  }
+  if (c === "FEDEX" || /^\d{12,15}$/.test(clean)) {
+    return `https://www.fedex.com/fedextrack/?trknbr=${clean}`;
+  }
+  if (c === "DHL") {
+    return `https://www.dhl.com/en/express/tracking.html?AWB=${clean}`;
+  }
+  return null;
+}
+
 export function CarrierTrackingProgressBar({
   carrier,
   trackingNumber,
@@ -198,6 +217,18 @@ export function CarrierTrackingProgressBar({
             <ExternalLink className="size-3" />
             <span>AfterShip</span>
           </a>
+          {getCarrierOfficialUrl(carrier, trackingNumber) && (
+            <a
+              href={getCarrierOfficialUrl(carrier, trackingNumber)!}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              title={`View direct on ${(carrier || "Carrier").toUpperCase()}`}
+            >
+              <ExternalLink className="size-3" />
+              <span>{(carrier || "Carrier").toUpperCase()}</span>
+            </a>
+          )}
           {isDelivered && (
             <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">
               Delivered

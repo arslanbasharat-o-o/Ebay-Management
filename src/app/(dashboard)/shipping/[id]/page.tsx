@@ -98,7 +98,7 @@ export default function ShippingWorkstationDetailPage() {
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
 
   // Dispatch Form States
-  const [carrier, setCarrier] = React.useState("USPS");
+  const [carrier, setCarrier] = React.useState("");
   const [trackingNumber, setTrackingNumber] = React.useState("");
   const [dispatchLoading, setDispatchLoading] = React.useState(false);
   const [dispatchError, setDispatchError] = React.useState<string | null>(null);
@@ -279,6 +279,10 @@ export default function ShippingWorkstationDetailPage() {
   // Handle Dispatch Submit
   const handleDispatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!carrier) {
+      setDispatchError("Select a delivery company.");
+      return;
+    }
     setDispatchLoading(true);
     setDispatchError(null);
     try {
