@@ -58,9 +58,8 @@ The eBay return request number can only be used once for the same eBay account. 
 
 ### 2. Follow the parcel
 
-Open the return record. Carrier tracking moves the parcel forward automatically. **Carrier reports delivered** is available for returns created before tracking took over.
+Open the return record. Configure 17TRACK in **Settings → App status** to refresh carrier scans and advance warehouse deliveries automatically.
 
-- **Carrier reports delivered** when tracking says it reached the facility.
 
 Use only the actions that match what has happened. The app may let staff skip an intermediate shipping update when the return's current status allows it. A carrier delivery update only means the parcel is reported delivered; it does not mean warehouse staff have counted or checked it in.
 

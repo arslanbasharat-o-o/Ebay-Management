@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { attachments, inventoryBalances, inventoryListings, inventoryProducts, rmaLineItems } from "@/lib/db/schema";
+import { attachments, inventoryBalances, inventoryListings, inventoryMovements, inventoryProducts, rmaLineItems } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -65,6 +65,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     if (!product) return NextResponse.json({ error: "Couldn't find this inventory item." }, { status: 404 });
 
     await db.transaction(async (tx) => {
+      const [history] = await tx.select({ id: inventoryMovements.id }).from(inventoryMovements).where(eq(inventoryMovements.sku, product.sku)).limit(1);
+      const balances = await tx.select().from(inventoryBalances).where(eq(inventoryBalances.sku, product.sku)).for("update");
+      if (history || balances.some((balance) => balance.quantityOnHand !== 0 || balance.quantityAllocated !== 0)) {
+        throw new ForbiddenError("Items with stock or stock movement history cannot be deleted.");
+      }
       // 1. Delete attachments
       await tx.delete(attachments).where(
         and(eq(attachments.entityType, "INVENTORY_ITEM"), eq(attachments.entityId, id))

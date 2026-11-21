@@ -557,7 +557,7 @@ export default function SupplierRefundsPage() {
                         Deduction reason
                       </label>
                       <Input
-                        placeholder="e.g. 20% restocking fee, damaged box"
+                        placeholder="Deduction reason"
                         value={editDeductionReason}
                         onChange={(e) => setEditDeductionReason(e.target.value)}
                       />
@@ -570,7 +570,7 @@ export default function SupplierRefundsPage() {
                     Credit memo / Reference number
                   </label>
                   <Input
-                    placeholder="e.g. CM-98421 or check #"
+                    placeholder="Credit memo or payment reference"
                     value={editRefundReference}
                     onChange={(e) => setEditRefundReference(e.target.value)}
                   />

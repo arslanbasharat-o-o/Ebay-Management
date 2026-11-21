@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
@@ -981,7 +982,10 @@ export default function SplitDispositionReviewPage() {
                                 })}
                                 className="group relative aspect-square overflow-hidden rounded-xl border border-border/80 bg-background shadow-sm transition-all hover:scale-[1.03] hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
                               >
-                                <img
+                                <Image
+                                  fill
+                                  unoptimized
+                                  sizes="160px"
                                   src={photo.viewUrl || `/api/storage/attachment/${photo.id}`}
                                   alt={photo.fileName}
                                   className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"

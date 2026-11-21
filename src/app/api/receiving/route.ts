@@ -18,6 +18,7 @@ import {
 import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import {
   confirmPhysicalReceiving,
+  closePhysicalReceiving,
   PhysicalReceivingError,
   InvalidRmaStateForReceivingError,
   InvalidReceivingLocationError,
@@ -43,6 +44,8 @@ import {
 const receivingConfirmationSchema = z.object({
   rmaId: z.string().uuid(),
   receivingLocationId: z.string().uuid().optional(),
+  finishReceiving: z.boolean().optional(),
+  closureReason: z.string().max(1000).optional(),
   packageCount: z.number().int().positive(),
   packageCondition: z.enum([
     "INTACT",
@@ -226,7 +229,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Execute core physical receiving engine
-    const result = await confirmPhysicalReceiving({
+    const receivingParams = {
       rmaId: data.rmaId,
       actor: session,
       packageCount: data.packageCount,
@@ -250,7 +253,14 @@ export async function POST(req: NextRequest) {
         conditionNotes: item.conditionNotes ?? undefined,
         serializedUnits: item.serializedUnits,
       })),
-    });
+    };
+    const result = data.finishReceiving
+      ? await db.transaction(async (tx) => {
+          const receipt = await confirmPhysicalReceiving(receivingParams, tx);
+          const closed = await closePhysicalReceiving({ rmaId: data.rmaId, actor: session, reason: data.closureReason }, tx);
+          return { ...receipt, newStatus: closed.status };
+        })
+      : await confirmPhysicalReceiving(receivingParams);
 
     return NextResponse.json({ success: true, data: result }, { status: 201 });
   } catch (error: any) {

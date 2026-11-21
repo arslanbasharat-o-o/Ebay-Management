@@ -31,16 +31,15 @@ import {
   Send,
   Upload,
   ExternalLink,
-  Copy,
   FileText,
   Printer,
 } from "lucide-react";
+import { CarrierTrackingProgressBar, type TrackingScanEvent } from "@/components/rma/CarrierTrackingProgressBar";
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
-import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useUserPermission } from "@/components/layout/RoleContext";
@@ -50,23 +49,8 @@ import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
 import { ShippingDetailSkeleton } from "@/components/ui/skeleton";
 
-function getCarrierTrackingUrl(carrier: string | null | undefined, tracking: string | null | undefined) {
-  if (!tracking?.trim()) return null;
-  const clean = tracking.trim();
-  const upperCarrier = (carrier || "").toUpperCase();
-  if (upperCarrier.includes("USPS")) {
-    return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(clean)}`;
-  }
-  if (upperCarrier.includes("UPS")) {
-    return `https://www.ups.com/track?tracknum=${encodeURIComponent(clean)}`;
-  }
-  if (upperCarrier.includes("FEDEX")) {
-    return `https://www.fedex.com/fedextrack/?trknbr=${encodeURIComponent(clean)}`;
-  }
-  if (upperCarrier.includes("DHL")) {
-    return `https://www.dhl.com/en/express/tracking.html?AWB=${encodeURIComponent(clean)}`;
-  }
-  return null;
+function getCarrierTrackingUrl(_carrier: string | null | undefined, tracking: string | null | undefined) {
+  return tracking?.trim() ? `https://t.17track.net/en#nums=${encodeURIComponent(tracking.trim())}` : null;
 }
 
 export default function ShippingWorkstationDetailPage() {
@@ -99,6 +83,24 @@ export default function ShippingWorkstationDetailPage() {
 
   // Dispatch Form States
   const [carrier, setCarrier] = React.useState("");
+  const [carrierTracking, setCarrierTracking] = React.useState<{
+    status: string; statusDetail?: string | null; eventAt?: string | null; events: TrackingScanEvent[];
+  } | null>(null);
+  const [refreshingTracking, setRefreshingTracking] = React.useState(false);
+  const [trackingError, setTrackingError] = React.useState<string | null>(null);
+  const refreshCarrierTracking = async () => {
+    if (refreshingTracking) return;
+    setRefreshingTracking(true);
+    setTrackingError(null);
+    try {
+      const response = await fetch(`/api/shipping/${id}/track`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Couldn't refresh tracking.");
+      setCarrierTracking(result.data);
+    } catch (error) {
+      setTrackingError(error instanceof Error ? error.message : "Couldn't refresh tracking.");
+    } finally { setRefreshingTracking(false); }
+  };
   const [trackingNumber, setTrackingNumber] = React.useState("");
   const [dispatchLoading, setDispatchLoading] = React.useState(false);
   const [dispatchError, setDispatchError] = React.useState<string | null>(null);
@@ -431,7 +433,7 @@ export default function ShippingWorkstationDetailPage() {
                 </Badge>
                 {isGiftShipment && (
                   <Badge variant="secondary">
-                    Gift (Caesar)
+                    Gift
                   </Badge>
                 )}
               </div>
@@ -448,12 +450,12 @@ export default function ShippingWorkstationDetailPage() {
                     carrier: shipment.carrier,
                     trackingNumber: shipment.trackingNumber,
                     recipientName: shipment.customerName,
-                    destinationAddress: shipment.destinationAddress,
+                    destinationAddress: [shipment.shippingAddress?.street1, shipment.shippingAddress?.street2, shipment.shippingAddress?.city, shipment.shippingAddress?.state, shipment.shippingAddress?.postalCode, shipment.shippingAddress?.country].filter(Boolean).join(", "),
                     createdAt: shipment.createdAt,
                     items: shipment.items?.map((item: any) => ({
                       sku: item.sku,
                       title: item.title,
-                      quantity: item.quantityRequired || 1,
+                      quantity: item.requestedQuantity,
                     })),
                   })
                 }
@@ -655,41 +657,19 @@ export default function ShippingWorkstationDetailPage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="text-sm space-y-2">
-              <div>
-                <span className="block text-xs text-muted-foreground">Delivery company</span>
-                <span className="font-medium">{shipment.carrier || "Not chosen"}</span>
-              </div>
-              <div>
-                <span className="block text-xs text-muted-foreground">Tracking number</span>
-                {shipment.trackingNumber ? (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <span className="font-mono text-sm font-medium tabular-nums">{shipment.trackingNumber}</span>
-                    {getCarrierTrackingUrl(shipment.carrier, shipment.trackingNumber) && (
-                      <a
-                        href={getCarrierTrackingUrl(shipment.carrier, shipment.trackingNumber)!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                      >
-                        Track <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(shipment.trackingNumber);
-                        toast.success("Tracking number copied.");
-                      }}
-                      className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-0.5 ml-1"
-                      title="Copy tracking number"
-                    >
-                      <Copy className="h-3 w-3" />
-                    </button>
-                  </div>
-                ) : (
-                  <span className="text-sm text-muted-foreground">Not added yet</span>
-                )}
-              </div>
+              {shipment.trackingNumber ? (
+                <CarrierTrackingProgressBar
+                  carrier={shipment.carrier}
+                  trackingNumber={shipment.trackingNumber}
+                  trackingStatus={carrierTracking?.status}
+                  trackingStatusDetail={carrierTracking?.statusDetail}
+                  trackingEventAt={carrierTracking?.eventAt}
+                  events={carrierTracking?.events}
+                  onRefresh={refreshCarrierTracking}
+                  isRefreshing={refreshingTracking}
+                  errorMessage={trackingError}
+                />
+              ) : <p>No tracking number recorded.</p>}
 
               {shipment.shippingLabelAttachment?.viewUrl && (
                 <div className="pt-2 border-t border-border">

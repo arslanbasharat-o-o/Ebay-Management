@@ -575,6 +575,7 @@ export const rmaRecords = pgTable(
     index("idx_rma_tracking").on(table.trackingNumber),
     index("idx_rma_inspection_location_id").on(table.inspectionLocationId),
     index("idx_rma_status").on(table.status),
+    index("idx_rma_tracking_due").on(table.status, table.trackingUpdatedAt),
     index("idx_rma_archived").on(table.isArchived),
     index("idx_rma_buyer_user").on(table.buyerUsername),
     index("idx_rma_created_at").on(table.createdAt),

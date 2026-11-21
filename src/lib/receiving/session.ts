@@ -301,9 +301,9 @@ export async function reopenLegacyPhysicalReceiving(params: {
 
     await publishWorkflowNotification({
       category: "INTAKE",
-      type: "RECEIVING_CLOSED",
-      title: "Item checks are ready",
-      message: `${rma.rmaNumber} has completed check-in and is ready for inspection.`,
+      type: "RECEIVING_REOPENED",
+      title: "Check-in reopened",
+      message: `${rma.rmaNumber} is ready for check-in.`,
       linkUrl: `/receiving/${rma.id}`,
       roles: [ROLES.MANAGER, ROLES.WAREHOUSE_STAFF, ROLES.ADMIN],
       excludeUserId: params.actor.userId,
@@ -317,11 +317,11 @@ export async function closePhysicalReceiving(params: {
   rmaId: string;
   actor: UserSessionContext;
   reason?: string;
-}): Promise<typeof rmaRecords.$inferSelect> {
+}, externalTx?: DrizzleTransaction): Promise<typeof rmaRecords.$inferSelect> {
   assertPhysicalReceiptAuthorized({ actor: params.actor });
   const reason = params.reason?.trim();
 
-  return db.transaction(async (tx) => {
+  const runner = async (tx: DrizzleTransaction) => {
     const [rma] = await tx
       .select()
       .from(rmaRecords)
@@ -331,6 +331,7 @@ export async function closePhysicalReceiving(params: {
     if (!rma) {
       throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
+    assertRmaReadAccess(params.actor, rma.ebayAccountId, "finish this check-in");
     if (rma.status !== "RECEIVED" || await hasReceivingClosure(rma.id, tx)) {
       throw new InvalidRmaStateForReceivingError(rma.status);
     }
@@ -454,8 +455,19 @@ export async function closePhysicalReceiving(params: {
       tx
     );
 
+    await publishWorkflowNotification({
+      category: "APPROVALS",
+      type: "RECEIVING_CLOSED",
+      title: "Return ready for review",
+      message: `${rma.rmaNumber} has completed check-in.`,
+      linkUrl: `/rma/${rma.id}`,
+      userIds: [rma.createdBy],
+      roles: [ROLES.ADMIN, ROLES.MANAGER],
+      excludeUserId: params.actor.userId,
+    }, tx);
     return updatedRma!;
-  });
+  };
+  return externalTx ? runner(externalTx) : db.transaction(runner);
 }
 
 export interface PhysicalReceivingResult {
@@ -743,6 +755,8 @@ export async function confirmPhysicalReceiving(
     if (!rma) {
       throw new PhysicalReceivingError("Couldn't find this return. Reload the page and try again.", 404, "RMA_NOT_FOUND");
     }
+
+    assertRmaReadAccess(params.actor, rma.ebayAccountId, "check in this return");
 
     // Additional intake sessions may occur while the RMA remains RECEIVED.
     if (!canRecordPhysicalReceipt(rma.status as RmaStatus)) {

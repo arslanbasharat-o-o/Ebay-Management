@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { canDeleteUnreceivedReturn } from "@/lib/rma/states";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
@@ -358,7 +359,7 @@ export default function RmaListPage() {
                           </DropdownMenuContent>
                         </DropdownMenu>
 
-                        {role === "ADMIN" && (
+                        {role === "ADMIN" && canDeleteUnreceivedReturn(rma) && (
                           <Button
                             variant="outline"
                             size="icon"

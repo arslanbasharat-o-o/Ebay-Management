@@ -92,6 +92,8 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
         ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code;
       `);
 
+      await pool.query(`INSERT INTO user_warehouse_location_assignments (user_id, warehouse_location_id, assigned_by) VALUES ($1, $2, $1), ($1, $3, $1) ON CONFLICT DO NOTHING`, [shippingOp.userId, locStorageId, locShippingStageId]);
+
       // 3. Seed eBay Account
       await pool.query(`
         INSERT INTO ebay_accounts (id, account_name, account_code, seller_username, is_active)

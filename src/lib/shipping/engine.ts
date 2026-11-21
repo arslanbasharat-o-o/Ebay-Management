@@ -381,7 +381,7 @@ export async function createShipmentOrder(
           status: "PENDING",
           purpose: "GIFT",
           packageCount: params.packageCount ?? 1,
-          notes: params.notes?.trim() || "Gift shipment (Caesar)",
+          notes: params.notes?.trim() || null,
           idempotencyKey: params.idempotencyKey?.trim() || null,
           createdBy: params.actorId,
         })
@@ -1505,7 +1505,7 @@ export async function assertShipmentLocationAccess(
   if (!isLocationScopedOperationalUser(user)) return;
   const assigned = user.assignedLocationIds || [];
   if (assigned.length === 0) {
-    return;
+    throw new ForbiddenError("Assign a warehouse work area before accessing shipments.");
   }
 
   const client = transaction ?? db;

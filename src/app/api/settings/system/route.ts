@@ -10,7 +10,7 @@ import { and, notInArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { redis } from "@/lib/redis";
 import { users, ebayAccounts, rmaRecords } from "@/lib/db/schema";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { hasAnyPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
-    if (!hasPermission(session, PERMISSIONS.USER_VIEW)) {
+    if (!hasAnyPermission(session, [PERMISSIONS.USER_VIEW, PERMISSIONS.USER_MANAGE])) {
       return NextResponse.json({ error: "You don't have permission to view application status." }, { status: 403 });
     }
 

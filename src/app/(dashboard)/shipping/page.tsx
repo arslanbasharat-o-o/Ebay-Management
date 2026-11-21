@@ -434,7 +434,7 @@ export default function ShippingListPage() {
             city: giftCity.trim() || undefined,
             state: giftState.trim() || undefined,
             postalCode: giftPostalCode.trim() || undefined,
-            country: giftCountry.trim() || "United States",
+            country: giftCountry.trim() || undefined,
             phone: giftCustomerPhone.trim() || undefined,
           },
           carrier: giftCarrier || undefined,
@@ -461,7 +461,7 @@ export default function ShippingListPage() {
       setGiftCity("");
       setGiftState("");
       setGiftPostalCode("");
-      setGiftCountry("United States");
+      setGiftCountry("");
       setGiftCarrier("");
       setGiftTrackingNumber("");
       setGiftNotes("");
@@ -648,7 +648,7 @@ export default function ShippingListPage() {
                           )}
                           {shp.purpose === "GIFT" ? (
                             <Badge variant="secondary">
-                              Gift (Caesar)
+                              Gift
                             </Badge>
                           ) : shp.purpose === "SUPPLIER_RETURN" ? (
                             <Badge variant="outline">
@@ -702,7 +702,7 @@ export default function ShippingListPage() {
                                 size="icon"
                                 className="size-8 text-muted-foreground hover:text-foreground"
                                 title="Print options"
-                                aria-label={`Print options for order ${shp.referenceOrderId || "outbound"}`}
+                                aria-label={`Print options for order ${shp.externalOrderId || "outbound"}`}
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
@@ -715,7 +715,7 @@ export default function ShippingListPage() {
                               <DropdownMenuItem
                                 onClick={() => {
                                   printShippingParcelSlip({
-                                    orderId: shp.referenceOrderId || "N/A",
+                                    orderId: shp.externalOrderId || "N/A",
                                     carrier: shp.carrier,
                                     trackingNumber: shp.trackingNumber,
                                     createdAt: shp.createdAt,
@@ -723,7 +723,7 @@ export default function ShippingListPage() {
                                     items: shp.items?.map((it: any) => ({
                                       sku: it.sku,
                                       title: it.title,
-                                      quantity: it.quantity,
+                                      quantity: it.requestedQuantity,
                                     })),
                                   });
                                 }}
@@ -747,7 +747,7 @@ export default function ShippingListPage() {
                                     mimeType: shp.shippingLabelAttachment?.mimeType || "application/pdf",
                                     fileSizeBytes: shp.shippingLabelAttachment?.fileSizeBytes,
                                     category: "CARRIER_LABEL",
-                                    title: `Shipping label · Order #${shp.referenceOrderId || "outbound"}`,
+                                    title: `Shipping label · Order #${shp.externalOrderId || "outbound"}`,
                                   });
                                 }}
                                 className="gap-2 cursor-pointer"
@@ -840,7 +840,7 @@ export default function ShippingListPage() {
                       <div className="min-w-0 flex-1 flex items-center gap-2">
                         <span className="text-base font-semibold text-foreground">Gift shipment</span>
                         <Badge variant="secondary" className="text-[10px]">
-                          Caesar
+                          Gift
                         </Badge>
                       </div>
                     </button>
@@ -873,7 +873,7 @@ export default function ShippingListPage() {
                     </Button>
                     <DialogTitle className="flex items-center gap-2 text-base font-semibold">
                       <Gift className="h-4 w-4 text-primary" aria-hidden="true" />
-                      Gift shipment (Caesar)
+                      Gift shipment
                     </DialogTitle>
                   </div>
                 </DialogHeader>
@@ -935,7 +935,7 @@ export default function ShippingListPage() {
                         </label>
                         <Input
                           id="giftEbayOrderId"
-                          placeholder="e.g. 14-12345-67890"
+                          placeholder="eBay order number"
                           value={giftEbayOrderId}
                           onChange={(e) => setGiftEbayOrderId(e.target.value)}
                           required
@@ -960,7 +960,7 @@ export default function ShippingListPage() {
                         </label>
                         <Input
                           id="giftCustomerPhone"
-                          placeholder="e.g. +1 (555) 012-3456"
+                          placeholder="Phone number"
                           value={giftCustomerPhone}
                           onChange={(e) => setGiftCustomerPhone(e.target.value)}
                         />
@@ -1097,7 +1097,7 @@ export default function ShippingListPage() {
                           </label>
                           <Input
                             id="giftNotes"
-                            placeholder="e.g. Caesar gift for buyer"
+                            placeholder="Shipping notes"
                             value={giftNotes}
                             onChange={(e) => setGiftNotes(e.target.value)}
                           />
@@ -1245,7 +1245,7 @@ export default function ShippingListPage() {
                         </label>
                         <Input
                           id="externalOrderId"
-                          placeholder="e.g. 14-12345-67890"
+                          placeholder="eBay order number"
                           value={externalOrderId}
                           onChange={(event) => setExternalOrderId(event.target.value)}
                         />
@@ -1257,7 +1257,7 @@ export default function ShippingListPage() {
                         </label>
                         <Input
                           id="customer-name"
-                          placeholder="e.g. Order #1234 or Buyer Name"
+                          placeholder="Order number or buyer name"
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
                         />

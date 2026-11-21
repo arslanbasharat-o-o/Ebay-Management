@@ -17,12 +17,16 @@ import {
   rmaLineItems,
   rmaRecords,
   inspectionSessions,
+  inventoryProducts,
 } from "@/lib/db/schema";
 import { eq, or } from "drizzle-orm";
 import { getStorageObject, resolveBucketName, generatePresignedViewUrl } from "@/lib/storage/s3";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertShipmentLocationAccess } from "@/lib/shipping/engine";
+import { z } from "zod";
 import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 
 async function getSession(req: NextRequest) {
@@ -62,7 +66,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
-    if (!id) {
+    if (!z.string().uuid().safeParse(id).success) {
       return NextResponse.json({ error: "Attachment ID is required." }, { status: 400 });
     }
 
@@ -88,20 +92,19 @@ export async function GET(
         ),
         columns: { ebayAccountId: true },
       });
-      if (rma?.ebayAccountId && session.assignedAccountIds && session.assignedAccountIds.length > 0) {
-        if (!hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS) && !session.assignedAccountIds.includes(rma.ebayAccountId)) {
-          return NextResponse.json({ error: "You are not assigned to this return's eBay account." }, { status: 403 });
-        }
-      }
+      if (!rma) return NextResponse.json({ error: "File not found." }, { status: 404 });
+      assertRmaReadAccess(session, rma.ebayAccountId, "view this return label");
     } else if (attachment.entityType === "SHIPMENT_ORDER") {
       const shipment = await db.query.outboundShipments.findFirst({
         where: eq(outboundShipments.id, attachment.entityId),
         columns: { ebayAccountId: true },
       });
-      if (shipment?.ebayAccountId && session.assignedAccountIds && session.assignedAccountIds.length > 0) {
-        if (!hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS) && !session.assignedAccountIds.includes(shipment.ebayAccountId)) {
-          return NextResponse.json({ error: "You are not assigned to this shipment's eBay account." }, { status: 403 });
-        }
+      if (!shipment) return NextResponse.json({ error: "File not found." }, { status: 404 });
+      assertPermission(session, PERMISSIONS.SHIPPING_VIEW);
+      await assertShipmentLocationAccess(attachment.entityId, session);
+      if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
+        if (!shipment.ebayAccountId) throw new ForbiddenError("This shipment is not linked to an assigned eBay account.");
+        assertAccountAccess(session, shipment.ebayAccountId, "view this shipping label");
       }
     } else if (attachment.entityType === "INSPECTION_SESSION") {
       const [scope] = await db
@@ -122,6 +125,12 @@ export async function GET(
         .limit(1);
       if (!scope) return NextResponse.json({ error: "File not found." }, { status: 404 });
       assertRmaReadAccess(session, scope.ebayAccountId, "view this check-in photo");
+    } else if (attachment.entityType === "INVENTORY_ITEM") {
+      assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
+      const product = await db.query.inventoryProducts.findFirst({ where: eq(inventoryProducts.id, attachment.entityId), columns: { id: true } });
+      if (!product) return NextResponse.json({ error: "File not found." }, { status: 404 });
+    } else {
+      return NextResponse.json({ error: "File access is unavailable for this record." }, { status: 403 });
     }
 
     // Check client HTTP cache (ETag)
@@ -151,7 +160,7 @@ export async function GET(
         headers.set("Content-Length", String(attachment.fileSizeBytes || storageObj.contentLength));
       }
       headers.set("Content-Disposition", `inline; filename="${safeFileName}"`);
-      headers.set("Cache-Control", "private, max-age=86400, stale-while-revalidate=604800");
+      headers.set("Cache-Control", "private, no-store");
       headers.set("ETag", attachment.id);
       headers.set("X-Content-Type-Options", "nosniff");
       headers.set("X-Frame-Options", "SAMEORIGIN");

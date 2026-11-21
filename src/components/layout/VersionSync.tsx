@@ -3,7 +3,7 @@
 import * as React from "react";
 import packageJson from "../../../package.json";
 
-const CURRENT_VERSION = packageJson.version || process.env.NEXT_PUBLIC_APP_VERSION || "1.7.6";
+const CURRENT_VERSION = packageJson.version;
 const STORAGE_KEY = "ebay_app_version";
 
 export function VersionSync() {

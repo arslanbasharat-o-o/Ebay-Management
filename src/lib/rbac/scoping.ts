@@ -72,7 +72,7 @@ export function assertLocationAccess(
 ): void {
   if (hasPermission(user, PERMISSIONS.LOCATION_MANAGE)) return;
 
-  if (user.assignedLocationIds?.length && !user.assignedLocationIds.includes(targetLocationId)) {
+  if ((isLocationScopedOperationalUser(user) || user.assignedLocationIds?.length) && !user.assignedLocationIds?.includes(targetLocationId)) {
     throw new ForbiddenError("You don't have access to this work area.");
   }
   if (!targetLocationType) return;

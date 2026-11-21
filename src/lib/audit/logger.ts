@@ -71,14 +71,14 @@ export async function recordAuditLog(
         const xReal = h.get("x-real-ip");
         const xForwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim();
         const cfConnecting = h.get("cf-connecting-ip");
-        requestIp = xReal || xForwarded || cfConnecting || "127.0.0.1";
+        requestIp = xReal || xForwarded || cfConnecting || "unknown";
       }
       if (!userAgent || userAgent === "unknown") {
         userAgent = h.get("user-agent") || "unknown";
       }
     } catch {
       // In background jobs, seed scripts, or test contexts where headers() is not available
-      requestIp = requestIp && requestIp !== "unknown" ? requestIp : "127.0.0.1";
+      requestIp = requestIp && requestIp !== "unknown" ? requestIp : "unknown";
       userAgent = userAgent && userAgent !== "unknown" ? userAgent : "internal";
     }
   }

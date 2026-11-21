@@ -20,8 +20,8 @@ RUN mkdir -p /app/runtime-packages/drizzle-orm \
 RUN mkdir -p /app/public
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
-ARG NEXT_PUBLIC_APP_URL=https://ebay.txparts.io
-ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-https://ebay.txparts.io}
+ARG NEXT_PUBLIC_APP_URL
+ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
 # These build-only placeholders let Next.js evaluate server modules without
 # requiring production credentials. The runtime stage receives its own values.
 ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build \
@@ -56,8 +56,6 @@ COPY --from=builder --chown=nextjs:nodejs /app/drizzle ./drizzle
 COPY --from=builder --chown=nextjs:nodejs /app/runtime-packages/drizzle-orm ./node_modules/drizzle-orm/
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate.mjs ./scripts/migrate.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
-COPY --from=builder --chown=nextjs:nodejs /app/scripts/seed-local-demo.mjs ./scripts/seed-local-demo.mjs
-COPY --from=builder --chown=nextjs:nodejs /app/scripts/clean-operational-data.mjs ./scripts/clean-operational-data.mjs
 
 USER nextjs
 

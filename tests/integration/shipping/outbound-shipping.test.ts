@@ -114,6 +114,8 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
         ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code;
       `);
 
+      await pool.query(`INSERT INTO user_warehouse_location_assignments (user_id, warehouse_location_id, assigned_by) VALUES ($1, $2, $1), ($1, $3, $1) ON CONFLICT DO NOTHING`, [shippingOpUser.userId, locBinAId, locShipStageId]);
+
       // 3. Seed eBay Accounts
       await pool.query(`
         INSERT INTO ebay_accounts (id, account_name, account_code, seller_username, is_active)

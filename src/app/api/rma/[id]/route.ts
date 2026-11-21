@@ -9,7 +9,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertEbayAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertPermission } from "@/lib/rbac/permissions";
-import { db } from "@/lib/db";
+import { db, isUniqueViolation } from "@/lib/db";
+import { RmaValidationError } from "@/lib/rma/intake";
+import { normalizeTrackingNumber } from "@/lib/tracking/carrier-tracker";
 import {
   rmaRecords,
   rmaLineItems,
@@ -18,23 +20,18 @@ import {
   attachments,
   inspectionSessions,
   outboundShipments,
-  outboundShipmentItems,
   physicalReceivingSessions,
-  physicalReceivingItems,
   dispositionApprovals,
-  dispositionItems,
-  supplierRefunds,
-  serializedUnits,
 } from "@/lib/db/schema";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { and, eq, or, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
 import { ROLES, PERMISSIONS } from "@/lib/rbac/roles";
-import { RMA_STATUSES } from "@/lib/rma/states";
+import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
 
 const lineItemUpdateSchema = z.object({
-  id: z.string().uuid().optional(),
+  id: z.string().uuid(),
   title: z.string().trim().min(1, "Item title cannot be empty.").optional(),
   sku: z.string().trim().min(1, "SKU cannot be empty.").optional(),
   expectedQuantity: z.number().int().min(1).optional(),
@@ -55,7 +52,7 @@ const updateRmaSchema = z.object({
   status: z.enum(RMA_STATUSES).optional(),
   intakePath: z.enum(["WAREHOUSE", "SUPPLIER"]).optional(),
   supplierName: z.string().trim().optional().nullable(),
-  reasonCategory: z.string().trim().optional().nullable(),
+  reasonCategory: z.string().trim().min(1, "Choose a return reason.").optional(),
   buyerComments: z.string().optional().nullable(),
   internalNotes: z.string().optional().nullable(),
   lineItems: z.array(lineItemUpdateSchema).optional(),
@@ -319,6 +316,38 @@ export async function PATCH(
 
     // Execute atomic updates
     await db.transaction(async (tx) => {
+      const [lockedRma] = await tx.select().from(rmaRecords).where(eq(rmaRecords.id, id)).for("update");
+      if (!lockedRma) throw new RmaValidationError("Return no longer exists.");
+      assertRmaReadAccess(session, lockedRma.ebayAccountId, "update this return");
+      if (updates.ebayAccountId && updates.ebayAccountId !== lockedRma.ebayAccountId) {
+        assertEbayAccountAccess(session, updates.ebayAccountId, "move this return");
+      }
+      if (updates.status && updates.status !== lockedRma.status) {
+        throw new RmaValidationError("Use the return actions to change its status.");
+      }
+      const lockedLines = await tx.select().from(rmaLineItems).where(eq(rmaLineItems.rmaId, id)).for("update");
+      if (updates.lineItems) {
+        if (new Set(updates.lineItems.map((line) => line.id)).size !== updates.lineItems.length) {
+          throw new RmaValidationError("Each return item may be edited only once.");
+        }
+        for (const line of updates.lineItems) {
+          const existing = lockedLines.find((item) => item.id === line.id);
+          if (!existing) throw new RmaValidationError("This item does not belong to the return.");
+          if ((existing.receivedQuantity ?? 0) > 0 && (
+            (line.sku !== undefined && line.sku !== existing.sku) ||
+            (line.expectedQuantity !== undefined && line.expectedQuantity !== existing.expectedQuantity)
+          )) throw new RmaValidationError("SKU and expected quantity cannot change after items are checked in.");
+        }
+      }
+      if (updates.intakePath && updates.intakePath !== lockedRma.intakePath &&
+          !["DRAFT", "ACCEPTED", "AWAITING_SHIPMENT", "IN_TRANSIT"].includes(lockedRma.status)) {
+        throw new RmaValidationError("Destination cannot change after receipt or processing begins.");
+      }
+      if ((updates.intakePath ?? lockedRma.intakePath) === "SUPPLIER" && !(updates.trackingNumber ?? lockedRma.trackingNumber)?.trim()) {
+        throw new RmaValidationError("Supplier returns require a tracking number.");
+      }
+      const trackingChanged = updates.trackingNumber !== undefined && normalizeTrackingNumber(updates.trackingNumber) !== normalizeTrackingNumber(lockedRma.trackingNumber);
+      const carrierChanged = updates.carrier !== undefined && updates.carrier !== lockedRma.carrier;
       const rmaUpdateFields: Record<string, any> = {
         updatedAt: new Date(),
       };
@@ -331,25 +360,19 @@ export async function PATCH(
       if (updates.buyerEmail !== undefined) rmaUpdateFields.buyerEmail = updates.buyerEmail?.trim() || null;
       if (updates.carrier !== undefined) rmaUpdateFields.carrier = updates.carrier ? updates.carrier : null;
       if (updates.trackingNumber !== undefined) rmaUpdateFields.trackingNumber = updates.trackingNumber?.trim() || null;
+      if (trackingChanged || carrierChanged) {
+        Object.assign(rmaUpdateFields, {
+          trackingStatus: null, trackingStatusDetail: null, trackingEventAt: null,
+          trackingUpdatedAt: null, trackingRegisteredAt: null, trackingRegistrationError: null,
+        });
+        await tx.delete(rmaTrackingEvents).where(eq(rmaTrackingEvents.rmaId, id));
+      }
       if (updates.priority !== undefined) rmaUpdateFields.priority = updates.priority;
       if (updates.intakePath !== undefined) rmaUpdateFields.intakePath = updates.intakePath;
       if (updates.supplierName !== undefined) rmaUpdateFields.supplierName = updates.supplierName?.trim() || null;
-      if (updates.reasonCategory !== undefined) rmaUpdateFields.reasonCategory = updates.reasonCategory?.trim() || null;
+      if (updates.reasonCategory !== undefined) rmaUpdateFields.reasonCategory = updates.reasonCategory.trim();
       if (updates.buyerComments !== undefined) rmaUpdateFields.buyerComments = updates.buyerComments?.trim() || null;
       if (updates.internalNotes !== undefined) rmaUpdateFields.internalNotes = updates.internalNotes?.trim() || null;
-
-      if (updates.status !== undefined && updates.status !== rma.status) {
-        rmaUpdateFields.status = updates.status;
-        await tx.insert(rmaStatusHistory).values({
-          rmaId: rma.id,
-          oldStatus: rma.status,
-          newStatus: updates.status,
-          actorId: session.userId,
-          reason: "Status updated by user",
-          metadata: { updatedByRole: session.role },
-          createdAt: new Date(),
-        });
-      }
 
       await tx.update(rmaRecords).set(rmaUpdateFields).where(eq(rmaRecords.id, id));
 
@@ -370,6 +393,27 @@ export async function PATCH(
           }
         }
       }
+    await recordAuditLog({
+      actorId: session.userId,
+      actorEmail: session.email,
+      actorRole: session.role,
+      action: "RMA_UPDATED",
+      entityType: "RMA_RECORD",
+      entityId: id,
+      oldValues: {
+        orderId: lockedRma.orderId,
+        returnRequestId: lockedRma.returnRequestId,
+        ebayAccountId: lockedRma.ebayAccountId,
+        status: lockedRma.status,
+        carrier: lockedRma.carrier,
+        trackingNumber: lockedRma.trackingNumber,
+        priority: lockedRma.priority,
+        buyerName: lockedRma.buyerName,
+        buyerEmail: lockedRma.buyerEmail,
+        internalNotes: lockedRma.internalNotes,
+      },
+      newValues: updates,
+    }, tx);
     });
 
     // Tracking registration check
@@ -380,40 +424,8 @@ export async function PATCH(
       const currentTracking = updates.trackingNumber !== undefined ? updates.trackingNumber : rma.trackingNumber;
       if (currentTracking?.trim()) {
         await refreshRmaTracking(rma.id, session.userId).catch(() => {});
-      } else if (trackingChanged) {
-        await db.update(rmaRecords).set({
-          trackingStatus: null,
-          trackingStatusDetail: null,
-          trackingEventAt: null,
-          trackingUpdatedAt: null,
-          trackingRegisteredAt: null,
-          trackingRegistrationError: null,
-          updatedAt: new Date(),
-        }).where(eq(rmaRecords.id, id)).catch(() => {});
       }
     }
-
-    await recordAuditLog({
-      actorId: session.userId,
-      actorEmail: session.email,
-      actorRole: session.role,
-      action: "RMA_UPDATED",
-      entityType: "RMA_RECORD",
-      entityId: id,
-      oldValues: {
-        orderId: rma.orderId,
-        returnRequestId: rma.returnRequestId,
-        ebayAccountId: rma.ebayAccountId,
-        status: rma.status,
-        carrier: rma.carrier,
-        trackingNumber: rma.trackingNumber,
-        priority: rma.priority,
-        buyerName: rma.buyerName,
-        buyerEmail: rma.buyerEmail,
-        internalNotes: rma.internalNotes,
-      },
-      newValues: updates,
-    });
 
     const currentRma = await db.query.rmaRecords.findFirst({
       where: eq(rmaRecords.id, id),
@@ -421,6 +433,7 @@ export async function PATCH(
     });
     return NextResponse.json({ success: true, data: currentRma });
   } catch (error: any) {
+    if (isUniqueViolation(error)) return NextResponse.json({ error: "Another return already uses this Return ID on this account." }, { status: 409 });
     console.error("[PATCH /api/rma/[id]] Error:", error);
     return NextResponse.json(
       { error: error.message || "Couldn't update this return. Try again." },
@@ -464,66 +477,15 @@ export async function DELETE(
     }
 
     await db.transaction(async (tx) => {
-      // 1. Outbound Shipments & Items
-      const shipments = await tx.select({ id: outboundShipments.id })
-        .from(outboundShipments)
-        .where(eq(outboundShipments.rmaId, id));
-      const shipmentIds = shipments.map((s) => s.id);
-      if (shipmentIds.length > 0) {
-        await tx.delete(outboundShipmentItems).where(inArray(outboundShipmentItems.shipmentId, shipmentIds));
-        await tx.delete(attachments).where(and(
-          eq(attachments.entityType, "SHIPMENT_ORDER"),
-          inArray(attachments.entityId, shipmentIds)
-        ));
-        await tx.delete(outboundShipments).where(eq(outboundShipments.rmaId, id));
+      const [current] = await tx.select().from(rmaRecords).where(eq(rmaRecords.id, id)).for("update");
+      if (!current) throw new RmaValidationError("Return no longer exists.");
+      const [receipt] = await tx.select({ id: physicalReceivingSessions.id }).from(physicalReceivingSessions).where(eq(physicalReceivingSessions.rmaId, id)).limit(1);
+      const [shipment] = await tx.select({ id: outboundShipments.id }).from(outboundShipments).where(eq(outboundShipments.rmaId, id)).limit(1);
+      const [approval] = await tx.select({ id: dispositionApprovals.id }).from(dispositionApprovals).where(eq(dispositionApprovals.rmaId, id)).limit(1);
+      const currentLines = await tx.select({ receivedQuantity: rmaLineItems.receivedQuantity }).from(rmaLineItems).where(eq(rmaLineItems.rmaId, id)).for("update");
+      if (receipt || shipment || approval || !canDeleteUnreceivedReturn({ ...current, lineItems: currentLines })) {
+        throw new RmaValidationError("Returns with receiving or processing history cannot be deleted. Archive a completed or cancelled return instead.");
       }
-
-      // 2. Supplier Refunds
-      await tx.delete(supplierRefunds).where(eq(supplierRefunds.rmaId, id));
-
-      // 3. Disposition Approvals & Items
-      const approvals = await tx.select({ id: dispositionApprovals.id })
-        .from(dispositionApprovals)
-        .where(eq(dispositionApprovals.rmaId, id));
-      const approvalIds = approvals.map((a) => a.id);
-      if (approvalIds.length > 0) {
-        await tx.delete(dispositionItems).where(inArray(dispositionItems.dispositionApprovalId, approvalIds));
-        await tx.delete(dispositionApprovals).where(eq(dispositionApprovals.rmaId, id));
-      }
-
-      // 4. Inspection Sessions & Defect Photos
-      const lineItemIds = (rma.lineItems || []).map((li) => li.id);
-      if (lineItemIds.length > 0) {
-        const inspections = await tx.select({ id: inspectionSessions.id })
-          .from(inspectionSessions)
-          .where(inArray(inspectionSessions.rmaLineItemId, lineItemIds));
-        const inspectionIds = inspections.map((i) => i.id);
-        if (inspectionIds.length > 0) {
-          await tx.delete(attachments).where(and(
-            eq(attachments.entityType, "INSPECTION_SESSION"),
-            inArray(attachments.entityId, inspectionIds)
-          ));
-          await tx.delete(inspectionSessions).where(inArray(inspectionSessions.id, inspectionIds));
-        }
-
-        // Serialized units
-        await tx.delete(serializedUnits).where(inArray(serializedUnits.rmaLineItemId, lineItemIds));
-      }
-
-      // 5. Receiving Sessions & Check-in Items & Photos
-      const receivingSessionsList = await tx.select({ id: physicalReceivingSessions.id })
-        .from(physicalReceivingSessions)
-        .where(eq(physicalReceivingSessions.rmaId, id));
-      const receivingIds = receivingSessionsList.map((r) => r.id);
-      if (receivingIds.length > 0) {
-        await tx.delete(attachments).where(and(
-          eq(attachments.entityType, "RECEIVING_SESSION"),
-          inArray(attachments.entityId, receivingIds)
-        ));
-        await tx.delete(physicalReceivingItems).where(inArray(physicalReceivingItems.receivingSessionId, receivingIds));
-        await tx.delete(physicalReceivingSessions).where(eq(physicalReceivingSessions.rmaId, id));
-      }
-
       // 6. Direct RMA Attachments
       const rmaAttConditions = [
         and(eq(attachments.entityType, "RMA_RECORD"), eq(attachments.entityId, id)),
@@ -565,7 +527,7 @@ export async function DELETE(
     console.error("[DELETE /api/rma/[id]] Error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to delete this return." },
-      { status: 500 }
+      { status: error.statusCode || 500 }
     );
   }
 }
