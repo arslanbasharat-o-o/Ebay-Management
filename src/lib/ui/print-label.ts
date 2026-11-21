@@ -38,14 +38,61 @@ export interface PrintableShippingSlipData {
   }>;
 }
 
-export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
-  if (typeof window === "undefined") return;
+function printHtmlInPage(html: string): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
 
-  const printWindow = window.open("", "_blank", "width=600,height=800");
-  if (!printWindow) {
-    alert("Popup was blocked by your browser. Please allow popups to print return labels.");
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "none";
+  iframe.style.visibility = "hidden";
+  iframe.setAttribute("aria-hidden", "true");
+
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow?.document;
+  if (!doc) {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
     return;
   }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const win = iframe.contentWindow;
+  if (!win) {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    return;
+  }
+
+  const handlePrint = () => {
+    try {
+      if (typeof win.focus === "function") win.focus();
+      if (typeof win.print === "function") win.print();
+    } catch (err) {
+      console.error("In-page print error:", err);
+    } finally {
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 1000);
+    }
+  };
+
+  if (doc.readyState === "complete") {
+    setTimeout(handlePrint, 250);
+  } else {
+    win.addEventListener("load", () => setTimeout(handlePrint, 250));
+  }
+}
+
+export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
+  if (typeof window === "undefined") return;
 
   const itemsHtml = (data.items || [])
     .map(
@@ -261,28 +308,11 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
     </html>
   `;
 
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.focus();
-  setTimeout(() => {
-    try {
-      printWindow.focus();
-      printWindow.print();
-    } catch {
-      // Handled by inline script
-    }
-  }, 250);
+  printHtmlInPage(html);
 }
 
 export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
   if (typeof window === "undefined") return;
-
-  const printWindow = window.open("", "_blank", "width=600,height=800");
-  if (!printWindow) {
-    alert("Popup was blocked by your browser. Please allow popups to print shipping labels.");
-    return;
-  }
 
   const itemsHtml = (data.items || [])
     .map(
@@ -494,16 +524,5 @@ export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
     </html>
   `;
 
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.focus();
-  setTimeout(() => {
-    try {
-      printWindow.focus();
-      printWindow.print();
-    } catch {
-      // Handled by inline script
-    }
-  }, 250);
+  printHtmlInPage(html);
 }

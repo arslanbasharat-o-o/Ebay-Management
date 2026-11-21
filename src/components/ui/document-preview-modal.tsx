@@ -14,7 +14,6 @@ import {
   RotateCcw,
   AlertTriangle,
   Loader2,
-  ExternalLink,
   RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -128,11 +127,6 @@ export function DocumentPreviewModal({
   };
   const handleRotate = () => setRotation((r) => (r + 90) % 360);
 
-  const handleOpenInNewWindow = React.useCallback(() => {
-    if (!file?.url) return;
-    window.open(file.url, "_blank", "noopener,noreferrer");
-  }, [file?.url]);
-
   const handleDownload = React.useCallback(() => {
     if (!file) return;
     const a = document.createElement("a");
@@ -174,32 +168,23 @@ export function DocumentPreviewModal({
           try {
             printIframe.contentWindow?.focus();
             printIframe.contentWindow?.print();
-          } catch {
-            const printWin = window.open(file.url, "_blank");
-            if (printWin) {
-              printWin.focus();
-              printWin.onload = () => {
-                try {
-                  printWin.print();
-                } catch {
-                  // Ignore
-                }
-              };
-            }
+          } catch (err) {
+            console.error("PDF in-page print failed:", err);
           }
         };
 
         setTimeout(() => {
           try {
-            document.body.removeChild(printIframe);
+            if (printIframe.parentNode) {
+              printIframe.parentNode.removeChild(printIframe);
+            }
           } catch {
             // Ignore
           }
         }, 60000);
         return;
-      } catch {
-        const printWin = window.open(file.url, "_blank");
-        printWin?.focus();
+      } catch (err) {
+        console.error("PDF print frame error:", err);
         return;
       }
     }
@@ -351,17 +336,6 @@ export function DocumentPreviewModal({
 
             {/* Action Buttons */}
             <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleOpenInNewWindow}
-                title="Open in new window"
-                className="h-8 gap-1.5 px-2.5 text-xs font-medium"
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Pop out</span>
-              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -520,16 +494,6 @@ export function DocumentPreviewModal({
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     Retry
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleOpenInNewWindow}
-                    className="gap-1.5"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    Open in new window
-                  </Button>
                   <Button type="button" size="sm" onClick={handleDownload} className="gap-1.5">
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Download file
@@ -566,20 +530,11 @@ export function DocumentPreviewModal({
                   <span>Having trouble viewing?</span>
                   <button
                     type="button"
-                    onClick={handleOpenInNewWindow}
-                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                  >
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    Open in new window
-                  </button>
-                  <span>·</span>
-                  <button
-                    type="button"
                     onClick={handleDownload}
                     className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                   >
                     <Download className="h-3 w-3" aria-hidden="true" />
-                    Download
+                    Download file
                   </button>
                 </div>
               </div>

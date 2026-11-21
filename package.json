@@ -1,6 +1,6 @@
 {
   "name": "ebay-management",
-  "version": "1.7.13",
+  "version": "1.7.15",
   "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=22.0.0",

@@ -151,7 +151,7 @@ services:
 
   # In-House Carrier Tracking Engine Microservice (Scrapling)
   tracker:
-    image: ebay-rma-tracker:1.7.13
+    image: ebay-rma-tracker:1.7.15
     build:
       context: ../services/tracker
       dockerfile: Dockerfile

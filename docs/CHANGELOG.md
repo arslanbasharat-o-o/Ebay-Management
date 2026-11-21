@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.7.15 — 2026-11-21
+
+### Changed
+
+- **Print Button Location & Actions Column Integration**:
+  - Moved print buttons out of crowded carrier/delivery company table cells in both RMA and Outbound Shipping tables, relocating them into a right-aligned `Actions` column alongside deletion/management controls.
+  - Made the `Actions` table column visible for all warehouse operators and viewers so printing slips and viewing labels is universally accessible.
+- **Dual-Option Print Dropdown (Receipt vs Shipping Label)**:
+  - Upgraded print buttons in RMA and Shipping tables (and RMA detail header) into an intuitive two-option dropdown:
+    1. **Return slip / Parcel slip (Receipt)**: Prints the warehouse inbound/outbound parcel slip with line items and tracking.
+    2. **Shipping label (Provided)**: Opens the eBay team's provided return/carrier shipping label directly. Automatically indicates if no label was uploaded.
+- **In-Page Printing & Document Viewing (No New Tab / No Pop-Outs)**:
+  - Replaced browser `window.open` popups in `src/lib/ui/print-label.ts` with offscreen in-page hidden iframes, triggering the native print dialog directly from the active tab without popup blockers or tab proliferation.
+  - Removed "Pop out" / new window buttons from `DocumentPreviewModal` and `FilePreviewCard`, keeping all document and shipping label viewing within the application modal on the current tab.
+- **Automated Label Linkage in RMA & Shipment Collections**:
+  - Updated `GET /api/rma` and `listShipments` to automatically resolve and populate attachment metadata (`labelAttachment` and `shippingLabelAttachment`), enabling instantaneous label previews directly from tables.
+
+## 1.7.14 — 2026-11-21
+
+### Added
+
+- **Stock Alerts Navbar Widget**:
+  - Added dedicated `<StockAlertsPopover>` in the top navigation bar right beside the notifications bell, with live alert badge counters and an interactive dropdown list of unsold inventory items (10+ days warning and 15+ days critical).
+  - Added `/api/inventory/stock-alerts` endpoint for real-time stock alert counts, valuation totals, and in-app notification dispatching.
+
+### Changed
+
+- **Gift Shipment (Caesar) Requirements**:
+  - Made the shipping label upload mandatory (`Shipping label *`), reflecting that shipping labels are provided directly by the eBay team.
+  - Made customer address fields (`Street address`, `City`, `State`, `Postal code`, `Country`, `Phone`, `Customer name`) optional, preventing redundant manual data re-entry when the label already contains delivery details.
+  - Placed tracking information (Carrier and Tracking number) directly into the primary shipping label section so operators can enter tracking details on the same screen.
+
 ## 1.7.13 — 2026-11-20
 
 ### Fixed

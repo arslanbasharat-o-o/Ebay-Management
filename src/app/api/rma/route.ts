@@ -23,7 +23,7 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
@@ -182,9 +182,38 @@ export async function GET(req: NextRequest) {
 
     const total = Number(countResult[0]?.count || 0);
 
+    const labelIds = rows
+      .map((r) => r.labelAttachmentId)
+      .filter((id): id is string => Boolean(id));
+
+    let labelAttachmentMap: Record<string, any> = {};
+    if (labelIds.length > 0) {
+      const atts = await db.query.attachments.findMany({
+        where: inArray(attachments.id, labelIds),
+      });
+      labelAttachmentMap = Object.fromEntries(
+        atts.map((a) => [
+          a.id,
+          {
+            id: a.id,
+            fileName: a.fileName,
+            mimeType: a.mimeType,
+            fileSizeBytes: a.fileSizeBytes,
+            category: a.category,
+            viewUrl: `/api/storage/attachment/${a.id}`,
+          },
+        ])
+      );
+    }
+
+    const data = rows.map((r) => ({
+      ...r,
+      labelAttachment: r.labelAttachmentId ? labelAttachmentMap[r.labelAttachmentId] || null : null,
+    }));
+
     return NextResponse.json({
       success: true,
-      data: rows,
+      data,
       pagination: {
         page,
         limit,

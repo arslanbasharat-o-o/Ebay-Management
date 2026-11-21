@@ -18,7 +18,14 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer } from "lucide-react";
+import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import {
   Dialog,
   DialogContent,
@@ -54,6 +61,7 @@ export default function RmaListPage() {
   const [accountFilter, setAccountFilter] = useStickyState("rma.accountFilter", "ALL");
   const [destinationFilter, setDestinationFilter] = useStickyState("rma.destinationFilter", "ALL");
   const [showTypeModal, setShowTypeModal] = React.useState(false);
+  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [deleteRma, setDeleteRma] = React.useState<any | null>(null);
   const [deletingRma, setDeletingRma] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
@@ -222,21 +230,21 @@ export default function RmaListPage() {
                 <TableHead className="text-right">Items</TableHead>
                 <TableHead>Delivery company / tracking</TableHead>
                 <TableHead>Date created</TableHead>
-                {role === "ADMIN" && <TableHead className="text-right">Actions</TableHead>}
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={role === "ADMIN" ? 10 : 9} label="Loading returns" />
+                <TableSkeletonRows columns={10} label="Loading returns" />
               ) : loadError ? (
-                <TableStateRow colSpan={role === "ADMIN" ? 10 : 9}>
+                <TableStateRow colSpan={10}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : rmas.length === 0 ? (
-                <TableStateRow colSpan={role === "ADMIN" ? 10 : 9} className="text-sm text-muted-foreground">
+                <TableStateRow colSpan={10} className="text-sm text-muted-foreground">
                   No returns match these filters. Clear filters or create a return to begin.
                 </TableStateRow>
               ) : (
@@ -271,36 +279,7 @@ export default function RmaListPage() {
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
                     <TableCell>
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-xs font-semibold text-foreground">{rma.carrier || "—"}</span>
-                        <button
-                          type="button"
-                          title="Print return parcel label"
-                          aria-label={`Print return parcel label for order ${rma.orderId || rma.rmaNumber}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            printReturnParcelSlip({
-                              rmaNumber: rma.rmaNumber,
-                              orderId: rma.orderId,
-                              accountName: rma.ebayAccount?.accountName,
-                              buyerUsername: rma.buyerUsername,
-                              carrier: rma.carrier,
-                              trackingNumber: rma.trackingNumber,
-                              intakePath: rma.intakePath,
-                              createdAt: rma.createdAt,
-                              items: rma.lineItems?.map((li: any) => ({
-                                sku: li.sku,
-                                title: li.title,
-                                quantity: li.expectedQuantity || 1,
-                              })),
-                            });
-                          }}
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-                        >
-                          <Printer className="size-3" aria-hidden="true" />
-                        </button>
-                      </div>
+                      <div className="font-mono text-xs font-semibold text-foreground">{rma.carrier || "—"}</div>
                       <div className="text-xs text-muted-foreground truncate max-w-[120px] font-mono">
                         {rma.trackingNumber || "—"}
                       </div>
@@ -308,24 +287,96 @@ export default function RmaListPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {formatTimestamp(rma.createdAt, "yyyy-MM-dd")}
                     </TableCell>
-                    {role === "ADMIN" && (
-                      <TableCell className="text-right">
-                        <button
-                          type="button"
-                          title="Delete return"
-                          aria-label={`Delete return for order ${rma.orderId || rma.rmaNumber}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setDeleteRma(rma);
-                            setDeleteError(null);
-                          }}
-                          className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-border/70 bg-background text-muted-foreground hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="size-3" aria-hidden="true" />
-                        </button>
-                      </TableCell>
-                    )}
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="outline"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-foreground"
+                              title="Print options"
+                              aria-label={`Print options for order ${rma.orderId || rma.rmaNumber}`}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                              }}
+                            >
+                              <Printer className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-56" onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenuItem
+                              onClick={() => {
+                                printReturnParcelSlip({
+                                  rmaNumber: rma.rmaNumber,
+                                  orderId: rma.orderId,
+                                  accountName: rma.ebayAccount?.accountName,
+                                  buyerUsername: rma.buyerUsername,
+                                  carrier: rma.carrier,
+                                  trackingNumber: rma.trackingNumber,
+                                  intakePath: rma.intakePath,
+                                  createdAt: rma.createdAt,
+                                  items: rma.lineItems?.map((li: any) => ({
+                                    sku: li.sku,
+                                    title: li.title,
+                                    quantity: li.expectedQuantity || 1,
+                                  })),
+                                });
+                              }}
+                              className="gap-2 cursor-pointer"
+                            >
+                              <FileText className="size-4 text-muted-foreground" />
+                              <span>Return slip (Receipt)</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={!rma.labelAttachmentId && !rma.labelAttachment}
+                              onClick={() => {
+                                const fileUrl =
+                                  rma.labelAttachment?.viewUrl ||
+                                  (rma.labelAttachmentId ? `/api/storage/attachment/${rma.labelAttachmentId}` : "");
+                                if (!fileUrl) return;
+                                setPreviewFile({
+                                  url: fileUrl,
+                                  fileName: rma.labelAttachment?.fileName || `${rma.rmaNumber || "return"}-shipping-label.pdf`,
+                                  mimeType: rma.labelAttachment?.mimeType || "application/pdf",
+                                  fileSizeBytes: rma.labelAttachment?.fileSizeBytes,
+                                  category: "RETURN_LABEL",
+                                  title: `Return shipping label · Order #${rma.orderId || rma.rmaNumber}`,
+                                });
+                              }}
+                              className="gap-2 cursor-pointer"
+                            >
+                              <Tag className="size-4 text-muted-foreground" />
+                              <div className="flex flex-col text-left">
+                                <span>Shipping label (Provided)</span>
+                                {!rma.labelAttachmentId && !rma.labelAttachment && (
+                                  <span className="text-[10px] text-muted-foreground">No label attached</span>
+                                )}
+                              </div>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        {role === "ADMIN" && (
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
+                            title="Delete return"
+                            aria-label={`Delete return for order ${rma.orderId || rma.rmaNumber}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setDeleteRma(rma);
+                              setDeleteError(null);
+                            }}
+                          >
+                            <Trash2 className="size-3.5" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
                   </TableRow>
                 ))
               )}
@@ -425,6 +476,12 @@ export default function RmaListPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DocumentPreviewModal
+        file={previewFile}
+        isOpen={!!previewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </AppShell>
   );
 }
