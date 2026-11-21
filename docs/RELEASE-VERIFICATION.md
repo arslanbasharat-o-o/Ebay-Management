@@ -33,6 +33,17 @@ Tests used the isolated test database and Redis namespace. Test users, items and
 - Print templates escape record text and use sandboxed frames. Duplicate print triggers, incorrect shipment quantities/order fields, and invented print defaults were removed.
 - Retired scraper source, service deployment, fallback integrations, and unused status-edit controls were removed. Production images exclude demo-seeding and data-erasure utilities. Fonts are bundled locally.
 
+## Production deployment
+
+Deployed to [ebay.txparts.io](https://ebay.txparts.io) on 2026-11-21 from application commit `93d22b86d5efcec85d13fdf98f9e9306ad4f9184`, using `ebay-management-app:1.8.0`.
+
+- The candidate passed private health and version checks before the web container was switched.
+- Public health and version endpoints passed after deployment. Settings visibly displayed **v1.8.0 · Live**, with **17TRACK configured**.
+- The existing encrypted 17TRACK key authenticated successfully after deployment, with quota available. No credential was exposed or replaced.
+- PostgreSQL, Redis, object storage and the web container were healthy. Operational record counts and checked quantity invariants matched the pre-deployment results.
+- The obsolete scraper tracker container was removed. The temporary candidate container and its private listener were removed.
+- The v1.7.15 web image and stopped container remain available for rollback. A protected database snapshot was saved before applying the additive migration.
+
 ## Limits
 
 Production contains no packages to test against. The existing 17TRACK credential was verified live, while registration, scans, delivery transitions and error handling were verified against documented provider response fixtures and the isolated database. No live package record was fabricated to test those paths. Physical printer output was not tested.
