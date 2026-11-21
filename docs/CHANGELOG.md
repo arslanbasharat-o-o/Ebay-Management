@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.0 — 2026-11-21
+
+### Added
+
+- 17TRACK v2.4 integration as the sole tracking provider, with encrypted Settings credentials verified against the provider before saving.
+- Automatic refresh of active return tracking, with a shared worker lock and an indexed refresh queue. Outbound shipments can fetch carrier scans from their delivery details.
+
+### Fixed
+
+- Blocked return-edit requests from bypassing receipt, approval, or inventory lifecycle actions, changing received stock identifiers, or moving records into unassigned accounts.
+- Made receive-and-finish atomic and routed completed check-in directly to next steps. Kept short-receipt reasons, serial validation, stock quarantine, and review approval.
+- Enforced account permissions on private labels, rejected unassigned warehouse writes, and protected stock and processing history from hard deletion.
+- Kept distinct carrier scans, validated provider timestamps, prevented stale tracking overwrites, and removed fabricated delivery and successful-refresh fallbacks.
+- Corrected parcel-slip order and quantity fields, escaped printable record data, removed duplicate print triggers and invented print defaults, and fixed tracking progress layout and Settings error handling.
+
+### Removed
+
+- AfterShip integration, public tracking scraping, scraper service source and deployment dependency, and manual carrier-delivery fabrication.
+- Runtime copies of demo seeding and operational-data erasure scripts.
+- Build-time Google Fonts network dependency; Inter is now bundled locally under its license.
+
+
 ## 1.7.15 — 2026-11-21
 
 ### Changed

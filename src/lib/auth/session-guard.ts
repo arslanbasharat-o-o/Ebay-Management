@@ -96,17 +96,12 @@ interface RedisSessionData {
 
 const DATABASE_SESSION_TOUCH_INTERVAL_SECONDS = 60;
 
-export interface SessionValidationOptions {
-  allowUnenrolledMfa?: boolean;
-}
-
 /**
  * Validates session token, checks idle & absolute timeouts, checks revocation version,
- * verifies mandatory 2FA status, and slides the idle window in Redis.
+ * loads current account permissions, and slides the idle window in Redis.
  */
 export async function validateAndTouchSession(
-  sessionToken: string,
-  options?: SessionValidationOptions
+  sessionToken: string
 ): Promise<ValidatedSession | null> {
   if (!sessionToken || sessionToken.trim() === "") {
     return null;
@@ -259,7 +254,7 @@ export async function validateAndTouchSession(
         assignedAccountIds,
         assignedLocationIds,
         permissions,
-        twoFactorVerified: cached.twoFactorEnabled !== "false",
+        twoFactorVerified: currentUser ? !!currentUser.twoFactorEnabled : cached.twoFactorEnabled === "true",
       };
     }
   } catch (error) {
@@ -487,7 +482,7 @@ export async function revokeSingleSession(sessionToken: string, reason: string):
     await redis.del(redisKey);
   } catch (error) {
     if (process.env.NODE_ENV !== "test") {
-      console.warn(`[SessionGuard] Error deleting Redis session ${sessionToken}:`, error);
+      console.warn("[SessionGuard] Error clearing a revoked session:", reason);
     }
   }
 

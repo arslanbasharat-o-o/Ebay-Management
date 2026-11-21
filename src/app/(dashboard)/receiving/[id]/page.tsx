@@ -36,6 +36,7 @@ export default function ReceivingWorkstationPage() {
   const id = params?.id as string;
   const router = useRouter();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
+  const canViewNextSteps = useUserPermission(PERMISSIONS.DISPOSITION_VIEW);
 
   const [rma, setRma] = React.useState<any>(null);
   const [legacyRecovery, setLegacyRecovery] = React.useState<any>(null);
@@ -210,6 +211,8 @@ export default function ReceivingWorkstationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           rmaId: rma.id,
+          finishReceiving: true,
+          closureReason: remainingAfterSave > 0 ? closureReason.trim() : undefined,
           packageCount: 1,
           packageCondition,
           receivingNotes: receivingNotes || undefined,
@@ -233,22 +236,8 @@ export default function ReceivingWorkstationPage() {
         throw new Error(errorMsg);
       }
 
-      const closeRes = await fetch("/api/receiving/close", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          rmaId: rma.id,
-          reason: remainingAfterSave > 0 ? closureReason.trim() : undefined,
-        }),
-      });
-
-      if (!closeRes.ok) {
-        const closeJson = await closeRes.json().catch(() => ({}));
-        throw new Error(closeJson.error || "Check-in was saved, but finishing it failed. Try again.");
-      }
-
       toast.success("Check-in completed and sent for review.");
-      setLoadRetry((attempt) => attempt + 1);
+      router.replace(canViewNextSteps ? `/disposition/${rma.id}` : `/rma/${rma.id}`);
     } catch (err: any) {
       toast.error(err.message || "Couldn't finish check-in. Try again.");
     } finally {
@@ -313,11 +302,8 @@ export default function ReceivingWorkstationPage() {
       <AppShell>
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6 text-center">
           <h1 className="type-state-title">Check-in complete</h1>
-          <p className="text-sm text-muted-foreground">
-            This return is with the reviewers. No more items can be added.
-          </p>
-          <Button variant="outline" onClick={() => router.push(`/rma/${rma.id}`)}>
-            View return
+          <Button onClick={() => router.replace(canViewNextSteps ? `/disposition/${rma.id}` : `/rma/${rma.id}`)}>
+            {canViewNextSteps ? "View next steps" : "View return"}
           </Button>
         </div>
       </AppShell>

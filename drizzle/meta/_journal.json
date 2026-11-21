@@ -183,6 +183,13 @@
       "when": 1795180000000,
       "tag": "0025_allow_audit_log_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795267690343,
+      "tag": "0026_tracking_due_index",
+      "breakpoints": true
     }
   ]
 }

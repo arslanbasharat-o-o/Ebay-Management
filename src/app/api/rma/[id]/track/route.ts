@@ -4,10 +4,11 @@ import { eq, desc } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { rmaRecords, rmaTrackingEvents } from "@/lib/db/schema";
 import { getSessionTokenFromCookies, validateAndTouchSession } from "@/lib/auth/session-guard";
-import { assertPermission } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
+import { refreshRmaTracking, TrackingError } from "@/lib/tracking/carrier-tracker";
 import { assertRmaReadAccess } from "@/lib/rbac/scoping";
+import { z } from "zod";
 
 export async function POST(
   request: NextRequest,
@@ -15,6 +16,9 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
+    if (!z.string().uuid().safeParse(id).success) {
+      return NextResponse.json({ error: "Invalid return ID." }, { status: 400 });
+    }
     const cookieStore = await cookies();
     const sessionToken =
       request.headers.get("x-session-token") ||
@@ -31,17 +35,6 @@ export async function POST(
 
     assertPermission(session, PERMISSIONS.RMA_VIEW);
 
-    let manualStatus: "DELIVERED" | undefined = undefined;
-    try {
-      const body = await request.json().catch(() => null);
-      if (body?.action === "MARK_DELIVERED") {
-        assertPermission(session, PERMISSIONS.RECEIVING_CONFIRM);
-        manualStatus = "DELIVERED";
-      }
-    } catch {
-      // Optional body
-    }
-
     const rma = await db.query.rmaRecords.findFirst({
       where: eq(rmaRecords.id, id),
     });
@@ -56,7 +49,8 @@ export async function POST(
       return NextResponse.json({ error: "No tracking number is assigned to this return." }, { status: 400 });
     }
 
-    await refreshRmaTracking(rma.id, session.userId, manualStatus);
+    const result = await refreshRmaTracking(rma.id, session.userId);
+    if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 });
 
     const updatedRma = await db.query.rmaRecords.findFirst({
       where: eq(rmaRecords.id, id),
@@ -84,9 +78,12 @@ export async function POST(
       },
     });
   } catch (error) {
-    console.error("[POST /api/rma/[id]/track] Error:", error);
+    if (error instanceof ForbiddenError || error instanceof TrackingError) {
+      return NextResponse.json({ error: error.message }, { status: error.statusCode });
+    }
+    console.error("[POST /api/rma/[id]/track]", error instanceof Error ? error.name : "Unknown error");
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to refresh carrier tracking." },
+      { error: "Failed to refresh carrier tracking. Try again." },
       { status: 500 }
     );
   }

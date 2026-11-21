@@ -675,7 +675,7 @@ function NewRmaForm() {
               <label htmlFor="order-id" className="text-sm font-medium">eBay order number *</label>
               <Input
                 id="order-id"
-                placeholder="e.g. 14-12345-67890"
+                placeholder="eBay order number"
                 value={orderId}
                 onChange={(e) => setOrderId(e.target.value)}
                 required
@@ -687,7 +687,7 @@ function NewRmaForm() {
               <label htmlFor="buyer-username" className="text-sm font-medium">Buyer&apos;s eBay name *</label>
               <Input
                 id="buyer-username"
-                placeholder="e.g. buyer_username"
+                placeholder="Buyer username"
                 value={buyerUsername}
                 onChange={(e) => setBuyerUsername(e.target.value)}
                 required
@@ -744,7 +744,7 @@ function NewRmaForm() {
                   <label htmlFor="tracking-number" className="text-sm font-medium">Tracking number</label>
                   <Input
                     id="tracking-number"
-                    placeholder="e.g. 9400100000000000000000"
+                    placeholder="Tracking number"
                     value={trackingNumber}
                     onChange={(e) => setTrackingNumber(e.target.value)}
                     className="mt-1 font-mono text-sm"
@@ -956,7 +956,7 @@ function NewRmaForm() {
                   <label htmlFor="tracking-number" className="text-sm font-medium">Supplier return tracking number *</label>
                   <Input
                     id="tracking-number"
-                    placeholder="e.g. 1Z9999999999999999"
+                    placeholder="Tracking number"
                     value={trackingNumber}
                     onChange={(e) => setTrackingNumber(e.target.value)}
                     required
@@ -1031,7 +1031,7 @@ function NewRmaForm() {
                 </label>
                 <Textarea
                   id="path-notes-disposed"
-                  placeholder="Explain why the item was disposed of (e.g. buyer was granted courtesy refund, item damaged beyond repair, biohazard, etc.)..."
+                  placeholder="Reason for disposal"
                   value={pathNotes}
                   onChange={(e) => setPathNotes(e.target.value)}
                   rows={4}

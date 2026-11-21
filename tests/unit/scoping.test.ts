@@ -114,4 +114,9 @@ describe("F09: Account-Level & Location-Level Scoping Engine", () => {
       assertLocationAccess(inspector, "loc-scrap-cage", "SCRAP")
     ).toThrow(ForbiddenError);
   });
+  it("blocks warehouse writes when no work area is assigned", () => {
+    const unassigned = { ...receivingOp, assignedLocationIds: [] };
+    expect(() => assertLocationAccess(unassigned, "any-location", "RECEIVING")).toThrow(ForbiddenError);
+  });
+
 });

@@ -38,10 +38,17 @@ export interface PrintableShippingSlipData {
   }>;
 }
 
+function escapeHtml(value: string | null | undefined): string {
+  return (value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]!);
+}
+
 function printHtmlInPage(html: string): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
   const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
   iframe.style.position = "fixed";
   iframe.style.right = "0";
   iframe.style.bottom = "0";
@@ -94,13 +101,25 @@ function printHtmlInPage(html: string): void {
 export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
   if (typeof window === "undefined") return;
 
+  data = {
+    ...data,
+    orderId: escapeHtml(data.orderId),
+    accountName: escapeHtml(data.accountName),
+    buyerName: escapeHtml(data.buyerName),
+    buyerUsername: escapeHtml(data.buyerUsername),
+    carrier: escapeHtml(data.carrier),
+    trackingNumber: escapeHtml(data.trackingNumber),
+    intakePath: escapeHtml(data.intakePath),
+    items: data.items?.map((item) => ({ ...item, sku: escapeHtml(item.sku), title: escapeHtml(item.title) })),
+  };
+
   const itemsHtml = (data.items || [])
     .map(
       (item) => `
       <tr>
         <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-family: monospace; font-size: 11px;">${item.sku || "N/A"}</td>
         <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.title || "Return item"}</td>
-        <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; text-align: right; font-weight: bold;">${item.quantity ?? 1}</td>
+        <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; text-align: right; font-weight: bold;">${item.quantity ?? "—"}</td>
       </tr>
     `
     )
@@ -112,7 +131,7 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
         month: "short",
         day: "numeric",
       })
-    : new Date().toLocaleDateString();
+    : "Not recorded";
 
   const html = `
     <!DOCTYPE html>
@@ -246,9 +265,9 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
         <div class="header">
           <div>
             <h1>eBay Return Parcel Slip</h1>
-            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">${data.accountName || "All Accounts"}</div>
+            <div style="font-size: 10px; color: #64748b; margin-top: 2px;">${data.accountName || "Account not recorded"}</div>
           </div>
-          <div class="badge">${data.intakePath || "WAREHOUSE"}</div>
+          <div class="badge">${data.intakePath || "Not recorded"}</div>
         </div>
 
         <div class="order-box">
@@ -260,7 +279,7 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
         <div class="tracking-box">
           <div>
             <div class="field-label">Delivery Company</div>
-            <div class="field-val">${data.carrier || "Standard Carrier"}</div>
+            <div class="field-val">${data.carrier || "Not recorded"}</div>
           </div>
           <div>
             <div class="field-label">Tracking Number</div>
@@ -282,7 +301,7 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
             </tr>
           </thead>
           <tbody>
-            ${itemsHtml || '<tr><td colspan="3" style="padding: 8px; text-align: center; color: #64748b; font-size: 11px;">1 item expected</td></tr>'}
+            ${itemsHtml || '<tr><td colspan="3" style="padding: 8px; text-align: center; color: #64748b; font-size: 11px;">No items recorded</td></tr>'}
           </tbody>
         </table>
 
@@ -291,19 +310,6 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
           <span>Affix to warehouse inbound parcel</span>
         </div>
 
-        <script>
-          function doPrint() {
-            setTimeout(function() {
-              window.focus();
-              window.print();
-            }, 200);
-          }
-          if (document.readyState === "complete") {
-            doPrint();
-          } else {
-            window.addEventListener("load", doPrint);
-          }
-        </script>
       </body>
     </html>
   `;
@@ -314,13 +320,24 @@ export function printReturnParcelSlip(data: PrintableReturnSlipData): void {
 export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
   if (typeof window === "undefined") return;
 
+  data = {
+    ...data,
+    orderId: escapeHtml(data.orderId),
+    accountName: escapeHtml(data.accountName),
+    carrier: escapeHtml(data.carrier),
+    trackingNumber: escapeHtml(data.trackingNumber),
+    recipientName: escapeHtml(data.recipientName),
+    destinationAddress: escapeHtml(data.destinationAddress),
+    items: data.items?.map((item) => ({ ...item, sku: escapeHtml(item.sku), title: escapeHtml(item.title) })),
+  };
+
   const itemsHtml = (data.items || [])
     .map(
       (item) => `
       <tr>
         <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-family: monospace; font-size: 11px;">${item.sku || "N/A"}</td>
         <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.title || "Outbound item"}</td>
-        <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; text-align: right; font-weight: bold;">${item.quantity ?? 1}</td>
+        <td style="padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 11px; text-align: right; font-weight: bold;">${item.quantity ?? "—"}</td>
       </tr>
     `
     )
@@ -332,7 +349,7 @@ export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
         month: "short",
         day: "numeric",
       })
-    : new Date().toLocaleDateString();
+    : "Not recorded";
 
   const html = `
     <!DOCTYPE html>
@@ -470,7 +487,7 @@ export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
         <div class="tracking-box">
           <div>
             <div class="field-label">Carrier</div>
-            <div class="field-val">${data.carrier || "Standard Carrier"}</div>
+            <div class="field-val">${data.carrier || "Not recorded"}</div>
           </div>
           <div>
             <div class="field-label">Tracking Number</div>
@@ -498,28 +515,15 @@ export function printShippingParcelSlip(data: PrintableShippingSlipData): void {
             </tr>
           </thead>
           <tbody>
-            ${itemsHtml || '<tr><td colspan="3" style="padding: 8px; text-align: center; color: #64748b; font-size: 11px;">1 item</td></tr>'}
+            ${itemsHtml || '<tr><td colspan="3" style="padding: 8px; text-align: center; color: #64748b; font-size: 11px;">No items recorded</td></tr>'}
           </tbody>
         </table>
 
         <div class="footer">
           <span>Date: ${formattedDate}</span>
-          <span>Outbound Dispatch Verified</span>
+          <span>Warehouse copy</span>
         </div>
 
-        <script>
-          function doPrint() {
-            setTimeout(function() {
-              window.focus();
-              window.print();
-            }, 200);
-          }
-          if (document.readyState === "complete") {
-            doPrint();
-          } else {
-            window.addEventListener("load", doPrint);
-          }
-        </script>
       </body>
     </html>
   `;

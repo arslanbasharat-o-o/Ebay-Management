@@ -32,15 +32,11 @@ export interface CarrierTrackingProgressBarProps {
   trackingStatusDetail?: string | null;
   trackingEventAt?: string | Date | null;
   trackingUpdatedAt?: string | Date | null;
-  trackingRegisteredAt?: string | Date | null;
   events?: TrackingScanEvent[];
   onRefresh?: () => Promise<void> | void;
   isRefreshing?: boolean;
   refreshMessage?: string | null;
   errorMessage?: string | null;
-  canMarkDelivered?: boolean;
-  onMarkDelivered?: () => Promise<void> | void;
-  isMarkingDelivered?: boolean;
 }
 
 interface MilestoneDef {
@@ -54,8 +50,8 @@ interface MilestoneDef {
 const MILESTONES: MilestoneDef[] = [
   {
     key: "LABEL_CREATED",
-    label: "Return created",
-    shortLabel: "Created",
+    label: "Label created",
+    shortLabel: "Label",
     statusMatch: ["LABEL_CREATED", "CREATED", "DRAFT"],
     Icon: Package,
   },
@@ -90,13 +86,13 @@ const MILESTONES: MilestoneDef[] = [
 ];
 
 function getActiveStepIndex(status: string | null | undefined): number {
-  if (!status) return 0;
+  if (!status) return -1;
   const norm = status.toUpperCase();
   if (norm === "DELIVERED" || norm === "COMPLETED") return 4;
   if (norm === "OUT_FOR_DELIVERY") return 3;
   if (norm === "IN_TRANSIT" || norm === "TRANSIT" || norm === "DEPARTED") return 2;
   if (norm === "ACCEPTED" || norm === "PICKED_UP") return 1;
-  return 0; // LABEL_CREATED
+  return norm === "LABEL_CREATED" ? 0 : -1;
 }
 
 function deduplicateEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[] {
@@ -107,6 +103,8 @@ function deduplicateEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[
     if (
       prev &&
       prev.status === ev.status &&
+      prev.location === ev.location &&
+      String(prev.eventAt) === String(ev.eventAt) &&
       prev.description?.trim().toLowerCase() === ev.description?.trim().toLowerCase()
     ) {
       continue;
@@ -116,25 +114,6 @@ function deduplicateEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[
   return result;
 }
 
-function getCarrierOfficialUrl(carrier?: string | null, number?: string): string | null {
-  if (!number) return null;
-  const clean = number.trim();
-  const c = (carrier || "").toUpperCase();
-  if (c === "UPS" || clean.startsWith("1Z")) {
-    return `https://www.ups.com/track?loc=en_US&tracknum=${clean}`;
-  }
-  if (c === "USPS" || /^(9[2-5]\d{20}|\d{20}|\d{22})$/.test(clean)) {
-    return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${clean}`;
-  }
-  if (c === "FEDEX" || /^\d{12,15}$/.test(clean)) {
-    return `https://www.fedex.com/fedextrack/?trknbr=${clean}`;
-  }
-  if (c === "DHL") {
-    return `https://www.dhl.com/en/express/tracking.html?AWB=${clean}`;
-  }
-  return null;
-}
-
 export function CarrierTrackingProgressBar({
   carrier,
   trackingNumber,
@@ -142,15 +121,11 @@ export function CarrierTrackingProgressBar({
   trackingStatusDetail,
   trackingEventAt,
   trackingUpdatedAt,
-  trackingRegisteredAt,
   events = [],
   onRefresh,
   isRefreshing = false,
   refreshMessage,
   errorMessage,
-  canMarkDelivered = false,
-  onMarkDelivered,
-  isMarkingDelivered = false,
 }: CarrierTrackingProgressBarProps) {
   const [copied, setCopied] = React.useState(false);
   const [showAllEvents, setShowAllEvents] = React.useState(false);
@@ -208,27 +183,15 @@ export function CarrierTrackingProgressBar({
             {copied && <span className="text-[10px] font-medium text-emerald-500">Copied</span>}
           </div>
           <a
-            href={`https://www.aftership.com/track/${(carrier || "auto").toLowerCase()}/${trackingNumber}`}
+            href={`https://t.17track.net/en#nums=${encodeURIComponent(trackingNumber)}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-            title="View tracking on AfterShip"
+            title="View tracking on 17TRACK"
           >
             <ExternalLink className="size-3" />
-            <span>AfterShip</span>
+            <span>17TRACK</span>
           </a>
-          {getCarrierOfficialUrl(carrier, trackingNumber) && (
-            <a
-              href={getCarrierOfficialUrl(carrier, trackingNumber)!}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              title={`View direct on ${(carrier || "Carrier").toUpperCase()}`}
-            >
-              <ExternalLink className="size-3" />
-              <span>{(carrier || "Carrier").toUpperCase()}</span>
-            </a>
-          )}
           {isDelivered && (
             <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">
               Delivered
@@ -242,26 +205,13 @@ export function CarrierTrackingProgressBar({
         </div>
 
         <div className="flex items-center gap-2">
-          {canMarkDelivered && !isDelivered && onMarkDelivered && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onMarkDelivered}
-              disabled={isMarkingDelivered || isRefreshing}
-              className="h-8 gap-1.5 text-xs font-medium text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-            >
-              <Check className="size-3.5" />
-              {isMarkingDelivered ? "Updating…" : "Mark delivered"}
-            </Button>
-          )}
           {onRefresh && (
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={onRefresh}
-              disabled={isRefreshing || isMarkingDelivered}
+              disabled={isRefreshing}
               className="h-8 gap-1.5 text-xs font-medium"
             >
               <RefreshCw className={cn("size-3.5", isRefreshing && "animate-spin")} />
@@ -287,7 +237,7 @@ export function CarrierTrackingProgressBar({
               "absolute top-4 left-6 h-1 -translate-y-1/2 transition-all duration-500 ease-out rounded-full",
               isDelivered ? "bg-emerald-600" : isException ? "bg-destructive" : "bg-primary"
             )}
-            style={{ width: `calc(${progressPercent}% * (100% - 48px) / 100)` }}
+            style={{ width: `calc((100% - 48px) * ${progressPercent / 100})` }}
           />
 
           {/* Milestone Nodes */}
@@ -371,7 +321,9 @@ export function CarrierTrackingProgressBar({
         )}
       </div>
 
-      {/* Carrier Scan Activity History (De-duplicated) */}
+      {trackingUpdatedAt && <p className="text-xs text-muted-foreground">Last checked {formatTimestamp(trackingUpdatedAt, "MMM d, yyyy · HH:mm")}</p>}
+
+      {/* Carrier Scan Activity History */}
       <div className="rounded-xl border border-border/80 bg-background/50 overflow-hidden">
         <div className="flex items-center justify-between p-3.5 sm:px-4 bg-muted/20 border-b border-border/60">
           <span className="text-xs font-semibold text-foreground">

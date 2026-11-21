@@ -382,7 +382,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
         identifierType: idType,
         matchedValue: matchedVal,
         title: `${s.externalOrderId ? `Order #${s.externalOrderId}` : "Shipment"} - ${s.customerName}`,
-        subtitle: `Delivery company: ${s.carrier || "Not provided"} · Tracking: ${s.trackingNumber || "Not provided"}${s.purpose === "GIFT" ? " · Gift (Caesar)" : ""}`,
+        subtitle: `Delivery company: ${s.carrier || "Not provided"} · Tracking: ${s.trackingNumber || "Not provided"}${s.purpose === "GIFT" ? " · Gift" : ""}`,
         status: s.status,
         accountId: s.accountId,
         accountName: s.accountName,

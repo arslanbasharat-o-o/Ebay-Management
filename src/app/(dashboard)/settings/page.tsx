@@ -165,16 +165,17 @@ export default function SettingsPage() {
   // System Diagnostics state
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
 
-  // AfterShip Integration state
-  const [aftershipStatus, setAftershipStatus] = React.useState<{ configured: boolean; source: string; updatedAt?: string } | null>(null);
-  const [aftershipApiKey, setAftershipApiKey] = React.useState("");
-  const [savingAftership, setSavingAftership] = React.useState(false);
-  const [aftershipMessage, setAftershipMessage] = React.useState<string | null>(null);
+  // 17TRACK Integration state
+  const [seventeenTrackStatus, set17TrackStatus] = React.useState<{ configured: boolean; source: string; updatedAt?: string } | null>(null);
+  const [seventeenTrackApiKey, set17TrackApiKey] = React.useState("");
+  const [saving17Track, setSaving17Track] = React.useState(false);
+  const [seventeenTrackMessage, set17TrackMessage] = React.useState<string | null>(null);
 
   // Check permissions
   const effectiveRole = profile?.role || currentRole;
   const canManageUsers = useUserPermission(PERMISSIONS.USER_MANAGE);
-  const canViewOperations = useUserPermission(PERMISSIONS.USER_VIEW);
+  const canViewSystem = useUserPermission(PERMISSIONS.USER_VIEW);
+  const canViewOperations = canViewSystem || canManageUsers;
   const canViewLogs = useUserPermission(PERMISSIONS.AUDIT_LOG_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const settingsTabCount = 3 + Number(canViewOperations) + Number(canManageUsers) + Number(canViewLogs);
@@ -280,61 +281,59 @@ export default function SettingsPage() {
     return () => { active = false; };
   }, []);
 
-  const fetchAftershipStatus = React.useCallback(async () => {
+  const fetch17TrackStatus = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/settings/integrations/aftership");
-      if (res.ok) {
-        const data = await res.json();
-        setAftershipStatus(data);
-      }
-    } catch {
-      // Ignore
+      const res = await fetch("/api/settings/integrations/17track");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Couldn't load 17TRACK settings.");
+      set17TrackStatus(data);
+    } catch (error) {
+      set17TrackMessage(error instanceof Error ? error.message : "Couldn't load 17TRACK settings.");
     }
   }, []);
 
   React.useEffect(() => {
-    if (canViewOperations) {
-      void fetchAftershipStatus();
+    if (canManageUsers) {
+      void fetch17TrackStatus();
     }
-  }, [canViewOperations, fetchAftershipStatus]);
+  }, [canManageUsers, fetch17TrackStatus]);
 
-  const handleSaveAftership = async (e: React.FormEvent) => {
+  const handleSave17Track = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!aftershipApiKey.trim()) return;
-    setSavingAftership(true);
-    setAftershipMessage(null);
+    if (!seventeenTrackApiKey.trim()) return;
+    setSaving17Track(true);
+    set17TrackMessage(null);
     try {
-      const res = await fetch("/api/settings/integrations/aftership", {
+      const res = await fetch("/api/settings/integrations/17track", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey: aftershipApiKey.trim() }),
+        body: JSON.stringify({ apiKey: seventeenTrackApiKey.trim() }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to save API key");
-      setAftershipApiKey("");
-      setAftershipMessage("AfterShip API key saved securely.");
-      await fetchAftershipStatus();
-      setTimeout(() => setAftershipMessage(null), 3500);
+      set17TrackApiKey("");
+      set17TrackMessage("17TRACK API key verified and saved.");
+      await fetch17TrackStatus();
+      setTimeout(() => set17TrackMessage(null), 3500);
     } catch (err: any) {
-      setAftershipMessage(err.message || "Failed to save API key");
+      set17TrackMessage(err.message || "Failed to save API key");
     } finally {
-      setSavingAftership(false);
+      setSaving17Track(false);
     }
   };
 
-  const handleRemoveAftership = async () => {
-    setSavingAftership(true);
+  const handleRemove17Track = async () => {
+    setSaving17Track(true);
     try {
-      const res = await fetch("/api/settings/integrations/aftership", { method: "DELETE" });
-      if (res.ok) {
-        setAftershipMessage("AfterShip API key removed.");
-        await fetchAftershipStatus();
-        setTimeout(() => setAftershipMessage(null), 3500);
-      }
-    } catch {
-      // Ignore
+      const res = await fetch("/api/settings/integrations/17track", { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || "Couldn't remove the 17TRACK API key.");
+      set17TrackMessage("17TRACK API key removed.");
+      await fetch17TrackStatus();
+    } catch (error) {
+      set17TrackMessage(error instanceof Error ? error.message : "Couldn't remove the 17TRACK API key.");
     } finally {
-      setSavingAftership(false);
+      setSaving17Track(false);
     }
   };
 
@@ -1304,56 +1303,57 @@ export default function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <CardTitle className="flex items-center gap-2">
                       <Truck className="h-4 w-4 text-primary" aria-hidden="true" />
-                      AfterShip carrier tracking integration
+                      17TRACK carrier tracking integration
                     </CardTitle>
-                    <Badge variant={aftershipStatus?.configured ? "success" : "outline"}>
-                      {aftershipStatus?.configured ? "Configured" : "Not configured"}
+                    <Badge variant={seventeenTrackStatus?.configured ? "success" : "outline"}>
+                      {seventeenTrackStatus?.configured ? "Configured" : "Not configured"}
                     </Badge>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="text-sm font-semibold">AfterShip API Key</span>
-                      <span className="block text-xs text-muted-foreground">
-                        Optionally provide your AfterShip API Key for high-volume automated carrier tracking.
-                      </span>
+                      <span className="text-sm font-semibold">17TRACK API Key</span>
+
                     </div>
-                    <Badge variant={aftershipStatus?.configured ? "success" : "outline"}>
-                      {aftershipStatus?.configured
-                        ? aftershipStatus.source === "environment"
+                    <Badge variant={seventeenTrackStatus?.configured ? "success" : "outline"}>
+                      {seventeenTrackStatus?.configured
+                        ? seventeenTrackStatus.source === "environment"
                           ? "Active (Environment)"
                           : "Active (Database)"
                         : "Not configured"}
                     </Badge>
                   </div>
 
-                  <form onSubmit={handleSaveAftership} className="flex flex-wrap items-center gap-2 pt-1">
+                  <form onSubmit={handleSave17Track} className="flex flex-wrap items-center gap-2 pt-1">
                       <Input
                         type="password"
-                        placeholder={aftershipStatus?.configured ? "•••••••••••••••• (API key saved)" : "Enter AfterShip API Key (as-api-key)..."}
-                        value={aftershipApiKey}
-                        onChange={(e) => setAftershipApiKey(e.target.value)}
+                        aria-label="17TRACK API key"
+                        autoComplete="off"
+                        maxLength={512}
+                        placeholder={seventeenTrackStatus?.configured ? "•••••••••••••••• (API key saved)" : "Enter 17TRACK API key"}
+                        value={seventeenTrackApiKey}
+                        onChange={(e) => set17TrackApiKey(e.target.value)}
                         className="max-w-md h-9 text-xs font-mono"
                       />
-                      <Button type="submit" size="sm" disabled={savingAftership || !aftershipApiKey.trim()} className="h-9 text-xs">
-                        {savingAftership ? "Saving…" : "Save API key"}
+                      <Button type="submit" size="sm" disabled={saving17Track || !seventeenTrackApiKey.trim()} className="h-9 text-xs">
+                        {saving17Track ? "Saving…" : "Save API key"}
                       </Button>
-                      {aftershipStatus?.configured && aftershipStatus.source === "database" && (
+                      {seventeenTrackStatus?.configured && seventeenTrackStatus.source === "database" && (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={handleRemoveAftership}
-                          disabled={savingAftership}
+                          onClick={handleRemove17Track}
+                          disabled={saving17Track}
                           className="h-9 text-xs text-destructive hover:bg-destructive/10"
                         >
                           Remove
                         </Button>
                       )}
                     </form>
-                    {aftershipMessage && (
-                      <p className="text-xs font-medium text-primary">{aftershipMessage}</p>
+                    {seventeenTrackMessage && (
+                      <p className="text-xs font-medium text-primary">{seventeenTrackMessage}</p>
                     )}
                 </CardContent>
               </Card>

@@ -232,7 +232,7 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       ).toThrow(ForbiddenError);
 
       // Shipping operator permitted in AVAILABLE_STOCK and SHIPPING_DISPATCH
-      const flexibleShippingOp = { ...shippingOp, assignedLocationIds: [] };
+      const flexibleShippingOp = { ...shippingOp, assignedLocationIds: ["any-stock", "any-dock"] };
       expect(() =>
         assertLocationAccess(flexibleShippingOp, "any-stock", "AVAILABLE_STOCK")
       ).not.toThrow();

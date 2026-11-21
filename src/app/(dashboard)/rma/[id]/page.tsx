@@ -56,7 +56,7 @@ import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { useUserAuthorization, useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PERMISSIONS, ROLES, type Permission } from "@/lib/rbac/roles";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
-import { canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
+import { canDeleteUnreceivedReturn, canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { RmaDetailSkeleton } from "@/components/ui/skeleton";
 import {
@@ -79,7 +79,6 @@ interface RmaEditForm {
   carrier: EditableCarrier;
   trackingNumber: string;
   priority: EditablePriority;
-  status: string;
   intakePath: "WAREHOUSE" | "SUPPLIER";
   supplierName: string;
   reasonCategory: string;
@@ -101,7 +100,6 @@ const EMPTY_RMA_EDIT_FORM: RmaEditForm = {
   carrier: "",
   trackingNumber: "",
   priority: "NORMAL",
-  status: "DRAFT",
   intakePath: "WAREHOUSE",
   supplierName: "",
   reasonCategory: "",
@@ -123,20 +121,6 @@ const RMA_PROGRESS_ACTIONS: Partial<
       reason: "Buyer return package is in transit.",
       permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
     },
-    {
-      toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-      label: "Carrier reports delivered",
-      reason: "Carrier reports delivery; physical check-in is pending.",
-      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
-    },
-  ],
-  IN_TRANSIT: [
-    {
-      toStatus: "DELIVERED_AWAITING_PHYSICAL_RECEIPT",
-      label: "Carrier reports delivered",
-      reason: "Carrier reports delivery; physical check-in is pending.",
-      permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
-    },
   ],
   PROCESSING: [
     {
@@ -156,6 +140,7 @@ export default function RmaDetailPage() {
   const isAdmin = role === ROLES.ADMIN;
   const authorization = useUserAuthorization();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
+  const canViewNextSteps = useUserPermission(PERMISSIONS.DISPOSITION_VIEW);
   const canUpdateRma = useUserPermission(PERMISSIONS.RMA_UPDATE);
 
   const [rma, setRma] = React.useState<any>(null);
@@ -179,7 +164,6 @@ export default function RmaDetailPage() {
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [availableAccounts, setAvailableAccounts] = React.useState<Array<{ id: string; accountName: string; accountCode: string }>>([]);
   const [refreshingTracking, setRefreshingTracking] = React.useState(false);
-  const [markingDelivered, setMarkingDelivered] = React.useState(false);
   const [trackingRefreshMessage, setTrackingRefreshMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
 
@@ -198,28 +182,6 @@ export default function RmaDetailPage() {
       setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to refresh tracking.");
     } finally {
       setRefreshingTracking(false);
-    }
-  };
-
-  const handleMarkDelivered = async () => {
-    if (!id || markingDelivered) return;
-    setMarkingDelivered(true);
-    setTrackingRefreshMessage(null);
-    try {
-      const res = await fetch(`/api/rma/${id}/track`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "MARK_DELIVERED" }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "Failed to mark as delivered.");
-      await fetchRma();
-      setTrackingRefreshMessage("Marked delivered.");
-      setTimeout(() => setTrackingRefreshMessage(null), 4000);
-    } catch (err) {
-      setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to mark delivered.");
-    } finally {
-      setMarkingDelivered(false);
     }
   };
 
@@ -274,7 +236,6 @@ export default function RmaDetailPage() {
       carrier: rma?.carrier ?? "",
       trackingNumber: rma?.trackingNumber ?? "",
       priority: rma?.priority ?? "NORMAL",
-      status: rma?.status ?? "DRAFT",
       intakePath: rma?.intakePath ?? "WAREHOUSE",
       supplierName: rma?.supplierName ?? "",
       reasonCategory: rma?.reasonCategory ?? "",
@@ -328,10 +289,9 @@ export default function RmaDetailPage() {
           carrier: editForm.carrier || null,
           trackingNumber: editForm.trackingNumber.trim() || null,
           priority: editForm.priority,
-          status: isAdmin ? editForm.status : undefined,
           intakePath: editForm.intakePath,
           supplierName: editForm.supplierName.trim() || null,
-          reasonCategory: editForm.reasonCategory.trim() || null,
+          reasonCategory: editForm.reasonCategory.trim(),
           buyerComments: editForm.buyerComments.trim() || null,
           internalNotes: editForm.internalNotes.trim() || null,
           lineItems: firstLine ? [{
@@ -554,7 +514,7 @@ export default function RmaDetailPage() {
                   Edit return
                 </Button>
               )}
-              {isAdmin && (
+              {isAdmin && canDeleteUnreceivedReturn(rma) && (
                 <Button
                   variant="outline"
                   className="gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive border-destructive/30"
@@ -575,6 +535,9 @@ export default function RmaDetailPage() {
                   </Link>
                 </Button>
               )}
+              {canViewNextSteps && ["AWAITING_DISPOSITION_APPROVAL", "APPROVED_FOR_PROCESSING", "PROCESSING"].includes(rma.status) && (
+                <Button asChild><Link href={`/disposition/${rma.id}`}>View next steps</Link></Button>
+              )}
               {isReceivable && canConfirmReceiving && (
                 <Button asChild className="gap-2">
                   <Link href={`/receiving/${rma.id}`}>
@@ -592,16 +555,13 @@ export default function RmaDetailPage() {
             <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <div className="space-y-0.5">
                 <CardTitle className="text-base font-semibold">Return progress</CardTitle>
-                {progressActions.some((action) => action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") && (
-                  <p className="text-xs text-muted-foreground">Carrier delivery does not complete physical check-in.</p>
-                )}
                 {transitionError && <p role="alert" className="text-xs text-destructive">{transitionError}</p>}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2.5">
                 {progressActions.map((action) => (
                   <Button
                     key={action.toStatus}
-                    variant={action.toStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT" ? "outline" : "default"}
+                    variant="default"
                     onClick={() => handleRmaStatusTransition(action.toStatus, action.reason)}
                     disabled={transitioningToStatus !== null}
                     isPending={transitioningToStatus === action.toStatus}
@@ -717,15 +677,11 @@ export default function RmaDetailPage() {
                     trackingStatusDetail={rma.trackingStatusDetail}
                     trackingEventAt={rma.trackingEventAt}
                     trackingUpdatedAt={rma.trackingUpdatedAt}
-                    trackingRegisteredAt={rma.trackingRegisteredAt}
                     events={rma.trackingEvents ?? []}
                     onRefresh={handleRefreshTracking}
                     isRefreshing={refreshingTracking}
                     refreshMessage={trackingRefreshMessage}
                     errorMessage={rma.trackingRegistrationError}
-                    canMarkDelivered={canConfirmReceiving || canUpdateRma}
-                    onMarkDelivered={handleMarkDelivered}
-                    isMarkingDelivered={markingDelivered}
                   />
                 </CardContent>
               </Card>
@@ -1203,7 +1159,7 @@ export default function RmaDetailPage() {
 
             {/* Section 2: Delivery & Destination */}
             <div className="space-y-3 pt-2 border-t border-border/60">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Delivery &amp; Status</h4>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Delivery</h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5 text-sm font-medium">
                   <span>Destination</span>
@@ -1260,29 +1216,6 @@ export default function RmaDetailPage() {
                     ]}
                   />
                 </div>
-                {isAdmin && (
-                  <div className="space-y-1.5 text-sm font-medium">
-                    <span>Return status override</span>
-                    <SearchableSelect
-                      value={editForm.status}
-                      onChange={(val) => setEditForm((f) => ({ ...f, status: val }))}
-                      options={[
-                        { value: "DRAFT", label: "Draft" },
-                        { value: "ACCEPTED", label: "Accepted" },
-                        { value: "AWAITING_SHIPMENT", label: "Awaiting shipment" },
-                        { value: "IN_TRANSIT", label: "In transit" },
-                        { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Delivered awaiting check-in" },
-                        { value: "RECEIVED", label: "Received" },
-                        { value: "INSPECTION_IN_PROGRESS", label: "Inspection in progress" },
-                        { value: "AWAITING_DISPOSITION_APPROVAL", label: "Awaiting next steps" },
-                        { value: "APPROVED_FOR_PROCESSING", label: "Approved for processing" },
-                        { value: "PROCESSING", label: "Processing" },
-                        { value: "COMPLETED", label: "Completed" },
-                        { value: "CANCELLED", label: "Cancelled" },
-                      ]}
-                    />
-                  </div>
-                )}
                 <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
                   Return reason
                   <Input
@@ -1307,6 +1240,7 @@ export default function RmaDetailPage() {
                 <label className="space-y-1.5 text-sm font-medium">
                   SKU
                   <Input
+                    disabled={(rma.lineItems?.[0]?.receivedQuantity ?? 0) > 0}
                     value={editForm.itemSku}
                     onChange={(e) => setEditForm((f) => ({ ...f, itemSku: e.target.value }))}
                   />
@@ -1317,7 +1251,8 @@ export default function RmaDetailPage() {
                     <Input
                       type="number"
                       min="1"
-                      value={editForm.itemQuantity}
+                      disabled={(rma.lineItems?.[0]?.receivedQuantity ?? 0) > 0}
+                    value={editForm.itemQuantity}
                       onChange={(e) => setEditForm((f) => ({ ...f, itemQuantity: e.target.value }))}
                     />
                   </label>

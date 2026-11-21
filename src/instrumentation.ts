@@ -4,6 +4,7 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    console.info("[Instrumentation] Server telemetry and request tracing initialized.");
+    const { startTrackingPoller } = await import("@/lib/tracking/poller");
+    startTrackingPoller();
   }
 }

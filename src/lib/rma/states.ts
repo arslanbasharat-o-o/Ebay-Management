@@ -68,3 +68,12 @@ export function getValidNextStatuses(currentStatus: RmaStatus): readonly RmaStat
 export function isTerminalRmaStatus(status: RmaStatus): boolean {
   return TERMINAL_RMA_STATUSES.includes(status);
 }
+
+export function canDeleteUnreceivedReturn(record: {
+  status: string;
+  isArchived?: boolean;
+  lineItems?: { receivedQuantity?: number | null }[];
+}): boolean {
+  return !record.isArchived && ["DRAFT", "ACCEPTED", "AWAITING_SHIPMENT", "IN_TRANSIT", "CANCELLED"].includes(record.status) &&
+    !(record.lineItems ?? []).some((line) => (line.receivedQuantity ?? 0) > 0);
+}

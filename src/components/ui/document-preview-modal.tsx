@@ -155,6 +155,7 @@ export function DocumentPreviewModal({
       // 2. Hidden dedicated print iframe
       try {
         const printIframe = document.createElement("iframe");
+    printIframe.setAttribute("sandbox", "allow-same-origin allow-modals");
         printIframe.style.position = "fixed";
         printIframe.style.right = "0";
         printIframe.style.bottom = "0";
@@ -191,6 +192,7 @@ export function DocumentPreviewModal({
 
     // 3. For Image files:
     const printIframe = document.createElement("iframe");
+    printIframe.setAttribute("sandbox", "allow-same-origin allow-modals");
     printIframe.style.position = "fixed";
     printIframe.style.right = "0";
     printIframe.style.bottom = "0";
@@ -212,7 +214,7 @@ export function DocumentPreviewModal({
       <!DOCTYPE html>
       <html>
         <head>
-          <title>${file.fileName}</title>
+          <title>Print attachment</title>
           <style>
             ${pageCSS}
             html, body {
@@ -231,30 +233,26 @@ export function DocumentPreviewModal({
               transform: rotate(${rotation}deg);
             }
           </style>
-          <script>
-            function doPrint() {
-              setTimeout(function() {
-                window.focus();
-                window.print();
-              }, 150);
-            }
-          </script>
         </head>
         <body>
-          <img src="${file.url}" alt="${file.fileName}" onload="doPrint()" />
+
         </body>
       </html>
     `);
     doc.close();
 
-    setTimeout(() => {
-      try {
-        printIframe.contentWindow?.focus();
-        printIframe.contentWindow?.print();
-      } catch {
-        // Ignore
-      }
-    }, 400);
+    doc.title = file.fileName;
+    const image = doc.createElement("img");
+    image.alt = file.fileName;
+    image.onload = () => {
+      setTimeout(() => {
+        try { printIframe.contentWindow?.focus(); printIframe.contentWindow?.print(); }
+        catch { setHasError(true); }
+      }, 150);
+    };
+    image.onerror = () => { setHasError(true); printIframe.remove(); };
+    image.src = file.url;
+    doc.body.appendChild(image);
 
     setTimeout(() => {
       try {

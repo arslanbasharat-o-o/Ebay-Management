@@ -62,6 +62,32 @@ describe("In-Page Printing and Document Preview Suite", () => {
     expect(iframe.style.visibility).toBe("hidden");
   });
 
+  it("escapes record text and embeds no scripts or invented quantities in printed slips", () => {
+    const append = vi.spyOn(document.body, "appendChild");
+    printShippingParcelSlip({ orderId: '</title><script>alert(1)</script>', recipientName: '<img src=x onerror=alert(1)>', items: [{ title: '<b>Unsafe</b>' }] });
+    const frame = append.mock.calls.find(([node]) => node instanceof HTMLIFrameElement)?.[0] as HTMLIFrameElement;
+    const doc = frame.contentDocument!;
+    expect(doc.querySelector("script")).toBeNull();
+    expect(doc.querySelector("img")).toBeNull();
+    expect(doc.body.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(doc.body.textContent).toContain('<b>Unsafe</b>');
+    expect(doc.body.textContent).toContain('—');
+    expect(doc.body.textContent).not.toContain('Outbound Dispatch Verified');
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin allow-modals");
+  });
+
+  it("treats the image print filename and URL as text rather than HTML", () => {
+    const fileName = '</title><script>alert(1)</script>.png';
+    render(<DocumentPreviewModal isOpen file={{ url: '/photo.png?name=" onerror="alert(1)', fileName, mimeType: "image/png" }} onClose={() => {}} />);
+    const append = vi.spyOn(document.body, "appendChild");
+    fireEvent.click(screen.getByRole("button", { name: /Print/ }));
+    const frame = append.mock.calls.find(([node]) => node instanceof HTMLIFrameElement)?.[0] as HTMLIFrameElement;
+    expect(frame).toBeDefined();
+    expect(frame.contentDocument?.querySelector("script")).toBeNull();
+    expect(frame.contentDocument?.title).toBe(fileName);
+    expect(frame.contentDocument?.querySelector("img")?.getAttribute("onerror")).toBeNull();
+  });
+
   it("DocumentPreviewModal renders modal dialog without any 'Pop out' or external new tab links", () => {
     const handleClose = vi.fn();
     const file: DocumentPreviewFile = {

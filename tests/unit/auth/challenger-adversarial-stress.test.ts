@@ -402,8 +402,9 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
       expect(result).toBeNull();
     });
 
-    it("MFA-01.2: After MFA reset, a password-only authenticated session in Layer 1 is rejected", async () => {
+    it("MFA-01.2: After MFA reset, a password-only session reflects durable MFA state", async () => {
       dbUsers.get(userId).sessionVersion = 2;
+      dbUsers.get(userId).twoFactorEnabled = false;
       seedDurableSession(tokenAlpha, "sess-pwd-only");
       // Attacker gets password-only session with twoFactorEnabled: "false" in Redis
       redisStore.set(`session:${tokenAlpha}`, {
@@ -449,6 +450,7 @@ describe("Challenger Adversarial Stress Harness: Auth, Revocation & 2FA Bypass",
 
     it("MFA-01.4: unenrolled user session has twoFactorVerified=false in both Layer 1 and Layer 2", async () => {
       dbUsers.get(userId).sessionVersion = 2;
+      dbUsers.get(userId).twoFactorEnabled = false;
       seedDurableSession(tokenAlpha, "sess-enrollment");
       redisStore.set(`session:${tokenAlpha}`, {
         userId,
