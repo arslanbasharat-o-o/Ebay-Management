@@ -32,7 +32,15 @@ import {
   Printer,
   X,
   Gift,
+  FileText,
+  Tag,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -401,22 +409,8 @@ export default function ShippingListPage() {
       return;
     }
 
-    if (!giftCustomerName.trim()) {
-      const msg = "Enter the customer name.";
-      setCreateError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    if (!giftStreet1.trim() || !giftCity.trim() || !giftState.trim() || !giftPostalCode.trim()) {
-      const msg = "Enter the complete delivery address.";
-      setCreateError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    if (!giftCustomerPhone.trim()) {
-      const msg = "Enter the customer phone number.";
+    if (!giftLabelAttachment) {
+      const msg = "Attach the shipping label provided by the eBay team.";
       setCreateError(msg);
       toast.error(msg);
       return;
@@ -432,16 +426,16 @@ export default function ShippingListPage() {
           purpose: "GIFT",
           ebayAccountId: giftEbayAccountId,
           externalOrderId: giftEbayOrderId.trim(),
-          customerName: giftCustomerName.trim(),
+          customerName: giftCustomerName.trim() || undefined,
           shippingAddress: {
-            name: giftCustomerName.trim(),
-            street1: giftStreet1.trim(),
+            name: giftCustomerName.trim() || undefined,
+            street1: giftStreet1.trim() || undefined,
             street2: giftStreet2.trim() || undefined,
-            city: giftCity.trim(),
-            state: giftState.trim(),
-            postalCode: giftPostalCode.trim(),
+            city: giftCity.trim() || undefined,
+            state: giftState.trim() || undefined,
+            postalCode: giftPostalCode.trim() || undefined,
             country: giftCountry.trim() || "United States",
-            phone: giftCustomerPhone.trim(),
+            phone: giftCustomerPhone.trim() || undefined,
           },
           carrier: giftCarrier || undefined,
           trackingNumber: giftTrackingNumber.trim() || undefined,
@@ -683,30 +677,43 @@ export default function ShippingListPage() {
                       </TableCell>
                       <TableCell>{getStatusBadge(shp.status)}</TableCell>
                       <TableCell>
-                        <div className="flex items-center justify-between gap-1.5">
-                          {shp.carrier ? (
-                            <div className="text-xs">
-                              <span className="font-semibold">{shp.carrier}:</span>{" "}
-                              {shp.trackingNumber ? (
-                                <span className="font-mono">{shp.trackingNumber}</span>
-                              ) : (
-                                <span className="text-muted-foreground">No tracking number</span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">No delivery company</span>
-                          )}
-                          {(shp.shippingLabelAttachment?.viewUrl || shp.trackingNumber) && (
-                            <button
-                              type="button"
-                              title="Print shipping label"
-                              aria-label={`Print shipping label for order ${shp.referenceOrderId || "outbound"}`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                if (shp.shippingLabelAttachment?.viewUrl) {
-                                  window.open(shp.shippingLabelAttachment.viewUrl, "_blank");
-                                } else {
+                        {shp.carrier ? (
+                          <div className="text-xs">
+                            <span className="font-semibold">{shp.carrier}:</span>{" "}
+                            {shp.trackingNumber ? (
+                              <span className="font-mono">{shp.trackingNumber}</span>
+                            ) : (
+                              <span className="text-muted-foreground">No tracking number</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No delivery company</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs tabular-nums text-muted-foreground">
+                        {new Date(shp.createdAt).toLocaleDateString()}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="outline"
+                                size="icon"
+                                className="size-8 text-muted-foreground hover:text-foreground"
+                                title="Print options"
+                                aria-label={`Print options for order ${shp.referenceOrderId || "outbound"}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                              >
+                                <Printer className="size-3.5" aria-hidden="true" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-56" onClick={(e) => e.stopPropagation()}>
+                              <DropdownMenuItem
+                                onClick={() => {
                                   printShippingParcelSlip({
                                     orderId: shp.referenceOrderId || "N/A",
                                     carrier: shp.carrier,
@@ -719,31 +726,56 @@ export default function ShippingListPage() {
                                       quantity: it.quantity,
                                     })),
                                   });
-                                }
-                              }}
-                              className="inline-flex size-6 shrink-0 items-center justify-center rounded border border-border/70 bg-background text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-                            >
-                              <Printer className="size-3" aria-hidden="true" />
-                            </button>
-                          )}
+                                }}
+                                className="gap-2 cursor-pointer"
+                              >
+                                <FileText className="size-4 text-muted-foreground" />
+                                <span>Parcel slip (Receipt)</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={!shp.shippingLabelAttachment?.viewUrl && !shp.shippingLabelAttachmentId}
+                                onClick={() => {
+                                  const url =
+                                    shp.shippingLabelAttachment?.viewUrl ||
+                                    (shp.shippingLabelAttachmentId
+                                      ? `/api/storage/attachment/${shp.shippingLabelAttachmentId}`
+                                      : "");
+                                  if (!url) return;
+                                  setPreviewFile({
+                                    url,
+                                    fileName: shp.shippingLabelAttachment?.fileName || "Shipping-Label.pdf",
+                                    mimeType: shp.shippingLabelAttachment?.mimeType || "application/pdf",
+                                    fileSizeBytes: shp.shippingLabelAttachment?.fileSizeBytes,
+                                    category: "CARRIER_LABEL",
+                                    title: `Shipping label · Order #${shp.referenceOrderId || "outbound"}`,
+                                  });
+                                }}
+                                className="gap-2 cursor-pointer"
+                              >
+                                <Tag className="size-4 text-muted-foreground" />
+                                <div className="flex flex-col text-left">
+                                  <span>Shipping label (Provided)</span>
+                                  {!shp.shippingLabelAttachment?.viewUrl && !shp.shippingLabelAttachmentId && (
+                                    <span className="text-[10px] text-muted-foreground">No label attached</span>
+                                  )}
+                                </div>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+
+                          <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
+                            <Link href={`/shipping/${shp.id}`}>
+                              {shp.status === "PACKED"
+                                ? "Mark as shipped"
+                                : ["DISPATCHED", "CANCELLED", "DRAFT"].includes(shp.status)
+                                ? "View"
+                                : isFullyPicked
+                                ? "Pack"
+                                : "Gather items"}
+                              <ArrowRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+                            </Link>
+                          </Button>
                         </div>
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums text-muted-foreground">
-                        {new Date(shp.createdAt).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
-                          <Link href={`/shipping/${shp.id}`}>
-                            {shp.status === "PACKED"
-                              ? "Mark as shipped"
-                              : ["DISPATCHED", "CANCELLED", "DRAFT"].includes(shp.status)
-                              ? "View"
-                              : isFullyPicked
-                              ? "Pack"
-                              : "Gather items"}
-                            <ArrowRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
-                          </Link>
-                        </Button>
                       </TableCell>
                     </TableRow>
                   );
@@ -912,27 +944,25 @@ export default function ShippingListPage() {
 
                       <div>
                         <label htmlFor="giftCustomerName" className="mb-1 block text-sm font-medium">
-                          Customer name *
+                          Customer name (optional)
                         </label>
                         <Input
                           id="giftCustomerName"
-                          placeholder="Recipient full name"
+                          placeholder="Recipient full name (optional)"
                           value={giftCustomerName}
                           onChange={(e) => setGiftCustomerName(e.target.value)}
-                          required
                         />
                       </div>
 
                       <div>
                         <label htmlFor="giftCustomerPhone" className="mb-1 block text-sm font-medium">
-                          Customer phone number *
+                          Customer phone number (optional)
                         </label>
                         <Input
                           id="giftCustomerPhone"
                           placeholder="e.g. +1 (555) 012-3456"
                           value={giftCustomerPhone}
                           onChange={(e) => setGiftCustomerPhone(e.target.value)}
-                          required
                         />
                       </div>
                     </div>
@@ -941,20 +971,19 @@ export default function ShippingListPage() {
                     <div className="space-y-4">
                       <div className="border-b border-border pb-1.5">
                         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Customer address
+                          Customer address (optional)
                         </span>
                       </div>
 
                       <div>
                         <label htmlFor="giftStreet1" className="mb-1 block text-sm font-medium">
-                          Street address *
+                          Street address (optional)
                         </label>
                         <Input
                           id="giftStreet1"
-                          placeholder="House number and street name"
+                          placeholder="House number and street name (optional)"
                           value={giftStreet1}
                           onChange={(e) => setGiftStreet1(e.target.value)}
-                          required
                         />
                       </div>
 
@@ -973,26 +1002,24 @@ export default function ShippingListPage() {
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label htmlFor="giftCity" className="mb-1 block text-sm font-medium">
-                            City *
+                            City (optional)
                           </label>
                           <Input
                             id="giftCity"
                             placeholder="City"
                             value={giftCity}
                             onChange={(e) => setGiftCity(e.target.value)}
-                            required
                           />
                         </div>
                         <div>
                           <label htmlFor="giftState" className="mb-1 block text-sm font-medium">
-                            State / Province *
+                            State / Province (optional)
                           </label>
                           <Input
                             id="giftState"
                             placeholder="State"
                             value={giftState}
                             onChange={(e) => setGiftState(e.target.value)}
-                            required
                           />
                         </div>
                       </div>
@@ -1000,19 +1027,18 @@ export default function ShippingListPage() {
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label htmlFor="giftPostalCode" className="mb-1 block text-sm font-medium">
-                            Postal / ZIP code *
+                            Postal / ZIP code (optional)
                           </label>
                           <Input
                             id="giftPostalCode"
                             placeholder="ZIP or postal code"
                             value={giftPostalCode}
                             onChange={(e) => setGiftPostalCode(e.target.value)}
-                            required
                           />
                         </div>
                         <div>
                           <label htmlFor="giftCountry" className="mb-1 block text-sm font-medium">
-                            Country
+                            Country (optional)
                           </label>
                           <Input
                             id="giftCountry"
@@ -1025,11 +1051,11 @@ export default function ShippingListPage() {
                     </div>
                   </div>
 
-                  {/* Section 2: Delivery Details & Optional Shipping Label */}
+                  {/* Section 2: Delivery Details & Shipping Label */}
                   <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
                     <div className="border-b border-border/60 pb-1.5">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Delivery details and label (optional)
+                        Shipping label and tracking details
                       </span>
                     </div>
 
@@ -1059,7 +1085,7 @@ export default function ShippingListPage() {
                           </label>
                           <Input
                             id="giftTrackingNumber"
-                            placeholder="e.g. 9400 1000 0000 0000 0000 00"
+                            placeholder="Enter tracking number from eBay label"
                             value={giftTrackingNumber}
                             onChange={(e) => setGiftTrackingNumber(e.target.value)}
                           />
@@ -1079,12 +1105,17 @@ export default function ShippingListPage() {
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-sm font-medium">
-                          Shipping label (optional)
-                        </label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-sm font-medium">
+                            Shipping label *
+                          </label>
+                          <span className="text-[11px] font-semibold text-primary">
+                            Provided by eBay team (Mandatory)
+                          </span>
+                        </div>
                         <FileUploadDropzone
-                          title="Attach shipping label"
-                          hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                          title="Attach shipping label *"
+                          hint="Provided by eBay team (Mandatory) · PDF, PNG, JPEG, or WebP up to 10 MB"
                           uploading={uploadingGiftLabel}
                           uploadingText="Uploading label…"
                           file={
@@ -1130,7 +1161,7 @@ export default function ShippingListPage() {
                     type="submit"
                     isPending={creating}
                     loadingText="Creating gift shipment…"
-                    disabled={!giftEbayAccountId || !giftEbayOrderId.trim() || !giftCustomerName.trim() || !giftStreet1.trim() || !giftCustomerPhone.trim()}
+                    disabled={!giftEbayAccountId || !giftEbayOrderId.trim() || !giftLabelAttachment || uploadingGiftLabel}
                   >
                     <Gift className="mr-1.5 h-4 w-4" aria-hidden="true" />
                     Create shipment

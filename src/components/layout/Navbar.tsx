@@ -19,6 +19,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlobalSearchModal } from "@/components/search/GlobalSearchModal";
+import { StockAlertsPopover } from "@/components/layout/StockAlertsPopover";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { clearStickyState } from "@/lib/ui/use-sticky-state";
 import { hasPermission } from "@/lib/rbac/permissions";
@@ -173,6 +174,8 @@ export function Navbar({
           >
             <Search className="h-4 w-4" aria-hidden="true" />
           </Button>
+
+          <StockAlertsPopover />
 
           <Link
             href="/notifications"

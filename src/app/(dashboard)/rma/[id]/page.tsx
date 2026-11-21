@@ -42,7 +42,14 @@ import {
   Printer,
   Trash2,
   Eye,
+  Tag,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
@@ -462,31 +469,70 @@ export default function RmaDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                className="gap-2"
-                onClick={() =>
-                  printReturnParcelSlip({
-                    rmaNumber: rma.rmaNumber,
-                    orderId: rma.orderId,
-                    accountName: rma.ebayAccount?.accountName,
-                    buyerUsername: rma.buyerUsername,
-                    buyerName: rma.buyerName,
-                    carrier: rma.carrier,
-                    trackingNumber: rma.trackingNumber,
-                    intakePath: rma.intakePath,
-                    createdAt: rma.createdAt,
-                    items: rma.lineItems?.map((li: any) => ({
-                      sku: li.sku,
-                      title: li.title,
-                      quantity: li.expectedQuantity || 1,
-                    })),
-                  })
-                }
-              >
-                <Printer className="h-4 w-4" aria-hidden="true" />
-                Print parcel slip
-              </Button>
+              {(() => {
+                const primaryLabel = (rma.attachments || []).find(
+                  (att: any) => att.category === "RETURN_LABEL" || att.category === "CARRIER_LABEL"
+                );
+                return (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="gap-2">
+                        <Printer className="h-4 w-4" aria-hidden="true" />
+                        Print
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuItem
+                        onClick={() =>
+                          printReturnParcelSlip({
+                            rmaNumber: rma.rmaNumber,
+                            orderId: rma.orderId,
+                            accountName: rma.ebayAccount?.accountName,
+                            buyerUsername: rma.buyerUsername,
+                            buyerName: rma.buyerName,
+                            carrier: rma.carrier,
+                            trackingNumber: rma.trackingNumber,
+                            intakePath: rma.intakePath,
+                            createdAt: rma.createdAt,
+                            items: rma.lineItems?.map((li: any) => ({
+                              sku: li.sku,
+                              title: li.title,
+                              quantity: li.expectedQuantity || 1,
+                            })),
+                          })
+                        }
+                        className="gap-2 cursor-pointer"
+                      >
+                        <FileText className="size-4 text-muted-foreground" />
+                        <span>Return slip (Receipt)</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={!primaryLabel}
+                        onClick={() => {
+                          if (!primaryLabel) return;
+                          setPreviewFile({
+                            url: `/api/storage/attachment/${primaryLabel.id}`,
+                            fileName: primaryLabel.fileName || "Return-Shipping-Label.pdf",
+                            mimeType: primaryLabel.mimeType || "application/pdf",
+                            fileSizeBytes: primaryLabel.fileSizeBytes,
+                            category: primaryLabel.category,
+                            title: `Return shipping label · Order #${rma.orderId || rma.rmaNumber}`,
+                          });
+                        }}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <Tag className="size-4 text-muted-foreground" />
+                        <div className="flex flex-col text-left">
+                          <span>Shipping label (Provided)</span>
+                          {!primaryLabel && (
+                            <span className="text-[10px] text-muted-foreground">No label attached</span>
+                          )}
+                        </div>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                );
+              })()}
               {authorization?.role === "ADMIN" && !rma.isArchived && (rma.status === "COMPLETED" || rma.status === "CANCELLED") && (
                 <Button
                   variant="outline"

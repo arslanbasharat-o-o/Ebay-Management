@@ -97,8 +97,8 @@ export function FilePreviewCard({
         try {
           printIframe.contentWindow?.focus();
           printIframe.contentWindow?.print();
-        } catch {
-          window.open(file.url, "_blank");
+        } catch (err) {
+          console.error("Print error:", err);
         }
       };
       setTimeout(() => {
@@ -106,8 +106,8 @@ export function FilePreviewCard({
           document.body.removeChild(printIframe);
         } catch {}
       }, 60000);
-    } catch {
-      window.open(file.url, "_blank");
+    } catch (err) {
+      console.error("Print frame error:", err);
     }
   }, [file.url, onPrint]);
 

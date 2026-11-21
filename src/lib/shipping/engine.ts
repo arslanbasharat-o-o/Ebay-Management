@@ -320,21 +320,11 @@ export async function createShipmentOrder(
     (params.externalOrderId?.trim() ? `Order ${params.externalOrderId.trim()}` : "Shipment Order");
 
   if (params.purpose === "GIFT") {
-    if (!params.customerName?.trim()) {
-      throw new ShippingError("Enter the customer name for the gift shipment.", 400, "CUSTOMER_NAME_REQUIRED");
-    }
     if (!params.externalOrderId?.trim()) {
       throw new ShippingError("Enter the eBay order number for the gift shipment.", 400, "ORDER_NUMBER_REQUIRED");
     }
     if (!params.ebayAccountId?.trim()) {
       throw new ShippingError("Choose an eBay account for the gift shipment.", 400, "EBAY_ACCOUNT_REQUIRED");
-    }
-    const addr = params.shippingAddress;
-    if (!addr?.street1?.trim() || !addr?.city?.trim() || !addr?.state?.trim() || !addr?.postalCode?.trim()) {
-      throw new ShippingError("Enter the complete customer delivery address.", 400, "ADDRESS_REQUIRED");
-    }
-    if (!addr?.phone?.trim()) {
-      throw new ShippingError("Enter the customer phone number for the gift shipment.", 400, "PHONE_REQUIRED");
     }
   } else {
     if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
@@ -1684,8 +1674,39 @@ export async function listShipments(
     },
   });
 
+  const labelIds = rows
+    .map((r) => r.shippingLabelAttachmentId)
+    .filter((id): id is string => Boolean(id));
+
+  let labelAttachmentMap: Record<string, any> = {};
+  if (labelIds.length > 0) {
+    const atts = await db.query.attachments.findMany({
+      where: inArray(attachments.id, labelIds),
+    });
+    labelAttachmentMap = Object.fromEntries(
+      atts.map((a) => [
+        a.id,
+        {
+          id: a.id,
+          fileName: a.fileName,
+          mimeType: a.mimeType,
+          fileSizeBytes: a.fileSizeBytes,
+          category: a.category,
+          viewUrl: `/api/storage/attachment/${a.id}`,
+        },
+      ])
+    );
+  }
+
+  const shipments = rows.map((r) => ({
+    ...r,
+    shippingLabelAttachment: r.shippingLabelAttachmentId
+      ? labelAttachmentMap[r.shippingLabelAttachmentId] || null
+      : null,
+  }));
+
   return {
-    shipments: rows as any,
+    shipments: shipments as any,
     total,
   };
 }

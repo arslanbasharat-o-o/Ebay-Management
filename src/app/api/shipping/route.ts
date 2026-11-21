@@ -67,10 +67,7 @@ const createShipmentSchema = z
       if (data.purpose === "GIFT") {
         return (
           Boolean(data.ebayAccountId) &&
-          Boolean(data.externalOrderId?.trim()) &&
-          Boolean(data.customerName?.trim()) &&
-          Boolean(data.shippingAddress?.street1?.trim()) &&
-          Boolean(data.shippingAddress?.phone?.trim())
+          Boolean(data.externalOrderId?.trim())
         );
       }
       return Array.isArray(data.items) && data.items.length > 0;

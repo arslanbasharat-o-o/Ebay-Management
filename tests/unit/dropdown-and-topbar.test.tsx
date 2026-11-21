@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { Navbar } from "@/components/layout/Navbar";
 import { SidebarProvider } from "@/components/layout/SidebarContext";
+import { StockAlertsPopover } from "@/components/layout/StockAlertsPopover";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -106,5 +107,56 @@ describe("Top Bar & Dropdown Menus UI", () => {
     );
 
     expect(screen.getByRole("combobox", { name: /choose value/i })).toBeDefined();
+  });
+
+  it("renders StockAlertsPopover with alert badge and opens details popover", async () => {
+    const mockAlerts = {
+      success: true,
+      totalAlerts: 3,
+      summary: {
+        stale10DaysCount: 1,
+        stale15DaysCount: 2,
+        totalValuationTiedUpCents: 150000,
+        affectedAccountsCount: 1,
+      },
+      alerts: [
+        {
+          id: "list-1-SKU-100",
+          sku: "SKU-100",
+          title: "Test Unsold Product",
+          accountName: "TechStore US",
+          accountCode: "TS-US",
+          daysWithoutOrder: 16,
+          quantityOnHand: 4,
+          listedPriceCents: 4999,
+          totalValuationCents: 19996,
+          tier: "CRITICAL_15_DAYS",
+          linkUrl: "/reports?tab=stale&search=SKU-100",
+        },
+      ],
+    };
+
+    const fetchSpy = vi.spyOn(global, "fetch").mockImplementation(() =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve(mockAlerts),
+      } as any)
+    );
+
+    render(<StockAlertsPopover />);
+
+    // Trigger button should have aria-label
+    const trigger = await screen.findByRole("button", { name: /stock alerts/i });
+    expect(trigger).toBeDefined();
+
+    // Open popover
+    fireEvent.click(trigger);
+
+    expect(await screen.findByText("Stock alerts")).toBeDefined();
+    expect(await screen.findByText("SKU-100")).toBeDefined();
+    expect(await screen.findByText(/16d unsold/i)).toBeDefined();
+    expect(await screen.findByText("TechStore US")).toBeDefined();
+
+    fetchSpy.mockRestore();
   });
 });
