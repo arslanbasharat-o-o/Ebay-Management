@@ -40,6 +40,7 @@ import {
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import {
   ALL_ROLES,
+  normalizeUserRoles,
   PERMISSION_GROUPS,
   PERMISSION_LABELS,
   ROLE_DESCRIPTIONS,
@@ -56,6 +57,7 @@ interface ManagedUser {
   name: string;
   email: string;
   role: Role;
+  roles?: Role[];
   status: AccountStatus;
   twoFactorEnabled: boolean;
   createdAt: string;
@@ -65,7 +67,7 @@ interface ManagedUser {
 interface CreateUserForm {
   name: string;
   email: string;
-  role: Role;
+  roles: Role[];
   password: string;
   confirmPassword: string;
   permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
@@ -73,7 +75,7 @@ interface CreateUserForm {
 
 interface EditUserForm {
   name: string;
-  role: Role;
+  roles: Role[];
   status: AccountStatus;
   permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
 }
@@ -81,26 +83,84 @@ interface EditUserForm {
 const EMPTY_CREATE_FORM: CreateUserForm = {
   name: "",
   email: "",
-  role: ROLES.VIEW_ONLY,
+  roles: [ROLES.VIEW_ONLY],
   password: "",
   confirmPassword: "",
   permissionOverrides: {},
 };
 
+function toggleRoleSelection(currentRoles: Role[], targetRole: Role): Role[] {
+  const exists = currentRoles.includes(targetRole);
+  if (exists) {
+    if (currentRoles.length <= 1) return currentRoles;
+    return currentRoles.filter((role) => role !== targetRole);
+  }
+  return [...currentRoles, targetRole];
+}
+
+function RoleMultiSelect({
+  selectedRoles,
+  onChange,
+  disabled = false,
+  restrictAdminAndManager = false,
+  idPrefix,
+}: {
+  selectedRoles: Role[];
+  onChange: (roles: Role[]) => void;
+  disabled?: boolean;
+  restrictAdminAndManager?: boolean;
+  idPrefix: string;
+}) {
+  const options = ALL_ROLES.filter(
+    (role) => !restrictAdminAndManager || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)
+  );
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Assigned roles">
+      {options.map((role) => {
+        const checked = selectedRoles.includes(role);
+        const cannotUncheck = checked && selectedRoles.length <= 1;
+        const inputId = `${idPrefix}-role-${role.toLowerCase()}`;
+        return (
+          <label
+            key={role}
+            htmlFor={inputId}
+            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
+              checked ? "border-primary/50 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
+            } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
+          >
+            <input
+              id={inputId}
+              type="checkbox"
+              checked={checked}
+              disabled={disabled || cannotUncheck}
+              onChange={() => onChange(toggleRoleSelection(selectedRoles, role))}
+              className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+            />
+            <span className="min-w-0">
+              <span className="block font-medium text-foreground">{ROLE_LABELS[role]}</span>
+              <span className="block text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</span>
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function PermissionEditor({
-  role,
+  roles,
   value,
   onChange,
   idPrefix,
   canManageAccess,
 }: {
-  role: Role;
+  roles: Role[];
   value: Partial<Record<Permission, "GRANT" | "REVOKE">>;
   onChange: (next: Partial<Record<Permission, "GRANT" | "REVOKE">>) => void;
   idPrefix: string;
   canManageAccess: boolean;
 }) {
-  if (role === ROLES.ADMIN) {
+  if (roles.includes(ROLES.ADMIN)) {
     return <p className="text-sm text-muted-foreground">Admins have full access.</p>;
   }
   if (!canManageAccess) {
@@ -170,7 +230,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
   const [editUser, setEditUser] = React.useState<ManagedUser | null>(null);
   const [editForm, setEditForm] = React.useState<EditUserForm>({
     name: "",
-    role: ROLES.VIEW_ONLY,
+    roles: [ROLES.VIEW_ONLY],
     status: "ACTIVE",
     permissionOverrides: {},
   });
@@ -205,11 +265,13 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
   const filteredUsers = React.useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return users;
-    return users.filter((user) =>
-      `${user.name} ${user.email} ${ROLE_LABELS[user.role] ?? user.role} ${user.status}`
+    return users.filter((user) => {
+      const assignedRoles = normalizeUserRoles(user.role, user.roles);
+      const rolesText = assignedRoles.map((role) => ROLE_LABELS[role] ?? role).join(" ");
+      return `${user.name} ${user.email} ${rolesText} ${user.status}`
         .toLowerCase()
-        .includes(query)
-    );
+        .includes(query);
+    });
   }, [search, users]);
 
   const openCreateDialog = () => {
@@ -242,9 +304,10 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
         body: JSON.stringify({
           name: createForm.name,
           email: createForm.email,
-          role: createForm.role,
+          role: createForm.roles[0],
+          roles: createForm.roles,
           password: createForm.password,
-          permissionOverrides: createForm.role === ROLES.ADMIN ? {} : createForm.permissionOverrides,
+          permissionOverrides: createForm.roles.includes(ROLES.ADMIN) ? {} : createForm.permissionOverrides,
         }),
       });
       const data = await response.json().catch(() => null);
@@ -262,8 +325,14 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
   };
 
   const openEdit = (user: ManagedUser) => {
+    const parsedRoles = normalizeUserRoles(user.role, user.roles);
     setEditUser(user);
-    setEditForm({ name: user.name, role: user.role, status: user.status, permissionOverrides: { ...user.permissionOverrides } });
+    setEditForm({
+      name: user.name,
+      roles: parsedRoles.length > 0 ? parsedRoles : [ROLES.VIEW_ONLY],
+      status: user.status,
+      permissionOverrides: { ...user.permissionOverrides },
+    });
     setEditError(null);
   };
 
@@ -282,7 +351,11 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           name: editForm.name,
           status: editForm.status,
           ...(canManageAccess
-            ? { role: editForm.role, permissionOverrides: editForm.role === ROLES.ADMIN ? {} : editForm.permissionOverrides }
+            ? {
+                role: editForm.roles[0],
+                roles: editForm.roles,
+                permissionOverrides: editForm.roles.includes(ROLES.ADMIN) ? {} : editForm.permissionOverrides,
+              }
             : {}),
         }),
       });
@@ -399,8 +472,14 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                           <span className="block text-xs text-muted-foreground">{user.email}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {ROLE_LABELS[user.role] ?? user.role}
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {normalizeUserRoles(user.role, user.roles).map((assignedRole) => (
+                            <Badge key={assignedRole} variant="secondary" className="whitespace-nowrap font-normal">
+                              {ROLE_LABELS[assignedRole] ?? assignedRole}
+                            </Badge>
+                          ))}
+                        </div>
                       </TableCell>
                       <TableCell>
                         {user.status === "ACTIVE" ? (
@@ -461,7 +540,9 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add user</DialogTitle>
-            <DialogDescription>{ROLE_DESCRIPTIONS[createForm.role]}</DialogDescription>
+            <DialogDescription>
+              {createForm.roles.map((role) => ROLE_LABELS[role]).join(" · ")}
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
             {createError && (
@@ -493,27 +574,14 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                   required
                 />
               </div>
-              <div className="grid gap-1.5">
-                <label htmlFor="new-user-role" className="text-sm font-medium">Role</label>
-                <SearchableSelect
-                  id="new-user-role"
-                  aria-label="New user role"
-                  value={createForm.role}
-                  onChange={(role) => setCreateForm((form) => ({ ...form, role: role as Role }))}
-                  placeholder="Select role"
-                  searchPlaceholder="Search roles..."
-                  options={ALL_ROLES.filter((role) => canManageAccess || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)).map((role) => ({
-                    value: role,
-                    label: ROLE_LABELS[role],
-                    description: ROLE_DESCRIPTIONS[role],
-                  }))}
+              <div className="grid gap-1.5 sm:col-span-2">
+                <span className="text-sm font-medium">Roles</span>
+                <RoleMultiSelect
+                  selectedRoles={createForm.roles}
+                  restrictAdminAndManager={!canManageAccess}
+                  idPrefix="new-user"
+                  onChange={(roles) => setCreateForm((form) => ({ ...form, roles }))}
                 />
-              </div>
-              <div className="grid gap-1.5">
-                <label className="text-sm font-medium">Role details</label>
-                <p className="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
-                  {ROLE_DESCRIPTIONS[createForm.role]}
-                </p>
               </div>
               <div className="grid gap-1.5">
                 <label htmlFor="new-user-password" className="text-sm font-medium">Initial password</label>
@@ -528,7 +596,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                   required
                 />
               </div>
-              <div className="grid gap-1.5 sm:col-span-2">
+              <div className="grid gap-1.5">
                 <label htmlFor="new-user-password-confirm" className="text-sm font-medium">Confirm initial password</label>
                 <Input
                   id="new-user-password-confirm"
@@ -543,7 +611,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               </div>
             </div>
             <PermissionEditor
-              role={createForm.role}
+              roles={createForm.roles}
               value={createForm.permissionOverrides}
               idPrefix="new-user-permission"
               canManageAccess={canManageAccess}
@@ -566,7 +634,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           <DialogHeader>
             <DialogTitle>Edit user</DialogTitle>
             <DialogDescription>
-              {editUser?.email} · {ROLE_DESCRIPTIONS[editForm.role]}
+              {editUser?.email} · {editForm.roles.map((role) => ROLE_LABELS[role]).join(" · ")}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveEdit} className="space-y-4">
@@ -575,38 +643,17 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                 {editError}
               </div>
             )}
-            <div className="grid gap-1.5">
-              <label htmlFor="edit-user-name" className="text-sm font-medium">Name</label>
-              <Input
-                id="edit-user-name"
-                autoComplete="name"
-                maxLength={120}
-                value={editForm.name}
-                onChange={(event) => setEditForm((form) => ({ ...form, name: event.target.value }))}
-                required
-              />
-            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <label htmlFor="edit-user-role" className="text-sm font-medium">Role</label>
-                {canManageAccess ? (
-                  <SearchableSelect
-                    id="edit-user-role"
-                    aria-label="User role"
-                    value={editForm.role}
-                    disabled={editUser?.id === currentUserId}
-                    onChange={(role) => setEditForm((form) => ({ ...form, role: role as Role }))}
-                    placeholder="Select role"
-                    searchPlaceholder="Search roles..."
-                    options={ALL_ROLES.map((role) => ({
-                      value: role,
-                      label: ROLE_LABELS[role],
-                      description: ROLE_DESCRIPTIONS[role],
-                    }))}
-                  />
-                ) : (
-                  <p className="rounded-md bg-muted/50 px-3 py-2 text-sm">{ROLE_LABELS[editForm.role]}</p>
-                )}
+                <label htmlFor="edit-user-name" className="text-sm font-medium">Name</label>
+                <Input
+                  id="edit-user-name"
+                  autoComplete="name"
+                  maxLength={120}
+                  value={editForm.name}
+                  onChange={(event) => setEditForm((form) => ({ ...form, name: event.target.value }))}
+                  required
+                />
               </div>
               <div className="grid gap-1.5">
                 <label htmlFor="edit-user-status" className="text-sm font-medium">Sign-in access</label>
@@ -625,8 +672,27 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                 />
               </div>
             </div>
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">Roles</span>
+              {canManageAccess ? (
+                <RoleMultiSelect
+                  selectedRoles={editForm.roles}
+                  disabled={editUser?.id === currentUserId}
+                  idPrefix="edit-user"
+                  onChange={(roles) => setEditForm((form) => ({ ...form, roles }))}
+                />
+              ) : (
+                <div className="flex flex-wrap gap-1.5 rounded-md bg-muted/50 px-3 py-2 text-sm">
+                  {editForm.roles.map((role) => (
+                    <Badge key={role} variant="secondary" className="font-normal">
+                      {ROLE_LABELS[role]}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
             <PermissionEditor
-              role={editForm.role}
+              roles={editForm.roles}
               value={editForm.permissionOverrides}
               idPrefix="edit-user-permission"
               canManageAccess={canManageAccess}

@@ -6,17 +6,23 @@ import { sessions, userPermissionOverrides, users } from "@/lib/db/schema";
 import { requireUserManagement } from "@/lib/auth/require-user-management";
 import { revokeAllUserSessions } from "@/lib/auth/session-guard";
 import { recordAuditLog } from "@/lib/audit/logger";
-import { ALL_ROLES, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
-import { isPermission } from "@/lib/rbac/permissions";
+import { ALL_ROLES, normalizeUserRoles, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
+import { hasRole, isPermission } from "@/lib/rbac/permissions";
 
 const roleSchema = z
   .string()
   .refine((value): value is Role => ALL_ROLES.includes(value as Role), "Choose a valid role.");
 
+const rolesArraySchema = z
+  .array(roleSchema)
+  .min(1, "Select at least one role.")
+  .optional();
+
 const updateUserSchema = z
   .object({
     name: z.string().trim().min(1, "Enter a name.").max(120).optional(),
     role: roleSchema.optional(),
+    roles: rolesArraySchema,
     status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
     permissionOverrides: z.record(z.string(), z.enum(["GRANT", "REVOKE"])).optional(),
   })
@@ -60,8 +66,8 @@ export async function PATCH(
       }
     }
     if (
-      session.role !== ROLES.ADMIN &&
-      (parsed.data.role !== undefined || requestedOverrides !== undefined)
+      !hasRole(session, ROLES.ADMIN) &&
+      (parsed.data.role !== undefined || parsed.data.roles !== undefined || requestedOverrides !== undefined)
     ) {
       return NextResponse.json({ error: "Only an admin can change roles or customize permissions." }, { status: 403 });
     }
@@ -76,6 +82,7 @@ export async function PATCH(
           name: users.name,
           email: users.email,
           role: users.role,
+          roles: users.roles,
           status: users.status,
           twoFactorEnabled: users.twoFactorEnabled,
           createdAt: users.createdAt,
@@ -87,14 +94,20 @@ export async function PATCH(
       if (!target) {
         throw new UserManagementError("Couldn't find that user.", 404, "USER_NOT_FOUND");
       }
-      if (target.role === ROLES.ADMIN && session.role !== ROLES.ADMIN) {
+      const targetRoles = normalizeUserRoles(target.role, target.roles);
+      if (targetRoles.includes(ROLES.ADMIN) && !hasRole(session, ROLES.ADMIN)) {
         throw new UserManagementError("Only an admin can change an admin account.", 403, "ADMIN_ACCOUNT_PROTECTED");
       }
 
       const nextName = parsed.data.name ?? target.name;
-      const nextRole = parsed.data.role ?? (target.role as Role);
+      const nextRoles = parsed.data.roles?.length
+        ? normalizeUserRoles(parsed.data.role ?? parsed.data.roles[0], parsed.data.roles)
+        : parsed.data.role
+          ? [parsed.data.role]
+          : targetRoles;
+      const nextRole = nextRoles[0]!;
       const nextStatus = parsed.data.status ?? (target.status as "ACTIVE" | "INACTIVE");
-      if (nextRole === ROLES.ADMIN && requestedOverrides && Object.keys(requestedOverrides).length > 0) {
+      if (nextRoles.includes(ROLES.ADMIN) && requestedOverrides && Object.keys(requestedOverrides).length > 0) {
         throw new UserManagementError("Admin accounts always keep full access.", 400, "ADMIN_FULL_ACCESS");
       }
       const existingOverrideRows = await tx
@@ -102,12 +115,15 @@ export async function PATCH(
         .from(userPermissionOverrides)
         .where(eq(userPermissionOverrides.userId, target.id));
       const currentOverrides = Object.fromEntries(existingOverrideRows.map((row) => [row.permission, row.effect]));
-      const nextOverrides = nextRole === ROLES.ADMIN
+      const nextOverrides = nextRoles.includes(ROLES.ADMIN)
         ? {}
         : requestedOverrides ?? currentOverrides;
       const sorted = (value: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
       const overridesChanged = sorted(currentOverrides) !== sorted(nextOverrides);
-      securityChanged = nextRole !== target.role || nextStatus !== target.status || overridesChanged;
+      const rolesChanged =
+        nextRoles.length !== targetRoles.length ||
+        [...nextRoles].sort().join(",") !== [...targetRoles].sort().join(",");
+      securityChanged = rolesChanged || nextRole !== target.role || nextStatus !== target.status || overridesChanged;
 
       if (target.id === session.userId && securityChanged) {
         throw new UserManagementError(
@@ -118,9 +134,9 @@ export async function PATCH(
       }
 
       const losesOnlyActiveAdmin =
-        target.role === ROLES.ADMIN &&
+        targetRoles.includes(ROLES.ADMIN) &&
         target.status === "ACTIVE" &&
-        (nextRole !== ROLES.ADMIN || nextStatus !== "ACTIVE");
+        (!nextRoles.includes(ROLES.ADMIN) || nextStatus !== "ACTIVE");
 
       if (losesOnlyActiveAdmin) {
         const [otherActiveAdmins] = await tx
@@ -128,7 +144,7 @@ export async function PATCH(
           .from(users)
           .where(
             and(
-              eq(users.role, ROLES.ADMIN),
+              sql`(${users.role} = ${ROLES.ADMIN} OR ${users.roles} @> ARRAY[${ROLES.ADMIN}]::text[])`,
               eq(users.status, "ACTIVE"),
               ne(users.id, target.id)
             )
@@ -150,6 +166,7 @@ export async function PATCH(
         .set({
           name: nextName,
           role: nextRole,
+          roles: nextRoles,
           status: nextStatus,
           // updatedAt is a security epoch: a display-name edit must not log the
           // user out on their next session check.
@@ -161,6 +178,7 @@ export async function PATCH(
           name: users.name,
           email: users.email,
           role: users.role,
+          roles: users.roles,
           status: users.status,
           twoFactorEnabled: users.twoFactorEnabled,
           createdAt: users.createdAt,
@@ -170,7 +188,7 @@ export async function PATCH(
         await tx.delete(sessions).where(eq(sessions.userId, target.id));
       }
 
-      if (nextRole === ROLES.ADMIN || requestedOverrides !== undefined) {
+      if (nextRoles.includes(ROLES.ADMIN) || requestedOverrides !== undefined) {
         await tx.delete(userPermissionOverrides).where(eq(userPermissionOverrides.userId, target.id));
         const rows = Object.entries(nextOverrides).map(([permission, effect]) => ({
           userId: target.id,
@@ -192,12 +210,14 @@ export async function PATCH(
           oldValues: {
             name: target.name,
             role: target.role,
+            roles: targetRoles,
             status: target.status,
             permissionOverrides: currentOverrides,
           },
           newValues: {
             name: nextName,
             role: nextRole,
+            roles: nextRoles,
             status: nextStatus,
             permissionOverrides: nextOverrides,
           },

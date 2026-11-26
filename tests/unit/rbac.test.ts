@@ -3,17 +3,18 @@ import {
   hasPermission,
   hasAllPermissions,
   hasAnyPermission,
+  hasRole,
   assertPermission,
   resolvePermissions,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { ALL_ROLES, PERMISSION_GROUPS, PERMISSIONS, ROLE_LABELS, ROLES } from "@/lib/rbac/roles";
+import { ALL_ROLES, normalizeUserRoles, PERMISSION_GROUPS, PERMISSIONS, ROLE_LABELS, ROLES } from "@/lib/rbac/roles";
 
-describe("five-role permission system", () => {
-  it("exposes exactly the five user-facing roles", () => {
-    expect(ALL_ROLES).toEqual(["ADMIN", "MANAGER", "WAREHOUSE_STAFF", "EBAY_STAFF", "VIEW_ONLY"]);
-    expect(Object.values(ROLE_LABELS)).toEqual(["Admin", "Manager", "Warehouse Staff", "eBay Staff", "View Only"]);
+describe("role permission system", () => {
+  it("exposes all six user-facing roles including Label Creator", () => {
+    expect(ALL_ROLES).toEqual(["ADMIN", "MANAGER", "WAREHOUSE_STAFF", "EBAY_STAFF", "LABEL_CREATOR", "VIEW_ONLY"]);
+    expect(Object.values(ROLE_LABELS)).toEqual(["Admin", "Manager", "Warehouse Staff", "eBay Staff", "Label Creator", "View Only"]);
   });
 
   it("shows each permission exactly once in the grouped permission editor", () => {
@@ -180,5 +181,38 @@ describe("five-role permission system", () => {
       PERMISSIONS.RECEIVING_CONFIRM,
       PERMISSIONS.DISPOSITION_APPROVE,
     ])).toBe(true);
+  });
+
+  it("limits LABEL_CREATOR to viewing shipments and creating labels", () => {
+    expect(hasPermission(ROLES.LABEL_CREATOR, PERMISSIONS.SHIPPING_VIEW)).toBe(true);
+    expect(hasPermission(ROLES.LABEL_CREATOR, PERMISSIONS.SHIPPING_CREATE_LABEL)).toBe(true);
+    expect(hasPermission(ROLES.LABEL_CREATOR, PERMISSIONS.SHIPPING_PACK)).toBe(false);
+    expect(hasPermission(ROLES.LABEL_CREATOR, PERMISSIONS.SHIPPING_DISPATCH)).toBe(false);
+    expect(hasPermission(ROLES.LABEL_CREATOR, PERMISSIONS.USER_MANAGE)).toBe(false);
+  });
+
+  it("merges permissions across multiple assigned roles and resolves hasRole", () => {
+    const combinedRoles = normalizeUserRoles(ROLES.EBAY_STAFF, [ROLES.EBAY_STAFF, ROLES.LABEL_CREATOR]);
+    expect(combinedRoles).toEqual([ROLES.EBAY_STAFF, ROLES.LABEL_CREATOR]);
+
+    const permissions = resolvePermissions(combinedRoles);
+    expect(permissions).toContain(PERMISSIONS.SHIPPING_CREATE_ORDER);
+    expect(permissions).toContain(PERMISSIONS.SHIPPING_CREATE_LABEL);
+    expect(permissions).not.toContain(PERMISSIONS.SHIPPING_PICK);
+
+    const dualUser: UserSessionContext = {
+      userId: "u-dual",
+      role: ROLES.EBAY_STAFF,
+      roles: combinedRoles,
+      email: "dual@example.test",
+      assignedAccountIds: ["acc-1"],
+      assignedLocationIds: [],
+      permissions,
+    };
+    expect(hasRole(dualUser, ROLES.EBAY_STAFF)).toBe(true);
+    expect(hasRole(dualUser, ROLES.LABEL_CREATOR)).toBe(true);
+    expect(hasRole(dualUser, ROLES.MANAGER)).toBe(false);
+    expect(hasPermission(dualUser, PERMISSIONS.SHIPPING_CREATE_LABEL)).toBe(true);
+    expect(hasPermission(dualUser, PERMISSIONS.RMA_CREATE)).toBe(true);
   });
 });

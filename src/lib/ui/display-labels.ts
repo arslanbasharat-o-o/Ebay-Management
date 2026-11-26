@@ -15,6 +15,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   PENDING: "Waiting",
   PICKING: "Gathering",
   PARTIALLY_PICKED: "Gathering",
+  AWAITING_LABEL: "Needs label",
   PACKED: "Packed",
   DISPATCHED: "Shipped",
   AVAILABLE: "Available",
@@ -78,6 +79,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   MANAGER: "Manager",
   WAREHOUSE_STAFF: "Warehouse Staff",
   EBAY_STAFF: "eBay Staff",
+  LABEL_CREATOR: "Label Creator",
   VIEW_ONLY: "View Only",
 };
 

@@ -58,6 +58,7 @@ export default function ShippingWorkstationDetailPage() {
   const id = params?.id as string;
   const canPick = useUserPermission(PERMISSIONS.SHIPPING_PICK);
   const canPack = useUserPermission(PERMISSIONS.SHIPPING_PACK);
+  const canCreateLabel = useUserPermission(PERMISSIONS.SHIPPING_CREATE_LABEL);
   const canDispatch = useUserPermission(PERMISSIONS.SHIPPING_DISPATCH);
   const canCancel = useUserPermission(PERMISSIONS.SHIPPING_CANCEL);
   const canSubmitDisposition = useUserPermission(PERMISSIONS.DISPOSITION_PROPOSE);
@@ -73,12 +74,21 @@ export default function ShippingWorkstationDetailPage() {
   const [pickMessage, setPickMessage] = React.useState<{ text: string; type: "success" | "error" } | null>(null);
   const [selectedSerials, setSelectedSerials] = React.useState<Record<string, string>>({});
 
-  // Packing Form States
+  // Packing & Dimensions Form States
   const [packingLoading, setPackingLoading] = React.useState(false);
   const [packingError, setPackingError] = React.useState<string | null>(null);
+  const [dimLength, setDimLength] = React.useState("");
+  const [dimWidth, setDimWidth] = React.useState("");
+  const [dimHeight, setDimHeight] = React.useState("");
+  const [dimUnit, setDimUnit] = React.useState<"in" | "cm">("in");
+  const [packageWeight, setPackageWeight] = React.useState("");
+  const [weightUnit, setWeightUnit] = React.useState<"lbs" | "oz" | "kg" | "g">("lbs");
   const [shippingLabelAttachmentId, setShippingLabelAttachmentId] = React.useState<string | null>(null);
   const [labelUploading, setLabelUploading] = React.useState(false);
   const [labelUploadError, setLabelUploadError] = React.useState<string | null>(null);
+  const [labelSubmitting, setLabelSubmitting] = React.useState(false);
+  const [labelCarrier, setLabelCarrier] = React.useState("");
+  const [labelTracking, setLabelTracking] = React.useState("");
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
 
   // Dispatch Form States
@@ -124,8 +134,22 @@ export default function ShippingWorkstationDetailPage() {
       if (currentRequestId !== requestId.current) return;
       setShipment(json.data);
       setShippingLabelAttachmentId(json.data.shippingLabelAttachmentId || null);
-      if (json.data.carrier) setCarrier(json.data.carrier);
-      if (json.data.trackingNumber) setTrackingNumber(json.data.trackingNumber);
+      if (json.data.dimensions) {
+        setDimLength(String(json.data.dimensions.length ?? ""));
+        setDimWidth(String(json.data.dimensions.width ?? ""));
+        setDimHeight(String(json.data.dimensions.height ?? ""));
+        setDimUnit(json.data.dimensions.unit === "cm" ? "cm" : "in");
+      }
+      if (json.data.packageWeight) setPackageWeight(String(json.data.packageWeight));
+      if (json.data.packageWeightUnit) setWeightUnit(json.data.packageWeightUnit);
+      if (json.data.carrier) {
+        setCarrier(json.data.carrier);
+        setLabelCarrier(json.data.carrier);
+      }
+      if (json.data.trackingNumber) {
+        setTrackingNumber(json.data.trackingNumber);
+        setLabelTracking(json.data.trackingNumber);
+      }
       setLoadState({ status: "ready" });
     } catch (e) {
       if (currentRequestId !== requestId.current) return;
@@ -173,6 +197,13 @@ export default function ShippingWorkstationDetailPage() {
           fileKey: presignData.data.fileKey,
           mimeType,
           fileSizeBytes: file.size,
+          ...(shipment?.status === "AWAITING_LABEL"
+            ? {
+                carrier: labelCarrier || undefined,
+                trackingNumber: labelTracking.trim() || undefined,
+                completeLabelRequest: false,
+              }
+            : {}),
         }),
       });
       const registerData = await registerRes.json();
@@ -202,6 +233,38 @@ export default function ShippingWorkstationDetailPage() {
       await fetchShipment();
     } catch (err: any) {
       setLabelUploadError(err.message || "Couldn't remove the shipping label.");
+    }
+  };
+
+  const handleCompleteLabelRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const attachmentId = shipment?.shippingLabelAttachment?.id || shippingLabelAttachmentId;
+    if (!attachmentId) {
+      setLabelUploadError("Upload a shipping label file first.");
+      return;
+    }
+    setLabelSubmitting(true);
+    setLabelUploadError(null);
+    try {
+      const res = await fetch(`/api/shipping/${id}/label`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          attachmentId,
+          carrier: labelCarrier || undefined,
+          trackingNumber: labelTracking.trim() || undefined,
+          completeLabelRequest: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Couldn't save the shipping label. Try again.");
+      }
+      await fetchShipment();
+    } catch (err: any) {
+      setLabelUploadError(err.message || "Couldn't save the shipping label. Try again.");
+    } finally {
+      setLabelSubmitting(false);
     }
   };
 
@@ -250,32 +313,73 @@ export default function ShippingWorkstationDetailPage() {
     }
   };
 
-  // Handle Packing Submit
-  const handlePackingSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Handle Packing & Dimensions Submit
+  const submitPacking = async (requestLabel: boolean) => {
     setPackingLoading(true);
     setPackingError(null);
     try {
+      const lengthNum = Number(dimLength);
+      const widthNum = Number(dimWidth);
+      const heightNum = Number(dimHeight);
+      const weightNum = Number(packageWeight);
+      const hasAnyDim = dimLength.trim() !== "" || dimWidth.trim() !== "" || dimHeight.trim() !== "";
+
+      if (requestLabel) {
+        if (
+          !Number.isFinite(lengthNum) || lengthNum <= 0 ||
+          !Number.isFinite(widthNum) || widthNum <= 0 ||
+          !Number.isFinite(heightNum) || heightNum <= 0
+        ) {
+          throw new Error("Enter valid package length, width, and height greater than 0.");
+        }
+        if (!Number.isFinite(weightNum) || weightNum <= 0) {
+          throw new Error("Enter a valid package weight greater than 0.");
+        }
+      } else if (hasAnyDim && (
+        !Number.isFinite(lengthNum) || lengthNum <= 0 ||
+        !Number.isFinite(widthNum) || widthNum <= 0 ||
+        !Number.isFinite(heightNum) || heightNum <= 0
+      )) {
+        throw new Error("Enter all three dimensions greater than 0.");
+      }
+
+      const dimensionsPayload =
+        Number.isFinite(lengthNum) && lengthNum > 0 &&
+        Number.isFinite(widthNum) && widthNum > 0 &&
+        Number.isFinite(heightNum) && heightNum > 0
+          ? { length: lengthNum, width: widthNum, height: heightNum, unit: dimUnit }
+          : undefined;
+
       const res = await fetch(`/api/shipping/${id}/pack`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           packageCount: 1,
+          dimensions: dimensionsPayload,
+          packageWeight: Number.isFinite(weightNum) && weightNum > 0 ? weightNum : undefined,
+          packageWeightUnit: Number.isFinite(weightNum) && weightNum > 0 ? weightUnit : undefined,
+          requestLabel,
           shippingLabelAttachmentId: shippingLabelAttachmentId || undefined,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Couldn't confirm packing. Try again.");
+        throw new Error(data.error || "Couldn't save packing details. Try again.");
       }
 
       fetchShipment();
     } catch (err: any) {
-      setPackingError(`Couldn't confirm packing: ${err.message}`);
+      setPackingError(err.message || "Couldn't save packing details. Try again.");
     } finally {
       setPackingLoading(false);
     }
+  };
+
+  const handlePackingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const shouldRequestLabel = !shippingLabelAttachmentId && shipment?.status !== "PACKED";
+    await submitPacking(shouldRequestLabel);
   };
 
   // Handle Dispatch Submit
@@ -369,6 +473,8 @@ export default function ShippingWorkstationDetailPage() {
   const totalPick = shipment.items?.reduce((acc: number, i: any) => acc + i.pickedQuantity, 0) || 0;
   const isFullyPicked = totalPick >= totalReq && totalReq > 0;
   const isPartiallyPicked = totalPick > 0 && !isFullyPicked;
+  const isAwaitingLabel = shipment.status === "AWAITING_LABEL";
+  const isMeasuredAndPacked = isAwaitingLabel || shipment.status === "PACKED" || shipment.status === "DISPATCHED";
   const isPacked = shipment.status === "PACKED" || shipment.status === "DISPATCHED";
   const isDispatched = shipment.status === "DISPATCHED";
   const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
@@ -386,8 +492,12 @@ export default function ShippingWorkstationDetailPage() {
       state: isFullyPicked ? "complete" as const : isPartiallyPicked ? "active" as const : "pending" as const,
     },
     {
-      label: "Packing",
-      state: isPacked ? "complete" as const : isFullyPicked && shipment.status !== "CANCELLED" ? "active" as const : "pending" as const,
+      label: "Dimensions & weight",
+      state: isMeasuredAndPacked ? "complete" as const : isFullyPicked && shipment.status !== "CANCELLED" ? "active" as const : "pending" as const,
+    },
+    {
+      label: "Label",
+      state: isPacked ? "complete" as const : isAwaitingLabel ? "active" as const : "pending" as const,
     },
     {
       label: "Ship",
@@ -420,6 +530,8 @@ export default function ShippingWorkstationDetailPage() {
                       ? "success"
                       : shipment.status === "CANCELLED"
                       ? "destructive"
+                      : shipment.status === "AWAITING_LABEL"
+                      ? "warning"
                       : shipment.status === "PACKED"
                       ? "default"
                       : isFullyPicked
@@ -479,7 +591,7 @@ export default function ShippingWorkstationDetailPage() {
         </div>
 
         {!awaitingSupplierLabel && (
-          <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-4 sm:gap-x-0">
+          <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-5 sm:gap-x-0">
             {progressSteps.map((step, index) => (
               <li
                 key={step.label}
@@ -849,30 +961,31 @@ export default function ShippingWorkstationDetailPage() {
 
         {/* Packing */}
         {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (
-          <Card className={(!isFullyPicked || !shipmentCanBePacked) && !isPacked ? "opacity-75 border-border" : ""}>
+          <Card className={(!isFullyPicked || !shipmentCanBePacked) && !isMeasuredAndPacked ? "opacity-75 border-border" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Box className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                  Packing details
+                  Dimensions &amp; weight
                 </div>
-                {shipment.status === "PACKED" || shipment.status === "DISPATCHED" ? (
+                {isPacked ? (
                   <Badge variant="success">Packed</Badge>
+                ) : isAwaitingLabel ? (
+                  <Badge variant="warning">Needs label</Badge>
                 ) : (
                   <Badge variant={isFullyPicked ? "outline" : "warning"}>
-                    {isFullyPicked ? "Ready to pack" : "More items needed"}
+                    {isFullyPicked ? "Ready to measure" : "More items needed"}
                   </Badge>
                 )}
               </CardTitle>
             </CardHeader>
 
             <CardContent className="p-4 space-y-4">
-              {/* Block packing until every item is picked */}
-              {(!isFullyPicked || !shipmentCanBePacked) && !isPacked && (
+              {(!isFullyPicked || !shipmentCanBePacked) && !isMeasuredAndPacked && (
                 <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                    Gather all items before packing
+                    Gather all items before entering package details
                   </div>
                   <p className="text-sm">
                     {totalPick} of {totalReq} items are gathered. Gather the rest to continue.
@@ -880,67 +993,308 @@ export default function ShippingWorkstationDetailPage() {
                 </div>
               )}
 
-              {shipment.status === "PACKED" || shipment.status === "DISPATCHED" ? (
-                <div className="space-y-2 rounded-md bg-muted/40 p-4 text-sm">
+              {isMeasuredAndPacked ? (
+                <div className="space-y-3 rounded-md bg-muted/40 p-4 text-sm">
                   <div className="flex items-center gap-1.5 font-medium text-success">
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    Packing complete
+                    {isAwaitingLabel ? "Measurements submitted — waiting for label" : "Packing complete"}
                   </div>
+                  {(shipment.dimensions || shipment.packageWeight) && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-1">
+                      {shipment.dimensions && (
+                        <div>
+                          <span className="text-xs text-muted-foreground block">Dimensions (L × W × H)</span>
+                          <span className="font-medium tabular-nums">
+                            {shipment.dimensions.length} × {shipment.dimensions.width} × {shipment.dimensions.height}{" "}
+                            {shipment.dimensions.unit || "in"}
+                          </span>
+                        </div>
+                      )}
+                      {shipment.packageWeight && (
+                        <div>
+                          <span className="text-xs text-muted-foreground block">Weight</span>
+                          <span className="font-medium tabular-nums">
+                            {shipment.packageWeight} {shipment.packageWeightUnit || "lbs"}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : canPack ? (
                 <form onSubmit={handlePackingSubmit} className="space-y-4">
                   {packingError && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{packingError}</p>}
 
-                  <div className="space-y-2">
-                    <FileUploadDropzone
-                      title="Attach shipping label (optional)"
-                      hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
-                      uploading={labelUploading}
-                      uploadingText="Uploading shipping label…"
-                      error={labelUploadError}
-                      disabled={!shipmentCanUploadLabel || !isFullyPicked || packingLoading || labelUploading}
-                      file={
-                        shipment.shippingLabelAttachment?.viewUrl
-                          ? {
-                              url: shipment.shippingLabelAttachment.viewUrl,
-                              fileName: shipment.shippingLabelAttachment.fileName || "Shipping label",
-                              mimeType: shipment.shippingLabelAttachment.mimeType,
-                              fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
-                              category: "CARRIER_LABEL",
-                            }
-                          : null
-                      }
-                      onFileSelect={handleCarrierLabelUpload}
-                      onPreview={() => {
-                        if (shipment.shippingLabelAttachment?.viewUrl) {
-                          setPreviewFile({
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
+                    <div>
+                      <label htmlFor="pack-dim-length" className="mb-1 block text-xs font-medium">Length *</label>
+                      <Input
+                        id="pack-dim-length"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={dimLength}
+                        onChange={(e) => setDimLength(e.target.value)}
+                        disabled={!isFullyPicked || packingLoading}
+                        placeholder="0"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pack-dim-width" className="mb-1 block text-xs font-medium">Width *</label>
+                      <Input
+                        id="pack-dim-width"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={dimWidth}
+                        onChange={(e) => setDimWidth(e.target.value)}
+                        disabled={!isFullyPicked || packingLoading}
+                        placeholder="0"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pack-dim-height" className="mb-1 block text-xs font-medium">Height *</label>
+                      <Input
+                        id="pack-dim-height"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={dimHeight}
+                        onChange={(e) => setDimHeight(e.target.value)}
+                        disabled={!isFullyPicked || packingLoading}
+                        placeholder="0"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pack-dim-unit" className="mb-1 block text-xs font-medium">Unit</label>
+                      <Select value={dimUnit} onValueChange={(v) => setDimUnit(v as "in" | "cm")} disabled={!isFullyPicked || packingLoading}>
+                        <SelectTrigger id="pack-dim-unit" aria-label="Dimension unit">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="in">in</SelectItem>
+                          <SelectItem value="cm">cm</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <label htmlFor="pack-weight" className="mb-1 block text-xs font-medium">Weight *</label>
+                      <Input
+                        id="pack-weight"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={packageWeight}
+                        onChange={(e) => setPackageWeight(e.target.value)}
+                        disabled={!isFullyPicked || packingLoading}
+                        placeholder="0"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pack-weight-unit" className="mb-1 block text-xs font-medium">Weight unit</label>
+                      <Select value={weightUnit} onValueChange={(v) => setWeightUnit(v as "lbs" | "oz" | "kg" | "g")} disabled={!isFullyPicked || packingLoading}>
+                        <SelectTrigger id="pack-weight-unit" aria-label="Weight unit">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="lbs">lbs</SelectItem>
+                          <SelectItem value="oz">oz</SelectItem>
+                          <SelectItem value="kg">kg</SelectItem>
+                          <SelectItem value="g">g</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      type="submit"
+                      disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
+                      isPending={packingLoading}
+                      loadingText="Submitting…"
+                      className={!isFullyPicked ? "cursor-not-allowed opacity-70" : ""}
+                    >
+                      <Check className="h-4 w-4 mr-1" aria-hidden="true" />
+                      {shippingLabelAttachmentId ? "Finish packing" : "Submit measurements & request label"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <p className="text-sm text-muted-foreground">You can view these details, but you can&apos;t enter packing measurements.</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Shipping Label Creation */}
+        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (isAwaitingLabel || isPacked) && (
+          <Card className={isAwaitingLabel ? "border-warning/40" : ""}>
+            <CardHeader className="border-b border-border bg-muted/20 py-3">
+              <CardTitle className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Upload className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                  Shipping label
+                </div>
+                {isPacked && shipment.shippingLabelAttachment?.viewUrl ? (
+                  <Badge variant="success">Label attached</Badge>
+                ) : isAwaitingLabel ? (
+                  <Badge variant="warning">Needs label</Badge>
+                ) : (
+                  <Badge variant="outline">Optional</Badge>
+                )}
+              </CardTitle>
+            </CardHeader>
+
+            <CardContent className="p-4 space-y-4">
+              {isAwaitingLabel && (
+                <div className="grid grid-cols-1 gap-3 rounded-md border bg-muted/30 p-3 text-sm sm:grid-cols-3">
+                  <div>
+                    <span className="text-xs text-muted-foreground block">Dimensions (L × W × H)</span>
+                    <span className="font-medium tabular-nums">
+                      {shipment.dimensions
+                        ? `${shipment.dimensions.length} × ${shipment.dimensions.width} × ${shipment.dimensions.height} ${shipment.dimensions.unit || "in"}`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">Weight</span>
+                    <span className="font-medium tabular-nums">
+                      {shipment.packageWeight
+                        ? `${shipment.packageWeight} ${shipment.packageWeightUnit || "lbs"}`
+                        : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">Destination</span>
+                    <span className="font-medium">
+                      {[
+                        shipment.shippingAddress?.street1,
+                        shipment.shippingAddress?.city,
+                        shipment.shippingAddress?.state,
+                        shipment.shippingAddress?.postalCode,
+                      ]
+                        .filter(Boolean)
+                        .join(", ") || shipment.customerName}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {(isAwaitingLabel && canCreateLabel) || (!isDispatched && shipmentCanUploadLabel && (canCreateLabel || canPack) && !isAwaitingLabel) ? (
+                <div className="space-y-4">
+                  {isAwaitingLabel && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-sm font-medium">Delivery company</label>
+                        <SearchableSelect
+                          aria-label="Label delivery company"
+                          value={labelCarrier}
+                          onChange={(val) => setLabelCarrier(val)}
+                          disabled={labelUploading}
+                          placeholder="Select delivery company"
+                          searchPlaceholder="Search carriers..."
+                          options={[
+                            { value: "USPS", label: "USPS" },
+                            { value: "UPS", label: "UPS" },
+                            { value: "FEDEX", label: "FedEx" },
+                            { value: "DHL", label: "DHL" },
+                            { value: "OTHER", label: "Other" },
+                          ]}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="label-tracking-number" className="mb-1 block text-sm font-medium">Tracking number</label>
+                        <Input
+                          id="label-tracking-number"
+                          value={labelTracking}
+                          onChange={(e) => setLabelTracking(e.target.value)}
+                          disabled={labelUploading}
+                          placeholder="Optional tracking number"
+                          className="font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <FileUploadDropzone
+                    title={isAwaitingLabel ? "Upload shipping label" : "Attach shipping label (optional)"}
+                    hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                    uploading={labelUploading}
+                    uploadingText="Uploading shipping label…"
+                    error={labelUploadError}
+                    disabled={!shipmentCanUploadLabel || labelUploading || labelSubmitting}
+                    file={
+                      shipment.shippingLabelAttachment?.viewUrl
+                        ? {
                             url: shipment.shippingLabelAttachment.viewUrl,
                             fileName: shipment.shippingLabelAttachment.fileName || "Shipping label",
                             mimeType: shipment.shippingLabelAttachment.mimeType,
                             fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
                             category: "CARRIER_LABEL",
-                          });
-                        }
-                      }}
-                      onRemove={handleRemoveLabel}
-                    />
+                          }
+                        : null
+                    }
+                    onFileSelect={handleCarrierLabelUpload}
+                    onPreview={() => {
+                      if (shipment.shippingLabelAttachment?.viewUrl) {
+                        setPreviewFile({
+                          url: shipment.shippingLabelAttachment.viewUrl,
+                          fileName: shipment.shippingLabelAttachment.fileName || "Shipping label",
+                          mimeType: shipment.shippingLabelAttachment.mimeType,
+                          fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                          category: "CARRIER_LABEL",
+                        });
+                      }
+                    }}
+                    onRemove={handleRemoveLabel}
+                  />
+                  {isAwaitingLabel && (
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        onClick={handleCompleteLabelRequest}
+                        disabled={labelUploading || labelSubmitting || !shipment.shippingLabelAttachment?.id}
+                        isPending={labelSubmitting}
+                        loadingText="Sending label to warehouse…"
+                      >
+                        <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                        Send label to warehouse
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ) : shipment.shippingLabelAttachment?.viewUrl ? (
+                <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 p-3">
+                  <div className="min-w-0 text-sm">
+                    <p className="truncate font-medium">{shipment.shippingLabelAttachment.fileName || "Shipping label"}</p>
                   </div>
-
-                  <div className="flex justify-end">
-                    <Button
-                      type="submit"
-                      disabled={!shipmentCanBePacked || !isFullyPicked || packingLoading}
-                      isPending={packingLoading}
-                      loadingText="Saving package details…"
-                      className={!isFullyPicked ? "cursor-not-allowed opacity-70" : ""}
-                    >
-                      <Check className="h-4 w-4 mr-1" aria-hidden="true" />
-                      Finish packing
-                    </Button>
-                  </div>
-                </form>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setPreviewFile({
+                        url: shipment.shippingLabelAttachment!.viewUrl!,
+                        fileName: shipment.shippingLabelAttachment!.fileName || "Shipping label",
+                        mimeType: shipment.shippingLabelAttachment!.mimeType,
+                        fileSizeBytes: shipment.shippingLabelAttachment!.fileSizeBytes,
+                        category: "CARRIER_LABEL",
+                      })
+                    }
+                    className="gap-1.5"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                    Preview shipping label
+                  </Button>
+                </div>
               ) : (
-                <p className="text-sm text-muted-foreground">You can view these details, but you can&apos;t finish packing.</p>
+                <p className="text-sm text-muted-foreground">
+                  {isAwaitingLabel ? "Waiting for Label Creator to upload the shipping label." : "No label attached."}
+                </p>
               )}
             </CardContent>
           </Card>
@@ -959,7 +1313,7 @@ export default function ShippingWorkstationDetailPage() {
                   <Badge variant="success">Shipped</Badge>
                 ) : (
                   <Badge variant={shipmentCanBeDispatched ? "default" : "outline"}>
-                    {shipmentCanBeDispatched ? "Ready to ship" : "Pack items first"}
+                    {shipmentCanBeDispatched ? "Ready to ship" : isAwaitingLabel ? "Needs label" : "Pack items first"}
                   </Badge>
                 )}
               </CardTitle>

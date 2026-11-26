@@ -23,7 +23,7 @@ import { StockAlertsPopover } from "@/components/layout/StockAlertsPopover";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { clearStickyState } from "@/lib/ui/use-sticky-state";
 import { hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, type Permission, type Role } from "@/lib/rbac/roles";
+import { normalizeUserRoles, PERMISSIONS, ROLE_LABELS, type Permission, type Role } from "@/lib/rbac/roles";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,6 +35,7 @@ import {
 
 interface NavbarProps {
   userRole?: string;
+  userRoles?: readonly Role[];
   userEmail?: string;
   userName?: string;
   userPermissions?: readonly Permission[];
@@ -44,13 +45,21 @@ interface NavbarProps {
 
 export function Navbar({
   userRole,
+  userRoles,
   userEmail,
   userName,
   userPermissions,
   assignedAccountsCount,
   onLogout,
 }: NavbarProps) {
-  const authorization = userRole ? { role: userRole as Role, permissions: userPermissions } : undefined;
+  const effectiveRoles = userRoles?.length
+    ? normalizeUserRoles(userRole, userRoles)
+    : userRole
+      ? normalizeUserRoles(userRole)
+      : [];
+  const authorization = (userRole || effectiveRoles.length > 0)
+    ? { role: (effectiveRoles[0] ?? userRole) as Role, roles: effectiveRoles, permissions: userPermissions }
+    : undefined;
   const canViewReturns = !!authorization && hasPermission(authorization, PERMISSIONS.RMA_VIEW);
   const canViewReceiving = !!authorization && hasPermission(authorization, PERMISSIONS.RECEIVING_VIEW);
   const canViewAccounts = !!authorization && hasPermission(authorization, PERMISSIONS.EBAY_ACCOUNT_VIEW);
@@ -120,7 +129,11 @@ export function Navbar({
     window.location.href = "/login";
   };
 
-  const formattedRole = userRole ? formatDisplayValue(userRole) : "User";
+  const formattedRole = effectiveRoles.length > 0
+    ? effectiveRoles.map((role) => ROLE_LABELS[role] ?? formatDisplayValue(role)).join(" · ")
+    : userRole
+      ? formatDisplayValue(userRole)
+      : "User";
 
   const userInitial = (
     userName ? userName.charAt(0) : userEmail ? userEmail.charAt(0) : userRole ? userRole.charAt(0) : "U"

@@ -26,6 +26,17 @@ const packSchema = z.object({
   packageCount: z.number().int().positive().default(1),
   boxType: z.string().optional().nullable(),
   packageWeight: z.union([z.number().positive(), z.string().min(1)]).optional().nullable(),
+  packageWeightUnit: z.enum(["lbs", "oz", "kg", "g"]).optional(),
+  dimensions: z
+    .object({
+      length: z.number().positive(),
+      width: z.number().positive(),
+      height: z.number().positive(),
+      unit: z.enum(["in", "cm"]).default("in"),
+    })
+    .optional()
+    .nullable(),
+  requestLabel: z.boolean().optional(),
   notes: z.string().optional().nullable(),
   shippingLabelAttachmentId: z.string().uuid().optional().nullable(),
   packedItems: z
@@ -114,6 +125,9 @@ export async function POST(
       packageCount: data.packageCount,
       boxType: data.boxType ?? undefined,
       packageWeight: data.packageWeight ?? undefined,
+      packageWeightUnit: data.packageWeightUnit,
+      dimensions: data.dimensions ?? undefined,
+      requestLabel: data.requestLabel,
       notes: data.notes ?? undefined,
       shippingLabelAttachmentId: data.shippingLabelAttachmentId ?? undefined,
       packedItems: data.packedItems,

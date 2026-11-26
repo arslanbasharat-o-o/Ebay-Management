@@ -30,9 +30,10 @@ import {
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { assertEbayAccountAccess, assertLocationAccess, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
 import {
   canPerformShipmentAction,
   canTransitionShipment,
@@ -195,7 +196,9 @@ export interface ConfirmPackingParams {
   packageCount?: number;
   boxType?: string;
   packageWeight?: number | string;
-  dimensions?: { length: number; width: number; height: number; unit?: string } | null;
+  packageWeightUnit?: "lbs" | "oz" | "kg" | "g";
+  dimensions?: { length: number; width: number; height: number; unit?: "in" | "cm" } | null;
+  requestLabel?: boolean;
   notes?: string | null;
   shippingLabelAttachmentId?: string | null;
   packedItems?: Array<{
@@ -589,6 +592,21 @@ export async function createShipmentOrder(
       tx
     );
 
+    if (shipment.status === "PENDING") {
+      await publishWorkflowNotification(
+        {
+          category: "SHIPPING",
+          type: "SHIPMENT_READY_TO_PICK",
+          title: "New shipment to pull",
+          message: `${shipmentNumber} (${resolvedCustomerName}) is ready to pull and pack.`,
+          linkUrl: `/shipping/${shipment.id}`,
+          roles: [ROLES.WAREHOUSE_STAFF],
+          excludeUserId: params.actorId,
+        },
+        tx
+      );
+    }
+
     return {
       ...shipment,
       status: shipment.status as ShipmentStatus,
@@ -869,6 +887,47 @@ export async function confirmPacking(
     }
   }
 
+  let normalizedDimensions: { length: number; width: number; height: number; unit: "in" | "cm" } | undefined;
+  if (params.dimensions) {
+    const length = Number(params.dimensions.length);
+    const width = Number(params.dimensions.width);
+    const height = Number(params.dimensions.height);
+    if (
+      !Number.isFinite(length) || length <= 0 ||
+      !Number.isFinite(width) || width <= 0 ||
+      !Number.isFinite(height) || height <= 0
+    ) {
+      throw new ShippingError(
+        "Enter package length, width, and height greater than 0.",
+        400,
+        "INVALID_DIMENSIONS"
+      );
+    }
+    normalizedDimensions = {
+      length,
+      width,
+      height,
+      unit: params.dimensions.unit === "cm" ? "cm" : "in",
+    };
+  }
+
+  if (params.requestLabel) {
+    if (!normalizedDimensions) {
+      throw new ShippingError(
+        "Enter package dimensions (L × W × H) before requesting a label.",
+        400,
+        "DIMENSIONS_REQUIRED"
+      );
+    }
+    if (params.packageWeight === undefined || Number(params.packageWeight) <= 0) {
+      throw new InvalidPackageWeightError(
+        "Enter package weight before requesting a label."
+      );
+    }
+  }
+
+  const targetStatus: ShipmentStatus = params.requestLabel ? "AWAITING_LABEL" : "PACKED";
+
   const runner = async (tx: DrizzleTransaction): Promise<ShipmentWithItems> => {
     // 3. Load shipment with items
     const [lockedShipment] = await tx
@@ -928,7 +987,7 @@ export async function confirmPacking(
     }
 
     assertShipmentActionAllowed(shipment.status as ShipmentStatus, "PACK");
-    assertShipmentTransition(shipment.status as ShipmentStatus, "PACKED");
+    assertShipmentTransition(shipment.status as ShipmentStatus, targetStatus);
 
     // 5. Update packed quantities
     if (params.packedItems !== undefined) {
@@ -979,20 +1038,36 @@ export async function confirmPacking(
     }
 
     // 6. Build packing notes
+    const weightUnit = params.packageWeightUnit ?? "lbs";
     const noteParts: string[] = [];
     if (shipment.notes) noteParts.push(shipment.notes);
     if (params.boxType?.trim()) noteParts.push(`Box: ${params.boxType.trim()}`);
-    if (params.packageWeight !== undefined) noteParts.push(`Weight: ${params.packageWeight}`);
+    if (normalizedDimensions) {
+      noteParts.push(
+        `Dimensions: ${normalizedDimensions.length}×${normalizedDimensions.width}×${normalizedDimensions.height} ${normalizedDimensions.unit}`
+      );
+    }
+    if (params.packageWeight !== undefined) noteParts.push(`Weight: ${params.packageWeight} ${weightUnit}`);
     if (params.notes?.trim()) noteParts.push(`Packer Notes: ${params.notes.trim()}`);
 
     const combinedNotes = noteParts.length > 0 ? noteParts.join(" | ") : null;
 
-    // 7. Update shipment to PACKED
+    // 7. Update shipment status and package measurements
     await tx
       .update(outboundShipments)
       .set({
-        status: "PACKED",
+        status: targetStatus,
         packageCount: params.packageCount ?? shipment.packageCount ?? 1,
+        packageWeight:
+          params.packageWeight !== undefined
+            ? String(params.packageWeight)
+            : shipment.packageWeight,
+        packageWeightUnit:
+          params.packageWeight !== undefined
+            ? weightUnit
+            : shipment.packageWeightUnit,
+        dimensions: normalizedDimensions ?? shipment.dimensions,
+        labelRequestedAt: params.requestLabel ? new Date() : shipment.labelRequestedAt,
         shippingLabelAttachmentId:
           params.shippingLabelAttachmentId ?? shipment.shippingLabelAttachmentId,
         notes: combinedNotes,
@@ -1004,18 +1079,37 @@ export async function confirmPacking(
     await recordAuditLog(
       {
         actorId: params.actorId,
-        action: "SHIPMENT_PACKED",
+        action: params.requestLabel ? "SHIPMENT_LABEL_REQUESTED" : "SHIPMENT_PACKED",
         entityType: "SHIPMENT_ORDER",
         entityId: shipment.id,
         newValues: {
-          status: "PACKED",
+          status: targetStatus,
           packageCount: params.packageCount ?? shipment.packageCount ?? 1,
           boxType: params.boxType,
           packageWeight: params.packageWeight,
+          packageWeightUnit: params.packageWeight !== undefined ? weightUnit : undefined,
+          dimensions: normalizedDimensions,
         },
       },
       tx
     );
+
+    if (params.requestLabel && normalizedDimensions) {
+      const dimsLabel = `${normalizedDimensions.length}×${normalizedDimensions.width}×${normalizedDimensions.height} ${normalizedDimensions.unit}`;
+      const weightLabel = `${params.packageWeight} ${weightUnit}`;
+      await publishWorkflowNotification(
+        {
+          category: "SHIPPING",
+          type: "SHIPPING_NEEDS_LABEL",
+          title: "Label needed for shipment",
+          message: `${shipment.shipmentNumber} (${shipment.customerName}) needs a shipping label — ${dimsLabel}, ${weightLabel}.`,
+          linkUrl: `/shipping/${shipment.id}`,
+          roles: [ROLES.LABEL_CREATOR],
+          excludeUserId: params.actorId,
+        },
+        tx
+      );
+    }
 
     return getShipmentById(shipment.id, tx);
   };
@@ -1078,7 +1172,9 @@ export async function confirmDispatch(
     // 5. Must be PACKED before dispatch
     if (lockedShipment.status !== "PACKED") {
       throw new ShipmentNotPackedError(
-        "Pack this shipment before marking it as shipped."
+        lockedShipment.status === "AWAITING_LABEL"
+          ? "Add the shipping label before marking this shipment as shipped."
+          : "Pack this shipment before marking it as shipped."
       );
     }
     assertShipmentActionAllowed(lockedShipment.status as ShipmentStatus, "DISPATCH");

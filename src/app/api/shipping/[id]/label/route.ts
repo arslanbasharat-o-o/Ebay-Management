@@ -6,7 +6,7 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasAnyPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { attachments, outboundShipments } from "@/lib/db/schema";
@@ -15,21 +15,35 @@ import { verifyUploadedObject, ALLOWED_LABEL_MIME_TYPES } from "@/lib/storage/s3
 import { canPerformShipmentAction } from "@/lib/shipping/states";
 import { z } from "zod";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 const shipmentIdSchema = z.string().uuid();
-const registerLabelSchema = z.object({
-  fileName: z.string().min(1).max(255),
-  fileKey: z.string().min(1),
-  mimeType: z.preprocess((val) => {
-    if (typeof val === "string") {
-      const v = val.toLowerCase().trim();
-      if (v === "image/jpg" || v === "image/pjpeg") return "image/jpeg";
-      return v;
-    }
-    return val;
-  }, z.enum(ALLOWED_LABEL_MIME_TYPES)),
-  fileSizeBytes: z.number().int().positive(),
-});
+const registerLabelSchema = z
+  .object({
+    attachmentId: z.string().uuid().optional(),
+    fileName: z.string().min(1).max(255).optional(),
+    fileKey: z.string().min(1).optional(),
+    mimeType: z
+      .preprocess((val) => {
+        if (typeof val === "string") {
+          const v = val.toLowerCase().trim();
+          if (v === "image/jpg" || v === "image/pjpeg") return "image/jpeg";
+          return v;
+        }
+        return val;
+      }, z.enum(ALLOWED_LABEL_MIME_TYPES))
+      .optional(),
+    fileSizeBytes: z.number().int().positive().optional(),
+    carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
+    trackingNumber: z.string().trim().max(200).optional().nullable(),
+    completeLabelRequest: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      Boolean(data.attachmentId) ||
+      Boolean(data.fileName && data.fileKey && data.mimeType && data.fileSizeBytes),
+    { message: "Upload a shipping label file." }
+  );
 
 export async function POST(
   req: NextRequest,
@@ -49,14 +63,26 @@ export async function POST(
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     const shipment = await db.query.outboundShipments.findFirst({
       where: eq(outboundShipments.id, id),
-      columns: { id: true, ebayAccountId: true, status: true, purpose: true, shipmentNumber: true },
+      columns: {
+        id: true,
+        ebayAccountId: true,
+        status: true,
+        purpose: true,
+        shipmentNumber: true,
+        carrier: true,
+        trackingNumber: true,
+      },
     });
     if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
     const isSupplierLabelSubmission = shipment.purpose === "SUPPLIER_RETURN" && shipment.status === "DRAFT";
-    assertPermission(
-      session,
-      isSupplierLabelSubmission ? PERMISSIONS.DISPOSITION_PROPOSE : PERMISSIONS.SHIPPING_PACK
-    );
+    const isAwaitingLabel = shipment.status === "AWAITING_LABEL";
+    if (isSupplierLabelSubmission) {
+      assertPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
+    } else if (isAwaitingLabel) {
+      assertPermission(session, PERMISSIONS.SHIPPING_CREATE_LABEL);
+    } else if (!hasAnyPermission(session, [PERMISSIONS.SHIPPING_CREATE_LABEL, PERMISSIONS.SHIPPING_PACK])) {
+      throw new ForbiddenError("You don't have permission to upload shipping labels.");
+    }
     if (!canPerformShipmentAction(shipment.status, "UPLOAD_LABEL")) {
       return NextResponse.json({ error: "This shipment is no longer being packed, so you can't add a label." }, { status: 409 });
     }
@@ -74,60 +100,116 @@ export async function POST(
       );
     }
     const data = parsed.data;
-    const validUpload = await verifyUploadedObject({
-      bucketType: "labels",
-      category: "CARRIER_LABEL",
-      entityType: "SHIPMENT_ORDER",
-      entityId: shipment.id,
-      fileName: data.fileName,
-      uploaderId: session.userId,
-      fileKey: data.fileKey,
-      mimeType: data.mimeType,
-      fileSizeBytes: data.fileSizeBytes,
-    });
-    if (!validUpload) {
-      return NextResponse.json(
-        { error: "Choose a shipping label uploaded for this shipment." },
-        { status: 400 }
-      );
-    }
+    let attachment: typeof attachments.$inferSelect | undefined;
+    let reusedExisting = false;
 
-    const existing = await db.query.attachments.findFirst({
-      where: and(
-        eq(attachments.entityType, "SHIPMENT_ORDER"),
-        eq(attachments.entityId, shipment.id),
-        eq(attachments.fileKey, data.fileKey),
-        eq(attachments.category, "CARRIER_LABEL")
-      ),
-    });
-    const attachment = existing ?? (await db
-      .insert(attachments)
-      .values({
+    if (data.attachmentId) {
+      attachment = await db.query.attachments.findFirst({
+        where: and(
+          eq(attachments.id, data.attachmentId),
+          eq(attachments.entityType, "SHIPMENT_ORDER"),
+          eq(attachments.entityId, shipment.id),
+          eq(attachments.category, "CARRIER_LABEL")
+        ),
+      });
+      if (!attachment) {
+        return NextResponse.json(
+          { error: "Choose a shipping label uploaded for this shipment." },
+          { status: 400 }
+        );
+      }
+      reusedExisting = true;
+    } else {
+      const validUpload = await verifyUploadedObject({
+        bucketType: "labels",
+        category: "CARRIER_LABEL",
         entityType: "SHIPMENT_ORDER",
         entityId: shipment.id,
-        fileName: data.fileName,
-        fileKey: data.fileKey,
-        mimeType: data.mimeType,
-        fileSizeBytes: data.fileSizeBytes,
-        category: "CARRIER_LABEL",
-        uploadedBy: session.userId,
-      })
-      .returning())[0];
+        fileName: data.fileName!,
+        uploaderId: session.userId,
+        fileKey: data.fileKey!,
+        mimeType: data.mimeType!,
+        fileSizeBytes: data.fileSizeBytes!,
+      });
+      if (!validUpload) {
+        return NextResponse.json(
+          { error: "Choose a shipping label uploaded for this shipment." },
+          { status: 400 }
+        );
+      }
+
+      const existing = await db.query.attachments.findFirst({
+        where: and(
+          eq(attachments.entityType, "SHIPMENT_ORDER"),
+          eq(attachments.entityId, shipment.id),
+          eq(attachments.fileKey, data.fileKey!),
+          eq(attachments.category, "CARRIER_LABEL")
+        ),
+      });
+      reusedExisting = Boolean(existing);
+      attachment = existing ?? (await db
+        .insert(attachments)
+        .values({
+          entityType: "SHIPMENT_ORDER",
+          entityId: shipment.id,
+          fileName: data.fileName!,
+          fileKey: data.fileKey!,
+          mimeType: data.mimeType!,
+          fileSizeBytes: data.fileSizeBytes!,
+          category: "CARRIER_LABEL",
+          uploadedBy: session.userId,
+        })
+        .returning())[0];
+    }
 
     if (!attachment) {
       return NextResponse.json({ error: "Couldn't save the shipping label. Try again." }, { status: 500 });
     }
 
-    await db
-      .update(outboundShipments)
-      .set({
-        shippingLabelAttachmentId: attachment.id,
-        ...(isSupplierLabelSubmission
-          ? { status: "PENDING" as const, notes: "Supplier-provided return label attached." }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(outboundShipments.id, shipment.id));
+    const cleanCarrier = data.carrier ?? undefined;
+    const cleanTracking = data.trackingNumber?.trim() || undefined;
+    const shouldMarkPacked = isAwaitingLabel && data.completeLabelRequest !== false;
+    const nextStatus = isSupplierLabelSubmission
+      ? ("PENDING" as const)
+      : shouldMarkPacked
+        ? ("PACKED" as const)
+        : undefined;
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(outboundShipments)
+        .set({
+          shippingLabelAttachmentId: attachment.id,
+          labelUploadedBy: session.userId,
+          labelUploadedAt: new Date(),
+          ...(cleanCarrier ? { carrier: cleanCarrier } : {}),
+          ...(cleanTracking ? { trackingNumber: cleanTracking } : {}),
+          ...(nextStatus ? { status: nextStatus } : {}),
+          ...(isSupplierLabelSubmission
+            ? { notes: "Supplier-provided return label attached." }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(outboundShipments.id, shipment.id));
+
+      if (shouldMarkPacked) {
+        await recordAuditLog(
+          {
+            actorId: session.userId,
+            action: "SHIPMENT_LABEL_CREATED",
+            entityType: "SHIPMENT_ORDER",
+            entityId: shipment.id,
+            newValues: {
+              status: "PACKED",
+              shippingLabelAttachmentId: attachment.id,
+              carrier: cleanCarrier ?? shipment.carrier,
+              trackingNumber: cleanTracking ?? shipment.trackingNumber,
+            },
+          },
+          tx
+        );
+      }
+    });
 
     if (isSupplierLabelSubmission) {
       await publishWorkflowNotification({
@@ -139,12 +221,23 @@ export async function POST(
         roles: [ROLES.WAREHOUSE_STAFF],
         actorName: session.name,
       });
+    } else if (shouldMarkPacked) {
+      await publishWorkflowNotification({
+        category: "SHIPPING",
+        type: "SHIPPING_LABEL_READY",
+        title: "Shipping label ready",
+        message: `${shipment.shipmentNumber} has a shipping label and is ready to dispatch.`,
+        linkUrl: `/shipping/${shipment.id}`,
+        roles: [ROLES.WAREHOUSE_STAFF],
+        excludeUserId: session.userId,
+        actorName: session.name,
+      });
     }
 
     return NextResponse.json({
       success: true,
-      data: { attachmentId: attachment.id, attachment },
-    }, { status: existing ? 200 : 201 });
+      data: { attachmentId: attachment.id, attachment, status: nextStatus ?? shipment.status },
+    }, { status: reusedExisting ? 200 : 201 });
   } catch (error: any) {
     console.error("[POST /api/shipping/[id]/label] Error:", error);
     if (error instanceof ForbiddenError) {
@@ -181,10 +274,11 @@ export async function DELETE(
     if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
 
     const isSupplierLabelSubmission = shipment.purpose === "SUPPLIER_RETURN" && (shipment.status === "DRAFT" || shipment.status === "PENDING");
-    assertPermission(
-      session,
-      isSupplierLabelSubmission ? PERMISSIONS.DISPOSITION_PROPOSE : PERMISSIONS.SHIPPING_PACK
-    );
+    if (isSupplierLabelSubmission) {
+      assertPermission(session, PERMISSIONS.DISPOSITION_PROPOSE);
+    } else if (!hasAnyPermission(session, [PERMISSIONS.SHIPPING_CREATE_LABEL, PERMISSIONS.SHIPPING_PACK])) {
+      throw new ForbiddenError("You don't have permission to remove shipping labels.");
+    }
 
     if (shipment.status === "DISPATCHED" || shipment.status === "CANCELLED") {
       return NextResponse.json({ error: "This shipment cannot be modified in its current state." }, { status: 409 });

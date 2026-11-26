@@ -1,4 +1,4 @@
-import { PERMISSIONS, type Permission, ROLES, type Role } from "./roles";
+import { normalizeUserRoles, PERMISSIONS, type Permission, ROLES, type Role } from "./roles";
 
 const P = PERMISSIONS;
 const permissionSet = (...permissions: Permission[]) => new Set<Permission>(permissions);
@@ -15,7 +15,7 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     P.INSPECTION_VIEW, P.INSPECTION_EXECUTE,
     P.DISPOSITION_VIEW,
     P.INVENTORY_VIEW, P.INVENTORY_VIEW_STOCK, P.INVENTORY_MOVE, P.INVENTORY_ADJUST, P.INVENTORY_COST_VIEW, P.INVENTORY_PRICE_MANAGE, P.INVENTORY_PUTAWAY, P.INVENTORY_VIEW_LEDGER,
-    P.SHIPPING_VIEW, P.SHIPPING_CREATE_ORDER, P.SHIPPING_PICK, P.SHIPPING_PACK, P.SHIPPING_DISPATCH, P.SHIPPING_CANCEL,
+    P.SHIPPING_VIEW, P.SHIPPING_CREATE_ORDER, P.SHIPPING_PICK, P.SHIPPING_PACK, P.SHIPPING_CREATE_LABEL, P.SHIPPING_DISPATCH, P.SHIPPING_CANCEL,
     P.EBAY_ACCOUNT_VIEW, P.VENDOR_MANAGE, P.VENDOR_VIEW, P.LOCATION_MANAGE, P.LOCATION_VIEW,
     P.USER_VIEW, P.AUDIT_LOG_VIEW, P.REPORT_VIEW_ALL, P.REPORT_EXPORT
   ),
@@ -35,6 +35,10 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     P.INVENTORY_VIEW, P.INVENTORY_VIEW_STOCK, P.SHIPPING_VIEW, P.SHIPPING_CREATE_ORDER,
     P.EBAY_ACCOUNT_VIEW, P.VENDOR_VIEW, P.REPORT_VIEW_SCOPED, P.REPORT_EXPORT
   ),
+  LABEL_CREATOR: permissionSet(
+    P.SHIPPING_VIEW,
+    P.SHIPPING_CREATE_LABEL
+  ),
   VIEW_ONLY: permissionSet(
     P.RMA_VIEW, P.RMA_VIEW_ALL_ACCOUNTS,
     P.RECEIVING_VIEW, P.INSPECTION_VIEW, P.DISPOSITION_VIEW,
@@ -52,6 +56,7 @@ export interface PermissionOverride {
 
 export interface PermissionSubject {
   role: Role;
+  roles?: readonly Role[];
   permissions?: readonly Permission[];
 }
 
@@ -59,13 +64,31 @@ export function isPermission(value: string): value is Permission {
   return (Object.values(P) as string[]).includes(value);
 }
 
+export function getSubjectRoles(subject: Role | PermissionSubject): Role[] {
+  if (typeof subject === "string") return [subject];
+  return normalizeUserRoles(subject.role, subject.roles);
+}
+
+export function hasRole(subject: Role | PermissionSubject, role: Role): boolean {
+  return getSubjectRoles(subject).includes(role);
+}
+
 /** Resolve role defaults plus explicit user grants/restrictions. Admin remains full access. */
 export function resolvePermissions(
-  role: Role,
+  roleOrRoles: Role | readonly Role[],
   overrides: readonly { permission: string; effect: string }[] = []
 ): Permission[] {
-  const effective = new Set<Permission>(ROLE_PERMISSIONS[role] ?? []);
-  if (role !== ROLES.ADMIN) {
+  const roles = Array.isArray(roleOrRoles)
+    ? normalizeUserRoles(undefined, roleOrRoles)
+    : normalizeUserRoles(roleOrRoles as Role);
+  if (roles.length === 0) return [];
+  const effective = new Set<Permission>();
+  for (const role of roles) {
+    for (const permission of ROLE_PERMISSIONS[role] ?? []) {
+      effective.add(permission);
+    }
+  }
+  if (!roles.includes(ROLES.ADMIN)) {
     for (const override of overrides) {
       if (!isPermission(override.permission)) continue;
       if (override.effect === "GRANT") effective.add(override.permission);
@@ -78,7 +101,7 @@ export function resolvePermissions(
 export function hasPermission(subject: Role | PermissionSubject, permission: Permission): boolean {
   if (typeof subject === "string") return ROLE_PERMISSIONS[subject]?.has(permission) ?? false;
   if (subject.permissions) return subject.permissions.includes(permission);
-  return ROLE_PERMISSIONS[subject.role]?.has(permission) ?? false;
+  return getSubjectRoles(subject).some((role) => ROLE_PERMISSIONS[role]?.has(permission) ?? false);
 }
 
 export function hasAllPermissions(subject: Role | PermissionSubject, permissions: Permission[]): boolean {

@@ -118,7 +118,7 @@ function BarChart({
   data,
   labels,
   name,
-  color = "var(--primary)",
+  color = "hsl(var(--primary))",
   orientation = "vertical",
   radius = 4,
   showValues = false,

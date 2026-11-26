@@ -91,12 +91,12 @@ export interface ReportsAnalyticsData {
 }
 
 const ACCOUNT_COLORS = [
-  "var(--primary)",
-  "var(--ops-chart-violet)",
-  "var(--ops-chart-cyan)",
-  "var(--ops-chart-green)",
-  "var(--ops-chart-amber)",
-  "var(--muted-foreground)",
+  "hsl(var(--primary))",
+  "hsl(var(--ops-chart-violet))",
+  "hsl(var(--ops-chart-cyan))",
+  "hsl(var(--ops-chart-green))",
+  "hsl(var(--ops-chart-amber))",
+  "hsl(var(--muted-foreground))",
 ];
 
 const DISPOSITION_COLORS: Record<string, string> = {

@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
         name: users.name,
         email: users.email,
         role: users.role,
+        roles: users.roles,
         status: users.status,
         twoFactorEnabled: users.twoFactorEnabled,
         createdAt: users.createdAt,

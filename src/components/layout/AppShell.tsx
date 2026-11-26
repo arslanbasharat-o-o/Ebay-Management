@@ -12,6 +12,7 @@ import { PageTransition } from "@/components/ui/page-transition";
 interface AppShellProps {
   children: React.ReactNode;
   userRole?: string;
+  userRoles?: readonly Role[];
   userEmail?: string;
   userName?: string;
   userPermissions?: readonly Permission[];
@@ -22,6 +23,7 @@ interface AppShellProps {
 function AppShellInner({
   children,
   userRole,
+  userRoles,
   userEmail,
   userName,
   userPermissions,
@@ -32,6 +34,7 @@ function AppShellInner({
   const contextRole = auth?.role;
   const propRole = Object.values(ROLES).includes(userRole as Role) ? (userRole as Role) : undefined;
   const effectiveRole: Role | undefined = contextRole ?? propRole;
+  const effectiveRoles = auth?.roles ?? userRoles ?? (effectiveRole ? [effectiveRole] : undefined);
   const effectiveEmail = userEmail ?? auth?.userEmail;
   const effectiveName = userName ?? auth?.userName;
   const effectivePermissions = userPermissions ?? auth?.permissions;
@@ -40,6 +43,7 @@ function AppShellInner({
     <div className="operations-shell flex min-h-screen flex-col bg-background">
       <Navbar
         userRole={effectiveRole ?? userRole}
+        userRoles={effectiveRoles}
         userEmail={effectiveEmail}
         userName={effectiveName}
         userPermissions={effectivePermissions}
@@ -70,6 +74,7 @@ export function AppShell(props: AppShellProps) {
     content = (
       <RoleProvider
         role={props.userRole as Role}
+        roles={props.userRoles}
         permissions={props.userPermissions}
         userName={props.userName}
         userEmail={props.userEmail}
