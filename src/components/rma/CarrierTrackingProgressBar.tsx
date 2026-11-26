@@ -114,6 +114,17 @@ function deduplicateEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[
   return result;
 }
 
+function getDirectCarrierUrl(carrier: string | null | undefined, trackingNumber: string): string | null {
+  const num = encodeURIComponent(trackingNumber.trim());
+  if (!num) return null;
+  const norm = (carrier ?? "").trim().toUpperCase();
+  if (norm === "USPS") return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${num}`;
+  if (norm === "FEDEX") return `https://www.fedex.com/fedextrack/?trknbr=${num}`;
+  if (norm === "UPS") return `https://www.ups.com/track?tracknum=${num}`;
+  if (norm === "DHL") return `https://www.dhl.com/us-en/home/tracking.html?tracking-id=${num}`;
+  return null;
+}
+
 export function CarrierTrackingProgressBar({
   carrier,
   trackingNumber,
@@ -133,6 +144,7 @@ export function CarrierTrackingProgressBar({
   const activeIndex = getActiveStepIndex(trackingStatus);
   const isDelivered = activeIndex === 4;
   const isException = trackingStatus?.toUpperCase() === "EXCEPTION";
+  const directCarrierUrl = getDirectCarrierUrl(carrier, trackingNumber);
 
   const handleCopy = async () => {
     if (!trackingNumber) return;
@@ -192,6 +204,18 @@ export function CarrierTrackingProgressBar({
             <ExternalLink className="size-3" />
             <span>17TRACK</span>
           </a>
+          {directCarrierUrl && carrier && (
+            <a
+              href={directCarrierUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              title={`Track directly on ${carrier}`}
+            >
+              <ExternalLink className="size-3" />
+              <span>{carrier}</span>
+            </a>
+          )}
           {isDelivered && (
             <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">
               Delivered

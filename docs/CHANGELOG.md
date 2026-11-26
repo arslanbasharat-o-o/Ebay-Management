@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.1 — 2026-11-26
+
+### Fixed
+
+- Added a brief post-registration hydration delay in 17TRACK queries and reduced background re-poll cooldown from 30 minutes to 2 minutes for newly registered `UNKNOWN` returns so initial carrier scans (such as FedEx) appear promptly instead of stalling for 30 minutes.
+- Surfaced actionable 17TRACK rejection messages (including `-18019823` paid-package carrier policy restrictions on USPS) instead of generic tracking number errors.
+- Triggered immediate active-return re-polling and cleared stale tracking errors when a new 17TRACK API key is saved in Settings.
+- Kept RMA tracking UI error state synchronized after manual refresh and added direct carrier tracking links (`USPS`, `FEDEX`, `UPS`, `DHL`) next to `17TRACK`.
+- Displayed remaining 17TRACK API quota in **Settings → App status**.
+
 ## 1.8.0 — 2026-11-21
 
 ### Added

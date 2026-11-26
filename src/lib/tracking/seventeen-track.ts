@@ -87,11 +87,23 @@ async function request17Track(endpoint: "gettrackinfo" | "register", number: str
   return parsed.data.data;
 }
 
-function rejectRequest(code: number): never {
+function rejectRequest(error: { code: number; message?: string }): never {
+  if (error.code === -18019903) {
+    throw new TrackingError("17TRACK could not detect the carrier. Select the delivery company and retry.");
+  }
+  if (error.code === -18019907 || error.code === -18019908) {
+    throw new TrackingError("17TRACK quota exceeded. Check your 17TRACK account.");
+  }
+  if (error.code === -18019823) {
+    throw new TrackingError(
+      "17TRACK requires an active paid tracking package for this carrier. Purchase a 17TRACK package or open the carrier tracking link."
+    );
+  }
+  const detail = error.message?.trim();
   throw new TrackingError(
-    code === -18019903 ? "17TRACK could not detect the carrier. Select the delivery company and retry."
-    : code === -18019907 || code === -18019908 ? "17TRACK quota exceeded. Check your 17TRACK account."
-    : "17TRACK rejected this tracking number. Check the number and delivery company."
+    detail
+      ? `17TRACK rejected this tracking number: ${detail.slice(0, 200)}`
+      : "17TRACK rejected this tracking number. Check the number and delivery company."
   );
 }
 
@@ -101,16 +113,19 @@ export async function query17Track(number: string, carrier: Carrier, apiKey: str
   if (rejection?.error.code === -18019902) {
     const registration = await request17Track("register", number, carrier, apiKey);
     const error = registration.rejected.find((item) => !item.number || item.number === number)?.error;
-    if (error && error.code !== -18019901) rejectRequest(error.code);
+    if (error && error.code !== -18019901) rejectRequest(error);
     if (!error && !registration.accepted.some((item) => item.number === number)) {
       throw new TrackingError("17TRACK did not confirm registration. Try again.");
     }
+    if (process.env.NODE_ENV !== "test") {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
     data = await request17Track("gettrackinfo", number, carrier, apiKey);
   } else if (rejection && rejection.error.code !== -18019909) {
-    rejectRequest(rejection.error.code);
+    rejectRequest(rejection.error);
   }
   const pendingError = data.rejected.find((item) => !item.number || item.number === number)?.error;
-  if (pendingError && ![-18019902, -18019909].includes(pendingError.code)) rejectRequest(pendingError.code);
+  if (pendingError && ![-18019902, -18019909].includes(pendingError.code)) rejectRequest(pendingError);
   const record = data.accepted.find((item) => item.number === number);
   if (!record && !pendingError) throw new TrackingError("17TRACK returned no matching tracking record. Try again.");
   const info = record?.track_info;
@@ -146,7 +161,14 @@ export async function query17Track(number: string, carrier: Carrier, apiKey: str
   };
 }
 
-export async function validate17TrackApiKey(apiKey: string): Promise<void> {
+export interface SeventeenTrackQuota {
+  quotaTotal: number;
+  quotaUsed: number;
+  quotaRemain: number;
+  maxTrackDaily: number;
+}
+
+export async function validate17TrackApiKey(apiKey: string): Promise<SeventeenTrackQuota> {
   let response: Response;
   try {
     response = await fetch("https://api.17track.net/track/v2.4/getquota", {
@@ -158,4 +180,10 @@ export async function validate17TrackApiKey(apiKey: string): Promise<void> {
   if (!response.ok || body?.code !== 0 || typeof body?.data?.quota_remain !== "number") {
     throw new TrackingError("17TRACK rejected the API key. The saved key was not changed.", 400);
   }
+  return {
+    quotaTotal: Number(body.data.quota_total ?? 0),
+    quotaUsed: Number(body.data.quota_used ?? 0),
+    quotaRemain: Number(body.data.quota_remain ?? 0),
+    maxTrackDaily: Number(body.data.max_track_daily ?? 0),
+  };
 }

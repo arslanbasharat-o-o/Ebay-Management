@@ -166,7 +166,12 @@ export default function SettingsPage() {
   const [systemData, setSystemData] = React.useState<SystemSettingsData | null>(null);
 
   // 17TRACK Integration state
-  const [seventeenTrackStatus, set17TrackStatus] = React.useState<{ configured: boolean; source: string; updatedAt?: string } | null>(null);
+  const [seventeenTrackStatus, set17TrackStatus] = React.useState<{
+    configured: boolean;
+    source: string;
+    updatedAt?: string;
+    quota?: { quotaTotal: number; quotaUsed: number; quotaRemain: number; maxTrackDaily: number } | null;
+  } | null>(null);
   const [seventeenTrackApiKey, set17TrackApiKey] = React.useState("");
   const [saving17Track, setSaving17Track] = React.useState(false);
   const [seventeenTrackMessage, set17TrackMessage] = React.useState<string | null>(null);
@@ -1312,9 +1317,13 @@ export default function SettingsPage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold">17TRACK API Key</span>
-
+                      {seventeenTrackStatus?.quota && (
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          {seventeenTrackStatus.quota.quotaRemain} / {seventeenTrackStatus.quota.quotaTotal} quota remaining
+                        </span>
+                      )}
                     </div>
                     <Badge variant={seventeenTrackStatus?.configured ? "success" : "outline"}>
                       {seventeenTrackStatus?.configured
