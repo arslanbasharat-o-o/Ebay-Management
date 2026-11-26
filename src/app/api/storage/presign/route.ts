@@ -13,7 +13,7 @@ import {
   resolveLabelMimeType,
   type StorageBucketType,
 } from "@/lib/storage/s3";
-import { assertPermission, hasPermission } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasAnyPermission, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess, assertEbayAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess } from "@/lib/shipping/engine";
@@ -93,23 +93,39 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const requiredPermission =
-      entityType === "INVENTORY_ITEM"
-        ? PERMISSIONS.INVENTORY_ADJUST
-        : entityType === "RMA_RECORD"
-        ? entityId
-          ? PERMISSIONS.RMA_UPDATE
-          : PERMISSIONS.RMA_CREATE
-        : entityType === "RECEIVING_SESSION"
-          ? PERMISSIONS.RECEIVING_CONFIRM
-          : entityType === "INSPECTION_SESSION"
-            ? PERMISSIONS.INSPECTION_EXECUTE
-            : entityType === "SHIPMENT_ORDER" && category === "CARRIER_LABEL" && session.role === "EBAY_STAFF"
-              ? PERMISSIONS.DISPOSITION_PROPOSE
-            : entityId
-              ? PERMISSIONS.SHIPPING_PACK
-              : PERMISSIONS.SHIPPING_CREATE_ORDER;
-    assertPermission(session, requiredPermission);
+    const canUploadCarrierLabelDirectly =
+      entityType === "SHIPMENT_ORDER" &&
+      category === "CARRIER_LABEL" &&
+      Boolean(entityId) &&
+      hasAnyPermission(session, [PERMISSIONS.SHIPPING_CREATE_LABEL, PERMISSIONS.SHIPPING_PACK]);
+
+    if (entityType === "SHIPMENT_ORDER" && category === "CARRIER_LABEL" && entityId) {
+      if (
+        !hasAnyPermission(session, [
+          PERMISSIONS.SHIPPING_CREATE_LABEL,
+          PERMISSIONS.SHIPPING_PACK,
+          PERMISSIONS.DISPOSITION_PROPOSE,
+        ])
+      ) {
+        throw new ForbiddenError("You don't have permission to upload shipping labels.");
+      }
+    } else {
+      const requiredPermission =
+        entityType === "INVENTORY_ITEM"
+          ? PERMISSIONS.INVENTORY_ADJUST
+          : entityType === "RMA_RECORD"
+          ? entityId
+            ? PERMISSIONS.RMA_UPDATE
+            : PERMISSIONS.RMA_CREATE
+          : entityType === "RECEIVING_SESSION"
+            ? PERMISSIONS.RECEIVING_CONFIRM
+            : entityType === "INSPECTION_SESSION"
+              ? PERMISSIONS.INSPECTION_EXECUTE
+              : entityId
+                ? PERMISSIONS.SHIPPING_PACK
+                : PERMISSIONS.SHIPPING_CREATE_ORDER;
+      assertPermission(session, requiredPermission);
+    }
 
     if (entityId) {
       if (entityType === "RMA_RECORD") {
@@ -157,7 +173,7 @@ export async function POST(req: NextRequest) {
         });
         if (!shipment) return NextResponse.json({ error: "Couldn't find this shipment. Reload the page and try again." }, { status: 404 });
         if (
-          session.role === "EBAY_STAFF" &&
+          !canUploadCarrierLabelDirectly &&
           category === "CARRIER_LABEL" &&
           (shipment.purpose !== "SUPPLIER_RETURN" || shipment.status !== "DRAFT")
         ) {

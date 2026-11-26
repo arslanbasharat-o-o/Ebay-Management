@@ -27,6 +27,7 @@ export default async function DashboardLayout({
   return (
     <RoleProvider
       role={session.role}
+      roles={session.roles}
       permissions={session.permissions}
       userName={session.name}
       userEmail={session.email}

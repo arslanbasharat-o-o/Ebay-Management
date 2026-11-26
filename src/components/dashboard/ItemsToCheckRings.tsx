@@ -17,11 +17,11 @@ interface ItemsToCheckRingsProps {
 }
 
 const RING_PALETTE = [
-  "var(--destructive)",
-  "var(--ops-chart-violet)",
-  "var(--ops-chart-amber)",
-  "var(--ops-chart-green)",
-  "var(--primary)",
+  "hsl(var(--destructive))",
+  "hsl(var(--ops-chart-violet))",
+  "hsl(var(--ops-chart-amber))",
+  "hsl(var(--ops-chart-green))",
+  "hsl(var(--primary))",
 ];
 
 export function ItemsToCheckRings({ queue, className = "" }: ItemsToCheckRingsProps) {
@@ -43,7 +43,7 @@ export function ItemsToCheckRings({ queue, className = "" }: ItemsToCheckRingsPr
       name,
       value: count,
       total: queue.length,
-      color: RING_PALETTE[index % RING_PALETTE.length] ?? "var(--primary)",
+      color: RING_PALETTE[index % RING_PALETTE.length] ?? "hsl(var(--primary))",
     }));
   }, [queue]);
 

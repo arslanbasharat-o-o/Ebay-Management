@@ -52,6 +52,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
   movements: many(inventoryMovements),
   shipmentsCreated: many(outboundShipments, { relationName: "shipmentCreator" }),
   shipmentsDispatched: many(outboundShipments, { relationName: "shipmentDispatcher" }),
+  shipmentsLabeled: many(outboundShipments, { relationName: "shipmentLabelUploader" }),
   shipmentPicks: many(shipmentPicks),
   attachmentsUploaded: many(attachments),
   notifications: many(notifications),
@@ -385,6 +386,11 @@ export const outboundShipmentsRelations = relations(outboundShipments, ({ one, m
     fields: [outboundShipments.dispatchedBy],
     references: [users.id],
     relationName: "shipmentDispatcher",
+  }),
+  labelUploadedByUser: one(users, {
+    fields: [outboundShipments.labelUploadedBy],
+    references: [users.id],
+    relationName: "shipmentLabelUploader",
   }),
   vendor: one(externalVendors, {
     fields: [outboundShipments.vendorId],

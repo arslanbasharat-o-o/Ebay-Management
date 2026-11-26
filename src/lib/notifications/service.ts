@@ -107,7 +107,15 @@ export async function publishWorkflowNotification(
   const executor = tx ?? db;
   const recipientConditions = [];
   if (params.userIds?.length) recipientConditions.push(inArray(users.id, [...new Set(params.userIds)]));
-  if (params.roles?.length) recipientConditions.push(inArray(users.role, [...new Set(params.roles)]));
+  if (params.roles?.length) {
+    const uniqueRoles = [...new Set(params.roles)];
+    recipientConditions.push(
+      or(
+        inArray(users.role, uniqueRoles),
+        sql`${users.roles} && ARRAY[${sql.join(uniqueRoles.map((role) => sql`${role}`), sql`, `)}]::text[]`
+      )!
+    );
+  }
   if (recipientConditions.length === 0) return 0;
 
   const conditions = [eq(users.status, "ACTIVE"), or(...recipientConditions)];
@@ -176,9 +184,10 @@ export async function createNotification(params: CreateNotificationParams): Prom
 }
 
 function notificationVisibility(user: UserSessionContext) {
+  const userRoles = user.roles?.length ? [...new Set([user.role, ...user.roles])] : [user.role];
   return or(
     eq(notifications.userId, user.userId),
-    and(isNull(notifications.userId), eq(notifications.role, user.role)),
+    and(isNull(notifications.userId), inArray(notifications.role, userRoles)),
     and(isNull(notifications.userId), isNull(notifications.role))
   );
 }

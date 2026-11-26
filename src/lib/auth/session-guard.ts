@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { sessions, users, twoFactorTable } from "@/lib/db/schema";
 import { redis } from "@/lib/redis";
 import { and, eq, sql } from "drizzle-orm";
-import { ROLES } from "@/lib/rbac/roles";
+import { normalizeUserRoles, ROLES } from "@/lib/rbac/roles";
 import type { Permission, Role } from "@/lib/rbac/roles";
 import { isPermission, resolvePermissions } from "@/lib/rbac/permissions";
 import {
@@ -69,6 +69,7 @@ export interface ValidatedSession {
   userId: string;
   sessionId: string;
   role: Role;
+  roles?: Role[];
   email: string;
   name: string;
   assignedAccountIds: string[];
@@ -81,6 +82,7 @@ interface RedisSessionData {
   userId: string;
   sessionId: string;
   role: string;
+  roles?: string;
   email: string;
   name?: string;
   status: string;
@@ -208,17 +210,23 @@ export async function validateAndTouchSession(
       const assignedLocationIds = currentUser
         ? currentUser.locationAssignments.map((row: any) => row.warehouseLocationId)
         : JSON.parse(cached.assignedLocationIds || "[]");
+      const cachedRoles = cached.roles ? JSON.parse(cached.roles) : undefined;
+      const roles = currentUser
+        ? normalizeUserRoles(currentUser.role, currentUser.roles)
+        : normalizeUserRoles(cached.role, Array.isArray(cachedRoles) ? cachedRoles : undefined);
       const cachedPermissions = cached.permissions ? JSON.parse(cached.permissions) : null;
       const permissions = currentUser
-        ? resolvePermissions(currentUser.role as Role, currentUser.permissionOverrides ?? [])
+        ? resolvePermissions(roles, currentUser.permissionOverrides ?? [])
         : Array.isArray(cachedPermissions)
           ? cachedPermissions.filter(isPermission)
-          : resolvePermissions(cached.role as Role);
+          : resolvePermissions(roles);
 
       // 6. Slide Idle Window in Redis
       if (currentUser) {
         await redis.hset(redisKey, {
           lastActiveAt: now.toString(),
+          role: roles[0] ?? currentUser.role,
+          roles: JSON.stringify(roles),
           email: currentUser.email,
           name: currentUser.name,
           assignedAccountIds: JSON.stringify(assignedAccountIds),
@@ -248,7 +256,8 @@ export async function validateAndTouchSession(
       return {
         userId: cached.userId,
         sessionId: cached.sessionId,
-        role: cached.role as Role,
+        role: (roles[0] ?? cached.role) as Role,
+        roles,
         email: currentUser?.email ?? cached.email,
         name: currentUser?.name ?? cached.name ?? "",
         assignedAccountIds,
@@ -342,8 +351,13 @@ export async function validateAndTouchSession(
     sessionRecord.user.locationAssignments?.map(
       (row: any) => row.warehouseLocationId
     ) ?? [];
+  const roles = normalizeUserRoles(
+    sessionRecord.user.role,
+    (sessionRecord.user as { roles?: readonly string[] | null }).roles
+  );
+  const primaryRole = (roles[0] ?? sessionRecord.user.role) as Role;
   const permissions = resolvePermissions(
-    sessionRecord.user.role as Role,
+    roles,
     sessionRecord.user.permissionOverrides ?? []
   );
 
@@ -365,7 +379,8 @@ export async function validateAndTouchSession(
     const sessionData: Record<string, string> = {
       userId: sessionRecord.user.id,
       sessionId: sessionRecord.id,
-      role: sessionRecord.user.role,
+      role: primaryRole,
+      roles: JSON.stringify(roles),
       email: sessionRecord.user.email,
       name: sessionRecord.user.name,
       status: sessionRecord.user.status,
@@ -393,7 +408,8 @@ export async function validateAndTouchSession(
   return {
     userId: sessionRecord.user.id,
     sessionId: sessionRecord.id,
-    role: sessionRecord.user.role as Role,
+    role: primaryRole,
+    roles,
     email: sessionRecord.user.email,
     name: sessionRecord.user.name,
     assignedAccountIds,
@@ -513,7 +529,7 @@ export async function setUserAccountStatus(
 
     if (typeof tx.select === "function") {
       const selectChain = tx
-        .select({ id: users.id, role: users.role, status: users.status })
+        .select({ id: users.id, role: users.role, roles: users.roles, status: users.status })
         .from(users)
         .where(eq(users.id, userId));
       const [targetUser] =
@@ -530,15 +546,21 @@ export async function setUserAccountStatus(
         throw new InvalidUserAccountStatusTransitionError(targetUser.status, newStatus);
       }
 
+      const targetRoles = normalizeUserRoles(targetUser.role, targetUser.roles);
       if (
         newStatus === "INACTIVE" &&
         targetUser.status === "ACTIVE" &&
-        targetUser.role === ROLES.ADMIN
+        targetRoles.includes(ROLES.ADMIN)
       ) {
         const [activeAdmins] = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(users)
-          .where(and(eq(users.role, ROLES.ADMIN), eq(users.status, "ACTIVE")));
+          .where(
+            and(
+              sql`(${users.role} = ${ROLES.ADMIN} OR ${users.roles} @> ARRAY[${ROLES.ADMIN}]::text[])`,
+              eq(users.status, "ACTIVE")
+            )
+          );
 
         if ((activeAdmins?.count ?? 0) <= 1) {
           throw new LastActiveSuperAdminError();

@@ -213,6 +213,7 @@ export const users = pgTable(
     emailVerified: boolean("email_verified").default(false).notNull(),
     image: text("image"),
     role: text("role").notNull().default("VIEW_ONLY"),
+    roles: text("roles").array().notNull().default(sql`ARRAY['VIEW_ONLY']::text[]`),
     status: text("status").notNull().default("ACTIVE"),
     sessionVersion: integer("session_version").notNull().default(1),
     twoFactorEnabled: boolean("two_factor_enabled").default(false).notNull(),
@@ -220,7 +221,11 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    check("ck_users_role", sql`${table.role} in ('ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'VIEW_ONLY')`),
+    check("ck_users_role", sql`${table.role} in ('ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'LABEL_CREATOR', 'VIEW_ONLY')`),
+    check(
+      "ck_users_roles",
+      sql`cardinality(${table.roles}) >= 1 AND ${table.roles} <@ ARRAY['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'LABEL_CREATOR', 'VIEW_ONLY']::text[]`
+    ),
     index("idx_users_email").on(table.email),
     index("idx_users_status").on(table.status),
     index("idx_users_role").on(table.role),
@@ -1094,7 +1099,18 @@ export const outboundShipments = pgTable(
     trackingNumber: text("tracking_number"),
     status: shipmentStatusEnum("status").default("DRAFT").notNull(),
     packageCount: integer("package_count").default(1).notNull(),
+    packageWeight: text("package_weight"),
+    packageWeightUnit: text("package_weight_unit").default("lbs"),
+    dimensions: jsonb("dimensions").$type<{
+      length: number;
+      width: number;
+      height: number;
+      unit: "in" | "cm";
+    }>(),
     shippingLabelAttachmentId: uuid("shipping_label_attachment_id"),
+    labelRequestedAt: timestamp("label_requested_at", { withTimezone: true }),
+    labelUploadedBy: text("label_uploaded_by").references(() => users.id),
+    labelUploadedAt: timestamp("label_uploaded_at", { withTimezone: true }),
     notes: text("notes"),
     idempotencyKey: text("idempotency_key").unique(),
     createdBy: text("created_by")

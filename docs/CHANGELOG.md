@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.0 — 2026-11-27
+
+### Added
+
+- **Bulk Order Shipment on Inventory**: Added multi-item row selection and a **Create bulk shipment** workflow on `/inventory` allowing eBay staff to combine one or multiple available SKUs with custom per-item quantities, eBay account, order #, customer details, address, and notes into a single outbound shipment order.
+- **Warehouse Dimensions & Weight → Label Creator Handoff**: Added `L × W × H` dimensions and weight capture during packing, the `AWAITING_LABEL` (`Needs label`) workflow state and `/shipping` queue filter, and a dedicated **Shipping label** step for `LABEL_CREATOR` users with optional carrier/tracking entry, label upload, and warehouse notifications.
+- **`LABEL_CREATOR` Role & Multi-Role User Accounts**: Added the `LABEL_CREATOR` role (`SHIPPING_VIEW`, `SHIPPING_CREATE_LABEL`), `users.roles` multi-role storage (with backfill from `users.role`), merged RBAC permission resolution across all assigned roles, and multi-role assignment checkboxes in **Settings → Users**.
+
+### Fixed
+
+- Fixed dashboard SVG ring, account chart, and bar chart colors by wrapping CSS custom property HSL tokens (`var(--chart-*)`, `var(--primary)`, etc.) in `hsl(...)`.
+- Aligned the Inventory loading skeleton column headers for eBay staff and ensured Next/Vitest JSX compatibility in `PageBackLink`.
+
 ## 1.8.1 — 2026-11-26
 
 ### Fixed

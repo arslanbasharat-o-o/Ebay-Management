@@ -488,6 +488,8 @@ export default function ShippingListPage() {
         return <Badge variant="info">Gathering</Badge>;
       case "PARTIALLY_PICKED":
         return <Badge variant="info">Gathering</Badge>;
+      case "AWAITING_LABEL":
+        return <Badge variant="warning">Needs label</Badge>;
       case "PACKED":
         return <Badge variant="info">Packed</Badge>;
       case "DISPATCHED":
@@ -545,6 +547,7 @@ export default function ShippingListPage() {
               {[
                 { label: "All", val: "ALL" },
                 { label: "Open", val: "OPEN" },
+                { label: "Needs label", val: "AWAITING_LABEL" },
                 { label: "Packed", val: "PACKED" },
                 { label: "Shipped", val: "DISPATCHED" },
                 { label: "Canceled", val: "CANCELLED" },
@@ -688,6 +691,11 @@ export default function ShippingListPage() {
                           </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">No delivery company</span>
+                        )}
+                        {shp.dimensions && shp.packageWeight && (
+                          <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+                            {shp.dimensions.length}×{shp.dimensions.width}×{shp.dimensions.height} {shp.dimensions.unit || "in"} · {shp.packageWeight} {shp.packageWeightUnit || "lbs"}
+                          </div>
                         )}
                       </TableCell>
                       <TableCell className="text-xs tabular-nums text-muted-foreground">

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useHasRole, useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,6 +40,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Send,
   Trash2,
   Upload,
   X,
@@ -112,12 +113,27 @@ async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[
 }
 
 export default function InventoryPage() {
-  const role = useUserRole();
-  const isAdmin = role === ROLES.ADMIN;
+  const isAdmin = useHasRole(ROLES.ADMIN);
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
+  const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
   const canViewCosts = useUserPermission(PERMISSIONS.INVENTORY_COST_VIEW);
+  const [selectedSkus, setSelectedSkus] = React.useState<string[]>([]);
+  const [bulkShipmentOpen, setBulkShipmentOpen] = React.useState(false);
+  const [bulkLines, setBulkLines] = React.useState<Array<{ sku: string; name: string; available: number; quantity: number }>>([]);
+  const [bulkAddSku, setBulkAddSku] = React.useState("");
+  const [bulkEbayAccountId, setBulkEbayAccountId] = React.useState("");
+  const [bulkOrderId, setBulkOrderId] = React.useState("");
+  const [bulkCustomerName, setBulkCustomerName] = React.useState("");
+  const [bulkStreet1, setBulkStreet1] = React.useState("");
+  const [bulkCity, setBulkCity] = React.useState("");
+  const [bulkState, setBulkState] = React.useState("");
+  const [bulkPostalCode, setBulkPostalCode] = React.useState("");
+  const [bulkCountry, setBulkCountry] = React.useState("US");
+  const [bulkNotes, setBulkNotes] = React.useState("");
+  const [bulkSubmitting, setBulkSubmitting] = React.useState(false);
+  const [bulkError, setBulkError] = React.useState<string | null>(null);
   const [items, setItems] = React.useState<InventoryItem[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const [search, setSearch] = useStickyState("inventory.search", "");
@@ -198,6 +214,109 @@ export default function InventoryPage() {
       hasActiveListings: item.listings.length > 0 && item.listings.some((l) => l.isActive),
     });
   }, []);
+
+  const openBulkShipmentDialog = React.useCallback((overrideItems?: InventoryItem[]) => {
+    const picked = overrideItems ?? items.filter((item) => selectedSkus.includes(item.sku) && item.available > 0);
+    setBulkLines(
+      picked.map((item) => ({
+        sku: item.sku,
+        name: item.name,
+        available: item.available,
+        quantity: 1,
+      }))
+    );
+    const activeAccountSets = picked.map(
+      (item) => new Set(item.listings.filter((l) => l.isActive).map((l) => l.ebayAccountId))
+    );
+    const firstAccountSet = activeAccountSets[0];
+    const sharedAccount =
+      firstAccountSet
+        ? [...firstAccountSet].find((id) => activeAccountSets.every((s) => s.has(id))) ?? ""
+        : "";
+    const onlyAccount = createAccounts.length === 1 ? createAccounts[0] : undefined;
+    setBulkEbayAccountId(sharedAccount || onlyAccount?.id || "");
+    setBulkAddSku("");
+    setBulkOrderId("");
+    setBulkCustomerName("");
+    setBulkStreet1("");
+    setBulkCity("");
+    setBulkState("");
+    setBulkPostalCode("");
+    setBulkCountry("US");
+    setBulkNotes("");
+    setBulkError(null);
+    setBulkShipmentOpen(true);
+  }, [createAccounts, items, selectedSkus]);
+
+  const handleBulkShipmentSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (bulkSubmitting) return;
+    setBulkError(null);
+
+    if (bulkLines.length === 0) {
+      setBulkError("Select at least one available inventory item.");
+      return;
+    }
+    for (const line of bulkLines) {
+      if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > line.available) {
+        setBulkError(`Enter a valid quantity (1–${line.available}) for ${line.sku}.`);
+        return;
+      }
+    }
+
+    const hasAddress = Boolean(
+      bulkStreet1.trim() || bulkCity.trim() || bulkState.trim() || bulkPostalCode.trim()
+    );
+
+    setBulkSubmitting(true);
+    try {
+      const response = await fetch("/api/shipping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          purpose: "ORDER",
+          ebayAccountId: bulkEbayAccountId || undefined,
+          externalOrderId: bulkOrderId.trim() || undefined,
+          customerName:
+            bulkCustomerName.trim() ||
+            (bulkOrderId.trim() ? `Order ${bulkOrderId.trim()}` : "Shipment"),
+          ...(hasAddress
+            ? {
+                shippingAddress: {
+                  name: bulkCustomerName.trim() || undefined,
+                  street1: bulkStreet1.trim() || undefined,
+                  city: bulkCity.trim() || undefined,
+                  state: bulkState.trim() || undefined,
+                  postalCode: bulkPostalCode.trim() || undefined,
+                  country: bulkCountry.trim() || undefined,
+                },
+              }
+            : {}),
+          notes: bulkNotes.trim() || undefined,
+          items: bulkLines.map((line) => ({
+            sku: line.sku,
+            quantity: line.quantity,
+          })),
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error || "Couldn't create shipment.");
+      }
+
+      setBulkShipmentOpen(false);
+      setSelectedSkus([]);
+      setPageMessage({
+        type: "success",
+        text: `Shipment ${data?.data?.shipmentNumber ?? ""} created and ready to pull.`,
+      });
+      await loadInventory();
+    } catch (error) {
+      setBulkError(error instanceof Error ? error.message : "Couldn't create shipment.");
+    } finally {
+      setBulkSubmitting(false);
+    }
+  };
 
   const handleDeleteItem = async () => {
     if (!deleteItem?.productId) return;
@@ -612,11 +731,44 @@ export default function InventoryPage() {
           <div className="space-y-1">
             <h1 className="type-page-title">Inventory</h1>
           </div>
-          {canManage && (
-            <Button onClick={() => openCreateDialog()} className="gap-2">
-              <Plus aria-hidden="true" className="size-4" /> Add item
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {canCreateShipment && selectedSkus.length > 0 && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedSkus([])}
+                >
+                  {`Clear (${selectedSkus.length})`}
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => openBulkShipmentDialog()}
+                  className="gap-2"
+                >
+                  <Send aria-hidden="true" className="size-4" />
+                  {`Create bulk shipment (${selectedSkus.length})`}
+                </Button>
+              </>
+            )}
+            {canCreateShipment && selectedSkus.length === 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openBulkShipmentDialog([])}
+                className="gap-2"
+              >
+                <Send aria-hidden="true" className="size-4" />
+                Bulk shipment
+              </Button>
+            )}
+            {canManage && (
+              <Button onClick={() => openCreateDialog()} className="gap-2">
+                <Plus aria-hidden="true" className="size-4" /> Add item
+              </Button>
+            )}
+          </div>
         </header>
 
         <section aria-label="Inventory summary" className="grid gap-3 sm:grid-cols-3">
@@ -703,16 +855,17 @@ export default function InventoryPage() {
               <Table caption="Inventory items loading" className="min-w-[62rem] table-fixed">
                 <TableHeader>
                   <TableRow>
+                    {canCreateShipment && <TableHead className="w-[2.75rem]" />}
                     <TableHead>Item</TableHead>
                     <TableHead className="w-[8rem] text-right">Stock</TableHead>
                     <TableHead className="w-[7rem]">Price</TableHead>
                     <TableHead className="w-[13rem]">eBay listings</TableHead>
                     <TableHead className="w-[10.5rem]">Status</TableHead>
-                    {canManage && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
+                    {(canManage || canCreateShipment) && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableSkeletonRows columns={canManage ? 6 : 5} rows={6} label="Loading inventory" />
+                  <TableSkeletonRows columns={5 + (canCreateShipment ? 1 : 0) + (canManage || canCreateShipment ? 1 : 0)} rows={6} label="Loading inventory" />
                 </TableBody>
               </Table>
             </Card>
@@ -734,21 +887,61 @@ export default function InventoryPage() {
               <Table caption="Inventory items" className="min-w-[62rem] table-fixed">
                 <TableHeader>
                   <TableRow>
+                    {canCreateShipment && (
+                      <TableHead className="w-[2.75rem]">
+                        <Checkbox
+                          aria-label="Select all available items"
+                          checked={
+                            filteredItems.some((item) => item.available > 0) &&
+                            filteredItems
+                              .filter((item) => item.available > 0)
+                              .every((item) => selectedSkus.includes(item.sku))
+                          }
+                          onChange={(event) => {
+                            const selectable = filteredItems
+                              .filter((item) => item.available > 0)
+                              .map((item) => item.sku);
+                            if (event.target.checked) {
+                              setSelectedSkus((current) => [...new Set([...current, ...selectable])]);
+                            } else {
+                              setSelectedSkus((current) => current.filter((sku) => !selectable.includes(sku)));
+                            }
+                          }}
+                        />
+                      </TableHead>
+                    )}
                     <TableHead>Item</TableHead>
                     <TableHead className="w-[8rem] text-right">Stock</TableHead>
                     <TableHead className="w-[7rem]">Price</TableHead>
                     <TableHead className="w-[13rem]">eBay listings</TableHead>
                     <TableHead className="w-[10.5rem]">Status</TableHead>
-                    {canManage && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
+                    {(canManage || canCreateShipment) && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {filteredItems.map((item) => {
                     const status = stockStatusDisplay[getItemStatus(item)];
                     const uploading = uploadingSku === item.sku;
+                    const isSelected = selectedSkus.includes(item.sku);
 
                     return (
-                      <TableRow key={item.sku}>
+                      <TableRow key={item.sku} data-selected={isSelected ? "true" : undefined}>
+                        {canCreateShipment && (
+                          <TableCell>
+                            <Checkbox
+                              aria-label={`Select ${item.name} for bulk shipment`}
+                              checked={isSelected}
+                              disabled={item.available <= 0}
+                              onChange={(event) => {
+                                setSelectedSkus((current) =>
+                                  event.target.checked
+                                    ? [...new Set([...current, item.sku])]
+                                    : current.filter((sku) => sku !== item.sku)
+                                );
+                              }}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell>
                           <div className="flex min-w-0 items-center gap-3">
                             <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50">
@@ -855,6 +1048,12 @@ export default function InventoryPage() {
                                     <PackageMinus aria-hidden="true" className="size-4 text-muted-foreground" />
                                     Stock out
                                   </DropdownMenuItem>
+                                  {canCreateShipment && item.available > 0 && (
+                                    <DropdownMenuItem onSelect={() => openBulkShipmentDialog([item])}>
+                                      <Send aria-hidden="true" className="size-4 text-muted-foreground" />
+                                      Create shipment
+                                    </DropdownMenuItem>
+                                  )}
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem onSelect={() => fileInputRefs.current[item.sku]?.click()}>
                                     {item.imageUrl
@@ -897,6 +1096,23 @@ export default function InventoryPage() {
                                 event.target.value = "";
                               }}
                             />
+                          </TableCell>
+                        )}
+                        {!canManage && canCreateShipment && (
+                          <TableCell className="text-right">
+                            {item.available > 0 ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openBulkShipmentDialog([item])}
+                                className="gap-1.5"
+                              >
+                                <Send aria-hidden="true" className="size-3.5" />
+                                Ship
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
                           </TableCell>
                         )}
                       </TableRow>
@@ -1232,6 +1448,209 @@ export default function InventoryPage() {
               Delete item
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Order Shipment Dialog */}
+      <Dialog open={bulkShipmentOpen} onOpenChange={(open) => { if (!bulkSubmitting) setBulkShipmentOpen(open); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Create bulk shipment</DialogTitle>
+            <DialogDescription>
+              Select items and quantities for one customer order.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleBulkShipmentSubmit} className="space-y-4">
+            {bulkError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                {bulkError}
+              </p>
+            )}
+
+            <div className="space-y-2">
+              <span className="block text-sm font-medium">Items ({bulkLines.length})</span>
+              {bulkLines.length === 0 ? (
+                <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+                  Add available inventory items below.
+                </p>
+              ) : (
+                <div className="divide-y rounded-lg border">
+                  {bulkLines.map((line) => (
+                    <div key={line.sku} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-foreground">{line.name}</p>
+                        <p className="text-xs font-mono text-muted-foreground">
+                          {line.sku} · {line.available} available
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <label htmlFor={`bulk-qty-${line.sku}`} className="text-xs text-muted-foreground">
+                          Qty
+                        </label>
+                        <Input
+                          id={`bulk-qty-${line.sku}`}
+                          type="number"
+                          min={1}
+                          max={line.available}
+                          value={line.quantity}
+                          onChange={(event) => {
+                            const nextQty = Math.max(1, Number(event.target.value) || 1);
+                            setBulkLines((current) =>
+                              current.map((entry) =>
+                                entry.sku === line.sku ? { ...entry, quantity: nextQty } : entry
+                              )
+                            );
+                          }}
+                          className="h-8 w-20 text-right tabular-nums"
+                          required
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            setBulkLines((current) => current.filter((entry) => entry.sku !== line.sku))
+                          }
+                          aria-label={`Remove ${line.sku}`}
+                        >
+                          <X className="size-4" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <div className="flex-1">
+                  <SearchableSelect
+                    aria-label="Add inventory item to bulk shipment"
+                    value={bulkAddSku}
+                    onChange={(sku) => {
+                      const found = items.find((item) => item.sku === sku && item.available > 0);
+                      if (!found) return;
+                      setBulkLines((current) =>
+                        current.some((entry) => entry.sku === found.sku)
+                          ? current
+                          : [...current, { sku: found.sku, name: found.name, available: found.available, quantity: 1 }]
+                      );
+                      setBulkAddSku("");
+                    }}
+                    placeholder="Add another item…"
+                    searchPlaceholder="Search item name or SKU..."
+                    options={items
+                      .filter((item) => item.available > 0 && !bulkLines.some((line) => line.sku === item.sku))
+                      .map((item) => ({
+                        value: item.sku,
+                        label: `${item.name} (${item.available} available)`,
+                        subLabel: item.sku,
+                      }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-ebay-account" className="text-sm font-medium">eBay account</label>
+                <SearchableSelect
+                  id="bulk-ebay-account"
+                  aria-label="eBay account"
+                  value={bulkEbayAccountId}
+                  onChange={(value) => setBulkEbayAccountId(value)}
+                  placeholder="Select eBay account"
+                  searchPlaceholder="Search accounts..."
+                  options={createAccounts.map((account) => ({
+                    value: account.id,
+                    label: account.accountName,
+                    subLabel: account.accountCode,
+                  }))}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-order-id" className="text-sm font-medium">eBay order #</label>
+                <Input
+                  id="bulk-order-id"
+                  value={bulkOrderId}
+                  onChange={(event) => setBulkOrderId(event.target.value)}
+                  placeholder="Optional order number"
+                />
+              </div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <label htmlFor="bulk-customer-name" className="text-sm font-medium">Customer name *</label>
+                <Input
+                  id="bulk-customer-name"
+                  value={bulkCustomerName}
+                  onChange={(event) => setBulkCustomerName(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <label htmlFor="bulk-street" className="text-sm font-medium">
+                  Shipping address <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <Input
+                  id="bulk-street"
+                  placeholder="Street address"
+                  value={bulkStreet1}
+                  onChange={(event) => setBulkStreet1(event.target.value)}
+                />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <Input
+                    placeholder="City"
+                    value={bulkCity}
+                    onChange={(event) => setBulkCity(event.target.value)}
+                  />
+                  <Input
+                    placeholder="State"
+                    value={bulkState}
+                    onChange={(event) => setBulkState(event.target.value)}
+                  />
+                  <Input
+                    placeholder="Postal code"
+                    value={bulkPostalCode}
+                    onChange={(event) => setBulkPostalCode(event.target.value)}
+                  />
+                  <Input
+                    placeholder="Country"
+                    value={bulkCountry}
+                    onChange={(event) => setBulkCountry(event.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <label htmlFor="bulk-notes" className="text-sm font-medium">
+                  Notes <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <Textarea
+                  id="bulk-notes"
+                  rows={2}
+                  value={bulkNotes}
+                  onChange={(event) => setBulkNotes(event.target.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setBulkShipmentOpen(false)}
+                disabled={bulkSubmitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={bulkSubmitting || bulkLines.length === 0}
+                isPending={bulkSubmitting}
+                loadingText="Creating shipment…"
+              >
+                <Send className="mr-1.5 size-4" aria-hidden="true" />
+                Create shipment
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

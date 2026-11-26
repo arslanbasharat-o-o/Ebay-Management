@@ -1,20 +1,42 @@
-/** The only roles assignable to application users. */
+/** The roles assignable to application users. */
 export const ROLES = {
   ADMIN: "ADMIN",
   MANAGER: "MANAGER",
   WAREHOUSE_STAFF: "WAREHOUSE_STAFF",
   EBAY_STAFF: "EBAY_STAFF",
+  LABEL_CREATOR: "LABEL_CREATOR",
   VIEW_ONLY: "VIEW_ONLY",
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
 export const ALL_ROLES: Role[] = Object.values(ROLES);
 
+export function isRole(value: string): value is Role {
+  return (ALL_ROLES as readonly string[]).includes(value);
+}
+
+export function normalizeUserRoles(
+  primaryRole?: string | null,
+  roles?: readonly string[] | null
+): Role[] {
+  const unique = new Set<Role>();
+  if (Array.isArray(roles)) {
+    for (const candidate of roles) {
+      if (typeof candidate === "string" && isRole(candidate)) unique.add(candidate);
+    }
+  }
+  if (unique.size === 0 && typeof primaryRole === "string" && isRole(primaryRole)) {
+    unique.add(primaryRole);
+  }
+  return [...unique];
+}
+
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: "Admin",
   MANAGER: "Manager",
   WAREHOUSE_STAFF: "Warehouse Staff",
   EBAY_STAFF: "eBay Staff",
+  LABEL_CREATOR: "Label Creator",
   VIEW_ONLY: "View Only",
 };
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
@@ -22,6 +44,7 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   MANAGER: "Manage daily operations, inventory, staff workflows, and reports.",
   WAREHOUSE_STAFF: "Check in, inspect, pick, pack, and ship items.",
   EBAY_STAFF: "Manage eBay returns, orders, and related sales information.",
+  LABEL_CREATOR: "View shipments awaiting labels and create or upload carrier shipping labels.",
   VIEW_ONLY: "View permitted information without changing records.",
 };
 
@@ -60,6 +83,7 @@ export const PERMISSIONS = {
   SHIPPING_CREATE_ORDER: "SHIPPING_CREATE_ORDER",
   SHIPPING_PICK: "SHIPPING_PICK",
   SHIPPING_PACK: "SHIPPING_PACK",
+  SHIPPING_CREATE_LABEL: "SHIPPING_CREATE_LABEL",
   SHIPPING_DISPATCH: "SHIPPING_DISPATCH",
   SHIPPING_CANCEL: "SHIPPING_CANCEL",
   EBAY_ACCOUNT_MANAGE: "EBAY_ACCOUNT_MANAGE",
@@ -108,7 +132,15 @@ export const PERMISSION_GROUPS: { label: string; permissions: Permission[] }[] =
   },
   {
     label: "Shipping",
-    permissions: [PERMISSIONS.SHIPPING_VIEW, PERMISSIONS.SHIPPING_CREATE_ORDER, PERMISSIONS.SHIPPING_PICK, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_DISPATCH, PERMISSIONS.SHIPPING_CANCEL],
+    permissions: [
+      PERMISSIONS.SHIPPING_VIEW,
+      PERMISSIONS.SHIPPING_CREATE_ORDER,
+      PERMISSIONS.SHIPPING_PICK,
+      PERMISSIONS.SHIPPING_PACK,
+      PERMISSIONS.SHIPPING_CREATE_LABEL,
+      PERMISSIONS.SHIPPING_DISPATCH,
+      PERMISSIONS.SHIPPING_CANCEL,
+    ],
   },
   {
     label: "Directories",
@@ -154,6 +186,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   SHIPPING_CREATE_ORDER: "Create shipping orders",
   SHIPPING_PICK: "Pick items for shipping",
   SHIPPING_PACK: "Pack shipments",
+  SHIPPING_CREATE_LABEL: "Create and upload shipping labels",
   SHIPPING_DISPATCH: "Mark shipments as sent",
   SHIPPING_CANCEL: "Cancel shipments",
   EBAY_ACCOUNT_MANAGE: "Manage eBay accounts",

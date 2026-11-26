@@ -6,8 +6,8 @@ import {
   setUserAccountStatus,
   LastActiveSuperAdminError,
 } from "@/lib/auth/session-guard";
-import { assertPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { assertPermission, hasRole } from "@/lib/rbac/permissions";
+import { normalizeUserRoles, PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     if (!targetUser) {
       return NextResponse.json({ error: "Couldn't find a user with that email." }, { status: 404 });
     }
-    if (targetUser.role === ROLES.ADMIN && session.role !== ROLES.ADMIN) {
+    if (normalizeUserRoles(targetUser.role, targetUser.roles).includes(ROLES.ADMIN) && !hasRole(session, ROLES.ADMIN)) {
       return NextResponse.json({ error: "Only an admin can change another admin's access." }, { status: 403 });
     }
 

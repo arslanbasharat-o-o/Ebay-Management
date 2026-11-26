@@ -45,6 +45,7 @@ import {
 import {
   assertPermission,
   hasPermission,
+  hasRole,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
@@ -1015,7 +1016,7 @@ export async function approveDisposition(
   const runner = async (tx: DrizzleTransaction): Promise<DispositionApprovalResult> => {
     const { dispositionApprovalId, approver, rejectionReason, executeMovements = true } = params;
 
-    if (approver.role !== ROLES.ADMIN) {
+    if (!hasRole(approver, ROLES.ADMIN)) {
       throw new ForbiddenError("Only Admins can approve or reject item decisions.");
     }
 
@@ -1053,7 +1054,7 @@ export async function approveDisposition(
     // Admin may self-approve after inspection or proposal. This exception is
     // limited to SoD-01/02; permission, account scope, readiness, and scrap
     // authorization checks continue to apply.
-    const isAdminApproval = approver.role === ROLES.ADMIN && !rejectionReason?.trim();
+    const isAdminApproval = hasRole(approver, ROLES.ADMIN) && !rejectionReason?.trim();
     const approverId = approver.userId.trim().toLowerCase();
     const overriddenSoDRules = new Set<string>();
 
