@@ -175,11 +175,14 @@ export default function RmaDetailPage() {
       const res = await fetch(`/api/rma/${id}/track`, { method: "POST" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to refresh carrier tracking.");
-      await fetchRma();
+      await fetchRma().catch(() => null);
       setTrackingRefreshMessage("Tracking refreshed.");
       setTimeout(() => setTrackingRefreshMessage(null), 4000);
     } catch (err) {
-      setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to refresh tracking.");
+      const updated = await fetchRma().catch(() => null);
+      if (!updated?.trackingRegistrationError) {
+        setTrackingRefreshMessage(err instanceof Error ? err.message : "Failed to refresh tracking.");
+      }
     } finally {
       setRefreshingTracking(false);
     }
@@ -204,16 +207,18 @@ export default function RmaDetailPage() {
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't load this return. Reload the page and try again.");
       if (!json?.data?.id) throw new Error("Couldn't find this return. Reload the page and try again.");
-      if (currentRequestId !== requestId.current) return;
+      if (currentRequestId !== requestId.current) return null;
       setRma(json.data);
       setLoadState({ status: "ready" });
+      return json.data;
     } catch (e) {
-      if (currentRequestId !== requestId.current) return;
+      if (currentRequestId !== requestId.current) return null;
       console.error("Failed to load RMA details:", e);
       setLoadState({
         status: "unavailable",
         message: e instanceof Error ? e.message : "Couldn't load this return. Reload the page and try again.",
       });
+      return null;
     }
   }, [id]);
 

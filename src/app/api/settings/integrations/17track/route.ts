@@ -1,13 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { integrationSettings } from "@/lib/db/schema";
+import { integrationSettings, rmaRecords } from "@/lib/db/schema";
 import { recordAuditLog } from "@/lib/audit/logger";
-import { validate17TrackApiKey, TrackingError } from "@/lib/tracking/seventeen-track";
+import { validate17TrackApiKey, TrackingError, type SeventeenTrackQuota } from "@/lib/tracking/seventeen-track";
+import { get17TrackApiKey } from "@/lib/tracking/carrier-tracker";
+import { pollReturnTracking } from "@/lib/tracking/poller";
 import { encryptIntegrationSecret } from "@/lib/settings/integration-secret";
 import { getSessionTokenFromCookies, validateAndTouchSession } from "@/lib/auth/session-guard";
 import { hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+
+async function tryGet17TrackQuota(): Promise<SeventeenTrackQuota | null> {
+  try {
+    const apiKey = await get17TrackApiKey();
+    if (!apiKey) return null;
+    return await validate17TrackApiKey(apiKey);
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -29,11 +41,14 @@ export async function GET(req: NextRequest) {
     const dbRecord = await db.query.integrationSettings.findFirst({
       where: eq(integrationSettings.settingKey, "17track.api_key"),
     });
+    const configured = envConfigured || Boolean(dbRecord);
+    const quota = configured ? await tryGet17TrackQuota() : null;
 
     return NextResponse.json({
-      configured: envConfigured || Boolean(dbRecord),
+      configured,
       source: dbRecord ? "database" : envConfigured ? "environment" : "none",
       updatedAt: dbRecord?.updatedAt ?? null,
+      quota,
     });
   } catch (error) {
     if (error instanceof TrackingError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
@@ -65,7 +80,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Enter a valid 17TRACK API key (up to 512 characters, without spaces)." }, { status: 400 });
     }
 
-    await validate17TrackApiKey(apiKey);
+    const quota = await validate17TrackApiKey(apiKey);
     const encrypted = encryptIntegrationSecret(apiKey);
 
     await db.transaction(async (tx) => {
@@ -86,10 +101,28 @@ export async function POST(req: NextRequest) {
         },
       });
 
+    if (typeof (tx as { update?: unknown }).update === "function") {
+      await tx
+        .update(rmaRecords)
+        .set({ trackingUpdatedAt: null, trackingRegistrationError: null })
+        .where(
+          and(
+            isNotNull(rmaRecords.trackingNumber),
+            sql`${rmaRecords.isArchived} = false`,
+            sql`coalesce(${rmaRecords.trackingStatus}, '') <> 'DELIVERED'`
+          )
+        );
+    }
+
     await recordAuditLog({ actorId: session.userId, actorEmail: session.email, actorRole: session.role,
       action: "INTEGRATION_CREDENTIAL_UPDATED", entityType: "INTEGRATION_SETTING", entityId: "17track.api_key" }, tx);
     });
-    return NextResponse.json({ success: true, message: "17TRACK API key verified and saved securely." });
+    void pollReturnTracking().catch(() => {});
+    return NextResponse.json({
+      success: true,
+      message: "17TRACK API key verified and saved securely.",
+      quota,
+    });
   } catch (error) {
     if (error instanceof TrackingError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
     console.error("[17TRACK settings]", error instanceof Error ? error.name : "Unknown error");

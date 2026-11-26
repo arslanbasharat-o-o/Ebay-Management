@@ -7,7 +7,10 @@ vi.mock("@/lib/db", () => ({ db: { query: { integrationSettings: { findFirst: se
 vi.mock("@/lib/settings/integration-secret", () => ({ decryptIntegrationSecret: (value: string) => value.replace("encrypted:", "") }));
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 const accepted = (info: unknown) => ({ code: 0, data: { accepted: [{ number: "9400111899223190001234", carrier: 21051, track_info: info }], rejected: [] } });
-const rejected = (code: number) => ({ code: 0, data: { accepted: [], rejected: [{ number: "9400111899223190001234", error: { code } }] } });
+const rejected = (code: number, message?: string) => ({
+  code: 0,
+  data: { accepted: [], rejected: [{ number: "9400111899223190001234", error: { code, ...(message ? { message } : {}) } }] },
+});
 const number = "9400111899223190001234";
 
 describe("17TRACK carrier tracking", () => {
@@ -67,6 +70,14 @@ describe("17TRACK carrier tracking", () => {
   it.each([-18019903, -18019908])("reports provider rejection %s", async (code) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(rejected(code))));
     await expect(query17Track(number, "USPS", "key")).rejects.toThrow("17TRACK");
+  });
+  it("reports carrier policy/package restriction -18019823 clearly", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(rejected(-18019823, "USPS restricted"))));
+    await expect(query17Track(number, "USPS", "key")).rejects.toThrow(/paid tracking package/i);
+  });
+  it("surfaces unhandled rejection reason messages from 17TRACK", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(rejected(-18019999, "Custom carrier error"))));
+    await expect(query17Track(number, "USPS", "key")).rejects.toThrow("Custom carrier error");
   });
   it("rejects malformed responses", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({ code: 0, data: { accepted: "wrong" } })));

@@ -15,12 +15,21 @@ export async function pollReturnTracking(): Promise<void> {
   const lockKey = "tracking:17track:poll-lock";
   if (!await redis.set(lockKey, owner, "EX", 600, "NX")) return;
   try {
+    const now = Date.now();
     const due = await db.select({ id: rmaRecords.id }).from(rmaRecords).where(and(
       isNotNull(rmaRecords.trackingNumber),
       sql`${rmaRecords.isArchived} = false`,
       inArray(rmaRecords.status, ["DRAFT", "AWAITING_SUPPLIER_APPROVAL", "ACCEPTED", "AWAITING_SHIPMENT", "IN_TRANSIT", "DELIVERED_AWAITING_PHYSICAL_RECEIPT"]),
       sql`coalesce(${rmaRecords.trackingStatus}, '') <> 'DELIVERED'`,
-      or(sql`${rmaRecords.trackingUpdatedAt} is null`, lt(rmaRecords.trackingUpdatedAt, new Date(Date.now() - 30 * 60_000))),
+      or(
+        sql`${rmaRecords.trackingUpdatedAt} is null`,
+        lt(rmaRecords.trackingUpdatedAt, new Date(now - 30 * 60_000)),
+        and(
+          sql`coalesce(${rmaRecords.trackingStatus}, 'UNKNOWN') in ('', 'UNKNOWN')`,
+          sql`coalesce(${rmaRecords.trackingRegistrationError}, '') in ('', 'Carrier scans not yet available')`,
+          lt(rmaRecords.trackingUpdatedAt, new Date(now - 2 * 60_000)),
+        ),
+      ),
     )).orderBy(sql`${rmaRecords.trackingUpdatedAt} asc nulls first`, asc(rmaRecords.createdAt)).limit(10);
     for (const record of due) {
       try { await refreshRmaTracking(record.id); }
@@ -36,6 +45,7 @@ export async function pollReturnTracking(): Promise<void> {
 export function startTrackingPoller(): void {
   if (globalThis.__trackingPoller) return;
   const tick = () => { void pollReturnTracking().catch(() => console.warn("[17TRACK poll] Tracking services unavailable; retrying on the next interval.")); };
+  setTimeout(tick, 5_000).unref();
   globalThis.__trackingPoller = setInterval(tick, 60_000);
   globalThis.__trackingPoller.unref();
 }
