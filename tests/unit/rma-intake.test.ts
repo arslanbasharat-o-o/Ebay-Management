@@ -10,6 +10,8 @@ import { ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions"
 import * as sequences from "@/lib/db/sequences";
 import { ebayAccounts, inventoryListings, inventoryProducts } from "@/lib/db/schema";
 
+vi.mock("@/lib/notifications/service", () => ({ publishWorkflowNotification: vi.fn(async () => 0) }));
+
 vi.mock("@/lib/audit/logger", () => ({
   recordAuditLog: vi.fn().mockResolvedValue(undefined),
 }));

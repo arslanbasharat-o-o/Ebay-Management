@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
@@ -142,7 +144,7 @@ export default function SplitDispositionReviewPage() {
         setVendorRmaNumber("");
         setScrapReason("");
         setRejectionReason("");
-        const res = await fetch(`/api/disposition/${id}`);
+        const res = await workflowFetch(`/api/disposition/${id}`);
         if (currentRequestId !== requestId.current) return;
         if (res.ok) {
           const json = await res.json();
@@ -200,7 +202,7 @@ export default function SplitDispositionReviewPage() {
           setSerializedUnitChannels(nextSerializedUnitChannels);
         } else {
           // Fallback to RMA endpoint
-          const fallbackRes = await fetch(`/api/rma/${id}`);
+          const fallbackRes = await workflowFetch(`/api/rma/${id}`);
           if (currentRequestId !== requestId.current) return;
           if (fallbackRes.ok) {
             const fallbackJson = await fallbackRes.json();
@@ -389,7 +391,7 @@ export default function SplitDispositionReviewPage() {
         throw new Error("Choose at least one next step before requesting approval.");
       }
 
-      const propRes = await fetch("/api/disposition", {
+      const propRes = await workflowFetch("/api/disposition", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rmaId: rma.id, items }),
@@ -432,7 +434,7 @@ export default function SplitDispositionReviewPage() {
       setErrorMessage(null);
       setSuccessMessage(null);
 
-      const apprRes = await fetch(`/api/disposition/${existingApproval.id}/approve`, {
+      const apprRes = await workflowFetch(`/api/disposition/${existingApproval.id}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "APPROVE" }),
@@ -468,7 +470,7 @@ export default function SplitDispositionReviewPage() {
       setErrorMessage(null);
       setSuccessMessage(null);
 
-      const res = await fetch(`/api/disposition/${existingApproval.id}/approve`, {
+      const res = await workflowFetch(`/api/disposition/${existingApproval.id}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

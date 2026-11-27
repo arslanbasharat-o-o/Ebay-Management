@@ -10,17 +10,18 @@ test("a role and permission overrides can be selected and saved from the user di
   await page.getByRole("tab", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add user" }).click();
 
-  const roles = page.getByRole("group", { name: "Assigned roles" });
-  const viewOnly = roles.locator("#new-user-role-view_only");
-  const labelCreator = roles.locator("#new-user-role-label_creator");
-  await expect(viewOnly).toBeChecked();
-  await labelCreator.check();
-  await viewOnly.uncheck();
-  await expect(labelCreator).toBeChecked();
-  await viewOnly.check();
-  await labelCreator.uncheck();
-  await expect(viewOnly).toBeChecked();
-  await page.getByText("Customize permissions", { exact: true }).click();
+  const role = page.getByRole("button", { name: "User role", exact: true });
+  await expect(role).toContainText("View Only");
+  await role.click();
+  await page.getByRole("option", { name: "Label Creator", exact: true }).click();
+  await expect(role).toContainText("Label Creator");
+  await role.click();
+  await page.getByRole("option", { name: "View Only", exact: true }).click();
+  await expect(role).toContainText("View Only");
+  await expect(page.getByText("Warehouse work areas", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Customize permissions", exact: true }).click();
+  await page.locator("summary").filter({ hasText: /^Returns/ }).click();
+  await page.locator("summary").filter({ hasText: /^People and reports/ }).click();
 
   const grant = page.getByRole("button", { name: permissionName(PERMISSIONS.RMA_CREATE), exact: true });
   await grant.click();

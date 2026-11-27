@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -205,7 +207,7 @@ export default function SettingsPage() {
   const fetchProfile = React.useCallback(async () => {
     try {
       setProfileState({ status: "loading" });
-      const res = await fetch("/api/user/profile");
+      const res = await workflowFetch("/api/user/profile");
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         throw new Error(data?.error || "Couldn't load your profile. Try again.");
@@ -225,7 +227,7 @@ export default function SettingsPage() {
   // 2. Fetch System Settings & Diagnostics
   const fetchSystemData = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/settings/system");
+      const res = await workflowFetch("/api/settings/system");
       const data = await res.json().catch(() => null);
       if (res.ok) {
         setSystemData(data);
@@ -267,7 +269,7 @@ export default function SettingsPage() {
 
   React.useEffect(() => {
     let active = true;
-    void fetch("/api/notification-preferences")
+    void workflowFetch("/api/notification-preferences")
       .then(async (response) => {
         const data = await response.json().catch(() => null);
         if (!response.ok) throw new Error(data?.error || "Couldn't load notification settings.");
@@ -289,7 +291,7 @@ export default function SettingsPage() {
 
   const fetch17TrackStatus = React.useCallback(async () => {
     try {
-      const res = await fetch("/api/settings/integrations/17track");
+      const res = await workflowFetch("/api/settings/integrations/17track");
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Couldn't load 17TRACK settings.");
       set17TrackStatus(data);
@@ -310,7 +312,7 @@ export default function SettingsPage() {
     setSaving17Track(true);
     set17TrackMessage(null);
     try {
-      const res = await fetch("/api/settings/integrations/17track", {
+      const res = await workflowFetch("/api/settings/integrations/17track", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey: seventeenTrackApiKey.trim() }),
@@ -331,7 +333,7 @@ export default function SettingsPage() {
   const handleRemove17Track = async () => {
     setSaving17Track(true);
     try {
-      const res = await fetch("/api/settings/integrations/17track", { method: "DELETE" });
+      const res = await workflowFetch("/api/settings/integrations/17track", { method: "DELETE" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Couldn't remove the 17TRACK API key.");
       set17TrackMessage("17TRACK API key removed.");
@@ -355,7 +357,7 @@ export default function SettingsPage() {
     setNameSuccess(false);
 
     try {
-      const res = await fetch("/api/user/profile", {
+      const res = await workflowFetch("/api/user/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: nameInput.trim() }),
@@ -395,7 +397,7 @@ export default function SettingsPage() {
 
     setUpdatingPassword(true);
     try {
-      const res = await fetch("/api/user/password", {
+      const res = await workflowFetch("/api/user/password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -462,7 +464,7 @@ export default function SettingsPage() {
     setNotifError(null);
     setNotifSaving(true);
     try {
-      const response = await fetch("/api/notification-preferences", {
+      const response = await workflowFetch("/api/notification-preferences", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

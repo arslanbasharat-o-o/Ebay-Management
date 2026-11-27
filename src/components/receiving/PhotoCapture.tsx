@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { Camera, Trash2, Eye, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +50,7 @@ export function PhotoCapture({
         const category = entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO";
 
         // 1. Request presigned URL
-        const presignRes = await fetch("/api/storage/presign", {
+        const presignRes = await workflowFetch("/api/storage/presign", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -68,7 +70,7 @@ export function PhotoCapture({
         const { data: presignData } = await presignRes.json();
 
         // 2. Upload file directly to S3/MinIO/RustFS
-        const uploadRes = await fetch(presignData.uploadUrl, {
+        const uploadRes = await workflowFetch(presignData.uploadUrl, {
           method: "PUT",
           headers: presignData.uploadHeaders || { "Content-Type": file.type || "image/jpeg" },
           body: file,

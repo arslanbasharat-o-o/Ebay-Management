@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -178,7 +180,7 @@ function NewRmaForm() {
   // Load eBay Accounts
   React.useEffect(() => {
     let mounted = true;
-    fetch("/api/accounts")
+    workflowFetch("/api/accounts")
       .then(async (res) => {
         if (!res.ok) throw new Error("Couldn't load the eBay accounts.");
         const data: { accounts: EbayAccountOption[] } = await res.json();
@@ -198,7 +200,7 @@ function NewRmaForm() {
   // Load Vendors for Supplier Return
   React.useEffect(() => {
     let mounted = true;
-    fetch("/api/vendors")
+    workflowFetch("/api/vendors")
       .then(async (res) => {
         if (!res.ok) return;
         const data = await res.json();
@@ -222,7 +224,7 @@ function NewRmaForm() {
   // Load Catalog Items
   React.useEffect(() => {
     let mounted = true;
-    fetch("/api/inventory/catalog")
+    workflowFetch("/api/inventory/catalog")
       .then(async (res) => {
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error || "Couldn't load the item catalog.");
@@ -290,7 +292,7 @@ function NewRmaForm() {
 
       const mimeType = resolveLabelMimeType(file.name, file.type);
 
-      const presignRes = await fetch("/api/storage/presign", {
+      const presignRes = await workflowFetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -310,7 +312,7 @@ function NewRmaForm() {
       const presignData = await presignRes.json();
       const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
 
-      const uploadRes = await fetch(uploadUrl, {
+      const uploadRes = await workflowFetch(uploadUrl, {
         method: "PUT",
         headers: uploadHeaders || { "Content-Type": mimeType },
         body: file,
@@ -461,7 +463,7 @@ function NewRmaForm() {
         })),
       };
 
-      const res = await fetch("/api/rma", {
+      const res = await workflowFetch("/api/rma", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

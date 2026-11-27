@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkflowAlerts, workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
@@ -63,6 +65,7 @@ function notificationMeta(notification: NotificationItem) {
 }
 
 export default function NotificationsPage() {
+  const alertSnapshot = useWorkflowAlerts();
   const [notifications, setNotifications] = React.useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [activeTab, setActiveTab] = React.useState<"all" | "unread">("unread");
@@ -79,7 +82,7 @@ export default function NotificationsPage() {
     const currentRequestId = ++requestId.current;
     try {
       setLoadState({ status: "loading" });
-      const res = await fetch(`/api/notifications?unread=${activeTab === "unread"}`);
+      const res = await workflowFetch(`/api/notifications?unread=${activeTab === "unread"}`);
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Couldn't load notifications. Try again.");
       if (currentRequestId !== requestId.current) return;
@@ -101,7 +104,7 @@ export default function NotificationsPage() {
     return () => {
       requestId.current += 1;
     };
-  }, [fetchNotifications]);
+  }, [fetchNotifications, alertSnapshot.unreadCount]);
 
   const handleMarkAsRead = async (id: string) => {
     if (markingReadIdsRef.current.has(id)) return;
@@ -122,7 +125,7 @@ export default function NotificationsPage() {
     window.dispatchEvent(new Event("notifications:updated"));
 
     try {
-      const res = await fetch("/api/notifications", {
+      const res = await workflowFetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
@@ -163,7 +166,7 @@ export default function NotificationsPage() {
     window.dispatchEvent(new Event("notifications:updated"));
 
     try {
-      const res = await fetch("/api/notifications", {
+      const res = await workflowFetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ markAll: true }),

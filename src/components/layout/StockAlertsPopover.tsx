@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,7 +48,7 @@ export function StockAlertsPopover() {
     if (typeof document !== "undefined" && document.hidden) return;
     inFlightRef.current = true;
     try {
-      const res = await fetch("/api/inventory/stock-alerts");
+      const res = await workflowFetch("/api/inventory/stock-alerts");
       if (!res.ok) return;
       const data = await res.json();
       if (data && typeof data.totalAlerts === "number") {
@@ -74,6 +76,7 @@ export function StockAlertsPopover() {
     };
     window.addEventListener("focus", onFocus);
     window.addEventListener("inventory:updated", onFocus);
+    window.addEventListener("workflow:updated", onFocus);
     window.addEventListener("notifications:updated", onFocus);
     document.addEventListener("visibilitychange", onFocus);
 
@@ -82,6 +85,7 @@ export function StockAlertsPopover() {
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("inventory:updated", onFocus);
+      window.removeEventListener("workflow:updated", onFocus);
       window.removeEventListener("notifications:updated", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
@@ -98,7 +102,7 @@ export function StockAlertsPopover() {
   const handleDispatchNotifications = async () => {
     try {
       setDispatching(true);
-      const res = await fetch("/api/inventory/stock-alerts", { method: "POST" });
+      const res = await workflowFetch("/api/inventory/stock-alerts", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Failed to dispatch alerts.");
       toast.success(

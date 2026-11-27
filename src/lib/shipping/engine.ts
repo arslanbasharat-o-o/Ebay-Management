@@ -1,3 +1,4 @@
+import { buildShipmentReadScopeFilter } from "./scoping";
 /**
  * Outbound shipping: order creation, picking, packing, dispatch, and cancellation.
  *
@@ -5,7 +6,7 @@
  * stock, dispatch deducts it, and cancellation releases it.
  */
 
-import { eq, and, or, sql, inArray, notInArray, exists, notExists, desc, isNull } from "drizzle-orm";
+import { eq, and, sql, inArray, desc } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   outboundShipments,
@@ -423,6 +424,12 @@ export async function createShipmentOrder(
         tx
       );
 
+      await publishWorkflowNotification({
+        category: "SHIPPING", type: "SHIPMENT_READY_TO_PACK", title: "Gift shipment ready to pack",
+        message: `${shipmentNumber} (${resolvedCustomerName}) is ready for packing.`,
+        linkUrl: `/shipping/${shipment.id}`, excludeUserId: params.actorId,
+        requiredPermissions: [PERMISSIONS.SHIPPING_PACK],
+      }, tx);
       return getShipmentById(shipment.id, tx);
     }
 
@@ -670,6 +677,8 @@ export async function confirmPickLines(
       "You can't gather items for this shipment right now."
     );
 
+    const hadUnpickedBefore = shipment.items.some(item => item.pickedQuantity < item.requestedQuantity);
+
     for (const pickInput of params.picks) {
       const item = shipment.items.find((i) => i.id === pickInput.itemId);
       if (!item) {
@@ -853,6 +862,14 @@ export async function confirmPickLines(
       })
       .where(eq(outboundShipments.id, shipment.id));
 
+    if (totalPick === totalReq && hadUnpickedBefore) {
+      await publishWorkflowNotification({
+        category: "SHIPPING", type: "SHIPMENT_READY_TO_PACK", title: "Shipment ready to pack",
+        message: `${shipment.shipmentNumber} has all items picked and is ready for packing.`,
+        linkUrl: `/shipping/${shipment.id}`, excludeUserId: params.actorId,
+        requiredPermissions: [PERMISSIONS.SHIPPING_PACK],
+      }, tx);
+    }
     return getShipmentById(shipment.id, tx);
   };
 
@@ -1094,7 +1111,7 @@ export async function confirmPacking(
       tx
     );
 
-    if (params.requestLabel && normalizedDimensions) {
+    if (params.requestLabel && normalizedDimensions && shipment.status !== targetStatus) {
       const dimsLabel = `${normalizedDimensions.length}×${normalizedDimensions.width}×${normalizedDimensions.height} ${normalizedDimensions.unit}`;
       const weightLabel = `${params.packageWeight} ${weightUnit}`;
       await publishWorkflowNotification(
@@ -1111,6 +1128,14 @@ export async function confirmPacking(
       );
     }
 
+    if (targetStatus === "PACKED" && shipment.status !== "PACKED") {
+      await publishWorkflowNotification({
+        category: "SHIPPING", type: "SHIPPING_READY_TO_DISPATCH", title: "Shipment ready to ship",
+        message: `${shipment.shipmentNumber} is packed and ready to dispatch.`,
+        linkUrl: `/shipping/${shipment.id}`, excludeUserId: params.actorId,
+        requiredPermissions: [PERMISSIONS.SHIPPING_DISPATCH],
+      }, tx);
+    }
     return getShipmentById(shipment.id, tx);
   };
 
@@ -1359,6 +1384,11 @@ export async function confirmDispatch(
       tx
     );
 
+    await publishWorkflowNotification({
+      category: "SHIPPING", type: "SHIPMENT_DISPATCHED", title: "Shipment dispatched",
+      message: `${shipment.shipmentNumber} was dispatched via ${params.carrier}.`,
+      linkUrl: `/shipping/${shipment.id}`, userIds: [shipment.createdBy], excludeUserId: params.actorId,
+    }, tx);
     return getShipmentById(shipment.id, tx);
   };
 
@@ -1550,6 +1580,11 @@ export async function cancelShipment(
       tx
     );
 
+    await publishWorkflowNotification({
+      category: "SHIPPING", type: "SHIPMENT_CANCELLED", title: "Shipment canceled",
+      message: `${shipment.shipmentNumber} was canceled. ${cleanReason}`,
+      linkUrl: `/shipping/${shipment.id}`, userIds: [shipment.createdBy], excludeUserId: params.actorId,
+    }, tx);
     return getShipmentById(shipment.id, tx);
   };
 
@@ -1669,79 +1704,7 @@ export async function listShipments(
     conditions.push(eq(outboundShipments.ebayAccountId, filters.ebayAccountId));
   }
 
-  if (filters.userContext) {
-    if (
-      hasPermission(filters.userContext, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
-      !hasPermission(filters.userContext, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)
-    ) {
-      const assignedAccountIds = filters.userContext.assignedAccountIds || [];
-      conditions.push(
-        assignedAccountIds.length > 0
-          ? or(
-              inArray(outboundShipments.ebayAccountId, assignedAccountIds),
-              isNull(outboundShipments.ebayAccountId),
-              eq(outboundShipments.purpose, "GIFT")
-            )!
-          : eq(outboundShipments.purpose, "GIFT")
-      );
-    }
-    if (isLocationScopedOperationalUser(filters.userContext)) {
-      const assigned = filters.userContext.assignedLocationIds || [];
-      if (assigned.length === 0) {
-        conditions.push(eq(outboundShipments.purpose, "GIFT"));
-      } else {
-        const reservations = db
-          .select({ id: inventoryMovements.id })
-          .from(inventoryMovements)
-          .where(and(
-            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
-            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
-          ));
-        const supplierReturnLocations = db
-          .select({ id: outboundShipmentItems.id })
-          .from(outboundShipmentItems)
-          .innerJoin(dispositionItems, eq(outboundShipmentItems.sourceDispositionItemId, dispositionItems.id))
-          .where(and(
-            eq(outboundShipmentItems.shipmentId, outboundShipments.id),
-            eq(outboundShipments.purpose, "SUPPLIER_RETURN"),
-            inArray(dispositionItems.targetLocationId, assigned)
-          ));
-        const outOfScopeReservations = db
-          .select({ id: inventoryMovements.id })
-          .from(inventoryMovements)
-          .where(and(
-            eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
-            eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION"),
-            notInArray(inventoryMovements.sourceLocationId, assigned)
-          ));
-        const outOfScopePicks = db
-          .select({ id: shipmentPicks.id })
-          .from(shipmentPicks)
-          .innerJoin(outboundShipmentItems, eq(shipmentPicks.shipmentItemId, outboundShipmentItems.id))
-          .where(and(
-            eq(outboundShipmentItems.shipmentId, outboundShipments.id),
-            notInArray(shipmentPicks.locationId, assigned)
-          ));
-        const outOfScopeSupplierLocations = db
-          .select({ id: outboundShipmentItems.id })
-          .from(outboundShipmentItems)
-          .innerJoin(dispositionItems, eq(outboundShipmentItems.sourceDispositionItemId, dispositionItems.id))
-          .where(and(
-            eq(outboundShipmentItems.shipmentId, outboundShipments.id),
-            eq(outboundShipments.purpose, "SUPPLIER_RETURN"),
-            notInArray(dispositionItems.targetLocationId, assigned)
-          ));
-        conditions.push(
-          or(exists(reservations), exists(supplierReturnLocations), eq(outboundShipments.purpose, "GIFT"))!,
-          notExists(outOfScopeReservations),
-          notExists(outOfScopeSupplierLocations),
-          notExists(outOfScopePicks)
-        );
-      }
-    }
-  }
+  if (filters.userContext) conditions.push(buildShipmentReadScopeFilter(filters.userContext));
 
   if (filters.search?.trim()) {
     const term = `%${filters.search.trim()}%`;

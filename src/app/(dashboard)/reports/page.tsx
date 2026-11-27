@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
@@ -181,8 +183,8 @@ export default function ReportsPage() {
     async function loadReportsAndAccounts() {
       try {
         const [repRes, accRes] = await Promise.all([
-          fetch("/api/reports"),
-          fetch("/api/accounts"),
+          workflowFetch("/api/reports"),
+          workflowFetch("/api/accounts"),
         ]);
         if (repRes.ok) {
           const json = await repRes.json();
@@ -218,7 +220,7 @@ export default function ReportsPage() {
       if (dest && dest !== "ALL") params.set("destination", dest);
       if (q?.trim()) params.set("search", q.trim());
 
-      const res = await fetch(`/api/reports/analytics?${params.toString()}`);
+      const res = await workflowFetch(`/api/reports/analytics?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
         setAnalytics(json.analytics || null);
@@ -247,7 +249,7 @@ export default function ReportsPage() {
         if (accId && accId !== "ALL") params.set("accountId", accId);
         params.set("limit", "100");
 
-        const res = await fetch(`/api/reports/${rId}?${params.toString()}`);
+        const res = await workflowFetch(`/api/reports/${rId}?${params.toString()}`);
         if (res.ok) {
           const json = await res.json();
           if (currentRequestId !== reportRequestId.current) return;
@@ -292,7 +294,7 @@ export default function ReportsPage() {
       if (accId && accId !== "ALL") params.set("accountId", accId);
       if (q?.trim()) params.set("search", q.trim());
 
-      const res = await fetch(`/api/reports/stale-inventory?${params.toString()}`);
+      const res = await workflowFetch(`/api/reports/stale-inventory?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
         setStaleItems(json.staleItems || []);
@@ -318,7 +320,7 @@ export default function ReportsPage() {
       if (accId && accId !== "ALL") params.set("accountId", accId);
       if (q?.trim()) params.set("search", q.trim());
 
-      const res = await fetch(`/api/reports/user-activity?${params.toString()}`);
+      const res = await workflowFetch(`/api/reports/user-activity?${params.toString()}`);
       if (res.ok) {
         const json = await res.json();
         setUserRecords(json.users || []);
@@ -335,7 +337,7 @@ export default function ReportsPage() {
   const handleDispatchStaleAlerts = async (threshold = 10) => {
     try {
       setDispatchingAlerts(true);
-      const res = await fetch("/api/reports/stale-inventory", {
+      const res = await workflowFetch("/api/reports/stale-inventory", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

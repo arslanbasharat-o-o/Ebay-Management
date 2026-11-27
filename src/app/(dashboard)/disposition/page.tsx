@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { PendingActionDot } from "@/components/ui/pending-action-dot";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
@@ -129,6 +130,7 @@ export default function DispositionQueuePage() {
                       <TableCell className="text-right">
                         <Button asChild size="sm" className="gap-1">
                           <Link href={`/disposition/${rma.id}`}>
+                            <PendingActionDot count={(hasPendingProposal ? canReview : canPropose) ? 1 : 0} />
                             {hasPendingProposal && canReview ? "Review proposal" : canPropose ? "Choose next steps" : "View return"}
                             <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           </Link>

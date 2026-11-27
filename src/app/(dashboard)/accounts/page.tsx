@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
@@ -60,7 +62,7 @@ export default function AccountsPage() {
       setDeletingAccount(true);
       setDeleteError(null);
       const url = `/api/accounts/${deleteAccount.id}${forceDelete ? "?force=true" : ""}`;
-      const res = await fetch(url, { method: "DELETE" });
+      const res = await workflowFetch(url, { method: "DELETE" });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         if (data?.hasLinkedRecords) {
@@ -91,7 +93,7 @@ export default function AccountsPage() {
   const fetchAccounts = React.useCallback(async () => {
     try {
       setLoadState({ status: "loading" });
-      const res = await fetch("/api/accounts");
+      const res = await workflowFetch("/api/accounts");
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Couldn't load eBay accounts. Try again.");
       setAccounts(Array.isArray(data?.accounts) ? data.accounts : []);
@@ -134,7 +136,7 @@ export default function AccountsPage() {
     setCreateError(null);
     setSubmitting(true);
     try {
-      const res = await fetch(editingAccount ? `/api/accounts/${editingAccount.id}` : "/api/accounts", {
+      const res = await workflowFetch(editingAccount ? `/api/accounts/${editingAccount.id}` : "/api/accounts", {
         method: editingAccount ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),

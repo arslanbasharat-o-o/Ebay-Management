@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useWorkflowAlerts } from "@/lib/ui/use-workflow-alerts";
 import Link from "next/link";
 import {
   Bell,
@@ -67,52 +68,7 @@ export function Navbar({
     hasPermission(authorization, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
     !hasPermission(authorization, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const [searchOpen, setSearchOpen] = React.useState(false);
-  const [unreadNotificationCount, setUnreadNotificationCount] = React.useState<number | null>(null);
-
-  React.useEffect(() => {
-    let active = true;
-    let inFlight = false;
-    const refreshUnreadCount = async () => {
-      if (!active || inFlight) return;
-      if (typeof document !== "undefined" && document.hidden) return;
-      inFlight = true;
-      try {
-        const response = await fetch("/api/notifications?unread=true&limit=1");
-        if (!response.ok) {
-          if (response.status === 401 && active) {
-            window.location.assign("/login?reason=session-ended");
-          }
-          return;
-        }
-        const data = await response.json();
-        if (active && Number.isFinite(data?.unreadCount)) {
-          setUnreadNotificationCount(Math.max(0, data.unreadCount));
-        }
-      } catch {
-        // Keep the unread state unknown when notifications are unavailable.
-      } finally {
-        inFlight = false;
-      }
-    };
-
-    void refreshUnreadCount();
-    const refreshInterval = window.setInterval(() => {
-      if (!document.hidden) void refreshUnreadCount();
-    }, 60_000);
-    const onVisible = () => {
-      if (!document.hidden) void refreshUnreadCount();
-    };
-    window.addEventListener("focus", refreshUnreadCount);
-    window.addEventListener("notifications:updated", refreshUnreadCount);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      active = false;
-      window.clearInterval(refreshInterval);
-      window.removeEventListener("focus", refreshUnreadCount);
-      window.removeEventListener("notifications:updated", refreshUnreadCount);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
+  const { unreadCount: unreadNotificationCount } = useWorkflowAlerts();
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -216,7 +172,7 @@ export function Navbar({
             {unreadNotificationCount !== null && unreadNotificationCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold leading-none text-primary-foreground ring-2 ring-background"
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold leading-none text-destructive-foreground ring-2 ring-background"
               >
                 {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
               </span>

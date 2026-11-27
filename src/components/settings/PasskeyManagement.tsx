@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { AlertCircle, Check, KeyRound, Plus, Trash2 } from "lucide-react";
 import { authClient } from "@/lib/auth/auth-client";
@@ -26,7 +28,7 @@ export function PasskeyManagement() {
   const loadPasskeys = React.useCallback(async () => {
     try {
       setLoading(true);
-      const res = await fetch("/api/auth/passkey/list-user-passkeys", {
+      const res = await workflowFetch("/api/auth/passkey/list-user-passkeys", {
         credentials: "include",
         cache: "no-store",
       });
@@ -93,7 +95,7 @@ export function PasskeyManagement() {
     setMessage(null);
     setDeletingId(id);
     try {
-      const res = await fetch("/api/auth/passkey/delete-passkey", {
+      const res = await workflowFetch("/api/auth/passkey/delete-passkey", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

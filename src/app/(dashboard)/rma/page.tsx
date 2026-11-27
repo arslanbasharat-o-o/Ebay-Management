@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { canDeleteUnreceivedReturn } from "@/lib/rma/states";
 import Link from "next/link";
@@ -73,7 +75,7 @@ export default function RmaListPage() {
     try {
       setDeletingRma(true);
       setDeleteError(null);
-      const res = await fetch(`/api/rma/${deleteRma.id}`, { method: "DELETE" });
+      const res = await workflowFetch(`/api/rma/${deleteRma.id}`, { method: "DELETE" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to delete return.");
       setDeleteRma(null);
@@ -87,7 +89,7 @@ export default function RmaListPage() {
 
   React.useEffect(() => {
     if (!canViewAccounts) return;
-    fetch("/api/accounts")
+    workflowFetch("/api/accounts")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         const active = (data?.accounts || []).filter((a: any) => a.isActive);
@@ -106,7 +108,7 @@ export default function RmaListPage() {
       if (accountFilter !== "ALL") params.set("accountId", accountFilter);
       if (destinationFilter !== "ALL") params.set("destination", destinationFilter);
 
-      const res = await fetch(`/api/rma?${params.toString()}`);
+      const res = await workflowFetch(`/api/rma?${params.toString()}`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't load the returns. Try again.");
       if (currentRequestId !== requestId.current) return;

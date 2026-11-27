@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.5 — 2026-11-28
+
+### Fixed
+
+- Simplify user access setup for every role: select one role by default, explicitly combine roles when needed, and review effective permissions by task. Show whether each role default allows or blocks an action, with searchable admin customization and a reset to role permissions.
+- Remove work-area assignments and internal location permissions from user setup while preserving saved warehouse restrictions. Show eBay account assignments only when effective permissions require them.
+
 ## 1.11.4 — 2026-11-27
 
 ### Fixed

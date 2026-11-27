@@ -16,6 +16,8 @@ import {
   serializedUnits,
   inventoryMovementSerializedItems,
 } from "@/lib/db/schema";
+import { publishWorkflowNotification } from "@/lib/notifications/service";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import {
   canUseInventoryMovementReference,
@@ -942,6 +944,14 @@ export async function executeInventoryMovement(
       },
       tx
     );
+
+    if (params.idempotencyKey.startsWith("manual-stock-receipt:") || params.idempotencyKey.startsWith("stock-adjustment:")) {
+      await publishWorkflowNotification({
+        category: "INTAKE", type: "INVENTORY_COMMAND_COMPLETED", title: "Inventory updated",
+        message: `${createdMovement.sku}: ${createdMovement.quantity} unit(s). ${normReason}`,
+        linkUrl: "/inventory", requiredPermissions: [PERMISSIONS.INVENTORY_ADJUST], excludeUserId: params.actorId,
+      }, tx);
+    }
 
     return createdMovement as InventoryMovementRecord;
   };
