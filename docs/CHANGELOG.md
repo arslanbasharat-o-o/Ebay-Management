@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.11.4 — 2026-11-27
+
+### Fixed
+
+- Enforce assigned warehouse work areas for incoming stock check-in and pricing permissions for incoming catalog costs. Hide unit costs in all incoming-stock API responses when cost visibility is absent.
+- Reuse a durable check-in request key on retries and serialize receipt updates under the shipment lock, preventing concurrent retries from adding stock twice. Reject duplicate submitted item lines.
+- Reject database-expired sessions on both cached and uncached authorization paths. Return HTTP 403 for forbidden MFA resets.
+- Apply account boundaries to supplier refund lists, totals, details, updates, analytics, and sidebar counts; validate linked returns when creating refunds.
+- Use bigint arithmetic for large financial totals and validate analytics filters before querying. Keep report date buckets in UTC.
+- Keep pending sidebar indicators on transient query failures.
+- Prevent selector autofocus from scrolling away from low-positioned controls in dialogs; update browser coverage for multi-role selection.
+- Reject malformed incoming shipment IDs and impossible expected dates; accept valid legacy PostgreSQL IDs when assigning accounts and warehouse areas to users.
+
 ## 1.11.3 — 2026-11-27
 
 ### Fixed

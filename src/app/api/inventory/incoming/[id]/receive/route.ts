@@ -1,14 +1,17 @@
+import { databaseId } from "@/lib/validation";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getInventorySession } from "@/lib/inventory/http";
 import {
   InboundStockError,
+  serializeInboundStockShipment,
   receiveInboundStockShipment,
 } from "@/lib/inventory/incoming";
 import { LedgerError } from "@/lib/inventory/ledger";
 import { ForbiddenError } from "@/lib/rbac/permissions";
 
 const receiveSchema = z.object({
+  idempotencyKey: z.string().uuid().optional(),
   receivingNotes: z.string().trim().max(2000).optional().nullable(),
   finishReceiving: z.boolean().optional(),
   items: z
@@ -33,6 +36,7 @@ export async function POST(
     }
 
     const { id } = await context.params;
+    if (!databaseId.safeParse(id).success) return NextResponse.json({ error: "Choose a valid incoming shipment." }, { status: 400 });
     const body = await req.json().catch(() => null);
     const parsed = receiveSchema.safeParse(body);
     if (!parsed.success) {
@@ -44,12 +48,13 @@ export async function POST(
 
     const updated = await receiveInboundStockShipment({
       shipmentId: id,
+      idempotencyKey: parsed.data.idempotencyKey,
       items: parsed.data.items,
       receivingNotes: parsed.data.receivingNotes,
       finishReceiving: parsed.data.finishReceiving,
       actor: session,
     });
-    return NextResponse.json({ success: true, data: updated });
+    return NextResponse.json({ success: true, data: serializeInboundStockShipment(updated, session) });
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });

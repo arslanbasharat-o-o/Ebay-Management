@@ -10,12 +10,16 @@ test("a role and permission overrides can be selected and saved from the user di
   await page.getByRole("tab", { name: "Users" }).click();
   await page.getByRole("button", { name: "Add user" }).click();
 
-  await page.getByRole("button", { name: "New user role" }).click();
-  const roleSearch = page.getByRole("combobox", { name: "Search roles..." });
-  await expect(roleSearch).toBeFocused();
-  await roleSearch.fill("view only");
-  await roleSearch.press("Enter");
-  await expect(page.getByRole("button", { name: "New user role" })).toContainText(/view.only/i);
+  const roles = page.getByRole("group", { name: "Assigned roles" });
+  const viewOnly = roles.locator("#new-user-role-view_only");
+  const labelCreator = roles.locator("#new-user-role-label_creator");
+  await expect(viewOnly).toBeChecked();
+  await labelCreator.check();
+  await viewOnly.uncheck();
+  await expect(labelCreator).toBeChecked();
+  await viewOnly.check();
+  await labelCreator.uncheck();
+  await expect(viewOnly).toBeChecked();
   await page.getByText("Customize permissions", { exact: true }).click();
 
   const grant = page.getByRole("button", { name: permissionName(PERMISSIONS.RMA_CREATE), exact: true });
@@ -47,13 +51,15 @@ test("a role and permission overrides can be selected and saved from the user di
       response.url().endsWith("/api/admin/users") && response.request().method() === "POST"
     );
     await page.getByRole("button", { name: "Create account" }).click();
-    expect((await create).ok()).toBe(true);
+    const created = await create;
+    expect(created.ok(), await created.text()).toBe(true);
 
     const response = await page.request.get("/api/admin/users");
     expect(response.ok()).toBe(true);
     const data = await response.json();
     expect(data.users.find((user: { email: string }) => user.email === email)).toMatchObject({
       role: "VIEW_ONLY",
+      roles: ["VIEW_ONLY"],
       permissionOverrides: {
         [PERMISSIONS.RMA_CREATE]: "GRANT",
         [PERMISSIONS.AUDIT_LOG_VIEW]: "REVOKE",

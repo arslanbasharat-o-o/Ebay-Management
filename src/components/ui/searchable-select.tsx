@@ -211,7 +211,7 @@ export function SearchableSelect({
             )}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
-              searchInputRef.current?.focus();
+              searchInputRef.current?.focus({ preventScroll: true });
             }}
           >
             {/* Search Header */}
@@ -242,7 +242,7 @@ export function SearchableSelect({
                   onClick={() => {
                     setSearchQuery("");
                     setActiveValue(undefined);
-                    searchInputRef.current?.focus();
+                    searchInputRef.current?.focus({ preventScroll: true });
                   }}
                   className="flex size-7 min-w-[28px] min-h-[28px] items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                   aria-label="Clear search"

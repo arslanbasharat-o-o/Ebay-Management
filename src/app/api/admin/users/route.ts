@@ -1,3 +1,4 @@
+import { databaseId } from "@/lib/validation";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -35,8 +36,8 @@ const createUserSchema = z.object({
   roles: rolesArraySchema,
   password: z.string().min(12, "Initial password must be at least 12 characters.").max(128),
   permissionOverrides: z.record(z.string(), z.enum(["GRANT", "REVOKE"])).optional(),
-  assignedAccountIds: z.array(z.string().uuid()).optional(),
-  assignedLocationIds: z.array(z.string().uuid()).optional(),
+  assignedAccountIds: z.array(databaseId).optional(),
+  assignedLocationIds: z.array(databaseId).optional(),
 }).refine((value) => Boolean(value.role) || (value.roles?.length ?? 0) > 0, {
   message: "Select at least one role.",
 });

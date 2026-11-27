@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { databaseId } from "@/lib/validation";
 import { db } from "@/lib/db";
 import {
   rmaRecords,
@@ -21,6 +23,7 @@ import {
   count,
 } from "drizzle-orm";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
+import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
 import { buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 
 export interface AnalyticsFilters {
@@ -108,10 +111,25 @@ const DISPOSITION_COLORS: Record<string, string> = {
   HOLD: "#D97706", // Warning amber
 };
 
+const analyticsDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullish();
+const analyticsFiltersSchema = z.object({
+  startDate: analyticsDate,
+  endDate: analyticsDate,
+  accountId: z.union([databaseId, z.literal("ALL")]).nullish(),
+  destination: z.enum(["ALL", "WAREHOUSE", "SUPPLIER", "DISPOSED"]).nullish(),
+  search: z.string().max(200).nullish(),
+}).refine((value) => !value.startDate || !value.endDate || new Date(value.startDate) <= new Date(value.endDate));
+
+export class AnalyticsValidationError extends Error {
+  readonly statusCode = 400;
+  constructor() { super("Check the report dates and filters."); }
+}
+
 export async function getReportsAnalytics(
   filters: AnalyticsFilters,
   user: UserSessionContext
 ): Promise<ReportsAnalyticsData> {
+  if (!analyticsFiltersSchema.safeParse(filters).success) throw new AnalyticsValidationError();
   const rmaAccountFilter = buildRmaReadScopeFilter(user, rmaRecords.ebayAccountId);
 
   // Date filters
@@ -166,7 +184,7 @@ export async function getReportsAnalytics(
   // 1. Inventory Valuation (Active on-hand inventory balances)
   const [invValuationRes] = await db
     .select({
-      totalValuationCents: sql<number>`coalesce(sum(${inventoryBalances.quantityOnHand} * coalesce(${inventoryProducts.ebayPriceCents}, ${inventoryProducts.unitCostCents}, 0)), 0)::bigint`,
+      totalValuationCents: sql<number>`coalesce(sum(${inventoryBalances.quantityOnHand}::bigint * coalesce(${inventoryProducts.ebayPriceCents}, ${inventoryProducts.unitCostCents}, 0)), 0)::bigint`,
       totalUnits: sql<number>`coalesce(sum(${inventoryBalances.quantityOnHand}), 0)::int`,
     })
     .from(inventoryBalances)
@@ -176,7 +194,7 @@ export async function getReportsAnalytics(
   // 2. Return Values & Counts
   const [returnTotalsRes] = await db
     .select({
-      totalReturnValCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
+      totalReturnValCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
       returnCount: sql<number>`count(distinct ${rmaRecords.id})::int`,
     })
     .from(rmaRecords)
@@ -186,7 +204,7 @@ export async function getReportsAnalytics(
   // 3. Restocked Recovery Value
   const [restockedRes] = await db
     .select({
-      restockedValCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.restockedQuantity}), 0)::bigint`,
+      restockedValCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.restockedQuantity}), 0)::bigint`,
     })
     .from(rmaRecords)
     .innerJoin(rmaLineItems, eq(rmaRecords.id, rmaLineItems.rmaId))
@@ -200,7 +218,7 @@ export async function getReportsAnalytics(
   // 4. Scrapped Loss Value
   const [scrappedRes] = await db
     .select({
-      scrapLossCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.scrappedQuantity}), 0)::bigint`,
+      scrapLossCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.scrappedQuantity}), 0)::bigint`,
     })
     .from(rmaRecords)
     .innerJoin(rmaLineItems, eq(rmaRecords.id, rmaLineItems.rmaId))
@@ -221,34 +239,34 @@ export async function getReportsAnalytics(
       totalCreditsCents: sql<number>`coalesce(sum(case when ${supplierRefunds.actualRefundCents} is not null then ${supplierRefunds.actualRefundCents} else ${supplierRefunds.expectedRefundCents} end), 0)::bigint`,
     })
     .from(supplierRefunds)
-    .where(refundAccountFilter);
+    .where(and(refundAccountFilter, buildRefundReadScopeFilter(user)));
 
   // 6. Trend Over Time (Continuous daily buckets)
   const trendRows = await db
     .select({
-      day: sql<string>`to_char(${rmaRecords.createdAt}, 'YYYY-MM-DD')`,
+      day: sql<string>`to_char(${rmaRecords.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
       returnCount: sql<number>`count(distinct ${rmaRecords.id})::int`,
-      returnValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
-      restockValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.restockedQuantity}), 0)::bigint`,
+      returnValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
+      restockValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.restockedQuantity}), 0)::bigint`,
     })
     .from(rmaRecords)
     .leftJoin(rmaLineItems, eq(rmaRecords.id, rmaLineItems.rmaId))
     .where(baseRmaWhere)
-    .groupBy(sql`to_char(${rmaRecords.createdAt}, 'YYYY-MM-DD')`)
-    .orderBy(sql`to_char(${rmaRecords.createdAt}, 'YYYY-MM-DD') asc`)
+    .groupBy(sql`to_char(${rmaRecords.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`)
+    .orderBy(sql`to_char(${rmaRecords.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD') asc`)
     .limit(31);
 
   const rowMap = new Map(trendRows.map((r) => [r.day, r]));
 
   // Establish continuous date range (defaults to last 14 days up to today)
-  const endDateObj = filters.endDate ? new Date(filters.endDate + "T23:59:59") : new Date();
+  const endDateObj = filters.endDate ? new Date(filters.endDate) : new Date();
   let startDateObj = filters.startDate
-    ? new Date(filters.startDate + "T00:00:00")
+    ? new Date(filters.startDate)
     : new Date(endDateObj.getTime() - 13 * 24 * 60 * 60 * 1000);
 
   // If earliest record is within 30 days and before default 14 days, extend start to include it
   if (!filters.startDate && trendRows.length > 0) {
-    const earliestDay = new Date(trendRows[0]!.day + "T00:00:00");
+    const earliestDay = new Date(trendRows[0]!.day + "T00:00:00Z");
     if (!Number.isNaN(earliestDay.getTime()) && earliestDay < startDateObj) {
       const maxSpanStart = new Date(endDateObj.getTime() - 30 * 24 * 60 * 60 * 1000);
       startDateObj = earliestDay < maxSpanStart ? maxSpanStart : earliestDay;
@@ -258,12 +276,12 @@ export async function getReportsAnalytics(
   const trendOverTime = [];
   const curr = new Date(startDateObj);
   while (curr <= endDateObj && trendOverTime.length < 31) {
-    const yyyy = curr.getFullYear();
-    const mm = String(curr.getMonth() + 1).padStart(2, "0");
-    const dd = String(curr.getDate()).padStart(2, "0");
+    const yyyy = curr.getUTCFullYear();
+    const mm = String(curr.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(curr.getUTCDate()).padStart(2, "0");
     const dayStr = `${yyyy}-${mm}-${dd}`;
     const row = rowMap.get(dayStr);
-    const label = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(curr);
+    const label = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(curr);
 
     trendOverTime.push({
       date: dayStr,
@@ -272,7 +290,7 @@ export async function getReportsAnalytics(
       returnValueCents: row ? Number(row.returnValueCents || 0) : 0,
       restockValueCents: row ? Number(row.restockValueCents || 0) : 0,
     });
-    curr.setDate(curr.getDate() + 1);
+    curr.setUTCDate(curr.getUTCDate() + 1);
   }
 
   // 7. Returns by eBay Account
@@ -281,7 +299,7 @@ export async function getReportsAnalytics(
       accountId: ebayAccounts.id,
       accountName: ebayAccounts.accountName,
       returnCount: sql<number>`count(distinct ${rmaRecords.id})::int`,
-      totalValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
+      totalValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
     })
     .from(rmaRecords)
     .innerJoin(ebayAccounts, eq(rmaRecords.ebayAccountId, ebayAccounts.id))
@@ -347,14 +365,14 @@ export async function getReportsAnalytics(
       ebayPriceCents: sql<number>`coalesce(max(${rmaLineItems.itemPriceCents}), max(${inventoryProducts.ebayPriceCents}), 0)::int`,
       returnCount: sql<number>`count(distinct ${rmaRecords.id})::int`,
       totalUnits: sql<number>`coalesce(sum(${rmaLineItems.expectedQuantity}), 0)::int`,
-      totalValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
+      totalValueCents: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.expectedQuantity}), 0)::bigint`,
     })
     .from(rmaLineItems)
     .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
     .leftJoin(inventoryProducts, eq(rmaLineItems.sku, inventoryProducts.sku))
     .where(baseRmaWhere)
     .groupBy(rmaLineItems.sku, rmaLineItems.title)
-    .orderBy(desc(sql`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)`))
+    .orderBy(desc(sql`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.expectedQuantity}), 0)`))
     .limit(8);
 
   const topReturnedItems = topItemRows.map((item) => ({
@@ -377,7 +395,7 @@ export async function getReportsAnalytics(
       approvedCount: sql<number>`count(case when ${supplierRefunds.status} in ('APPROVED_FULL', 'APPROVED_PARTIAL', 'REPLACEMENT') then 1 end)::int`,
     })
     .from(supplierRefunds)
-    .where(refundAccountFilter)
+    .where(and(refundAccountFilter, buildRefundReadScopeFilter(user)))
     .groupBy(supplierRefunds.vendorName)
     .orderBy(desc(count(supplierRefunds.id)))
     .limit(6);

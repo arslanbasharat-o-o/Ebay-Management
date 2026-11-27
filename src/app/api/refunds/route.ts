@@ -10,9 +10,11 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { assertPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
-import { supplierRefunds } from "@/lib/db/schema";
+import { supplierRefunds, rmaRecords } from "@/lib/db/schema";
 import { eq, and, desc, sql, ilike, or } from "drizzle-orm";
 import { z } from "zod";
+import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
+import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 
 const listRefundsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -77,7 +79,8 @@ export async function GET(req: NextRequest) {
     const { page, limit, status, vendorId, q } = parsedQuery.data;
     const offset = (page - 1) * limit;
 
-    const conditions = [];
+    const refundScope = buildRefundReadScopeFilter(session);
+    const conditions = [refundScope];
 
     if (status && status !== "ALL") {
       conditions.push(eq(supplierRefunds.status, status));
@@ -120,11 +123,11 @@ export async function GET(req: NextRequest) {
           pendingCount: sql<number>`count(case when ${supplierRefunds.status} = 'PENDING' then 1 end)::int`,
           approvedCount: sql<number>`count(case when ${supplierRefunds.status} in ('APPROVED_FULL', 'APPROVED_PARTIAL') then 1 end)::int`,
           rejectedCount: sql<number>`count(case when ${supplierRefunds.status} = 'REJECTED' then 1 end)::int`,
-          totalRefundedCents: sql<number>`coalesce(sum(${supplierRefunds.actualRefundCents}), 0)::int`,
-          totalDeductionCents: sql<number>`coalesce(sum(${supplierRefunds.deductionCents}), 0)::int`,
-          totalExpectedCents: sql<number>`coalesce(sum(${supplierRefunds.expectedRefundCents}), 0)::int`,
+          totalRefundedCents: sql<number>`coalesce(sum(${supplierRefunds.actualRefundCents}), 0)::bigint`.mapWith(Number),
+          totalDeductionCents: sql<number>`coalesce(sum(${supplierRefunds.deductionCents}), 0)::bigint`.mapWith(Number),
+          totalExpectedCents: sql<number>`coalesce(sum(${supplierRefunds.expectedRefundCents}), 0)::bigint`.mapWith(Number),
         })
-        .from(supplierRefunds),
+        .from(supplierRefunds).where(refundScope),
     ]);
 
     const total = Number(countResult[0]?.count || 0);
@@ -188,6 +191,13 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parseResult.data;
+    let ebayAccountId: string | null = null;
+    if (data.rmaId) {
+      const rma = await db.query.rmaRecords.findFirst({ where: eq(rmaRecords.id, data.rmaId), columns: { ebayAccountId: true } });
+      if (!rma) return NextResponse.json({ error: "Couldn't find this return." }, { status: 404 });
+      assertRmaReadAccess(session, rma.ebayAccountId);
+      ebayAccountId = rma.ebayAccountId;
+    }
 
     const [created] = await db
       .insert(supplierRefunds)
@@ -196,6 +206,7 @@ export async function POST(req: NextRequest) {
         vendorName: data.vendorName,
         vendorId: data.vendorId ?? null,
         rmaId: data.rmaId ?? null,
+        ebayAccountId,
         vendorRmaNumber: data.vendorRmaNumber ?? null,
         carrier: data.carrier ?? null,
         trackingNumber: data.trackingNumber ?? null,
