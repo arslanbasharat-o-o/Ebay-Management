@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 — 2026-11-27
+
+### Fixed
+
+- Removed the duplicate disabled **Shipping details** dispatch form from the shipment detail page while an order is waiting for picking, packing measurements, or label creation (`PENDING`, `PICKING`, `AWAITING_LABEL`), so it only renders once the shipment is packed and ready to ship.
+
 ## 1.9.0 — 2026-11-27
 
 ### Added

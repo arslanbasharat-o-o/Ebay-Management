@@ -360,6 +360,7 @@ describe("Shipping detail dimensions -> Label Creator handoff", () => {
       expect(screen.getAllByText(/12 × 8 × 4 in/).length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText(/3.5 lbs/).length).toBeGreaterThanOrEqual(1);
     });
+    expect(screen.queryByText("Shipping details")).toBeNull();
 
     fireEvent.change(screen.getByLabelText(/Tracking number/i), { target: { value: "940011189922334455" } });
     fireEvent.click(screen.getByRole("button", { name: /Send label to warehouse/i }));
