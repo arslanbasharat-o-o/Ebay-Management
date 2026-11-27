@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.3 — 2026-11-27
+
+### Fixed
+
+- Resolved correlated subquery table-alias mismatch (`42P01`) in `listShipments` by fetching matching shipment IDs via `db.select` before hydrating relational items via `db.query.outboundShipments.findMany`.
+
 ## 1.11.2 — 2026-11-27
 
 ### Fixed

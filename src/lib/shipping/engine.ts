@@ -1752,28 +1752,39 @@ export async function listShipments(
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [countResult] = await db
-    .select({ count: sql<number>`count(*)` })
-    .from(outboundShipments)
-    .where(whereClause);
+  const [countResultList, matchedIdRows] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)` })
+      .from(outboundShipments)
+      .where(whereClause),
+    db
+      .select({ id: outboundShipments.id })
+      .from(outboundShipments)
+      .where(whereClause)
+      .orderBy(desc(outboundShipments.createdAt))
+      .limit(filters.limit ?? 50)
+      .offset(filters.offset ?? 0),
+  ]);
 
-  const total = Number(countResult?.count ?? 0);
+  const total = Number(countResultList[0]?.count ?? 0);
+  const matchedIds = matchedIdRows.map((row) => row.id);
 
-  const rows = await db.query.outboundShipments.findMany({
-    where: whereClause,
-    orderBy: [desc(outboundShipments.createdAt)],
-    limit: filters.limit ?? 50,
-    offset: filters.offset ?? 0,
-    with: {
-      items: {
-        with: {
-          picks: true,
-          sourceDispositionItem: { with: { targetLocation: true } },
-        },
-      },
-      ebayAccount: true,
-    },
-  });
+  const rows =
+    matchedIds.length === 0
+      ? []
+      : await db.query.outboundShipments.findMany({
+          where: inArray(outboundShipments.id, matchedIds),
+          orderBy: [desc(outboundShipments.createdAt)],
+          with: {
+            items: {
+              with: {
+                picks: true,
+                sourceDispositionItem: { with: { targetLocation: true } },
+              },
+            },
+            ebayAccount: true,
+          },
+        });
 
   const labelIds = rows
     .map((r) => r.shippingLabelAttachmentId)
