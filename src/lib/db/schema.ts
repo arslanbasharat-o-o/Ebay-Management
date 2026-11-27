@@ -345,6 +345,32 @@ export const twoFactorTable = pgTable(
 );
 
 /**
+ * Better Auth Passkeys Table (WebAuthn credentials)
+ */
+export const passkeys = pgTable(
+  "passkeys",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull(),
+    counter: integer("counter").notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: boolean("backed_up").notNull(),
+    transports: text("transports"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    aaguid: text("aaguid"),
+  },
+  (table) => [
+    index("idx_passkeys_user_id").on(table.userId),
+    index("idx_passkeys_credential_id").on(table.credentialID),
+  ]
+);
+
+/**
  * eBay Seller Accounts
  */
 export const ebayAccounts = pgTable(

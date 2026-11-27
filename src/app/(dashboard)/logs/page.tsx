@@ -3,7 +3,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { LogsViewer } from "@/components/logs/LogsViewer";
 
 export const metadata: Metadata = {
-  title: "Activity logs | eBay Management",
+  title: "Activity logs",
   description: "View authoritative system audit and user activity logs.",
 };
 

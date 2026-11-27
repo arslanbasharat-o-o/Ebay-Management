@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/auth-client";
 import { clearStickyState } from "@/lib/ui/use-sticky-state";
-import { Lock, Mail, AlertTriangle, Eye, EyeOff } from "lucide-react";
+import { Lock, Mail, AlertTriangle, Eye, EyeOff, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function LoginPage() {
@@ -13,12 +13,71 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
 
   React.useEffect(() => {
     setSessionEnded(new URLSearchParams(window.location.search).get("reason") === "session-ended");
   }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    const tryConditionalPasskey = async () => {
+      if (
+        typeof window === "undefined" ||
+        typeof PublicKeyCredential === "undefined" ||
+        typeof PublicKeyCredential.isConditionalMediationAvailable !== "function" ||
+        typeof authClient.signIn?.passkey !== "function"
+      ) {
+        return;
+      }
+      try {
+        const supported = await PublicKeyCredential.isConditionalMediationAvailable();
+        if (!supported || !active) return;
+        const response = await authClient.signIn.passkey({ autoFill: true });
+        if (!active || response?.error || !response?.data) return;
+        clearStickyState();
+        router.push("/");
+      } catch {
+        // Silent passkey conditional UI aborts when user navigates or signs in with password.
+      }
+    };
+    void tryConditionalPasskey();
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  const handlePasskeySignIn = async () => {
+    setErrorMessage(null);
+    if (typeof window === "undefined" || typeof PublicKeyCredential === "undefined") {
+      setErrorMessage("Passkeys are not supported in this browser.");
+      return;
+    }
+
+    setPasskeyLoading(true);
+    try {
+      const response = await authClient.signIn.passkey();
+      if (response?.error) {
+        const message = response.error.message || "Couldn't sign in with a passkey. Try again.";
+        if (!/cancel|abort|notallowederror/i.test(message)) {
+          setErrorMessage(message);
+        }
+        setPasskeyLoading(false);
+        return;
+      }
+
+      clearStickyState();
+      router.push("/");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Couldn't sign in with a passkey.";
+      if (!/cancel|abort|notallowederror/i.test(message)) {
+        setErrorMessage(message);
+      }
+      setPasskeyLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -91,7 +150,7 @@ export default function LoginPage() {
               name="email"
               type="email"
               required
-              autoComplete="email"
+              autoComplete="email webauthn"
               autoCapitalize="none"
               autoCorrect="off"
               value={email}
@@ -139,12 +198,33 @@ export default function LoginPage() {
 
         <Button
           type="submit"
+          disabled={loading || passkeyLoading}
           isPending={loading}
           loadingText="Signing in…"
           fullWidth
           className="mt-2 h-11 min-h-[44px] px-4 font-semibold"
         >
           Sign in
+        </Button>
+
+        <div className="relative flex items-center py-1">
+          <div className="flex-grow border-t border-border/60" />
+          <span className="mx-3 shrink text-xs text-muted-foreground">or</span>
+          <div className="flex-grow border-t border-border/60" />
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          disabled={loading || passkeyLoading}
+          isPending={passkeyLoading}
+          loadingText="Waiting for passkey…"
+          onClick={handlePasskeySignIn}
+          fullWidth
+          className="h-11 min-h-[44px] px-4 font-medium"
+        >
+          <KeyRound className="mr-2 h-4 w-4" aria-hidden="true" />
+          Sign in with passkey
         </Button>
       </form>
     </div>

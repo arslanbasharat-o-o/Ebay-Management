@@ -5,6 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { PasskeyManagement } from "@/components/settings/PasskeyManagement";
 import { UserManagement } from "@/components/settings/UserManagement";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -847,6 +848,8 @@ export default function SettingsPage() {
                     </div>
                   </CardContent>
                 </Card>
+
+                <PasskeyManagement />
               </div>
             </div>
           </TabsContent>

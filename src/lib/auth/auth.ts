@@ -1,6 +1,7 @@
-import { betterAuth } from "better-auth";
+import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { twoFactor } from "better-auth/plugins";
+import { passkey } from "@better-auth/passkey";
 import * as argon2 from "argon2";
 import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
@@ -8,6 +9,7 @@ import { getRequiredEnv } from "@/lib/config/env";
 import { hashPassword } from "./password";
 
 const betterAuthUrl = getRequiredEnv("BETTER_AUTH_URL");
+const betterAuthOrigin = new URL(betterAuthUrl);
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -18,6 +20,7 @@ export const auth = betterAuth({
       account: schema.accounts,
       verification: schema.verifications,
       twoFactor: schema.twoFactorTable,
+      passkey: schema.passkeys,
     },
   }),
   appName: "eBay Management",
@@ -55,6 +58,11 @@ export const auth = betterAuth({
         length: 10,
       },
     }),
+    passkey({
+      rpID: betterAuthOrigin.hostname,
+      rpName: "eBay Management",
+      origin: betterAuthOrigin.origin,
+    }),
   ],
 
   advanced: {
@@ -83,6 +91,18 @@ export const auth = betterAuth({
   databaseHooks: {
     session: {
       create: {
+        before: async (session) => {
+          const user = await db.query.users.findFirst({
+            where: (u, { eq }) => eq(u.id, session.userId),
+            columns: { id: true, status: true },
+          });
+          if (!user || user.status !== "ACTIVE") {
+            throw new APIError("FORBIDDEN", {
+              message: "Your account is inactive. Contact an administrator.",
+            });
+          }
+          return { data: session };
+        },
         after: async (session) => {
           try {
             const user = await db.query.users.findFirst({
