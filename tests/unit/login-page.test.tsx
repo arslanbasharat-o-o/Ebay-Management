@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/auth-client", () => ({
   authClient: {
     signIn: {
       email: vi.fn(),
+      passkey: vi.fn(),
     },
     twoFactor: {
       enable: vi.fn(),
@@ -83,6 +84,30 @@ describe("Login Page UI", () => {
       expect(mockPush).toHaveBeenCalledWith("/");
       expect(mockPush).not.toHaveBeenCalledWith("/2fa/enroll");
     });
+  });
+
+  it("renders a passkey sign-in button and navigates home on passkey sign-in", async () => {
+    const { authClient } = await import("@/lib/auth/auth-client");
+    vi.stubGlobal("PublicKeyCredential", class {});
+    (authClient.signIn.passkey as any).mockResolvedValueOnce({
+      data: {
+        user: { id: "user-1", email: "user@example.com" },
+        session: { id: "sess-1" },
+      },
+      error: null,
+    });
+
+    render(<LoginPage />);
+
+    const passkeyButton = screen.getByRole("button", { name: /Sign in with passkey/i });
+    expect(passkeyButton).toBeDefined();
+    fireEvent.click(passkeyButton);
+
+    await waitFor(() => {
+      expect(authClient.signIn.passkey).toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledWith("/");
+    });
+    vi.unstubAllGlobals();
   });
 });
 

@@ -197,6 +197,13 @@
       "when": 1795719043753,
       "tag": "0027_bulk_shipment_and_label_creator_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795764989277,
+      "tag": "0028_add_passkeys_table",
+      "breakpoints": true
     }
   ]
 }

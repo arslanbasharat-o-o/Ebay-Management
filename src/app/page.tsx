@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { DashboardView } from "@/components/dashboard/DashboardView";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Operations overview",
+};
 
 export default async function DashboardPage() {
   const cookieStore = await cookies();
@@ -24,6 +29,7 @@ export default async function DashboardPage() {
   return (
     <DashboardView
       userRole={session.role}
+      userRoles={session.roles}
       userEmail={session.email}
       userName={session.name}
       assignedAccountsCount={session.assignedAccountIds.length}

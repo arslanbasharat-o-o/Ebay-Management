@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0 — 2026-11-27
+
+### Added
+
+- **Passkey Authentication (`@better-auth/passkey`)**: Added the `passkeys` database table, Better Auth passkey plugin configuration, **Sign in with passkey** button + WebAuthn autofill support on `/login`, and a **Passkeys** management card in **Settings → Profile** to register and remove passkeys.
+- **Chrome-Installable Web App (PWA) & Brand Icons**: Added `public/icon.svg`, `public/icon-192.png`, `public/icon-512.png`, `public/apple-touch-icon.png` matching the application logo, `src/app/manifest.ts`, and `public/sw.js` service worker registration.
+
+### Fixed
+
+- Added consistent route-specific `<title>` metadata and dynamic route title synchronization (`<Page> | eBay Management`) across auth, dashboard, returns, receiving, inspection, processing, shipping, inventory, supplier returns, accounts, suppliers, reports, logs, notifications, search, and settings pages.
+
 ## 1.9.1 — 2026-11-27
 
 ### Fixed

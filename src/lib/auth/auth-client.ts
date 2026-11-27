@@ -1,5 +1,6 @@
 import { createAuthClient } from "better-auth/react";
 import { twoFactorClient } from "better-auth/client/plugins";
+import { passkeyClient } from "@better-auth/passkey/client";
 
 function getBaseUrl(): string {
   if (typeof window !== "undefined") {
@@ -23,6 +24,7 @@ export const authClient = createAuthClient({
         }
       },
     }),
+    passkeyClient(),
   ],
 });
 
@@ -31,4 +33,5 @@ export const {
   signOut,
   useSession,
   twoFactor: twoFactorActions,
+  passkey: passkeyActions,
 } = authClient;

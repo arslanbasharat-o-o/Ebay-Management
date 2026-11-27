@@ -15,6 +15,7 @@ import { PERMISSIONS, type Permission, type Role } from "@/lib/rbac/roles";
 
 interface DashboardViewProps {
   userRole: string;
+  userRoles?: readonly Role[];
   userEmail: string;
   userName?: string;
   assignedAccountsCount: number;
@@ -23,6 +24,7 @@ interface DashboardViewProps {
 
 export function DashboardView({
   userRole,
+  userRoles,
   userEmail,
   userName,
   assignedAccountsCount,
@@ -36,7 +38,7 @@ export function DashboardView({
   const loading = loadState.status === "loading";
   const dataUnavailable = loadState.status === "unavailable" || loadState.status === "restricted";
   const role = userRole as Role;
-  const access = { role, permissions: userPermissions };
+  const access = { role, roles: userRoles, permissions: userPermissions };
   const canViewDispositionMetrics = hasPermission(access, PERMISSIONS.DISPOSITION_VIEW);
   const canViewShippingMetrics = hasPermission(access, PERMISSIONS.SHIPPING_VIEW);
   const canViewInspectionQueue = hasPermission(access, PERMISSIONS.INSPECTION_VIEW);
@@ -82,6 +84,7 @@ export function DashboardView({
   return (
     <AppShell
       userRole={userRole}
+      userRoles={userRoles}
       userEmail={userEmail}
       userName={userName}
       userPermissions={userPermissions}

@@ -5,6 +5,7 @@ import {
   sessions,
   accounts,
   twoFactorTable,
+  passkeys,
   ebayAccounts,
   userEbayAccountAssignments,
   warehouseLocations,
@@ -42,6 +43,7 @@ export const usersRelations = relations(users, ({ many, one }) => ({
     fields: [users.id],
     references: [twoFactorTable.userId],
   }),
+  passkeys: many(passkeys),
   ebayAccountAssignments: many(userEbayAccountAssignments),
   locationAssignments: many(userWarehouseLocationAssignments),
   createdRmas: many(rmaRecords),
@@ -82,6 +84,13 @@ export const accountsRelations = relations(accounts, ({ one }) => ({
 export const twoFactorRelations = relations(twoFactorTable, ({ one }) => ({
   user: one(users, {
     fields: [twoFactorTable.userId],
+    references: [users.id],
+  }),
+}));
+
+export const passkeysRelations = relations(passkeys, ({ one }) => ({
+  user: one(users, {
+    fields: [passkeys.userId],
     references: [users.id],
   }),
 }));

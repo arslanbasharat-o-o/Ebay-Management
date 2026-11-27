@@ -46,6 +46,7 @@ import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
+import { formatPageTitle } from "@/lib/ui/page-titles";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
 import { ShippingDetailSkeleton } from "@/components/ui/skeleton";
 
@@ -133,6 +134,10 @@ export default function ShippingWorkstationDetailPage() {
       const json = await res.json();
       if (currentRequestId !== requestId.current) return;
       setShipment(json.data);
+      const orderTitle = json.data.externalOrderId
+        ? `Order #${json.data.externalOrderId}`
+        : json.data.shipmentNumber || json.data.customerName || "Shipment details";
+      document.title = formatPageTitle(orderTitle);
       setShippingLabelAttachmentId(json.data.shippingLabelAttachmentId || null);
       if (json.data.dimensions) {
         setDimLength(String(json.data.dimensions.length ?? ""));
