@@ -1,3 +1,29 @@
+# v1.11.4 verification — deployed 2026-11-28 PKT
+
+Source commit: `ff19054ed4fa4d222919451be242fb9379e0bbdf`. Production: [ebay.txparts.io](https://ebay.txparts.io). Image: `ebay-management-app:1.11.4`.
+
+| Check | Result |
+| --- | --- |
+| Recursive baseline inventory | 441 tracked files; 437 text files; 22 domain directories |
+| Identified findings | 18 addressed: 7 P1, 8 P2, 3 P3; includes verification and infrastructure defects |
+| Unit/integration/adversarial suite | 799 passed in 81 files; 20 added cases |
+| Browser suite | 42 passed; one added incoming-stock workflow |
+| TypeScript / ESLint / production build | Passed |
+| Dependency advisory lookup | No advisories returned for 985 installed dependency versions |
+| Migration journal / candidate migrations | 30 SQL files present; candidate database up to date; no new migration |
+| Database backup restore | Passed in separate database |
+| Candidate and live API smoke | Each: 23 HTTP 200 reads and four expected HTTP 401 denials; invalid filters returned HTTP 400 |
+| Live responsive browser checks | 17 routes × desktop/phone = 34 passed; no page/API server errors or document overflow |
+| Live Settings | v1.11.4 · Live; saved 17TRACK integration configured with quota available |
+| Production data | Counts unchanged; zero negative balances; zero ledger reconciliation differences |
+| Containers | Web, PostgreSQL, Redis and RustFS healthy |
+
+The private candidate used its own restored database and Redis. Live checks used temporary diagnostic sessions for an existing administrator; the sessions were removed. Production warehouse records and integration credentials were preserved. Existing over-receipt data was unchanged. Physical printing, real-package carrier events and real WebAuthn hardware were not tested. No benchmarked performance gain or absence of all possible bugs is claimed.
+
+Full issue tracker, modified-file list, scope limits, backup references, image ID and executable rollback instructions: [Audit report](AUDIT-2026-11-27.md).
+
+---
+
 # v1.8.0 verification — 2026-11-21
 
 ## Scope
