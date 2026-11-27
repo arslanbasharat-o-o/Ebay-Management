@@ -1695,7 +1695,7 @@ export async function listShipments(
           .from(inventoryMovements)
           .where(and(
             eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+            sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
             eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
           ));
         const supplierReturnLocations = db
@@ -1712,7 +1712,7 @@ export async function listShipments(
           .from(inventoryMovements)
           .where(and(
             eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+            sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
             eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION"),
             notInArray(inventoryMovements.sourceLocationId, assigned)
           ));

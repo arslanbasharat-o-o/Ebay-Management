@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
                 .where(
                   and(
                     eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-                    eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+                    sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
                     eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION"),
                     notInArray(inventoryMovements.sourceLocationId, assignedLocations)
                   )
