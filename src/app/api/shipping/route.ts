@@ -152,7 +152,11 @@ export async function GET(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "Couldn't load the shipments. Try again." }, { status: 500 });
+    if (error instanceof ShippingError) {
+      return NextResponse.json({ error: error.message }, { status: error.statusCode });
+    }
+    console.error("[GET /api/shipping] Error:", error);
+    return NextResponse.json({ error: "Couldn't load the shipments. Try again." }, { status: 500 });
   }
 }
 

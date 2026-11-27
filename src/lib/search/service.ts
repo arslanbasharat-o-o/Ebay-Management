@@ -310,7 +310,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
           .from(inventoryMovements)
           .where(and(
             eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+            sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
             eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION")
           ));
         const outOfScopeReservations = db
@@ -318,7 +318,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
           .from(inventoryMovements)
           .where(and(
             eq(inventoryMovements.sourceReferenceType, "SHIPMENT"),
-            eq(inventoryMovements.sourceReferenceId, outboundShipments.id),
+            sql`${inventoryMovements.sourceReferenceId} = ${outboundShipments.id}::text`,
             eq(inventoryMovements.movementType, "SHIPMENT_RESERVATION"),
             notInArray(inventoryMovements.sourceLocationId, assignedLocations)
           ));
@@ -330,7 +330,12 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
             eq(outboundShipmentItems.shipmentId, outboundShipments.id),
             notInArray(shipmentPicks.locationId, assignedLocations)
           ));
-        shpWhere = and(shpWhere, exists(reservations), notExists(outOfScopeReservations), notExists(outOfScopePicks));
+        shpWhere = and(
+          shpWhere,
+          or(exists(reservations), eq(outboundShipments.purpose, "GIFT")),
+          notExists(outOfScopeReservations),
+          notExists(outOfScopePicks)
+        );
       }
     }
     if (isOperator) {

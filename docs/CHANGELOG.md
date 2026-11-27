@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.2 — 2026-11-27
+
+### Fixed
+
+- Cast `outbound_shipments.id` (`uuid`) to `text` when joining against `inventory_movements.source_reference_id` (`text`) in `listShipments`, `/api/sidebar/alerts`, and global search so warehouse-scoped users load shipments (including `GIFT` shipments) without PostgreSQL `text = uuid` operator errors.
+- Prevented raw SQL errors from surfacing to the UI in `GET /api/shipping`.
+
 ## 1.11.1 — 2026-11-27
 
 ### Fixed
