@@ -1301,8 +1301,8 @@ export default function ShippingWorkstationDetailPage() {
         )}
 
         {/* Dispatch */}
-        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (
-          <Card className={!shipmentCanBeDispatched && !isDispatched ? "opacity-75" : ""}>
+        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && isPacked && (
+          <Card>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -1312,9 +1312,7 @@ export default function ShippingWorkstationDetailPage() {
                 {shipment.status === "DISPATCHED" ? (
                   <Badge variant="success">Shipped</Badge>
                 ) : (
-                  <Badge variant={shipmentCanBeDispatched ? "default" : "outline"}>
-                    {shipmentCanBeDispatched ? "Ready to ship" : isAwaitingLabel ? "Needs label" : "Pack items first"}
-                  </Badge>
+                  <Badge variant="default">Ready to ship</Badge>
                 )}
               </CardTitle>
             </CardHeader>
