@@ -58,6 +58,17 @@ function getCarrierTrackingUrl(_carrier: string | null | undefined, tracking: st
   return tracking?.trim() ? `https://t.17track.net/en#nums=${encodeURIComponent(tracking.trim())}` : null;
 }
 
+/** Drop auto-appended Dimensions/Weight fragments when structured measurements are shown. */
+function formatVisibleShippingNotes(notes: string | null | undefined, hasMeasurements: boolean): string | null {
+  if (!notes?.trim()) return null;
+  if (!hasMeasurements) return notes;
+  const parts = notes
+    .split(" | ")
+    .map((part) => part.trim())
+    .filter((part) => part && !part.startsWith("Dimensions:") && !part.startsWith("Weight:"));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export default function ShippingWorkstationDetailPage() {
   const pendingAuthorization = useUserAuthorization();
   const params = useParams();
@@ -517,7 +528,7 @@ export default function ShippingWorkstationDetailPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
+      <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 pb-6">
         {error && (
           <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
             {error} Showing the last loaded version.
@@ -698,8 +709,8 @@ export default function ShippingWorkstationDetailPage() {
         )}
 
         {/* Shipment Details */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card className="col-span-1 md:col-span-2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 lg:items-start gap-4">
+          <Card className="lg:col-span-5">
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -738,7 +749,12 @@ export default function ShippingWorkstationDetailPage() {
                     <span className="font-medium text-foreground">{shipment.shippingAddress.phone}</span>
                   </div>
                 )}
-                {shipment.shippingAddress?.street1 && (
+                {(shipment.shippingAddress?.street1 ||
+                  shipment.shippingAddress?.street2 ||
+                  shipment.shippingAddress?.city ||
+                  shipment.shippingAddress?.state ||
+                  shipment.shippingAddress?.postalCode ||
+                  shipment.shippingAddress?.country) && (
                   <div className="sm:col-span-2">
                     <span className="block text-xs text-muted-foreground">
                       {isSupplierReturn ? "Supplier address" : "Customer address"}
@@ -761,17 +777,23 @@ export default function ShippingWorkstationDetailPage() {
                     <span className="font-medium text-foreground">{shipment.ebayAccount.accountName}</span>
                   </div>
                 )}
-                {shipment.notes && (
-                  <div>
-                    <span className="block text-xs text-muted-foreground">Shipping notes</span>
-                    <span className="text-foreground">{shipment.notes}</span>
-                  </div>
-                )}
+                {(() => {
+                  const visibleNotes = formatVisibleShippingNotes(
+                    shipment.notes,
+                    Boolean(shipment.dimensions || shipment.packageWeight)
+                  );
+                  return visibleNotes ? (
+                    <div className="sm:col-span-2">
+                      <span className="block text-xs text-muted-foreground">Shipping notes</span>
+                      <span className="text-foreground">{visibleNotes}</span>
+                    </div>
+                  ) : null;
+                })()}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="lg:col-span-7">
             <CardHeader className="py-3">
               <CardTitle className="flex items-center gap-2">
                 <Box className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -795,7 +817,21 @@ export default function ShippingWorkstationDetailPage() {
 
               {shipment.shippingLabelAttachment?.viewUrl && (
                 <div className="pt-2 border-t border-border">
-                  <span className="block text-xs text-muted-foreground mb-1">Shipping label</span>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">Shipping label</span>
+                    {!isDispatched && shipmentCanUploadLabel && (canCreateLabel || canPack) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
+                        onClick={handleRemoveLabel}
+                        disabled={labelUploading || labelSubmitting}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
                   <FilePreviewCard
                     file={{
                       url: shipment.shippingLabelAttachment.viewUrl,
@@ -1140,8 +1176,15 @@ export default function ShippingWorkstationDetailPage() {
           </Card>
         )}
 
-        {/* Shipping Label Creation */}
-        {shipment.status !== "CANCELLED" && !awaitingSupplierLabel && (isAwaitingLabel || isPacked) && (
+        {/* Shipping Label Creation (only shown while awaiting a label or missing one) */}
+        {shipment.status !== "CANCELLED" &&
+          !awaitingSupplierLabel &&
+          (isAwaitingLabel ||
+            (isPacked &&
+              !shipment.shippingLabelAttachment?.viewUrl &&
+              !isDispatched &&
+              shipmentCanUploadLabel &&
+              (canCreateLabel || canPack))) && (
           <Card className={isAwaitingLabel ? "border-warning/40" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
@@ -1349,28 +1392,6 @@ export default function ShippingWorkstationDetailPage() {
                         </a>
                       )}
                     </div>
-                    {shipment.shippingLabelAttachment?.viewUrl && (
-                      <div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            setPreviewFile({
-                              url: shipment.shippingLabelAttachment!.viewUrl!,
-                              fileName: shipment.shippingLabelAttachment!.fileName || "Shipping label",
-                              mimeType: shipment.shippingLabelAttachment!.mimeType,
-                              fileSizeBytes: shipment.shippingLabelAttachment!.fileSizeBytes,
-                              category: "CARRIER_LABEL",
-                            })
-                          }
-                          className="h-7 gap-1.5 px-2.5 text-xs font-medium"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                          <span>Preview shipping label</span>
-                        </Button>
-                      </div>
-                    )}
                     <div className="text-xs text-muted-foreground">
                       Items in this shipment are marked as shipped and inventory balances updated.
                     </div>

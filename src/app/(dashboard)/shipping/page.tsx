@@ -43,6 +43,12 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import {
+  ShippingAddressFields,
+  EMPTY_SHIPPING_ADDRESS,
+  buildShippingAddressPayload,
+  type ShippingAddressFormValues,
+} from "@/components/shipping/ShippingAddressFields";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
@@ -89,8 +95,10 @@ export default function ShippingListPage() {
 
   // Form states for Create Shipment Modal
   const [customerName, setCustomerName] = React.useState("");
+  const [customerPhone, setCustomerPhone] = React.useState("");
   const [externalOrderId, setExternalOrderId] = React.useState("");
   const [ebayAccountId, setEbayAccountId] = React.useState("");
+  const [regularAddress, setRegularAddress] = React.useState<ShippingAddressFormValues>(EMPTY_SHIPPING_ADDRESS);
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
   const [accountListState, setAccountListState] = React.useState<ResourceLoadState>({ status: "loading" });
   const accountListAvailable = accountListState.status === "ready";
@@ -118,12 +126,7 @@ export default function ShippingListPage() {
   const [giftEbayOrderId, setGiftEbayOrderId] = React.useState("");
   const [giftEbayAccountId, setGiftEbayAccountId] = React.useState("");
   const [giftCustomerPhone, setGiftCustomerPhone] = React.useState("");
-  const [giftStreet1, setGiftStreet1] = React.useState("");
-  const [giftStreet2, setGiftStreet2] = React.useState("");
-  const [giftCity, setGiftCity] = React.useState("");
-  const [giftState, setGiftState] = React.useState("");
-  const [giftPostalCode, setGiftPostalCode] = React.useState("");
-  const [giftCountry, setGiftCountry] = React.useState("");
+  const [giftAddress, setGiftAddress] = React.useState<ShippingAddressFormValues>(EMPTY_SHIPPING_ADDRESS);
   const [giftCarrier, setGiftCarrier] = React.useState<string>("");
   const [giftTrackingNumber, setGiftTrackingNumber] = React.useState("");
   const [giftNotes, setGiftNotes] = React.useState("");
@@ -302,13 +305,18 @@ export default function ShippingListPage() {
     setCreating(true);
 
     try {
+      const resolvedCustomerName = customerName.trim() || (externalOrderId.trim() ? `Order ${externalOrderId.trim()}` : "Shipment");
       const res = await workflowFetch("/api/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ebayAccountId: ebayAccountId || undefined,
           externalOrderId: externalOrderId.trim() || undefined,
-          customerName: customerName.trim() || (externalOrderId.trim() ? `Order ${externalOrderId.trim()}` : "Shipment"),
+          customerName: resolvedCustomerName,
+          shippingAddress: buildShippingAddressPayload(regularAddress, {
+            name: resolvedCustomerName,
+            phone: customerPhone,
+          }),
           labelAttachment: labelAttachment || undefined,
           items: lines.map((l) => ({
             sku: l.sku.trim(),
@@ -326,8 +334,10 @@ export default function ShippingListPage() {
       setShowCreateModal(false);
       setCreateModalMode("select");
       setCustomerName("");
+      setCustomerPhone("");
       setExternalOrderId("");
       setEbayAccountId("");
+      setRegularAddress(EMPTY_SHIPPING_ADDRESS);
       setLabelAttachment(null);
       setLines([emptyLine]);
       fetchShipments();
@@ -436,16 +446,10 @@ export default function ShippingListPage() {
           ebayAccountId: giftEbayAccountId,
           externalOrderId: giftEbayOrderId.trim(),
           customerName: giftCustomerName.trim() || undefined,
-          shippingAddress: {
-            name: giftCustomerName.trim() || undefined,
-            street1: giftStreet1.trim() || undefined,
-            street2: giftStreet2.trim() || undefined,
-            city: giftCity.trim() || undefined,
-            state: giftState.trim() || undefined,
-            postalCode: giftPostalCode.trim() || undefined,
-            country: giftCountry.trim() || undefined,
-            phone: giftCustomerPhone.trim() || undefined,
-          },
+          shippingAddress: buildShippingAddressPayload(giftAddress, {
+            name: giftCustomerName,
+            phone: giftCustomerPhone,
+          }),
           carrier: giftCarrier || undefined,
           trackingNumber: giftTrackingNumber.trim() || undefined,
           labelAttachment: giftLabelAttachment || undefined,
@@ -465,12 +469,7 @@ export default function ShippingListPage() {
       setGiftEbayOrderId("");
       setGiftEbayAccountId("");
       setGiftCustomerPhone("");
-      setGiftStreet1("");
-      setGiftStreet2("");
-      setGiftCity("");
-      setGiftState("");
-      setGiftPostalCode("");
-      setGiftCountry("");
+      setGiftAddress(EMPTY_SHIPPING_ADDRESS);
       setGiftCarrier("");
       setGiftTrackingNumber("");
       setGiftNotes("");
@@ -988,79 +987,11 @@ export default function ShippingListPage() {
                         </span>
                       </div>
 
-                      <div>
-                        <label htmlFor="giftStreet1" className="mb-1 block text-sm font-medium">
-                          Street address (optional)
-                        </label>
-                        <Input
-                          id="giftStreet1"
-                          placeholder="House number and street name (optional)"
-                          value={giftStreet1}
-                          onChange={(e) => setGiftStreet1(e.target.value)}
-                        />
-                      </div>
-
-                      <div>
-                        <label htmlFor="giftStreet2" className="mb-1 block text-sm font-medium">
-                          Apt, suite, unit (optional)
-                        </label>
-                        <Input
-                          id="giftStreet2"
-                          placeholder="Apartment, suite, unit, building, floor"
-                          value={giftStreet2}
-                          onChange={(e) => setGiftStreet2(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label htmlFor="giftCity" className="mb-1 block text-sm font-medium">
-                            City (optional)
-                          </label>
-                          <Input
-                            id="giftCity"
-                            placeholder="City"
-                            value={giftCity}
-                            onChange={(e) => setGiftCity(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="giftState" className="mb-1 block text-sm font-medium">
-                            State / Province (optional)
-                          </label>
-                          <Input
-                            id="giftState"
-                            placeholder="State"
-                            value={giftState}
-                            onChange={(e) => setGiftState(e.target.value)}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label htmlFor="giftPostalCode" className="mb-1 block text-sm font-medium">
-                            Postal / ZIP code (optional)
-                          </label>
-                          <Input
-                            id="giftPostalCode"
-                            placeholder="ZIP or postal code"
-                            value={giftPostalCode}
-                            onChange={(e) => setGiftPostalCode(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label htmlFor="giftCountry" className="mb-1 block text-sm font-medium">
-                            Country (optional)
-                          </label>
-                          <Input
-                            id="giftCountry"
-                            placeholder="Country"
-                            value={giftCountry}
-                            onChange={(e) => setGiftCountry(e.target.value)}
-                          />
-                        </div>
-                      </div>
+                      <ShippingAddressFields
+                        idPrefix="gift"
+                        value={giftAddress}
+                        onChange={setGiftAddress}
+                      />
                     </div>
                   </div>
 
@@ -1275,52 +1206,74 @@ export default function ShippingListPage() {
                           onChange={(e) => setCustomerName(e.target.value)}
                         />
                       </div>
-                    </div>
-
-                    {/* Column 2: Shipping Label */}
-                    <div className="space-y-4">
-                      <div className="border-b border-border pb-1.5">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Shipping label
-                        </span>
-                      </div>
 
                       <div>
-                        <label className="mb-1 block text-sm font-medium">
-                          Shipping label (optional)
+                        <label htmlFor="regularCustomerPhone" className="mb-1 block text-sm font-medium">
+                          Customer phone number (optional)
                         </label>
-                        <FileUploadDropzone
-                          title="Attach shipping label"
-                          hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
-                          uploading={uploadingLabel}
-                          uploadingText="Uploading label…"
-                          file={
-                            labelAttachment
-                              ? {
-                                  url: labelAttachment.previewUrl || labelAttachment.viewUrl || "",
-                                  fileName: labelAttachment.fileName,
-                                  mimeType: labelAttachment.mimeType,
-                                  fileSizeBytes: labelAttachment.fileSizeBytes,
-                                  category: "CARRIER_LABEL",
-                                }
-                              : null
-                          }
-                          onFileSelect={handleLabelUpload}
-                          onPreview={() => {
-                            if (labelAttachment) {
-                              setPreviewFile({
-                                url: labelAttachment.previewUrl || labelAttachment.viewUrl || "",
-                                fileName: labelAttachment.fileName,
-                                mimeType: labelAttachment.mimeType,
-                                fileSizeBytes: labelAttachment.fileSizeBytes,
-                                category: "CARRIER_LABEL",
-                              });
-                            }
-                          }}
-                          onRemove={() => setLabelAttachment(null)}
+                        <Input
+                          id="regularCustomerPhone"
+                          placeholder="Phone number"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
                         />
                       </div>
                     </div>
+
+                    {/* Column 2: Customer Address */}
+                    <div className="space-y-4">
+                      <div className="border-b border-border pb-1.5">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                          Customer address (optional)
+                        </span>
+                      </div>
+
+                      <ShippingAddressFields
+                        idPrefix="regular"
+                        value={regularAddress}
+                        onChange={setRegularAddress}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Shipping Label Section */}
+                  <div className="space-y-3">
+                    <div className="border-b border-border pb-1.5">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Shipping label (optional)
+                      </span>
+                    </div>
+
+                    <FileUploadDropzone
+                      title="Attach shipping label"
+                      hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                      uploading={uploadingLabel}
+                      uploadingText="Uploading label…"
+                      file={
+                        labelAttachment
+                          ? {
+                              url: labelAttachment.previewUrl || labelAttachment.viewUrl || "",
+                              fileName: labelAttachment.fileName,
+                              mimeType: labelAttachment.mimeType,
+                              fileSizeBytes: labelAttachment.fileSizeBytes,
+                              category: "CARRIER_LABEL",
+                            }
+                          : null
+                      }
+                      onFileSelect={handleLabelUpload}
+                      onPreview={() => {
+                        if (labelAttachment) {
+                          setPreviewFile({
+                            url: labelAttachment.previewUrl || labelAttachment.viewUrl || "",
+                            fileName: labelAttachment.fileName,
+                            mimeType: labelAttachment.mimeType,
+                            fileSizeBytes: labelAttachment.fileSizeBytes,
+                            category: "CARRIER_LABEL",
+                          });
+                        }
+                      }}
+                      onRemove={() => setLabelAttachment(null)}
+                    />
                   </div>
 
                   {/* Items to Ship Section */}
