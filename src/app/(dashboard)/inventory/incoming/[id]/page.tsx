@@ -60,6 +60,7 @@ export default function IncomingStockDetailPage() {
   const [lineNotes, setLineNotes] = React.useState<Record<string, string>>({});
   const [receivingNotes, setReceivingNotes] = React.useState("");
   const [finishReceiving, setFinishReceiving] = React.useState(false);
+  const receiptKey = React.useRef<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [canceling, setCanceling] = React.useState(false);
   const [actionMessage, setActionMessage] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -96,6 +97,7 @@ export default function IncomingStockDetailPage() {
   const handleConfirmCheckIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!shipment || submitting) return;
+    receiptKey.current ??= crypto.randomUUID();
     setSubmitting(true);
     setActionMessage(null);
     try {
@@ -103,6 +105,7 @@ export default function IncomingStockDetailPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          idempotencyKey: receiptKey.current,
           receivingNotes: receivingNotes.trim() || null,
           finishReceiving,
           items: shipment.items.map((item) => ({
@@ -114,6 +117,7 @@ export default function IncomingStockDetailPage() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't check in this shipment.");
+      receiptKey.current = null;
       setReceivingNotes("");
       setFinishReceiving(false);
       setActionMessage({ type: "success", text: "Checked in items added to available inventory." });

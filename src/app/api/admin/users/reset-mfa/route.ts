@@ -5,7 +5,7 @@ import {
 } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, hasRole } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasRole } from "@/lib/rbac/permissions";
 import { normalizeUserRoles, PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -45,7 +45,9 @@ export async function POST(req: NextRequest) {
     await resetUserMfa(targetUser.id, session.userId);
 
     return NextResponse.json({ success: true, message: `Two-step sign-in reset for ${email}. They will need to sign in again.` });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Couldn't reset this person's two-step sign-in. Try again." }, { status: 500 });
+  } catch (error: unknown) {
+    if (error instanceof ForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
+    console.error("MFA reset error:", error);
+    return NextResponse.json({ error: "Couldn't reset this person's two-step sign-in. Try again." }, { status: 500 });
   }
 }

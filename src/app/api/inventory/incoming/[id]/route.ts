@@ -1,9 +1,11 @@
+import { databaseId } from "@/lib/validation";
 import { NextRequest, NextResponse } from "next/server";
 import { getInventorySession } from "@/lib/inventory/http";
 import {
   cancelInboundStockShipment,
   getInboundStockShipmentById,
   InboundStockError,
+  serializeInboundStockShipment,
 } from "@/lib/inventory/incoming";
 import { assertPermission, ForbiddenError, hasAnyPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -22,8 +24,9 @@ export async function GET(
     }
 
     const { id } = await context.params;
+    if (!databaseId.safeParse(id).success) return NextResponse.json({ error: "Choose a valid incoming shipment." }, { status: 400 });
     const shipment = await getInboundStockShipmentById(id);
-    return NextResponse.json({ success: true, data: shipment }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: true, data: serializeInboundStockShipment(shipment, session) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
@@ -47,8 +50,9 @@ export async function DELETE(
     }
 
     const { id } = await context.params;
+    if (!databaseId.safeParse(id).success) return NextResponse.json({ error: "Choose a valid incoming shipment." }, { status: 400 });
     const updated = await cancelInboundStockShipment(id, session);
-    return NextResponse.json({ success: true, data: updated });
+    return NextResponse.json({ success: true, data: serializeInboundStockShipment(updated, session) });
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });

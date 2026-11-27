@@ -1,3 +1,4 @@
+import { databaseId } from "@/lib/validation";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq, ne, sql } from "drizzle-orm";
@@ -32,8 +33,8 @@ const updateUserSchema = z
     roles: rolesArraySchema,
     status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
     permissionOverrides: z.record(z.string(), z.enum(["GRANT", "REVOKE"])).optional(),
-    assignedAccountIds: z.array(z.string().uuid()).optional(),
-    assignedLocationIds: z.array(z.string().uuid()).optional(),
+    assignedAccountIds: z.array(databaseId).optional(),
+    assignedLocationIds: z.array(databaseId).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Choose a user detail to update.");
 

@@ -145,6 +145,11 @@ export async function validateAndTouchSession(
         return null;
       }
 
+      if (sessionRecord?.expiresAt && new Date(sessionRecord.expiresAt).getTime() <= Date.now()) {
+        await revokeSingleSession(sessionToken, "SESSION_EXPIRED");
+        return null;
+      }
+
       const currentUser = sessionRecord?.user;
       if (sessionRecord) {
         if (
@@ -287,6 +292,11 @@ export async function validateAndTouchSession(
   });
 
   if (!sessionRecord || !sessionRecord.user || sessionRecord.user.status !== "ACTIVE") {
+    return null;
+  }
+
+  if (sessionRecord.expiresAt && new Date(sessionRecord.expiresAt).getTime() <= Date.now()) {
+    await revokeSingleSession(sessionToken, "SESSION_EXPIRED");
     return null;
   }
 

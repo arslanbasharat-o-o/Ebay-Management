@@ -70,3 +70,52 @@ test("completed check-in opens next steps directly", async ({ adminPage: page },
     await dbHelper.execute("DELETE FROM rma_records WHERE id = $1", [rma.id]);
   }
 });
+
+test("incoming stock check-in preserves quantities on retries and protects costs and work areas", async ({ adminPage: page, browser }) => {
+  const { dbHelper, TEST_USERS, E2E_BASE_URL, authenticateContext } = await import("./fixtures");
+  const warehouseContext = await browser.newContext({ baseURL: E2E_BASE_URL });
+  const sku = `INCOMING-E2E-${Date.now()}`;
+  const created = await page.request.post("/api/inventory/incoming", { data: {
+    supplierName: "E2E incoming supplier", items: [{ sku, title: "E2E incoming item", expectedQuantity: 10, unitCostCents: 250 }],
+  } });
+  expect(created.status()).toBe(201);
+  const shipment = (await created.json()).data;
+  try {
+    await authenticateContext(warehouseContext, TEST_USERS.WAREHOUSE_STAFF, warehouseContext.request);
+    const warehouseRead = await warehouseContext.request.get(`/api/inventory/incoming/${shipment.id}`);
+    expect(warehouseRead.status()).toBe(200);
+    expect((await warehouseRead.json()).data.items[0].unitCostCents).toBeNull();
+    const forbiddenReceipt = await warehouseContext.request.post(`/api/inventory/incoming/${shipment.id}/receive`, { data: {
+      items: [{ itemId: shipment.items[0].id, quantityReceived: 1 }],
+    } });
+    expect(forbiddenReceipt.status()).toBe(403);
+
+    await page.goto(`/inventory/incoming/${shipment.id}`);
+    const quantity = page.getByLabel(`Quantity received for ${sku}`, { exact: true });
+    await quantity.fill("3");
+    const request = page.waitForRequest(req => req.url().endsWith(`/incoming/${shipment.id}/receive`) && req.method() === "POST");
+    const response = page.waitForResponse(res => res.url().endsWith(`/incoming/${shipment.id}/receive`) && res.request().method() === "POST");
+    await page.getByRole("button", { name: "Check in to inventory", exact: true }).click();
+    const original = (await request).postDataJSON();
+    expect((await response).status()).toBe(200);
+    const replay = await page.request.post(`/api/inventory/incoming/${shipment.id}/receive`, { data: original });
+    expect(replay.status()).toBe(200);
+    expect((await replay.json()).data.items[0].receivedQuantity).toBe(3);
+
+    await page.reload();
+    await expect(quantity).toHaveValue("7");
+    const finalReceipt = page.waitForResponse(res => res.url().endsWith(`/incoming/${shipment.id}/receive`) && res.request().method() === "POST");
+    await page.getByRole("button", { name: "Check in to inventory", exact: true }).click();
+    const final = await finalReceipt;
+    expect(final.status()).toBe(200);
+    expect((await final.json()).data.status).toBe("RECEIVED");
+    const balance = await dbHelper.query<{ quantity_on_hand: number }>("SELECT quantity_on_hand FROM inventory_balances WHERE sku = $1 AND state = 'AVAILABLE'", [sku]);
+    expect(balance[0]?.quantity_on_hand).toBe(10);
+  } finally {
+    await dbHelper.execute("DELETE FROM inventory_movements WHERE sku = $1", [sku]);
+    await dbHelper.execute("DELETE FROM inventory_balances WHERE sku = $1", [sku]);
+    await warehouseContext.close();
+    await dbHelper.execute("DELETE FROM inbound_stock_shipments WHERE id = $1", [shipment.id]);
+    await dbHelper.execute("DELETE FROM inventory_products WHERE sku = $1", [sku]);
+  }
+});

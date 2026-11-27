@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, like, or, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   inboundStockShipmentItems,
   inboundStockShipments,
   inventoryProducts,
+  inventoryMovements,
   warehouseLocations,
 } from "@/lib/db/schema";
 import { executeInventoryMovement } from "@/lib/inventory/ledger";
@@ -83,6 +84,10 @@ export async function createInboundStockShipment(params: {
 
   if (!params.items.length) {
     throw new InboundStockError("Add at least one item to the incoming shipment.");
+  }
+
+  if (params.items.some((item) => item.unitCostCents != null)) {
+    assertPermission(params.actor, PERMISSIONS.INVENTORY_PRICE_MANAGE);
   }
 
   const dedupedItems = new Map<
@@ -283,6 +288,7 @@ export async function receiveInboundStockShipment(params: {
   }>;
   receivingNotes?: string | null;
   finishReceiving?: boolean;
+  idempotencyKey?: string;
   actor: UserSessionContext;
 }) {
   if (
@@ -294,8 +300,12 @@ export async function receiveInboundStockShipment(params: {
     assertPermission(params.actor, PERMISSIONS.RECEIVING_CONFIRM);
   }
 
+  if (new Set(params.items.map((item) => item.itemId)).size !== params.items.length) {
+    throw new InboundStockError("Submit each shipment item only once.");
+  }
   const stockLocationId = await getDefaultLocationId("AVAILABLE_STOCK");
-  const checkInToken = randomUUID();
+  const checkInToken = params.idempotencyKey ?? randomUUID();
+  const receiptKeyPrefix = `inbound-stock:${params.shipmentId}:${checkInToken}:`;
 
   await db.transaction(async (tx) => {
     const [locked] = await tx
@@ -307,13 +317,6 @@ export async function receiveInboundStockShipment(params: {
     if (!locked) {
       throw new InboundStockError("Couldn't find this incoming shipment.", 404, "INBOUND_STOCK_NOT_FOUND");
     }
-    if (locked.status === "CANCELLED") {
-      throw new InboundStockError("A canceled incoming shipment can't be checked in.", 409);
-    }
-    if (locked.status === "RECEIVED") {
-      throw new InboundStockError("This incoming shipment has already been checked in.", 409);
-    }
-
     const [stockLocation] = await tx
       .select()
       .from(warehouseLocations)
@@ -324,9 +327,21 @@ export async function receiveInboundStockShipment(params: {
       throw new InboundStockError("No active available-stock work area is configured.", 500);
     }
 
-    if ((params.actor.assignedLocationIds?.length ?? 0) > 0 && hasPermission(params.actor, PERMISSIONS.SHIPPING_PICK)) {
-      // Respect assigned warehouse station checks when explicitly configured.
-      assertLocationAccess(params.actor, stockLocation.id, stockLocation.locationType);
+    assertLocationAccess(params.actor, stockLocation.id, stockLocation.locationType);
+
+    const [existingReceipt] = await tx.select({ id: inventoryMovements.id })
+      .from(inventoryMovements)
+      .where(and(
+        eq(inventoryMovements.sourceReferenceId, locked.id),
+        like(inventoryMovements.idempotencyKey, `${receiptKeyPrefix}%`)
+      )).limit(1);
+    if (existingReceipt) return;
+
+    if (locked.status === "CANCELLED") {
+      throw new InboundStockError("A canceled incoming shipment can't be checked in.", 409);
+    }
+    if (locked.status === "RECEIVED") {
+      throw new InboundStockError("This incoming shipment has already been checked in.", 409);
     }
 
     const lines = await tx
@@ -360,7 +375,7 @@ export async function receiveInboundStockShipment(params: {
             actorId: params.actor.userId,
             reason: `Incoming stock shipment ${locked.shipmentNumber} check-in`,
             notes: params.receivingNotes?.trim() || submitted.discrepancyNotes?.trim() || null,
-            idempotencyKey: `inbound-stock:${locked.id}:${line.id}:${checkInToken}`,
+            idempotencyKey: `${receiptKeyPrefix}${line.id}`,
           },
           tx
         );
@@ -498,4 +513,12 @@ export async function cancelInboundStockShipment(
   });
 
   return getInboundStockShipmentById(shipmentId);
+}
+
+export function serializeInboundStockShipment<T extends { items: Array<{ unitCostCents: number | null }> }>(
+  shipment: T,
+  actor: UserSessionContext
+): T {
+  if (hasPermission(actor, PERMISSIONS.INVENTORY_COST_VIEW)) return shipment;
+  return { ...shipment, items: shipment.items.map((item) => ({ ...item, unitCostCents: null })) };
 }

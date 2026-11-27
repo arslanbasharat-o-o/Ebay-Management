@@ -366,7 +366,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
           returnCount: count(rmaLineItems.id),
           unitsExpected: sql<number>`coalesce(sum(${rmaLineItems.expectedQuantity}), 0)::int`,
           unitsReceived: sql<number>`coalesce(sum(${rmaLineItems.receivedQuantity}), 0)::int`,
-          totalReturnValue: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents} * ${rmaLineItems.expectedQuantity}), 0)::int`,
+          totalReturnValue: sql<number>`coalesce(sum(${rmaLineItems.itemPriceCents}::bigint * ${rmaLineItems.expectedQuantity}), 0)::bigint`.mapWith(Number),
         })
         .from(rmaLineItems)
         .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))

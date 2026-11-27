@@ -11,8 +11,9 @@ import { assertPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { supplierRefunds, rmaRecords, rmaStatusHistory } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
 
 const updateRefundSchema = z.object({
   status: z.enum(["PENDING", "APPROVED_FULL", "APPROVED_PARTIAL", "REPLACEMENT", "REJECTED"]).optional(),
@@ -53,7 +54,7 @@ export async function GET(
     const [record] = await db
       .select()
       .from(supplierRefunds)
-      .where(eq(supplierRefunds.id, id))
+      .where(and(eq(supplierRefunds.id, id), buildRefundReadScopeFilter(session)))
       .limit(1);
 
     if (!record) {
@@ -109,7 +110,7 @@ export async function PATCH(
     const [existing] = await db
       .select()
       .from(supplierRefunds)
-      .where(eq(supplierRefunds.id, id))
+      .where(and(eq(supplierRefunds.id, id), buildRefundReadScopeFilter(session)))
       .limit(1);
 
     if (!existing) {

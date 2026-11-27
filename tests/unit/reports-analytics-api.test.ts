@@ -60,4 +60,14 @@ describe("Reports Analytics API & Valuation Calculations", () => {
       (process.env as Record<string, string | undefined>).NODE_ENV = originalEnv;
     }
   });
+  it.each([
+    "startDate=invalid", "startDate=2026-02-30", "startDate=2026-12-01&endDate=2026-01-01",
+    "accountId=invalid", "destination=INVALID",
+  ])("rejects invalid report filters with HTTP 400: %s", async (query) => {
+    const res = await getAnalyticsRoute(new NextRequest(`http://localhost/api/reports/analytics?${query}`, {
+      headers: { "x-user-id": "test-admin", "x-user-role": "ADMIN" },
+    }));
+    expect(res.status).toBe(400);
+  });
+
 });

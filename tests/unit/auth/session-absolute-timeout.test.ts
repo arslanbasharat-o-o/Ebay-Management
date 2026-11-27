@@ -119,4 +119,19 @@ describe("F06: 12-Hour Absolute Maximum Session Lifetime Guard", () => {
     expect(session).toBeNull();
     expect(redis.del).toHaveBeenCalledWith(`session:${token}`);
   });
+  it.each([true, false])("rejects an expired durable session (cache hit: %s)", async (cached) => {
+    vi.mocked(redis.hgetall).mockResolvedValueOnce(cached ? {
+      userId: "user-test-2", sessionId: "session-2", role: "MANAGER",
+      status: "ACTIVE", version: "1", createdAt: String(now - 60), lastActiveAt: String(now),
+    } : {});
+    vi.mocked(db.query.sessions.findFirst).mockResolvedValueOnce({
+      id: "session-2", token, userId: "user-test-2",
+      createdAt: new Date((now - 60) * 1000), updatedAt: new Date(),
+      expiresAt: new Date(Date.now() - 1000),
+      user: { id: "user-test-2", status: "ACTIVE", role: "MANAGER", sessionVersion: 1 },
+    } as never);
+    expect(await validateAndTouchSession(token)).toBeNull();
+    expect(db.delete).toHaveBeenCalled();
+  });
+
 });

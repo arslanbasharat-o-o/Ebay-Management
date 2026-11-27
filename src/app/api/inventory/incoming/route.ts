@@ -5,6 +5,7 @@ import {
   createInboundStockShipment,
   INBOUND_STOCK_STATUSES,
   InboundStockError,
+  serializeInboundStockShipment,
   listInboundStockShipments,
 } from "@/lib/inventory/incoming";
 import { assertPermission, ForbiddenError, hasAnyPermission } from "@/lib/rbac/permissions";
@@ -15,7 +16,7 @@ const createSchema = z.object({
   referenceNumber: z.string().trim().max(120).optional().nullable(),
   carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
   trackingNumber: z.string().trim().max(120).optional().nullable(),
-  expectedDate: z.string().trim().optional().nullable(),
+  expectedDate: z.iso.date().optional().nullable(),
   notes: z.string().trim().max(2000).optional().nullable(),
   items: z
     .array(
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest) {
     }
 
     const shipments = await listInboundStockShipments(parsed.data);
-    return NextResponse.json({ success: true, data: shipments }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: true, data: shipments.map((shipment) => serializeInboundStockShipment(shipment, session)) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest) {
       ...parsed.data,
       actor: session,
     });
-    return NextResponse.json({ success: true, data: shipment }, { status: 201 });
+    return NextResponse.json({ success: true, data: serializeInboundStockShipment(shipment, session) }, { status: 201 });
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });

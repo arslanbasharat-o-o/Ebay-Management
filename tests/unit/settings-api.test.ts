@@ -258,4 +258,13 @@ describe("Settings & User API Endpoints", () => {
       expect(json.success).toBe(true);
     });
   });
+  it("returns 403 for an MFA reset without user-management permission", async () => {
+    currentMockSession = { ...mockSession, role: ROLES.WAREHOUSE_STAFF };
+    const { POST } = await import("@/app/api/admin/users/reset-mfa/route");
+    const res = await POST(new NextRequest("http://localhost/api/admin/users/reset-mfa", {
+      method: "POST", body: JSON.stringify({ email: "target@test.internal" }),
+    }));
+    expect(res.status).toBe(403);
+  });
+
 });

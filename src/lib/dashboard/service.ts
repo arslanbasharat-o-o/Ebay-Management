@@ -1,3 +1,4 @@
+import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
 import { db } from "@/lib/db";
 import {
   rmaRecords,
@@ -277,11 +278,7 @@ export async function getManagementDashboardMetrics(
   // Supplier returns and refund metrics
   let supplierReturnsSummary: SupplierReturnsSummary | undefined = undefined;
   if (canViewRmas) {
-    const refundAccountFilter = isOperator
-      ? assigned.length > 0
-        ? inArray(supplierRefunds.ebayAccountId, assigned)
-        : sql`1 = 0`
-      : undefined;
+    const refundAccountFilter = buildRefundReadScopeFilter(user);
 
     const [pendingCountRes] = await db
       .select({ count: count() })
@@ -291,7 +288,7 @@ export async function getManagementDashboardMetrics(
     const [approvedCountRes] = await db
       .select({
         count: count(),
-        refundedCents: sql<number>`coalesce(sum(${supplierRefunds.actualRefundCents}), 0)::int`,
+        refundedCents: sql<number>`coalesce(sum(${supplierRefunds.actualRefundCents}), 0)::bigint`.mapWith(Number),
       })
       .from(supplierRefunds)
       .where(
@@ -312,7 +309,7 @@ export async function getManagementDashboardMetrics(
 
     const [totalExpectedRes] = await db
       .select({
-        expectedCents: sql<number>`coalesce(sum(${supplierRefunds.expectedRefundCents}), 0)::int`,
+        expectedCents: sql<number>`coalesce(sum(${supplierRefunds.expectedRefundCents}), 0)::bigint`.mapWith(Number),
       })
       .from(supplierRefunds)
       .where(and(refundAccountFilter));

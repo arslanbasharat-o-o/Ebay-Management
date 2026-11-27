@@ -1,3 +1,4 @@
+import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, isNull, notExists, notInArray, or, sql } from "drizzle-orm";
@@ -228,7 +229,7 @@ export async function GET(req: NextRequest) {
           const [row] = await db
             .select({ count: sql<number>`count(*)::int` })
             .from(supplierRefunds)
-            .where(eq(supplierRefunds.status, "PENDING"));
+            .where(and(eq(supplierRefunds.status, "PENDING"), buildRefundReadScopeFilter(session)));
           return ["/refunds", Number(row?.count ?? 0)];
         })()
       );
@@ -247,6 +248,6 @@ export async function GET(req: NextRequest) {
     );
   } catch (error) {
     console.error("[GET /api/sidebar/alerts] Error:", error);
-    return NextResponse.json({ counts: {} }, { status: 200 });
+    return NextResponse.json({ error: "Couldn't load pending actions." }, { status: 503 });
   }
 }
