@@ -87,7 +87,11 @@ export async function POST(
       return NextResponse.json({ error: "This shipment is no longer being packed, so you can't add a label." }, { status: 409 });
     }
     if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
-      if (!shipment.ebayAccountId || !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
+      if (shipment.ebayAccountId) {
+        if (shipment.purpose !== "GIFT" && !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
+          throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
+        }
+      } else if (shipment.purpose !== "GIFT" && (session.assignedAccountIds?.length ?? 0) === 0) {
         throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
       }
     }
@@ -285,7 +289,11 @@ export async function DELETE(
     }
 
     if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
-      if (!shipment.ebayAccountId || !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
+      if (shipment.ebayAccountId) {
+        if (shipment.purpose !== "GIFT" && !session.assignedAccountIds?.includes(shipment.ebayAccountId)) {
+          throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
+        }
+      } else if (shipment.purpose !== "GIFT" && (session.assignedAccountIds?.length ?? 0) === 0) {
         throw new ForbiddenError("You are not assigned to this shipment's eBay account.");
       }
     }

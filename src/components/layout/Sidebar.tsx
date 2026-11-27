@@ -93,6 +93,51 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
     setIsCollapsed,
   } = useSidebar();
   const isCollapsed = forceExpanded ? false : lockedCollapsed || contextCollapsed;
+  const [pendingCounts, setPendingCounts] = React.useState<Record<string, number>>({});
+  const alertsInFlight = React.useRef(false);
+
+  React.useEffect(() => {
+    let active = true;
+    const fetchPendingAlerts = async () => {
+      if (!active || alertsInFlight.current) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      alertsInFlight.current = true;
+      try {
+        const res = await fetch("/api/sidebar/alerts");
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        if (active && json?.counts && typeof json.counts === "object") {
+          setPendingCounts(json.counts as Record<string, number>);
+        }
+      } catch {
+        // Keep existing indicators on transient network errors
+      } finally {
+        alertsInFlight.current = false;
+      }
+    };
+
+    void fetchPendingAlerts();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void fetchPendingAlerts();
+    }, 60_000);
+    const handleRefresh = () => void fetchPendingAlerts();
+    const handleVisibility = () => {
+      if (!document.hidden) void fetchPendingAlerts();
+    };
+    window.addEventListener("focus", handleRefresh);
+    window.addEventListener("sidebar:alerts-updated", handleRefresh);
+    window.addEventListener("notifications:updated", handleRefresh);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", handleRefresh);
+      window.removeEventListener("sidebar:alerts-updated", handleRefresh);
+      window.removeEventListener("notifications:updated", handleRefresh);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [pathname]);
 
   const setOpen = React.useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
     (nextOpen) => {
@@ -143,11 +188,13 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
             {group.items.map((item) => {
               const Icon = item.icon;
               const isActive = item === activeItem;
+              const pendingCount = pendingCounts[item.href] ?? 0;
               const link = (
                 <SidebarLink
                   link={{
                     label: item.title,
                     href: item.href,
+                    badgeCount: pendingCount,
                     icon: (
                       <Icon
                         aria-hidden="true"
@@ -170,7 +217,7 @@ export function Sidebar({ onNavigate, role, permissions, forceExpanded = false }
                   <Tooltip key={item.href} delayDuration={100}>
                     <TooltipTrigger asChild>{link}</TooltipTrigger>
                     <TooltipContent side="right" sideOffset={12} className="text-xs font-medium">
-                      {item.title}
+                      {pendingCount > 0 ? `${item.title} (${pendingCount} pending)` : item.title}
                     </TooltipContent>
                   </Tooltip>
                 );

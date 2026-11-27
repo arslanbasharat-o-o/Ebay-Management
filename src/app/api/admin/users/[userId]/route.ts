@@ -2,9 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { sessions, userPermissionOverrides, users } from "@/lib/db/schema";
+import {
+  sessions,
+  userEbayAccountAssignments,
+  userPermissionOverrides,
+  userWarehouseLocationAssignments,
+  users,
+} from "@/lib/db/schema";
 import { requireUserManagement } from "@/lib/auth/require-user-management";
 import { revokeAllUserSessions } from "@/lib/auth/session-guard";
+import { syncUserScopeAssignments } from "@/lib/auth/user-assignments";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { ALL_ROLES, normalizeUserRoles, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
 import { hasRole, isPermission } from "@/lib/rbac/permissions";
@@ -25,6 +32,8 @@ const updateUserSchema = z
     roles: rolesArraySchema,
     status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
     permissionOverrides: z.record(z.string(), z.enum(["GRANT", "REVOKE"])).optional(),
+    assignedAccountIds: z.array(z.string().uuid()).optional(),
+    assignedLocationIds: z.array(z.string().uuid()).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Choose a user detail to update.");
 
@@ -67,7 +76,11 @@ export async function PATCH(
     }
     if (
       !hasRole(session, ROLES.ADMIN) &&
-      (parsed.data.role !== undefined || parsed.data.roles !== undefined || requestedOverrides !== undefined)
+      (parsed.data.role !== undefined ||
+        parsed.data.roles !== undefined ||
+        requestedOverrides !== undefined ||
+        parsed.data.assignedAccountIds !== undefined ||
+        parsed.data.assignedLocationIds !== undefined)
     ) {
       return NextResponse.json({ error: "Only an admin can change roles or customize permissions." }, { status: 403 });
     }
@@ -159,7 +172,31 @@ export async function PATCH(
         }
       }
 
-      if (nextName === target.name && !securityChanged) return target;
+      const [existingAccountRows, existingLocationRows] = await Promise.all([
+        tx
+          .select({ ebayAccountId: userEbayAccountAssignments.ebayAccountId })
+          .from(userEbayAccountAssignments)
+          .where(eq(userEbayAccountAssignments.userId, target.id)),
+        tx
+          .select({ warehouseLocationId: userWarehouseLocationAssignments.warehouseLocationId })
+          .from(userWarehouseLocationAssignments)
+          .where(eq(userWarehouseLocationAssignments.userId, target.id)),
+      ]);
+      const currentAccountIds = existingAccountRows.map((row) => row.ebayAccountId).sort();
+      const currentLocationIds = existingLocationRows.map((row) => row.warehouseLocationId).sort();
+      const requestedAccountIds = parsed.data.assignedAccountIds !== undefined
+        ? [...new Set(parsed.data.assignedAccountIds)].sort()
+        : undefined;
+      const requestedLocationIds = parsed.data.assignedLocationIds !== undefined
+        ? [...new Set(parsed.data.assignedLocationIds)].sort()
+        : undefined;
+      const assignmentsChanged =
+        (requestedAccountIds !== undefined &&
+          requestedAccountIds.join(",") !== currentAccountIds.join(",")) ||
+        (requestedLocationIds !== undefined &&
+          requestedLocationIds.join(",") !== currentLocationIds.join(","));
+
+      if (nextName === target.name && !securityChanged && !assignmentsChanged) return target;
 
       const [updated] = await tx
         .update(users)
@@ -199,6 +236,13 @@ export async function PATCH(
         if (rows.length > 0) await tx.insert(userPermissionOverrides).values(rows);
       }
 
+      const syncedAssignments = assignmentsChanged
+        ? await syncUserScopeAssignments(tx, target.id, session.userId, {
+            assignedAccountIds: parsed.data.assignedAccountIds,
+            assignedLocationIds: parsed.data.assignedLocationIds,
+          })
+        : {};
+
       await recordAuditLog(
         {
           actorId: session.userId,
@@ -213,6 +257,12 @@ export async function PATCH(
             roles: targetRoles,
             status: target.status,
             permissionOverrides: currentOverrides,
+            ...(assignmentsChanged
+              ? {
+                  assignedAccountIds: currentAccountIds,
+                  assignedLocationIds: currentLocationIds,
+                }
+              : {}),
           },
           newValues: {
             name: nextName,
@@ -220,6 +270,12 @@ export async function PATCH(
             roles: nextRoles,
             status: nextStatus,
             permissionOverrides: nextOverrides,
+            ...(assignmentsChanged
+              ? {
+                  assignedAccountIds: syncedAssignments.assignedAccountIds ?? currentAccountIds,
+                  assignedLocationIds: syncedAssignments.assignedLocationIds ?? currentLocationIds,
+                }
+              : {}),
           },
         },
         tx

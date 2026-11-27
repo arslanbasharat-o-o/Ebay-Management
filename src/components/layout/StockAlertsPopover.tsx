@@ -39,7 +39,12 @@ export function StockAlertsPopover() {
   const [loading, setLoading] = React.useState(false);
   const [dispatching, setDispatching] = React.useState(false);
 
+  const inFlightRef = React.useRef(false);
+
   const fetchStockAlerts = React.useCallback(async () => {
+    if (inFlightRef.current) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+    inFlightRef.current = true;
     try {
       const res = await fetch("/api/inventory/stock-alerts");
       if (!res.ok) return;
@@ -51,6 +56,8 @@ export function StockAlertsPopover() {
       }
     } catch {
       // Keep state intact on fetch failure
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
 
@@ -59,13 +66,16 @@ export function StockAlertsPopover() {
     void fetchStockAlerts();
 
     const interval = window.setInterval(() => {
-      if (active) void fetchStockAlerts();
-    }, 45_000);
+      if (active && !document.hidden) void fetchStockAlerts();
+    }, 90_000);
 
-    const onFocus = () => void fetchStockAlerts();
+    const onFocus = () => {
+      if (!document.hidden) void fetchStockAlerts();
+    };
     window.addEventListener("focus", onFocus);
     window.addEventListener("inventory:updated", onFocus);
     window.addEventListener("notifications:updated", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
 
     return () => {
       active = false;
@@ -73,6 +83,7 @@ export function StockAlertsPopover() {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("inventory:updated", onFocus);
       window.removeEventListener("notifications:updated", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
   }, [fetchStockAlerts]);
 

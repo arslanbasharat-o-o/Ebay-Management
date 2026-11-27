@@ -168,6 +168,16 @@ export const shipmentPurposeEnum = pgEnum("shipment_purpose_enum", [
 ]);
 
 /**
+ * Incoming Stock Bulk Shipment Statuses
+ */
+export const inboundStockShipmentStatusEnum = pgEnum("inbound_stock_shipment_status_enum", [
+  "PENDING",
+  "PARTIALLY_RECEIVED",
+  "RECEIVED",
+  "CANCELLED",
+]);
+
+/**
  * Supplier Return & Refund Decision Statuses
  */
 export const supplierRefundStatusEnum = pgEnum("supplier_refund_status_enum", [
@@ -1359,3 +1369,65 @@ export const supplierRefunds = pgTable(
 
 export type SupplierRefundRecord = typeof supplierRefunds.$inferSelect;
 export type NewSupplierRefundRecord = typeof supplierRefunds.$inferInsert;
+
+/**
+ * Incoming Stock Bulk Shipments (Supplier/eBay Staff Purchase Orders Checked Into Inventory)
+ */
+export const inboundStockShipments = pgTable(
+  "inbound_stock_shipments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    shipmentNumber: text("shipment_number").notNull().unique(),
+    supplierName: text("supplier_name").notNull(),
+    referenceNumber: text("reference_number"),
+    carrier: carrierEnum("carrier"),
+    trackingNumber: text("tracking_number"),
+    expectedDate: timestamp("expected_date", { withTimezone: true }),
+    status: inboundStockShipmentStatusEnum("status").default("PENDING").notNull(),
+    notes: text("notes"),
+    receivingNotes: text("receiving_notes"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id),
+    receivedBy: text("received_by").references(() => users.id),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_inbound_stock_number").on(table.shipmentNumber),
+    index("idx_inbound_stock_status").on(table.status),
+    index("idx_inbound_stock_tracking").on(table.trackingNumber),
+    index("idx_inbound_stock_created_at").on(table.createdAt),
+    check("chk_inbound_stock_number_format", sql`${table.shipmentNumber} ~ '^STK-[0-9]{4}-[0-9]{6,}$'`),
+  ]
+);
+
+export type InboundStockShipmentRecord = typeof inboundStockShipments.$inferSelect;
+
+export const inboundStockShipmentItems = pgTable(
+  "inbound_stock_shipment_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    shipmentId: uuid("shipment_id")
+      .notNull()
+      .references(() => inboundStockShipments.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => inventoryProducts.id, { onDelete: "set null" }),
+    sku: text("sku").notNull(),
+    title: text("title").notNull(),
+    expectedQuantity: integer("expected_quantity").notNull(),
+    receivedQuantity: integer("received_quantity").default(0).notNull(),
+    unitCostCents: integer("unit_cost_cents"),
+    discrepancyNotes: text("discrepancy_notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_inbound_stock_items_shipment").on(table.shipmentId),
+    index("idx_inbound_stock_items_sku").on(table.sku),
+    check("chk_inbound_stock_expected_gt_zero", sql`${table.expectedQuantity} > 0`),
+    check("chk_inbound_stock_received_gte_zero", sql`${table.receivedQuantity} >= 0`),
+  ]
+);
+
+export type InboundStockShipmentItemRecord = typeof inboundStockShipmentItems.$inferSelect;

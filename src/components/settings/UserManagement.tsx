@@ -62,6 +62,21 @@ interface ManagedUser {
   twoFactorEnabled: boolean;
   createdAt: string;
   permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+  assignedAccountIds?: string[];
+  assignedLocationIds?: string[];
+}
+
+interface AccountScopeOption {
+  id: string;
+  accountName: string;
+  accountCode: string;
+}
+
+interface LocationScopeOption {
+  id: string;
+  code: string;
+  name: string;
+  locationType: string;
 }
 
 interface CreateUserForm {
@@ -71,6 +86,8 @@ interface CreateUserForm {
   password: string;
   confirmPassword: string;
   permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+  assignedAccountIds: string[];
+  assignedLocationIds: string[];
 }
 
 interface EditUserForm {
@@ -78,6 +95,8 @@ interface EditUserForm {
   roles: Role[];
   status: AccountStatus;
   permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
+  assignedAccountIds: string[];
+  assignedLocationIds: string[];
 }
 
 const EMPTY_CREATE_FORM: CreateUserForm = {
@@ -87,6 +106,8 @@ const EMPTY_CREATE_FORM: CreateUserForm = {
   password: "",
   confirmPassword: "",
   permissionOverrides: {},
+  assignedAccountIds: [],
+  assignedLocationIds: [],
 };
 
 function toggleRoleSelection(currentRoles: Role[], targetRole: Role): Role[] {
@@ -215,8 +236,86 @@ function PermissionEditor({
   );
 }
 
+function ScopeAssignmentSelector({
+  label,
+  options,
+  selectedIds,
+  onChange,
+  disabled = false,
+  idPrefix,
+}: {
+  label: string;
+  options: Array<{ id: string; title: string; subtitle?: string }>;
+  selectedIds: string[];
+  onChange: (nextIds: string[]) => void;
+  disabled?: boolean;
+  idPrefix: string;
+}) {
+  if (options.length === 0) return null;
+  const allSelected = options.every((option) => selectedIds.includes(option.id));
+  const toggleAll = () => {
+    onChange(allSelected ? [] : options.map((option) => option.id));
+  };
+  const toggleOne = (id: string) => {
+    onChange(
+      selectedIds.includes(id)
+        ? selectedIds.filter((entry) => entry !== id)
+        : [...selectedIds, id]
+    );
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">
+          {label} ({selectedIds.length}/{options.length})
+        </span>
+        {!disabled && (
+          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={toggleAll}>
+            {allSelected ? "Clear all" : "Select all"}
+          </Button>
+        )}
+      </div>
+      <div className="grid max-h-40 gap-1.5 overflow-y-auto sm:grid-cols-2">
+        {options.map((option) => {
+          const checked = selectedIds.includes(option.id);
+          const inputId = `${idPrefix}-${option.id}`;
+          return (
+            <label
+              key={option.id}
+              htmlFor={inputId}
+              className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${
+                checked ? "border-primary/50 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
+              } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
+            >
+              <input
+                id={inputId}
+                type="checkbox"
+                checked={checked}
+                disabled={disabled}
+                onChange={() => toggleOne(option.id)}
+                className="h-4 w-4 shrink-0 rounded border-input accent-primary"
+              />
+              <span className="min-w-0 truncate font-medium text-foreground">
+                {option.title}
+                {option.subtitle ? (
+                  <span className="ml-1 font-mono text-[11px] font-normal text-muted-foreground">
+                    {option.subtitle}
+                  </span>
+                ) : null}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function UserManagement({ currentUserId, canManageAccess = true }: { currentUserId?: string; canManageAccess?: boolean }) {
   const [users, setUsers] = React.useState<ManagedUser[]>([]);
+  const [ebayAccountOptions, setEbayAccountOptions] = React.useState<AccountScopeOption[]>([]);
+  const [locationOptions, setLocationOptions] = React.useState<LocationScopeOption[]>([]);
   const [loadingUsers, setLoadingUsers] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
@@ -233,6 +332,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     roles: [ROLES.VIEW_ONLY],
     status: "ACTIVE",
     permissionOverrides: {},
+    assignedAccountIds: [],
+    assignedLocationIds: [],
   });
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
@@ -251,6 +352,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
         throw new Error(data?.error || "Couldn't load user accounts.");
       }
       setUsers(data.users as ManagedUser[]);
+      setEbayAccountOptions(Array.isArray(data?.ebayAccounts) ? data.ebayAccounts : []);
+      setLocationOptions(Array.isArray(data?.warehouseLocations) ? data.warehouseLocations : []);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Couldn't load user accounts.");
     } finally {
@@ -275,7 +378,11 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
   }, [search, users]);
 
   const openCreateDialog = () => {
-    setCreateForm(EMPTY_CREATE_FORM);
+    setCreateForm({
+      ...EMPTY_CREATE_FORM,
+      assignedAccountIds: ebayAccountOptions.map((account) => account.id),
+      assignedLocationIds: locationOptions.map((loc) => loc.id),
+    });
     setCreateError(null);
     setCreateOpen(true);
   };
@@ -308,6 +415,12 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           roles: createForm.roles,
           password: createForm.password,
           permissionOverrides: createForm.roles.includes(ROLES.ADMIN) ? {} : createForm.permissionOverrides,
+          ...(canManageAccess && !createForm.roles.includes(ROLES.ADMIN)
+            ? {
+                assignedAccountIds: createForm.assignedAccountIds,
+                assignedLocationIds: createForm.assignedLocationIds,
+              }
+            : {}),
         }),
       });
       const data = await response.json().catch(() => null);
@@ -332,6 +445,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
       roles: parsedRoles.length > 0 ? parsedRoles : [ROLES.VIEW_ONLY],
       status: user.status,
       permissionOverrides: { ...user.permissionOverrides },
+      assignedAccountIds: [...(user.assignedAccountIds ?? [])],
+      assignedLocationIds: [...(user.assignedLocationIds ?? [])],
     });
     setEditError(null);
   };
@@ -355,6 +470,12 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                 role: editForm.roles[0],
                 roles: editForm.roles,
                 permissionOverrides: editForm.roles.includes(ROLES.ADMIN) ? {} : editForm.permissionOverrides,
+                ...(editForm.roles.includes(ROLES.ADMIN)
+                  ? {}
+                  : {
+                      assignedAccountIds: editForm.assignedAccountIds,
+                      assignedLocationIds: editForm.assignedLocationIds,
+                    }),
               }
             : {}),
         }),
@@ -479,6 +600,23 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                               {ROLE_LABELS[assignedRole] ?? assignedRole}
                             </Badge>
                           ))}
+                          {!normalizeUserRoles(user.role, user.roles).includes(ROLES.ADMIN) &&
+                            normalizeUserRoles(user.role, user.roles).includes(ROLES.EBAY_STAFF) &&
+                            !normalizeUserRoles(user.role, user.roles).includes(ROLES.MANAGER) &&
+                            !normalizeUserRoles(user.role, user.roles).includes(ROLES.VIEW_ONLY) &&
+                            (user.assignedAccountIds?.length ?? 0) === 0 && (
+                              <Badge variant="warning" className="whitespace-nowrap font-normal">
+                                No eBay accounts
+                              </Badge>
+                            )}
+                          {!normalizeUserRoles(user.role, user.roles).includes(ROLES.ADMIN) &&
+                            !normalizeUserRoles(user.role, user.roles).includes(ROLES.MANAGER) &&
+                            normalizeUserRoles(user.role, user.roles).includes(ROLES.WAREHOUSE_STAFF) &&
+                            (user.assignedLocationIds?.length ?? 0) === 0 && (
+                              <Badge variant="warning" className="whitespace-nowrap font-normal">
+                                No work area
+                              </Badge>
+                            )}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -617,6 +755,32 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               canManageAccess={canManageAccess}
               onChange={(permissionOverrides) => setCreateForm((form) => ({ ...form, permissionOverrides }))}
             />
+            {canManageAccess && !createForm.roles.includes(ROLES.ADMIN) && (
+              <>
+                <ScopeAssignmentSelector
+                  label="eBay accounts"
+                  idPrefix="new-user-acct"
+                  options={ebayAccountOptions.map((account) => ({
+                    id: account.id,
+                    title: account.accountName,
+                    subtitle: account.accountCode,
+                  }))}
+                  selectedIds={createForm.assignedAccountIds}
+                  onChange={(assignedAccountIds) => setCreateForm((form) => ({ ...form, assignedAccountIds }))}
+                />
+                <ScopeAssignmentSelector
+                  label="Warehouse work areas"
+                  idPrefix="new-user-loc"
+                  options={locationOptions.map((loc) => ({
+                    id: loc.id,
+                    title: loc.name,
+                    subtitle: loc.code,
+                  }))}
+                  selectedIds={createForm.assignedLocationIds}
+                  onChange={(assignedLocationIds) => setCreateForm((form) => ({ ...form, assignedLocationIds }))}
+                />
+              </>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={closeCreateDialog} disabled={creating}>
                 Cancel
@@ -698,6 +862,32 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               canManageAccess={canManageAccess}
               onChange={(permissionOverrides) => setEditForm((form) => ({ ...form, permissionOverrides }))}
             />
+            {canManageAccess && !editForm.roles.includes(ROLES.ADMIN) && (
+              <>
+                <ScopeAssignmentSelector
+                  label="eBay accounts"
+                  idPrefix="edit-user-acct"
+                  options={ebayAccountOptions.map((account) => ({
+                    id: account.id,
+                    title: account.accountName,
+                    subtitle: account.accountCode,
+                  }))}
+                  selectedIds={editForm.assignedAccountIds}
+                  onChange={(assignedAccountIds) => setEditForm((form) => ({ ...form, assignedAccountIds }))}
+                />
+                <ScopeAssignmentSelector
+                  label="Warehouse work areas"
+                  idPrefix="edit-user-loc"
+                  options={locationOptions.map((loc) => ({
+                    id: loc.id,
+                    title: loc.name,
+                    subtitle: loc.code,
+                  }))}
+                  selectedIds={editForm.assignedLocationIds}
+                  onChange={(assignedLocationIds) => setEditForm((form) => ({ ...form, assignedLocationIds }))}
+                />
+              </>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditUser(null)} disabled={savingEdit}>
                 Cancel

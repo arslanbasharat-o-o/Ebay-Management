@@ -33,6 +33,8 @@ import {
   attachments,
   notifications,
   supplierRefunds,
+  inboundStockShipments,
+  inboundStockShipmentItems,
 } from "./schema";
 
 export const usersRelations = relations(users, ({ many, one }) => ({
@@ -484,5 +486,30 @@ export const supplierRefundsRelations = relations(supplierRefunds, ({ one }) => 
   updatedByUser: one(users, {
     fields: [supplierRefunds.updatedBy],
     references: [users.id],
+  }),
+}));
+
+export const inboundStockShipmentsRelations = relations(inboundStockShipments, ({ one, many }) => ({
+  createdByUser: one(users, {
+    fields: [inboundStockShipments.createdBy],
+    references: [users.id],
+    relationName: "inboundStockCreator",
+  }),
+  receivedByUser: one(users, {
+    fields: [inboundStockShipments.receivedBy],
+    references: [users.id],
+    relationName: "inboundStockReceiver",
+  }),
+  items: many(inboundStockShipmentItems),
+}));
+
+export const inboundStockShipmentItemsRelations = relations(inboundStockShipmentItems, ({ one }) => ({
+  shipment: one(inboundStockShipments, {
+    fields: [inboundStockShipmentItems.shipmentId],
+    references: [inboundStockShipments.id],
+  }),
+  product: one(inventoryProducts, {
+    fields: [inboundStockShipmentItems.productId],
+    references: [inventoryProducts.id],
   }),
 }));

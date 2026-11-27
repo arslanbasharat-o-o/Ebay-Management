@@ -75,10 +75,13 @@ export async function GET(
     await assertShipmentLocationAccess(id, session);
 
     if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(session, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) {
-      if (!shipment.ebayAccountId) {
+      if (shipment.ebayAccountId) {
+        if (shipment.purpose !== "GIFT") {
+          assertAccountAccess(session, shipment.ebayAccountId, "view this shipment");
+        }
+      } else if (shipment.purpose !== "GIFT" && (session.assignedAccountIds?.length ?? 0) === 0 && shipment.createdBy !== session.userId) {
         throw new ForbiddenError("This shipment is not linked to an assigned eBay account.");
       }
-      assertAccountAccess(session, shipment.ebayAccountId, "view this shipment");
     }
 
     let shippingLabelAttachment:

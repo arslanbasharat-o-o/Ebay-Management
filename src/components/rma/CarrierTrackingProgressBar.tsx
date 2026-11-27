@@ -90,14 +90,19 @@ function getActiveStepIndex(status: string | null | undefined): number {
   const norm = status.toUpperCase();
   if (norm === "DELIVERED" || norm === "COMPLETED") return 4;
   if (norm === "OUT_FOR_DELIVERY") return 3;
-  if (norm === "IN_TRANSIT" || norm === "TRANSIT" || norm === "DEPARTED") return 2;
-  if (norm === "ACCEPTED" || norm === "PICKED_UP") return 1;
-  return norm === "LABEL_CREATED" ? 0 : -1;
+  if (norm === "IN_TRANSIT" || norm === "TRANSIT" || norm === "DEPARTED" || norm === "ARRIVED") return 2;
+  if (norm === "ACCEPTED" || norm === "PICKED_UP" || norm === "RECEIVED") return 1;
+  return norm === "LABEL_CREATED" || norm === "INFO_RECEIVED" || norm === "CREATED" ? 0 : -1;
 }
 
-function deduplicateEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[] {
+function normalizeAndSortEvents(events: TrackingScanEvent[] = []): TrackingScanEvent[] {
+  const sorted = [...events].sort((left, right) => {
+    const leftMs = left.eventAt ? new Date(left.eventAt).getTime() : 0;
+    const rightMs = right.eventAt ? new Date(right.eventAt).getTime() : 0;
+    return rightMs - leftMs;
+  });
   const result: TrackingScanEvent[] = [];
-  for (const ev of events) {
+  for (const ev of sorted) {
     const prev = result[result.length - 1];
     // Exclude consecutive identical events with same status and description
     if (
@@ -141,9 +146,15 @@ export function CarrierTrackingProgressBar({
   const [copied, setCopied] = React.useState(false);
   const [showAllEvents, setShowAllEvents] = React.useState(false);
 
-  const activeIndex = getActiveStepIndex(trackingStatus);
+  const dedupedEvents = React.useMemo(() => normalizeAndSortEvents(events), [events]);
+  const effectiveTrackingStatus =
+    trackingStatus && trackingStatus.toUpperCase() !== "UNKNOWN"
+      ? trackingStatus
+      : dedupedEvents[0]?.status ?? trackingStatus;
+
+  const activeIndex = getActiveStepIndex(effectiveTrackingStatus);
   const isDelivered = activeIndex === 4;
-  const isException = trackingStatus?.toUpperCase() === "EXCEPTION";
+  const isException = effectiveTrackingStatus?.toUpperCase() === "EXCEPTION";
   const directCarrierUrl = getDirectCarrierUrl(carrier, trackingNumber);
 
   const handleCopy = async () => {
@@ -156,8 +167,6 @@ export function CarrierTrackingProgressBar({
       // Ignore
     }
   };
-
-  const dedupedEvents = React.useMemo(() => deduplicateEvents(events), [events]);
 
   // Try to match each milestone with the most relevant event timestamp
   const milestoneTimestamps = React.useMemo(() => {

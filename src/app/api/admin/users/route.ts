@@ -2,13 +2,22 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { accounts, userPermissionOverrides, users } from "@/lib/db/schema";
+import {
+  accounts,
+  ebayAccounts,
+  userEbayAccountAssignments,
+  userPermissionOverrides,
+  userWarehouseLocationAssignments,
+  users,
+  warehouseLocations,
+} from "@/lib/db/schema";
 import { hashPassword } from "@/lib/auth/password";
 import { requireUserManagement } from "@/lib/auth/require-user-management";
+import { syncUserScopeAssignments } from "@/lib/auth/user-assignments";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { ALL_ROLES, normalizeUserRoles, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
 import { hasRole, isPermission } from "@/lib/rbac/permissions";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const roleSchema = z
   .string()
@@ -26,6 +35,8 @@ const createUserSchema = z.object({
   roles: rolesArraySchema,
   password: z.string().min(12, "Initial password must be at least 12 characters.").max(128),
   permissionOverrides: z.record(z.string(), z.enum(["GRANT", "REVOKE"])).optional(),
+  assignedAccountIds: z.array(z.string().uuid()).optional(),
+  assignedLocationIds: z.array(z.string().uuid()).optional(),
 }).refine((value) => Boolean(value.role) || (value.roles?.length ?? 0) > 0, {
   message: "Select at least one role.",
 });
@@ -35,23 +46,41 @@ export async function GET(request: NextRequest) {
     const authorization = await requireUserManagement(request);
     if (!authorization.session) return authorization.response;
 
-    const rows = await db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        role: users.role,
-        roles: users.roles,
-        status: users.status,
-        twoFactorEnabled: users.twoFactorEnabled,
-        createdAt: users.createdAt,
-      })
-      .from(users)
-      .orderBy(users.name, users.email);
+    const [rows, overrides, accountAssignments, locationAssignments, activeAccounts, activeLocations] = await Promise.all([
+      db
+        .select({
+          id: users.id,
+          name: users.name,
+          email: users.email,
+          role: users.role,
+          roles: users.roles,
+          status: users.status,
+          twoFactorEnabled: users.twoFactorEnabled,
+          createdAt: users.createdAt,
+        })
+        .from(users)
+        .orderBy(users.name, users.email),
+      db
+        .select({ userId: userPermissionOverrides.userId, permission: userPermissionOverrides.permission, effect: userPermissionOverrides.effect })
+        .from(userPermissionOverrides),
+      db
+        .select({ userId: userEbayAccountAssignments.userId, ebayAccountId: userEbayAccountAssignments.ebayAccountId })
+        .from(userEbayAccountAssignments),
+      db
+        .select({ userId: userWarehouseLocationAssignments.userId, warehouseLocationId: userWarehouseLocationAssignments.warehouseLocationId })
+        .from(userWarehouseLocationAssignments),
+      db
+        .select({ id: ebayAccounts.id, accountName: ebayAccounts.accountName, accountCode: ebayAccounts.accountCode })
+        .from(ebayAccounts)
+        .where(eq(ebayAccounts.isActive, true))
+        .orderBy(ebayAccounts.accountName),
+      db
+        .select({ id: warehouseLocations.id, code: warehouseLocations.code, name: warehouseLocations.name, locationType: warehouseLocations.locationType })
+        .from(warehouseLocations)
+        .where(eq(warehouseLocations.isActive, true))
+        .orderBy(warehouseLocations.name),
+    ]);
 
-    const overrides = await db
-      .select({ userId: userPermissionOverrides.userId, permission: userPermissionOverrides.permission, effect: userPermissionOverrides.effect })
-      .from(userPermissionOverrides);
     const overridesByUser = new Map<string, Partial<Record<Permission, "GRANT" | "REVOKE">>>();
     for (const override of overrides) {
       if (!isPermission(override.permission) || (override.effect !== "GRANT" && override.effect !== "REVOKE")) continue;
@@ -60,8 +89,31 @@ export async function GET(request: NextRequest) {
       overridesByUser.set(override.userId, current);
     }
 
+    const accountsByUser = new Map<string, string[]>();
+    for (const row of accountAssignments) {
+      const list = accountsByUser.get(row.userId) ?? [];
+      list.push(row.ebayAccountId);
+      accountsByUser.set(row.userId, list);
+    }
+
+    const locationsByUser = new Map<string, string[]>();
+    for (const row of locationAssignments) {
+      const list = locationsByUser.get(row.userId) ?? [];
+      list.push(row.warehouseLocationId);
+      locationsByUser.set(row.userId, list);
+    }
+
     return NextResponse.json(
-      { users: rows.map((user) => ({ ...user, permissionOverrides: overridesByUser.get(user.id) ?? {} })) },
+      {
+        users: rows.map((user) => ({
+          ...user,
+          permissionOverrides: overridesByUser.get(user.id) ?? {},
+          assignedAccountIds: accountsByUser.get(user.id) ?? [],
+          assignedLocationIds: locationsByUser.get(user.id) ?? [],
+        })),
+        ebayAccounts: activeAccounts,
+        warehouseLocations: activeLocations,
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
@@ -95,10 +147,14 @@ export async function POST(request: NextRequest) {
     const permissionOverrides = assignedRoles.includes(ROLES.ADMIN)
       ? {}
       : (parsed.data.permissionOverrides ?? {});
+    const assignedAccountIds = parsed.data.assignedAccountIds;
+    const assignedLocationIds = parsed.data.assignedLocationIds;
     if (
       (assignedRoles.includes(ROLES.ADMIN) ||
         assignedRoles.includes(ROLES.MANAGER) ||
-        Object.keys(permissionOverrides).length > 0) &&
+        Object.keys(permissionOverrides).length > 0 ||
+        assignedAccountIds !== undefined ||
+        assignedLocationIds !== undefined) &&
       !hasRole(session, ROLES.ADMIN)
     ) {
       return NextResponse.json({ error: "Only an admin can assign this role or customize access." }, { status: 403 });
@@ -142,6 +198,11 @@ export async function POST(request: NextRequest) {
           }))
         );
       }
+
+      await syncUserScopeAssignments(tx, userId, session.userId, {
+        assignedAccountIds,
+        assignedLocationIds,
+      });
 
       await tx.insert(accounts).values({
         id: accountId,
