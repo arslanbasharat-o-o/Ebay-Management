@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.1 — 2026-11-27
+
+### Fixed
+
+- Centered collapsed sidebar navigation icons inside `SidebarLink` by applying `flex-1` to the label span only when expanded.
+
 ## 1.11.0 — 2026-11-27
 
 ### Added

@@ -239,7 +239,10 @@ export function SidebarLink({
         }}
         transition={{ duration: reduceMotion ? 0 : MOTION_TOKENS.duration.fast, ease: MOTION_TOKENS.ease }}
         aria-hidden={!open}
-        className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-base"
+        className={cn(
+          "min-w-0 overflow-hidden whitespace-nowrap text-base",
+          open ? "flex-1" : "flex-none"
+        )}
       >
         {link.label}
       </motion.span>
