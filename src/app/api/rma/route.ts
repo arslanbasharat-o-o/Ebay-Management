@@ -111,6 +111,7 @@ export async function GET(req: NextRequest) {
       limit: searchParams.get("limit") ?? undefined,
       status: searchParams.get("status") || undefined,
       accountId: searchParams.get("accountId") || undefined,
+      destination: searchParams.get("destination") || undefined,
       q: searchParams.get("q") || undefined,
     });
     if (!parsedQuery.success) {

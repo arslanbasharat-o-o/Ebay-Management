@@ -13,6 +13,7 @@ const EXACT_ROUTE_TITLES: Record<string, string> = {
   "/disposition": "Processing",
   "/shipping": "Shipping",
   "/inventory": "Inventory",
+  "/inventory/incoming": "Incoming stock",
   "/refunds": "Supplier returns",
   "/supplier-returns": "Supplier returns",
   "/accounts": "eBay accounts",
@@ -30,6 +31,7 @@ const PREFIX_ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/inspection/", title: "Inspection" },
   { prefix: "/disposition/", title: "Processing details" },
   { prefix: "/shipping/", title: "Shipment details" },
+  { prefix: "/inventory/incoming/", title: "Incoming shipment" },
 ];
 
 export function formatPageTitle(pageTitle: string): string {

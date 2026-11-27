@@ -59,7 +59,7 @@ const STATUS_CONFIG: Record<
     text: "text-foreground",
   },
   AWAITING_DISPOSITION_APPROVAL: {
-    label: "Waiting for approval",
+    label: "Waiting for processing",
     dot: "bg-warning",
     text: "text-foreground",
   },

@@ -142,6 +142,7 @@ export default function RmaDetailPage() {
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
   const canViewNextSteps = useUserPermission(PERMISSIONS.DISPOSITION_VIEW);
   const canUpdateRma = useUserPermission(PERMISSIONS.RMA_UPDATE);
+  const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
 
   const [rma, setRma] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -189,6 +190,7 @@ export default function RmaDetailPage() {
   };
 
   React.useEffect(() => {
+    if (!canViewAccounts) return;
     fetch("/api/accounts")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -197,7 +199,7 @@ export default function RmaDetailPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [canViewAccounts]);
 
   const fetchRma = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;

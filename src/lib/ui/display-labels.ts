@@ -6,7 +6,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: "Ready to check in",
   RECEIVED: "Checked in",
   INSPECTION_IN_PROGRESS: "Being checked",
-  AWAITING_DISPOSITION_APPROVAL: "Waiting for approval",
+  AWAITING_DISPOSITION_APPROVAL: "Waiting for processing",
   AWAITING_SUPPLIER_APPROVAL: "Waiting for admin approval",
   APPROVED_FOR_PROCESSING: "Approved",
   PROCESSING: "In progress",
@@ -60,6 +60,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   SHIPMENT_DISPATCH: "Shipped",
   SHIPMENT_CANCEL_RELEASE: "Available after cancellation",
   MANUAL_RECEIPT: "Stock received manually",
+  INBOUND_SHIPMENT_RECEIPT: "Incoming stock shipment checked in",
   CYCLE_COUNT_ADJUSTMENT: "Stock count corrected",
   ACTIVE: "Active",
   INACTIVE: "Inactive",
@@ -125,7 +126,10 @@ export function formatActivityReason(reason: string): string {
     return "The carrier marked this return as delivered. It is ready for check-in.";
   }
   if (reason.startsWith("Receiving closed: Inspection started by")) {
-    return "Check-in finished. Sent for review.";
+    return "Check-in finished. Sent for item check.";
+  }
+  if (reason.startsWith("Receiving closed: All expected quantities were received")) {
+    return "Check-in finished. Ready for processing.";
   }
   if (reason.startsWith("Receiving closed:")) {
     return `Check-in finished. ${reason.slice("Receiving closed:".length).trim()}`;
@@ -135,18 +139,20 @@ export function formatActivityReason(reason: string): string {
   const checkInCount = reason.match(/^Physical warehouse intake confirmed: (\d+) unit/);
   if (checkInCount) {
     const count = Number(checkInCount[1]);
-    return `${count} item${count === 1 ? "" : "s"} checked in and set aside.`;
+    return `${count} item${count === 1 ? "" : "s"} checked in.`;
   }
   if (reason.startsWith("Legacy receiving reopened:")) {
     return `Earlier check-in reopened: ${reason.slice("Legacy receiving reopened:".length).trim()}`;
   }
   if (reason.startsWith("Split disposition proposal submitted")) return "Next steps sent for approval.";
   if (reason.startsWith("Split disposition approved by")) return "Next steps approved.";
-  if (reason.startsWith("All ") && reason.includes("Inspection recommendations submitted for supervisor disposition approval.")) {
+  if (reason.startsWith("All ") && (reason.includes("Inspection recommendations submitted") || reason.includes("inspected by"))) {
     const checkedCount = reason.match(/^All (\d+) received line item/);
     const count = checkedCount ? Number(checkedCount[1]) : undefined;
-    return `${count === undefined ? "Items" : `${count} item${count === 1 ? "" : "s"}`} checked. Next steps sent for approval.`;
+    return `${count === undefined ? "Items" : `${count} item${count === 1 ? "" : "s"}`} checked. Ready for next step.`;
   }
+  if (reason.startsWith("Supplier refund decision:")) return reason;
+  if (reason.startsWith("Supplier rejected")) return "Supplier rejected the return claim.";
   if (reason.startsWith("Disposition [")) return "Approved next steps applied to stock.";
   if (reason === "Inventory ledger stock movements executed for split disposition") {
     return "Stock updated for approved next steps.";

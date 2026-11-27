@@ -215,11 +215,15 @@ export async function GET(
     const trackingEvents = [...rma.trackingEvents].sort((left, right) =>
       new Date(right.eventAt ?? right.receivedAt).getTime() - new Date(left.eventAt ?? left.receivedAt).getTime()
     );
+    const statusHistory = [...(rma.statusHistory ?? [])].sort((left, right) =>
+      new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+    );
 
     return NextResponse.json({
       success: true,
       data: {
         ...rma,
+        statusHistory,
         trackingEvents,
         attachments: attachmentsWithUrls,
       },

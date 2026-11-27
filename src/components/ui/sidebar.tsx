@@ -184,6 +184,7 @@ export type SidebarLinkItem = {
   label: string;
   href: React.ComponentProps<typeof Link>["href"];
   icon: React.ReactNode;
+  badgeCount?: number;
 };
 
 type SidebarLinkProps = Omit<
@@ -202,11 +203,12 @@ export function SidebarLink({
 }: SidebarLinkProps) {
   const { open, animate } = useSidebar();
   const reduceMotion = useReducedMotion();
+  const hasAlert = (link.badgeCount ?? 0) > 0;
 
   return (
     <Link
       href={link.href}
-      aria-label={!open ? link.label : undefined}
+      aria-label={!open ? (hasAlert ? `${link.label} (${link.badgeCount} pending)` : link.label) : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
         "group/sidebar relative flex items-center overflow-hidden rounded-lg text-base font-medium transition-all duration-[var(--motion-fast)]",
@@ -221,8 +223,13 @@ export function SidebarLink({
       )}
       {...props}
     >
-      <span aria-hidden="true" className="flex shrink-0 items-center justify-center self-center [&>svg]:self-center">
+      <span aria-hidden="true" className="relative flex shrink-0 items-center justify-center self-center [&>svg]:self-center">
         {link.icon}
+        {!open && hasAlert && (
+          <span
+            className="absolute -right-1 -top-1 size-2 rounded-full bg-destructive ring-2 ring-card"
+          />
+        )}
       </span>
       <motion.span
         initial={false}
@@ -232,10 +239,18 @@ export function SidebarLink({
         }}
         transition={{ duration: reduceMotion ? 0 : MOTION_TOKENS.duration.fast, ease: MOTION_TOKENS.ease }}
         aria-hidden={!open}
-        className="min-w-0 overflow-hidden whitespace-nowrap text-base"
+        className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-base"
       >
         {link.label}
       </motion.span>
+      {open && hasAlert && (
+        <span
+          aria-hidden="true"
+          className="ml-auto inline-flex items-center gap-1.5 shrink-0"
+        >
+          <span className="size-2 rounded-full bg-destructive" />
+        </span>
+      )}
     </Link>
   );
 }

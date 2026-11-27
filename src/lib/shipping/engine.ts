@@ -5,7 +5,7 @@
  * stock, dispatch deducts it, and cancellation releases it.
  */
 
-import { eq, and, or, sql, inArray, notInArray, exists, notExists, desc } from "drizzle-orm";
+import { eq, and, or, sql, inArray, notInArray, exists, notExists, desc, isNull } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
   outboundShipments,
@@ -1599,10 +1599,6 @@ export async function assertShipmentLocationAccess(
   transaction?: DrizzleTransaction
 ): Promise<void> {
   if (!isLocationScopedOperationalUser(user)) return;
-  const assigned = user.assignedLocationIds || [];
-  if (assigned.length === 0) {
-    throw new ForbiddenError("Assign a warehouse work area before accessing shipments.");
-  }
 
   const client = transaction ?? db;
   const [lockedShipment] = await client
@@ -1613,6 +1609,11 @@ export async function assertShipmentLocationAccess(
 
   if (lockedShipment?.purpose === "GIFT") {
     return;
+  }
+
+  const assigned = user.assignedLocationIds || [];
+  if (assigned.length === 0) {
+    throw new ForbiddenError("Assign a warehouse work area before accessing shipments.");
   }
 
   const reservations = await client
@@ -1676,14 +1677,18 @@ export async function listShipments(
       const assignedAccountIds = filters.userContext.assignedAccountIds || [];
       conditions.push(
         assignedAccountIds.length > 0
-          ? inArray(outboundShipments.ebayAccountId, assignedAccountIds)
-          : sql`1 = 0`
+          ? or(
+              inArray(outboundShipments.ebayAccountId, assignedAccountIds),
+              isNull(outboundShipments.ebayAccountId),
+              eq(outboundShipments.purpose, "GIFT")
+            )!
+          : eq(outboundShipments.purpose, "GIFT")
       );
     }
     if (isLocationScopedOperationalUser(filters.userContext)) {
       const assigned = filters.userContext.assignedLocationIds || [];
       if (assigned.length === 0) {
-        conditions.push(sql`1 = 0`);
+        conditions.push(eq(outboundShipments.purpose, "GIFT"));
       } else {
         const reservations = db
           .select({ id: inventoryMovements.id })

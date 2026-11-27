@@ -165,6 +165,10 @@ export default function ShippingListPage() {
   }, [fetchShipments]);
 
   React.useEffect(() => {
+    if (!canViewAccounts) {
+      setAccountListState({ status: "restricted" });
+      return;
+    }
     let mounted = true;
 
     void fetch("/api/accounts")
@@ -179,7 +183,7 @@ export default function ShippingListPage() {
       .then((data: { accounts?: EbayAccountOption[] } | null) => {
         if (!mounted || !data) return;
         setAccounts((data.accounts || []).filter((account) => account.isActive));
-          setAccountListState({ status: "ready" });
+        setAccountListState({ status: "ready" });
       })
       .catch(() => {
         if (mounted) setAccountListState({ status: "unavailable" });
@@ -188,7 +192,7 @@ export default function ShippingListPage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [canViewAccounts]);
 
   const fetchInventory = React.useCallback(async () => {
     try {

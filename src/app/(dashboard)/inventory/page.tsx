@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useHasRole, useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
@@ -372,6 +373,26 @@ export default function InventoryPage() {
       item.listings.some((listing) => listing.ebayAccountId === accountFilter && listing.isActive);
     return matchesSearch && matchesView && matchesAccount;
   });
+
+  const selectableVisibleSkus = React.useMemo(
+    () => filteredItems.filter((item) => item.available > 0).map((item) => item.sku),
+    [filteredItems]
+  );
+  const allVisibleSelected =
+    selectableVisibleSkus.length > 0 &&
+    selectableVisibleSkus.every((sku) => selectedSkus.includes(sku));
+  const someVisibleSelected =
+    selectableVisibleSkus.some((sku) => selectedSkus.includes(sku));
+
+  React.useEffect(() => {
+    const availableSkuSet = new Set(
+      items.filter((item) => item.available > 0).map((item) => item.sku)
+    );
+    setSelectedSkus((current) => {
+      const next = current.filter((sku) => availableSkuSet.has(sku));
+      return next.length === current.length ? current : next;
+    });
+  }, [items]);
 
   const openCreateDialog = (item?: InventoryItem) => {
     setEditing(item || null);
@@ -763,6 +784,12 @@ export default function InventoryPage() {
                 Bulk shipment
               </Button>
             )}
+            <Button asChild variant="outline" className="gap-2">
+              <Link href="/inventory/incoming">
+                <Package aria-hidden="true" className="size-4" />
+                Incoming stock
+              </Link>
+            </Button>
             {canManage && (
               <Button onClick={() => openCreateDialog()} className="gap-2">
                 <Plus aria-hidden="true" className="size-4" /> Add item
@@ -891,20 +918,15 @@ export default function InventoryPage() {
                       <TableHead className="w-[2.75rem]">
                         <Checkbox
                           aria-label="Select all available items"
-                          checked={
-                            filteredItems.some((item) => item.available > 0) &&
-                            filteredItems
-                              .filter((item) => item.available > 0)
-                              .every((item) => selectedSkus.includes(item.sku))
-                          }
+                          disabled={selectableVisibleSkus.length === 0}
+                          checked={allVisibleSelected}
+                          indeterminate={someVisibleSelected && !allVisibleSelected}
                           onChange={(event) => {
-                            const selectable = filteredItems
-                              .filter((item) => item.available > 0)
-                              .map((item) => item.sku);
                             if (event.target.checked) {
-                              setSelectedSkus((current) => [...new Set([...current, ...selectable])]);
+                              setSelectedSkus((current) => [...new Set([...current, ...selectableVisibleSkus])]);
                             } else {
-                              setSelectedSkus((current) => current.filter((sku) => !selectable.includes(sku)));
+                              const visibleSet = new Set(selectableVisibleSkus);
+                              setSelectedSkus((current) => current.filter((sku) => !visibleSet.has(sku)));
                             }
                           }}
                         />
@@ -925,7 +947,7 @@ export default function InventoryPage() {
                     const isSelected = selectedSkus.includes(item.sku);
 
                     return (
-                      <TableRow key={item.sku} data-selected={isSelected ? "true" : undefined}>
+                      <TableRow key={item.sku} data-state={isSelected ? "selected" : undefined}>
                         {canCreateShipment && (
                           <TableCell>
                             <Checkbox

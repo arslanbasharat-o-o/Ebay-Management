@@ -71,7 +71,11 @@ export function Navbar({
 
   React.useEffect(() => {
     let active = true;
+    let inFlight = false;
     const refreshUnreadCount = async () => {
+      if (!active || inFlight) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      inFlight = true;
       try {
         const response = await fetch("/api/notifications?unread=true&limit=1");
         if (!response.ok) {
@@ -86,18 +90,27 @@ export function Navbar({
         }
       } catch {
         // Keep the unread state unknown when notifications are unavailable.
+      } finally {
+        inFlight = false;
       }
     };
 
     void refreshUnreadCount();
-    const refreshInterval = window.setInterval(() => void refreshUnreadCount(), 30_000);
+    const refreshInterval = window.setInterval(() => {
+      if (!document.hidden) void refreshUnreadCount();
+    }, 60_000);
+    const onVisible = () => {
+      if (!document.hidden) void refreshUnreadCount();
+    };
     window.addEventListener("focus", refreshUnreadCount);
     window.addEventListener("notifications:updated", refreshUnreadCount);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
       window.clearInterval(refreshInterval);
       window.removeEventListener("focus", refreshUnreadCount);
       window.removeEventListener("notifications:updated", refreshUnreadCount);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

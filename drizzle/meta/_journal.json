@@ -204,6 +204,13 @@
       "when": 1795764989277,
       "tag": "0028_add_passkeys_table",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0029_inbound_stock_shipments",
+      "breakpoints": true
     }
   ]
 }

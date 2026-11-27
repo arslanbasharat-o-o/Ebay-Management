@@ -696,6 +696,8 @@ export default function SettingsPage() {
                   </form>
                 </Card>
 
+                <PasskeyManagement />
+
                 {/* Change Password */}
                 <Card>
                   <CardHeader>
@@ -848,8 +850,6 @@ export default function SettingsPage() {
                     </div>
                   </CardContent>
                 </Card>
-
-                <PasskeyManagement />
               </div>
             </div>
           </TabsContent>

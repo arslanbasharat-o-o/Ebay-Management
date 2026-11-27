@@ -60,8 +60,10 @@ export function SearchableSelect({
   const [searchQuery, setSearchQuery] = React.useState("");
   const [activeValue, setActiveValue] = React.useState<string>();
   const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const activeOptionRef = React.useRef<HTMLDivElement>(null);
+  const [portalContainer, setPortalContainer] = React.useState<HTMLElement | null>(null);
   const listId = React.useId();
 
   const selectedValue = controlledValue ?? internalValue;
@@ -121,8 +123,13 @@ export function SearchableSelect({
     if (disabled) setIsOpen(false);
   }, [disabled]);
 
+  React.useEffect(() => {
+    const dialogHost = containerRef.current?.closest('[role="dialog"]');
+    setPortalContainer(dialogHost instanceof HTMLElement ? dialogHost : null);
+  }, []);
+
   return (
-    <div className={cn("relative w-full", className)}>
+    <div ref={containerRef} className={cn("relative w-full", className)}>
       {/* Hidden select for HTML5 form validation, submission, and test compatibility */}
       <select
         name={name}
@@ -192,7 +199,7 @@ export function SearchableSelect({
           />
         </Popover.Trigger>
 
-        <Popover.Portal>
+        <Popover.Portal container={portalContainer ?? undefined}>
           <Popover.Content
             sideOffset={4}
             collisionPadding={8}

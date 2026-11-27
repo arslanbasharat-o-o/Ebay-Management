@@ -69,7 +69,8 @@ export function PasskeyManagement() {
       });
       if (result?.error) {
         const msg = result.error.message || "Couldn't register this passkey. Try again.";
-        if (!/cancel|abort|notallowederror/i.test(msg)) {
+        const code = (result.error as { code?: string }).code;
+        if (code !== "AUTH_CANCELLED" && !/cancel|aborted/i.test(msg)) {
           setError(msg);
         }
         return;
@@ -79,7 +80,7 @@ export function PasskeyManagement() {
       await loadPasskeys();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Couldn't register this passkey.";
-      if (!/cancel|abort|notallowederror/i.test(msg)) {
+      if (!/cancel|aborted/i.test(msg)) {
         setError(msg);
       }
     } finally {

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.11.0 — 2026-11-27
+
+### Added
+
+- **Incoming Bulk Stock Shipments (`/inventory/incoming`)**: Added `inbound_stock_shipments` and `inbound_stock_shipment_items` (migration `0029`), a creation workflow for ordering incoming stock (existing catalog SKUs or new SKUs, supplier, reference #, carrier, and tracking), and a warehouse check-in screen (`/inventory/incoming/[id]`) that places checked-in quantities directly into `AVAILABLE` inventory via the stock ledger.
+- **Sidebar Pending Action Dots (`/api/sidebar/alerts`)**: Added lightweight role- and scope-aware red alert indicators on sidebar navigation items when returns, check-ins, processing decisions, shipments, incoming stock, or supplier returns have pending actions.
+- **eBay Account & Warehouse Work Area Assignment UI**: Added account and work-area assignment controls in **Settings → Users** (`/api/admin/users` and `/api/admin/users/[userId]`) with missing-assignment indicators and immediate session sync.
+
+### Fixed
+
+- **Shipment & Return Visibility Across Accounts**: Fixed `listShipments`, `assertShipmentLocationAccess`, `/api/shipping/[id]`, and `/api/shipping/[id]/label` so `GIFT` shipments and bulk orders without a linked account are visible and accessible to warehouse and eBay operators, stopped unpermitted `/api/accounts` fetches on `/shipping` and `/rma/[id]`, and fixed the `destination` filter in `GET /api/rma`.
+- **Bulk Selectors & Modal Search Selectors**: Added indeterminate selection state, disabled empty-view Select All, stale-selection pruning, and fixed `SearchableSelect` Radix popover portaling inside modal dialogs so keyboard typing, clicks, and scrolling work smoothly everywhere.
+- **Passkey Access for Existing Accounts**: Surfaced **Passkeys** management cleanly near the top of **Settings → Profile** and on `/2fa/enroll` ("Sign-in security") even when two-step sign-in is already enabled.
+- **Return Updates & Carrier Tracking Timeline**: Sorted `statusHistory` newest-first in `/api/rma/[id]`, added newest-first normalization and fallback carrier status resolution in `CarrierTrackingProgressBar`, and updated `formatActivityReason` for current check-in, inspection, and supplier return events.
+- **Mobile 4G/5G Connection Resilience**: Paused background polling in `Navbar`, `Sidebar`, and `StockAlertsPopover` when tabs are hidden, added in-flight request deduplication, and reduced redundant background traffic.
+
 ## 1.10.0 — 2026-11-27
 
 ### Added

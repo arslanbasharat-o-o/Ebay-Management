@@ -1,14 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/auth-client";
-import { Key, Copy, Check, Download, AlertCircle, Loader2, Eye, EyeOff, Lock } from "lucide-react";
+import { Key, Copy, Check, Download, AlertCircle, Loader2, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PasskeyManagement } from "@/components/settings/PasskeyManagement";
 import QRCode from "qrcode";
 
 export default function TwoFactorEnrollPage() {
   const router = useRouter();
+  const [alreadyEnabled, setAlreadyEnabled] = useState<boolean>(false);
+  const [reconfiguringTotp, setReconfiguringTotp] = useState<boolean>(false);
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [totpSecret, setTotpSecret] = useState<string>("");
@@ -21,6 +25,22 @@ export default function TwoFactorEnrollPage() {
   const [enrollmentStep, setEnrollmentStep] = useState<"PASSWORD" | "SETUP" | "BACKUP_CODES">("PASSWORD");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/user/profile", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active) return;
+        if (data?.profile?.twoFactorEnabled) {
+          setAlreadyEnabled(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleStartEnrollment = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -129,19 +149,42 @@ export default function TwoFactorEnrollPage() {
   };
 
   return (
-    <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
-      <div className="mb-6 text-center">
-        <h1 className="type-auth-title">Set up two-step sign-in</h1>
-      </div>
-
-      {error && (
-        <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+    <div className="space-y-6">
+      <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-8 dark:shadow-none">
+        <div className="mb-6 text-center">
+          <h1 className="type-auth-title">
+            {alreadyEnabled && !reconfiguringTotp ? "Sign-in security" : "Set up two-step sign-in"}
+          </h1>
         </div>
-      )}
 
-      {enrollmentStep === "PASSWORD" ? (
+        {error && (
+          <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+            <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {alreadyEnabled && !reconfiguringTotp && enrollmentStep === "PASSWORD" ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3 rounded-lg border border-success/20 bg-success/10 p-3.5 text-sm text-success">
+              <ShieldCheck aria-hidden="true" className="h-5 w-5 shrink-0" />
+              <span>Two-step sign-in is already active on this account.</span>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setReconfiguringTotp(true)}
+                fullWidth
+              >
+                Set up new authenticator app
+              </Button>
+              <Button asChild fullWidth>
+                <Link href="/settings">Back to settings</Link>
+              </Button>
+            </div>
+          </div>
+        ) : enrollmentStep === "PASSWORD" ? (
         <form onSubmit={handleStartEnrollment} className="space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-foreground" htmlFor="password">
@@ -363,6 +406,9 @@ export default function TwoFactorEnrollPage() {
           </Button>
         </div>
       )}
+      </div>
+
+      <PasskeyManagement />
     </div>
   );
 }
