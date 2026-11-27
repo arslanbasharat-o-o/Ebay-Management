@@ -1,4 +1,7 @@
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { buildAccountScopeFilter } from "@/lib/rbac/scoping";
+import { hasPermission, resolvePermissions } from "@/lib/rbac/permissions";
+import { normalizeUserRoles, PERMISSIONS } from "@/lib/rbac/roles";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   ebayAccounts,
@@ -6,6 +9,7 @@ import {
   inventoryListings,
   inventoryProducts,
   notifications,
+  notificationPreferences,
   outboundShipmentItems,
   outboundShipments,
   userEbayAccountAssignments,
@@ -78,9 +82,7 @@ export async function getStaleInventoryData(
         filters.accountId && filters.accountId !== "ALL"
           ? eq(inventoryListings.ebayAccountId, filters.accountId)
           : undefined,
-        session && session.assignedAccountIds && session.assignedAccountIds.length > 0
-          ? inArray(inventoryListings.ebayAccountId, session.assignedAccountIds)
-          : undefined
+        session ? buildAccountScopeFilter(session, inventoryListings.ebayAccountId) : undefined
       )
     );
 
@@ -279,20 +281,23 @@ export async function dispatchStaleInventoryNotifications(
     };
   }
 
+  return db.transaction(async (tx) => {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stale-inventory-notifications'))`);
   // Fallback admins and managers if account has no specific users assigned
-  const fallbackUsers = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(
-      and(
-        eq(users.status, "ACTIVE"),
-        or(eq(users.role, "ADMIN"), eq(users.role, "MANAGER"))
-      )
-    );
-  const fallbackUserIds = fallbackUsers.map((u) => u.id);
+  const candidateUsers = await tx.query.users.findMany({ where: eq(users.status, "ACTIVE"), with: { permissionOverrides: true } });
+  const preferences = await tx.select().from(notificationPreferences);
+  const preferencesById = new Map(preferences.map(preference => [preference.userId, preference]));
+  const allowedUsers = candidateUsers.filter(user => {
+    const preference = preferencesById.get(user.id);
+    const permissions = resolvePermissions(normalizeUserRoles(user.role, user.roles), user.permissionOverrides);
+    return (preference?.inAppEnabled ?? true) && (preference?.discrepancy ?? true) &&
+      permissions.includes(PERMISSIONS.INVENTORY_VIEW) && permissions.includes(PERMISSIONS.EBAY_ACCOUNT_VIEW);
+  });
+  const allowedIds = new Set(allowedUsers.map(user => user.id));
+  const fallbackUserIds = allowedUsers.filter(user => hasPermission({ role: normalizeUserRoles(user.role, user.roles)[0] ?? "VIEW_ONLY", permissions: resolvePermissions(normalizeUserRoles(user.role, user.roles), user.permissionOverrides) }, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)).map(user => user.id);
 
   // Check recent notifications sent in last 24 hours to deduplicate
-  const recentNotifs = await db
+  const recentNotifs = await tx
     .select({
       userId: notifications.userId,
       linkUrl: notifications.linkUrl,
@@ -325,8 +330,8 @@ export async function dispatchStaleInventoryNotifications(
   let skippedCount = 0;
 
   for (const item of staleItems) {
-    const recipients = item.assignedUserIds.length > 0 ? item.assignedUserIds : fallbackUserIds;
-    const linkUrl = `/inventory?search=${encodeURIComponent(item.sku)}`;
+    const recipients = item.assignedUserIds.length > 0 ? item.assignedUserIds.filter(id => allowedIds.has(id)) : fallbackUserIds;
+    const linkUrl = `/inventory?search=${encodeURIComponent(item.sku)}&accountId=${item.ebayAccountId}`;
     const urgency = item.daysWithoutOrder >= 15 ? "CRITICAL: " : "";
     const title = `${urgency}Unsold item: ${item.sku} (${item.daysWithoutOrder} days)`;
     const message = `Item "${item.title}" on eBay account ${item.accountName} (${item.accountCode}) has received no orders in ${item.daysWithoutOrder} days. Available stock: ${item.quantityOnHand} units.`;
@@ -357,7 +362,7 @@ export async function dispatchStaleInventoryNotifications(
     // Insert in batches of 50
     for (let i = 0; i < notificationsToInsert.length; i += 50) {
       const batch = notificationsToInsert.slice(i, i + 50);
-      await db.insert(notifications).values(batch);
+      await tx.insert(notifications).values(batch);
       dispatchedCount += batch.length;
     }
   }
@@ -375,4 +380,5 @@ export async function dispatchStaleInventoryNotifications(
     affectedAccountsCount: summary.affectedAccountsCount,
     message,
   };
+  });
 }

@@ -1,7 +1,10 @@
 "use client";
 
+import { useWorkflowAlerts, workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
+import { PendingActionDot } from "@/components/ui/pending-action-dot";
 import { AppShell } from "@/components/layout/AppShell";
 import { useHasRole, useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
@@ -107,7 +110,7 @@ const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maxPhotoSize = 25 * 1024 * 1024;
 
 async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[]> {
-  const response = await fetch("/api/accounts", { signal });
+  const response = await workflowFetch("/api/accounts", { signal });
   if (!response.ok) throw new Error("Couldn't load eBay accounts.");
   const { accounts } = await response.json() as { accounts: AccountOption[] };
   return accounts.filter((account) => account.isActive);
@@ -115,6 +118,8 @@ async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[
 
 export default function InventoryPage() {
   const isAdmin = useHasRole(ROLES.ADMIN);
+  const { counts: pendingCounts } = useWorkflowAlerts();
+  const canViewShipments = useUserPermission(PERMISSIONS.SHIPPING_VIEW);
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
   const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
@@ -182,7 +187,7 @@ export default function InventoryPage() {
   const loadInventory = React.useCallback(async () => {
     try {
       setLoadState({ status: "loading" });
-      const response = await fetch("/api/inventory");
+      const response = await workflowFetch("/api/inventory");
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't load inventory. Try again.");
       setItems(Array.isArray(json?.data) ? json.data : []);
@@ -271,7 +276,7 @@ export default function InventoryPage() {
 
     setBulkSubmitting(true);
     try {
-      const response = await fetch("/api/shipping", {
+      const response = await workflowFetch("/api/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -324,7 +329,7 @@ export default function InventoryPage() {
     try {
       setDeletingItem(true);
       setDeleteItemError(null);
-      const res = await fetch(`/api/inventory/items/${deleteItem.productId}`, {
+      const res = await workflowFetch(`/api/inventory/items/${deleteItem.productId}`, {
         method: "DELETE",
       });
       const data = await res.json().catch(() => null);
@@ -446,7 +451,7 @@ export default function InventoryPage() {
     setAdjustSaving(true);
     setAdjustError(null);
     try {
-      const response = await fetch("/api/inventory/adjustments", {
+      const response = await workflowFetch("/api/inventory/adjustments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -479,7 +484,7 @@ export default function InventoryPage() {
     setReceiptSaving(true);
     setReceiptError(null);
     try {
-      const response = await fetch("/api/inventory/receipts", {
+      const response = await workflowFetch("/api/inventory/receipts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -503,7 +508,7 @@ export default function InventoryPage() {
   };
 
   const fetchListings = async (productId: string): Promise<InventoryListing[]> => {
-    const response = await fetch(`/api/inventory/items/${productId}/listings`);
+    const response = await workflowFetch(`/api/inventory/items/${productId}/listings`);
     const json = await response.json().catch(() => null);
     if (!response.ok) throw new Error(json?.error || "Couldn't load the eBay listings.");
     return Array.isArray(json?.data) ? json.data : [];
@@ -550,7 +555,7 @@ export default function InventoryPage() {
     setListingSaving(true);
     setListingError(null);
     try {
-      const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings`, {
+      const response = await workflowFetch(`/api/inventory/items/${listingItem.productId}/listings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -581,7 +586,7 @@ export default function InventoryPage() {
     setListingAction({ id: listing.id, kind: "delete" });
     setListingError(null);
     try {
-      const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, { method: "DELETE" });
+      const response = await workflowFetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, { method: "DELETE" });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't remove this listing.");
       await refreshListings(listingItem.productId);
@@ -599,7 +604,7 @@ export default function InventoryPage() {
     setListingAction({ id: listing.id, kind: "toggle" });
     setListingError(null);
     try {
-      const response = await fetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, {
+      const response = await workflowFetch(`/api/inventory/items/${listingItem.productId}/listings/${listing.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !listing.isActive }),
@@ -646,7 +651,7 @@ export default function InventoryPage() {
         ebayPriceCents: moneyToCents(priceForm.ebayPrice),
         unitCostCents: moneyToCents(priceForm.unitCost),
       } : {};
-      const response = await fetch(isExistingProduct ? `/api/inventory/items/${editing!.productId}` : "/api/inventory", {
+      const response = await workflowFetch(isExistingProduct ? `/api/inventory/items/${editing!.productId}` : "/api/inventory", {
         method: isExistingProduct ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isExistingProduct
@@ -657,7 +662,7 @@ export default function InventoryPage() {
       if (!response.ok) throw new Error(json?.error || "Couldn't save this item. Try again.");
 
       if (isExistingProduct && canViewAccounts && initialListing.ebayAccountId && editing?.productId) {
-        await fetch(`/api/inventory/items/${editing.productId}/listings`, {
+        await workflowFetch(`/api/inventory/items/${editing.productId}/listings`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -705,7 +710,7 @@ export default function InventoryPage() {
     setUploadingSku(item.sku);
     try {
       const mimeType = file.type;
-      const presignResponse = await fetch("/api/storage/presign", {
+      const presignResponse = await workflowFetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -720,14 +725,14 @@ export default function InventoryPage() {
       const presign = await presignResponse.json().catch(() => null);
       if (!presignResponse.ok) throw new Error(presign?.error || "Couldn't prepare the photo upload.");
 
-      const uploadResponse = await fetch(presign.data.uploadUrl, {
+      const uploadResponse = await workflowFetch(presign.data.uploadUrl, {
         method: "PUT",
         headers: presign.data.uploadHeaders || { "Content-Type": mimeType },
         body: file,
       });
       if (!uploadResponse.ok) throw new Error(`The photo couldn't be uploaded (storage returned ${uploadResponse.status}). Try again.`);
 
-      const saveResponse = await fetch(`/api/inventory/items/${item.productId}/image`, {
+      const saveResponse = await workflowFetch(`/api/inventory/items/${item.productId}/image`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileName: file.name, fileKey: presign.data.fileKey, mimeType, fileSizeBytes: file.size }),
@@ -788,8 +793,15 @@ export default function InventoryPage() {
               <Link href="/inventory/incoming">
                 <Package aria-hidden="true" className="size-4" />
                 Incoming stock
+                <PendingActionDot count={pendingCounts["/inventory/incoming"]} label="incoming shipments to check in" />
               </Link>
             </Button>
+            {canViewShipments && (pendingCounts["inventory:shipments"] ?? 0) > 0 && (
+              <Button asChild variant="outline" className="gap-2"><Link href="/shipping">
+                <Send aria-hidden="true" className="size-4" /> Shipments
+                <PendingActionDot count={pendingCounts["inventory:shipments"]} label="shipment actions" />
+              </Link></Button>
+            )}
             {canManage && (
               <Button onClick={() => openCreateDialog()} className="gap-2">
                 <Plus aria-hidden="true" className="size-4" /> Add item

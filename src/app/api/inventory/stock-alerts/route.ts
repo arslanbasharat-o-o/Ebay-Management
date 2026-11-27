@@ -1,3 +1,5 @@
+import { hasAnyPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -60,6 +62,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
+    if (!hasAnyPermission(session, [PERMISSIONS.INVENTORY_VIEW, PERMISSIONS.REPORT_VIEW_ALL, PERMISSIONS.REPORT_VIEW_SCOPED])) return NextResponse.json({ error: "You don't have access to stock alerts." }, { status: 403 });
     const data = await getStaleInventoryData(
       {
         thresholdDays: 10,
@@ -102,6 +105,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
+    if (!hasAnyPermission(session, [PERMISSIONS.NOTIFICATION_MANAGE, PERMISSIONS.LOCATION_MANAGE])) return NextResponse.json({ error: "You do not have permission to dispatch stock alerts." }, { status: 403 });
     const result = await dispatchStaleInventoryNotifications({
       actorId: session.userId,
       thresholdDays: 10,

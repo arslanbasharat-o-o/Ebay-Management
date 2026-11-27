@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -66,12 +68,12 @@ export default function ReceivingWorkstationPage() {
     async function loadRma() {
       try {
         setLoadState({ status: "loading" });
-        const res = await fetch(`/api/rma/${id}`);
+        const res = await workflowFetch(`/api/rma/${id}`);
         if (res.ok) {
           const json = await res.json();
           if (currentRequestId !== requestId.current) return;
           setRma(json.data);
-          const recoveryRes = await fetch(`/api/receiving/legacy/${id}`);
+          const recoveryRes = await workflowFetch(`/api/receiving/legacy/${id}`);
           if (currentRequestId !== requestId.current) return;
           if (recoveryRes.ok) {
             const recoveryJson = await recoveryRes.json();
@@ -206,7 +208,7 @@ export default function ReceivingWorkstationPage() {
         };
       });
 
-      const res = await fetch("/api/receiving", {
+      const res = await workflowFetch("/api/receiving", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -252,7 +254,7 @@ export default function ReceivingWorkstationPage() {
     }
     try {
       setLegacyReopening(true);
-      const res = await fetch("/api/receiving/reopen-legacy", {
+      const res = await workflowFetch("/api/receiving/reopen-legacy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rmaId: rma.id, reason: legacyReopenReason.trim() }),

@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -68,7 +70,7 @@ export default function IncomingStockDetailPage() {
   const loadShipment = React.useCallback(async () => {
     try {
       setLoadState({ status: "loading" });
-      const res = await fetch(`/api/inventory/incoming/${id}`, { cache: "no-store" });
+      const res = await workflowFetch(`/api/inventory/incoming/${id}`, { cache: "no-store" });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.data) throw new Error(json?.error || "Couldn't load incoming shipment.");
       const data = json.data as InboundDetail;
@@ -101,7 +103,7 @@ export default function IncomingStockDetailPage() {
     setSubmitting(true);
     setActionMessage(null);
     try {
-      const res = await fetch(`/api/inventory/incoming/${shipment.id}/receive`, {
+      const res = await workflowFetch(`/api/inventory/incoming/${shipment.id}/receive`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -138,7 +140,7 @@ export default function IncomingStockDetailPage() {
     setCanceling(true);
     setActionMessage(null);
     try {
-      const res = await fetch(`/api/inventory/incoming/${shipment.id}`, { method: "DELETE" });
+      const res = await workflowFetch(`/api/inventory/incoming/${shipment.id}`, { method: "DELETE" });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't cancel incoming shipment.");
       window.dispatchEvent(new Event("sidebar:alerts-updated"));

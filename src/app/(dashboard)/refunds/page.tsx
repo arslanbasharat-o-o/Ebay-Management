@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
@@ -170,7 +172,7 @@ export default function SupplierRefundsPage() {
       if (statusFilter && statusFilter !== "ALL") params.set("status", statusFilter);
       if (search.trim()) params.set("q", search.trim());
 
-      const res = await fetch(`/api/refunds?${params.toString()}`);
+      const res = await workflowFetch(`/api/refunds?${params.toString()}`);
       const json = await res.json().catch(() => null);
 
       if (!res.ok) {
@@ -238,7 +240,7 @@ export default function SupplierRefundsPage() {
         notes: editNotes.trim() || null,
       };
 
-      const res = await fetch(`/api/refunds/${selectedRefund.id}`, {
+      const res = await workflowFetch(`/api/refunds/${selectedRefund.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

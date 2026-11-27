@@ -1,6 +1,10 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
+import { PendingActionDot } from "@/components/ui/pending-action-dot";
+import { getShippingPendingAction } from "@/lib/workflow/actions";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
@@ -42,7 +46,7 @@ import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useUserPermission } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserAuthorization } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
@@ -55,6 +59,7 @@ function getCarrierTrackingUrl(_carrier: string | null | undefined, tracking: st
 }
 
 export default function ShippingWorkstationDetailPage() {
+  const pendingAuthorization = useUserAuthorization();
   const params = useParams();
   const id = params?.id as string;
   const canPick = useUserPermission(PERMISSIONS.SHIPPING_PICK);
@@ -104,7 +109,7 @@ export default function ShippingWorkstationDetailPage() {
     setRefreshingTracking(true);
     setTrackingError(null);
     try {
-      const response = await fetch(`/api/shipping/${id}/track`, { method: "POST" });
+      const response = await workflowFetch(`/api/shipping/${id}/track`, { method: "POST" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Couldn't refresh tracking.");
       setCarrierTracking(result.data);
@@ -126,7 +131,7 @@ export default function ShippingWorkstationDetailPage() {
     const currentRequestId = ++requestId.current;
     try {
       setLoadState({ status: "loading" });
-      const res = await fetch(`/api/shipping/${id}`);
+      const res = await workflowFetch(`/api/shipping/${id}`);
       if (!res.ok) {
         const json = await res.json();
         throw new Error(json.error || "Couldn't load this shipment. Reload the page and try again.");
@@ -172,7 +177,7 @@ export default function ShippingWorkstationDetailPage() {
     setLabelUploadError(null);
     try {
       const mimeType = resolveLabelMimeType(file.name, file.type);
-      const presignRes = await fetch("/api/storage/presign", {
+      const presignRes = await workflowFetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -187,14 +192,14 @@ export default function ShippingWorkstationDetailPage() {
       const presignData = await presignRes.json();
       if (!presignRes.ok) throw new Error(presignData.error || "Couldn't prepare the label upload. Try again.");
 
-      const uploaded = await fetch(presignData.data.uploadUrl, {
+      const uploaded = await workflowFetch(presignData.data.uploadUrl, {
         method: "PUT",
         headers: presignData.data.uploadHeaders || { "Content-Type": mimeType },
         body: file,
       });
       if (!uploaded.ok) throw new Error(`Couldn't upload the shipping label (storage returned ${uploaded.status}). Try again.`);
 
-      const registerRes = await fetch(`/api/shipping/${id}/label`, {
+      const registerRes = await workflowFetch(`/api/shipping/${id}/label`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -229,7 +234,7 @@ export default function ShippingWorkstationDetailPage() {
 
   const handleRemoveLabel = async () => {
     try {
-      const res = await fetch(`/api/shipping/${id}/label`, { method: "DELETE" });
+      const res = await workflowFetch(`/api/shipping/${id}/label`, { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error || "Couldn't remove the shipping label.");
@@ -251,7 +256,7 @@ export default function ShippingWorkstationDetailPage() {
     setLabelSubmitting(true);
     setLabelUploadError(null);
     try {
-      const res = await fetch(`/api/shipping/${id}/label`, {
+      const res = await workflowFetch(`/api/shipping/${id}/label`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -291,7 +296,7 @@ export default function ShippingWorkstationDetailPage() {
     setPickLoading(true);
     setPickMessage(null);
     try {
-      const res = await fetch(`/api/shipping/${id}/pick`, {
+      const res = await workflowFetch(`/api/shipping/${id}/pick`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -355,7 +360,7 @@ export default function ShippingWorkstationDetailPage() {
           ? { length: lengthNum, width: widthNum, height: heightNum, unit: dimUnit }
           : undefined;
 
-      const res = await fetch(`/api/shipping/${id}/pack`, {
+      const res = await workflowFetch(`/api/shipping/${id}/pack`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -397,7 +402,7 @@ export default function ShippingWorkstationDetailPage() {
     setDispatchLoading(true);
     setDispatchError(null);
     try {
-      const res = await fetch(`/api/shipping/${id}/dispatch`, {
+      const res = await workflowFetch(`/api/shipping/${id}/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -427,7 +432,7 @@ export default function ShippingWorkstationDetailPage() {
     setCancelLoading(true);
     setCancelError(null);
     try {
-      const res = await fetch(`/api/shipping/${id}/cancel`, {
+      const res = await workflowFetch(`/api/shipping/${id}/cancel`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: cancelReason.trim() }),
@@ -528,7 +533,7 @@ export default function ShippingWorkstationDetailPage() {
                   {shipment.externalOrderId
                     ? `Order #${shipment.externalOrderId}`
                     : shipment.customerName || "Shipment"}
-                </h1>
+                 <PendingActionDot count={shipment && pendingAuthorization && getShippingPendingAction(shipment, pendingAuthorization) ? 1 : 0} /></h1>
                 <Badge
                   variant={
                     shipment.status === "DISPATCHED"

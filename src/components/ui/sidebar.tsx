@@ -208,7 +208,7 @@ export function SidebarLink({
   return (
     <Link
       href={link.href}
-      aria-label={!open ? (hasAlert ? `${link.label} (${link.badgeCount} pending)` : link.label) : undefined}
+      aria-label={hasAlert ? `${link.label} (${link.badgeCount} pending)` : !open ? link.label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
         "group/sidebar relative flex items-center overflow-hidden rounded-lg text-base font-medium transition-all duration-[var(--motion-fast)]",

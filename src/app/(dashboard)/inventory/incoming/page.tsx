@@ -1,6 +1,9 @@
 "use client";
 
+import { useWorkflowAlerts, workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
+import { PendingActionDot } from "@/components/ui/pending-action-dot";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission } from "@/components/layout/RoleContext";
@@ -82,6 +85,7 @@ const STATUS_BADGE: Record<
 };
 
 export default function IncomingStockPage() {
+  const { counts: pendingCounts } = useWorkflowAlerts();
   const canCreateShipmentOrder = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const canAdjustInventory = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
@@ -114,7 +118,7 @@ export default function IncomingStockPage() {
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (search.trim()) params.set("search", search.trim());
-      const res = await fetch(`/api/inventory/incoming?${params.toString()}`, { cache: "no-store" });
+      const res = await workflowFetch(`/api/inventory/incoming?${params.toString()}`, { cache: "no-store" });
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't load incoming shipments.");
       if (reqId !== requestId.current) return;
@@ -138,7 +142,7 @@ export default function IncomingStockPage() {
 
   React.useEffect(() => {
     if (!createOpen || catalog.length > 0) return;
-    fetch("/api/inventory")
+    workflowFetch("/api/inventory")
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!Array.isArray(json?.data)) return;
@@ -224,7 +228,7 @@ export default function IncomingStockPage() {
 
     setCreating(true);
     try {
-      const res = await fetch("/api/inventory/incoming", {
+      const res = await workflowFetch("/api/inventory/incoming", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -307,6 +311,7 @@ export default function IncomingStockPage() {
                   className={statusFilter === tab.value ? "font-semibold" : "text-muted-foreground"}
                 >
                   {tab.label}
+                  <PendingActionDot count={tab.value === "OPEN" ? pendingCounts["/inventory/incoming"] : 0} />
                 </Button>
               ))}
             </div>
@@ -353,7 +358,8 @@ export default function IncomingStockPage() {
                   return (
                     <TableRow key={shipment.id}>
                       <TableCell className="font-mono text-sm font-semibold">
-                        <Link href={`/inventory/incoming/${shipment.id}`} className="hover:underline">
+                        <Link href={`/inventory/incoming/${shipment.id}`} className="inline-flex items-center gap-2 hover:underline">
+                          <PendingActionDot count={isOpen && canCheckIn && (pendingCounts["/inventory/incoming"] ?? 0) > 0 ? 1 : 0} />
                           {shipment.shipmentNumber}
                         </Link>
                       </TableCell>

@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import {
   KeyRound,
@@ -43,12 +45,15 @@ import {
   normalizeUserRoles,
   PERMISSION_GROUPS,
   PERMISSION_LABELS,
+  PERMISSIONS,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
   ROLES,
   type Permission,
   type Role,
 } from "@/lib/rbac/roles";
+
+import { resolvePermissions } from "@/lib/rbac/permissions";
 
 type AccountStatus = "ACTIVE" | "INACTIVE";
 
@@ -96,7 +101,6 @@ interface EditUserForm {
   status: AccountStatus;
   permissionOverrides: Partial<Record<Permission, "GRANT" | "REVOKE">>;
   assignedAccountIds: string[];
-  assignedLocationIds: string[];
 }
 
 const EMPTY_CREATE_FORM: CreateUserForm = {
@@ -119,7 +123,7 @@ function toggleRoleSelection(currentRoles: Role[], targetRole: Role): Role[] {
   return [...currentRoles, targetRole];
 }
 
-function RoleMultiSelect({
+function RoleSelector({
   selectedRoles,
   onChange,
   disabled = false,
@@ -132,38 +136,72 @@ function RoleMultiSelect({
   restrictAdminAndManager?: boolean;
   idPrefix: string;
 }) {
+  const [combineRoles, setCombineRoles] = React.useState(selectedRoles.length > 1);
   const options = ALL_ROLES.filter(
     (role) => !restrictAdminAndManager || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)
   );
   return (
-    <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Assigned roles">
-      {options.map((role) => {
-        const checked = selectedRoles.includes(role);
-        const cannotUncheck = checked && selectedRoles.length <= 1;
-        const inputId = `${idPrefix}-role-${role.toLowerCase()}`;
-        return (
-          <label
-            key={role}
-            htmlFor={inputId}
-            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
-              checked ? "border-primary/50 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
-            } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
-          >
-            <input
-              id={inputId}
-              type="checkbox"
-              checked={checked}
-              disabled={disabled || cannotUncheck}
-              onChange={() => onChange(toggleRoleSelection(selectedRoles, role))}
-              className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
-            />
-            <span className="min-w-0">
-              <span className="block font-medium text-foreground">{ROLE_LABELS[role]}</span>
-              <span className="block text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</span>
-            </span>
-          </label>
-        );
-      })}
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={combineRoles ? undefined : `${idPrefix}-role-choice`} className="text-sm font-medium">{combineRoles ? "Roles" : "Role"}</label>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={combineRoles}
+            disabled={disabled}
+            onChange={(event) => {
+              setCombineRoles(event.target.checked);
+              if (!event.target.checked) onChange(selectedRoles.slice(0, 1));
+            }}
+            className="h-4 w-4 accent-primary"
+          />
+          Combine roles
+        </label>
+      </div>
+      {!combineRoles ? (
+        <>
+          <SearchableSelect
+            id={`${idPrefix}-role-choice`}
+            aria-label="User role"
+            value={selectedRoles[0]}
+            disabled={disabled}
+            options={options.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
+            onChange={(role) => onChange([role as Role])}
+          />
+          <p className="text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[selectedRoles[0] ?? ROLES.VIEW_ONLY]}</p>
+        </>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Assigned roles">
+          {options.map((role) => {
+            const checked = selectedRoles.includes(role);
+            const cannotUncheck = checked && selectedRoles.length <= 1;
+            const inputId = `${idPrefix}-role-${role.toLowerCase()}`;
+            return (
+              <label
+                key={role}
+                htmlFor={inputId}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                  checked ? "border-primary/50 bg-primary/5" : "border-border bg-card hover:bg-muted/40"
+                } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
+              >
+                <input
+                  id={inputId}
+                  type="checkbox"
+                  name={`${idPrefix}-role`}
+                  checked={checked}
+                  disabled={disabled || cannotUncheck}
+                  onChange={() => onChange(toggleRoleSelection(selectedRoles, role))}
+                  className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+                />
+                <span className="min-w-0">
+                  <span className="block font-medium text-foreground">{ROLE_LABELS[role]}</span>
+                  <span className="block text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -181,59 +219,122 @@ function PermissionEditor({
   idPrefix: string;
   canManageAccess: boolean;
 }) {
-  if (roles.includes(ROLES.ADMIN)) {
-    return <p className="text-sm text-muted-foreground">Admins have full access.</p>;
-  }
-  if (!canManageAccess) {
-    return <p className="text-sm text-muted-foreground">Only admins can customize permissions.</p>;
-  }
-
+  const [customizing, setCustomizing] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const defaults = new Set(resolvePermissions(roles));
+  const effective = new Set(resolvePermissions(roles, Object.entries(value).map(([permission, effect]) => ({ permission, effect }))));
   const overrideCount = Object.keys(value).length;
+  const isAdmin = roles.includes(ROLES.ADMIN);
+  const canCustomize = canManageAccess && !isAdmin;
+  const showControls = customizing && canCustomize;
+  // Location capabilities remain internal; hiding controls must not rewrite saved access.
+  const groups = PERMISSION_GROUPS.map((group) => ({
+    ...group,
+    permissions: group.permissions.filter((permission) =>
+      permission !== PERMISSIONS.LOCATION_VIEW && permission !== PERMISSIONS.LOCATION_MANAGE
+    ),
+  }));
+  const filteredGroups = groups.map((group) => ({
+    ...group,
+    permissions: group.permissions.filter((permission) =>
+      `${group.label} ${PERMISSION_LABELS[permission]}`.toLowerCase().includes(query.trim().toLowerCase())
+    ),
+  })).filter((group) => group.permissions.length > 0);
+
   return (
-    <details className="rounded-lg border p-3">
-      <summary className="cursor-pointer text-sm font-medium">
-        Customize permissions{overrideCount ? ` (${overrideCount})` : ""}
-      </summary>
-      <p className="mt-2 text-xs text-muted-foreground">
-        Use the role default or set permissions individually.
-      </p>
-      <div className="mt-3 space-y-4">
-        {PERMISSION_GROUPS.map((group) => (
-          <fieldset key={group.label} className="space-y-2">
-            <legend className="text-sm font-semibold">{group.label}</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {group.permissions.map((permission) => {
-                const id = `${idPrefix}-${permission.toLowerCase()}`;
-                return (
-                  <div key={permission} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-2">
-                    <label htmlFor={id} className="text-xs font-medium">{PERMISSION_LABELS[permission]}</label>
-                    <SearchableSelect
-                      id={id}
-                      aria-label={`${PERMISSION_LABELS[permission]} access`}
-                      className="w-36 shrink-0"
-                      triggerClassName="h-8 text-xs py-1"
-                      value={value[permission] ?? "DEFAULT"}
-                      onChange={(effect) => {
-                        const next = { ...value };
-                        if (effect === "DEFAULT") delete next[permission];
-                        else next[permission] = effect as "GRANT" | "REVOKE";
-                        onChange(next);
-                      }}
-                      options={[
-                        { value: "DEFAULT", label: "Role default" },
-                        { value: "GRANT", label: "Allow" },
-                        { value: "REVOKE", label: "Block" },
-                      ]}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </fieldset>
-        ))}
+    <section aria-label="Permissions" className="space-y-3 rounded-lg border p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-medium">Permissions</span>
+        {canCustomize && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-pressed={showControls}
+            onClick={() => setCustomizing(!customizing)}
+          >
+            {showControls ? "Done customizing" : "Customize permissions"}
+          </Button>
+        )}
       </div>
-    </details>
+      {isAdmin ? <p className="text-sm text-muted-foreground">Full access.</p> : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {overrideCount ? `${overrideCount} custom permission${overrideCount === 1 ? "" : "s"}` : "Using role permissions"}
+            </span>
+            {canCustomize && overrideCount > 0 && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => onChange({})}>
+                Reset to role permissions
+              </Button>
+            )}
+          </div>
+          <Input
+            aria-label="Search permissions"
+            placeholder="Search permissions"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-9"
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            {filteredGroups.map((group) => (
+              <details key={group.label} open={query.trim() ? true : undefined} className="self-start rounded-md border px-3 py-2 sm:open:col-span-2">
+                <summary className="cursor-pointer text-sm font-medium">
+                  {group.label}
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    {group.permissions.filter((permission) => effective.has(permission)).length}/{group.permissions.length} allowed
+                  </span>
+                </summary>
+                <div className="mt-2 divide-y">
+                  {group.permissions.map((permission) => {
+                    const id = `${idPrefix}-${permission.toLowerCase()}`;
+                    const allowed = effective.has(permission);
+                    return (
+                      <div key={permission} className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2">
+                        <label htmlFor={showControls ? id : undefined} className="text-xs font-medium">
+                          {PERMISSION_LABELS[permission]}
+                        </label>
+                        {showControls ? (
+                          <SearchableSelect
+                            id={id}
+                            aria-label={`${PERMISSION_LABELS[permission]} access`}
+                            className="w-44 shrink-0"
+                            triggerClassName="h-8 text-xs py-1"
+                            value={value[permission] ?? "DEFAULT"}
+                            onChange={(effect) => {
+                              const next = { ...value };
+                              if (effect === "DEFAULT") delete next[permission];
+                              else next[permission] = effect as "GRANT" | "REVOKE";
+                              onChange(next);
+                            }}
+                            options={[
+                              { value: "DEFAULT", label: `Default: ${defaults.has(permission) ? "Allowed" : "Blocked"}` },
+                              { value: "GRANT", label: "Allow" },
+                              { value: "REVOKE", label: "Block" },
+                            ]}
+                          />
+                        ) : (
+                          <Badge variant={allowed ? "success" : "secondary"} className="font-normal">
+                            {allowed ? "Allowed" : "Blocked"}{value[permission] ? " · Custom" : ""}
+                          </Badge>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            ))}
+            {filteredGroups.length === 0 && <p className="text-sm text-muted-foreground">No permissions match your search.</p>}
+          </div>
+        </>
+      )}
+    </section>
   );
+}
+
+function needsAccountAssignment(roles: Role[], overrides: Partial<Record<Permission, "GRANT" | "REVOKE">>) {
+  const permissions = new Set(resolvePermissions(roles, Object.entries(overrides).map(([permission, effect]) => ({ permission, effect }))));
+  return permissions.has(PERMISSIONS.EBAY_ACCOUNT_VIEW) && !permissions.has(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
 }
 
 function ScopeAssignmentSelector({
@@ -251,7 +352,7 @@ function ScopeAssignmentSelector({
   disabled?: boolean;
   idPrefix: string;
 }) {
-  if (options.length === 0) return null;
+  if (options.length === 0) return <p className="text-sm text-muted-foreground">No active eBay accounts.</p>;
   const allSelected = options.every((option) => selectedIds.includes(option.id));
   const toggleAll = () => {
     onChange(allSelected ? [] : options.map((option) => option.id));
@@ -333,7 +434,6 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     status: "ACTIVE",
     permissionOverrides: {},
     assignedAccountIds: [],
-    assignedLocationIds: [],
   });
   const [savingEdit, setSavingEdit] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
@@ -346,7 +446,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     setLoadingUsers(true);
     setLoadError(null);
     try {
-      const response = await fetch("/api/admin/users", { cache: "no-store" });
+      const response = await workflowFetch("/api/admin/users", { cache: "no-store" });
       const data = await response.json().catch(() => null);
       if (!response.ok || !Array.isArray(data?.users)) {
         throw new Error(data?.error || "Couldn't load user accounts.");
@@ -405,7 +505,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
 
     setCreating(true);
     try {
-      const response = await fetch("/api/admin/users", {
+      const response = await workflowFetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -417,7 +517,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           permissionOverrides: createForm.roles.includes(ROLES.ADMIN) ? {} : createForm.permissionOverrides,
           ...(canManageAccess && !createForm.roles.includes(ROLES.ADMIN)
             ? {
-                assignedAccountIds: createForm.assignedAccountIds,
+                ...(needsAccountAssignment(createForm.roles, createForm.permissionOverrides)
+                  ? { assignedAccountIds: createForm.assignedAccountIds } : {}),
                 assignedLocationIds: createForm.assignedLocationIds,
               }
             : {}),
@@ -446,7 +547,6 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
       status: user.status,
       permissionOverrides: { ...user.permissionOverrides },
       assignedAccountIds: [...(user.assignedAccountIds ?? [])],
-      assignedLocationIds: [...(user.assignedLocationIds ?? [])],
     });
     setEditError(null);
   };
@@ -459,7 +559,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     setActionMessage(null);
 
     try {
-      const response = await fetch(`/api/admin/users/${encodeURIComponent(editUser.id)}`, {
+      const response = await workflowFetch(`/api/admin/users/${encodeURIComponent(editUser.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -470,12 +570,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                 role: editForm.roles[0],
                 roles: editForm.roles,
                 permissionOverrides: editForm.roles.includes(ROLES.ADMIN) ? {} : editForm.permissionOverrides,
-                ...(editForm.roles.includes(ROLES.ADMIN)
-                  ? {}
-                  : {
-                      assignedAccountIds: editForm.assignedAccountIds,
-                      assignedLocationIds: editForm.assignedLocationIds,
-                    }),
+                ...(needsAccountAssignment(editForm.roles, editForm.permissionOverrides)
+                  ? { assignedAccountIds: editForm.assignedAccountIds } : {}),
               }
             : {}),
         }),
@@ -500,7 +596,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     setActionMessage(null);
 
     try {
-      const response = await fetch("/api/admin/users/reset-mfa", {
+      const response = await workflowFetch("/api/admin/users/reset-mfa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: resetUser.email }),
@@ -600,22 +696,12 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                               {ROLE_LABELS[assignedRole] ?? assignedRole}
                             </Badge>
                           ))}
-                          {!normalizeUserRoles(user.role, user.roles).includes(ROLES.ADMIN) &&
-                            normalizeUserRoles(user.role, user.roles).includes(ROLES.EBAY_STAFF) &&
-                            !normalizeUserRoles(user.role, user.roles).includes(ROLES.MANAGER) &&
-                            !normalizeUserRoles(user.role, user.roles).includes(ROLES.VIEW_ONLY) &&
+                          {Object.keys(user.permissionOverrides).length > 0 && !normalizeUserRoles(user.role, user.roles).includes(ROLES.ADMIN) && (
+                            <Badge variant="outline" className="whitespace-nowrap font-normal">Custom permissions</Badge>
+                          )}
+                          {needsAccountAssignment(normalizeUserRoles(user.role, user.roles), user.permissionOverrides) &&
                             (user.assignedAccountIds?.length ?? 0) === 0 && (
-                              <Badge variant="warning" className="whitespace-nowrap font-normal">
-                                No eBay accounts
-                              </Badge>
-                            )}
-                          {!normalizeUserRoles(user.role, user.roles).includes(ROLES.ADMIN) &&
-                            !normalizeUserRoles(user.role, user.roles).includes(ROLES.MANAGER) &&
-                            normalizeUserRoles(user.role, user.roles).includes(ROLES.WAREHOUSE_STAFF) &&
-                            (user.assignedLocationIds?.length ?? 0) === 0 && (
-                              <Badge variant="warning" className="whitespace-nowrap font-normal">
-                                No work area
-                              </Badge>
+                              <Badge variant="warning" className="whitespace-nowrap font-normal">No eBay accounts</Badge>
                             )}
                         </div>
                       </TableCell>
@@ -675,12 +761,9 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
       </CardContent>
 
       <Dialog open={createOpen} onOpenChange={(open) => { if (creating) return; if (open) setCreateOpen(true); else closeCreateDialog(); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add user</DialogTitle>
-            <DialogDescription>
-              {createForm.roles.map((role) => ROLE_LABELS[role]).join(" · ")}
-            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
             {createError && (
@@ -713,8 +796,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                 />
               </div>
               <div className="grid gap-1.5 sm:col-span-2">
-                <span className="text-sm font-medium">Roles</span>
-                <RoleMultiSelect
+                <RoleSelector
                   selectedRoles={createForm.roles}
                   restrictAdminAndManager={!canManageAccess}
                   idPrefix="new-user"
@@ -755,31 +837,18 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               canManageAccess={canManageAccess}
               onChange={(permissionOverrides) => setCreateForm((form) => ({ ...form, permissionOverrides }))}
             />
-            {canManageAccess && !createForm.roles.includes(ROLES.ADMIN) && (
-              <>
-                <ScopeAssignmentSelector
-                  label="eBay accounts"
-                  idPrefix="new-user-acct"
-                  options={ebayAccountOptions.map((account) => ({
-                    id: account.id,
-                    title: account.accountName,
-                    subtitle: account.accountCode,
-                  }))}
-                  selectedIds={createForm.assignedAccountIds}
-                  onChange={(assignedAccountIds) => setCreateForm((form) => ({ ...form, assignedAccountIds }))}
-                />
-                <ScopeAssignmentSelector
-                  label="Warehouse work areas"
-                  idPrefix="new-user-loc"
-                  options={locationOptions.map((loc) => ({
-                    id: loc.id,
-                    title: loc.name,
-                    subtitle: loc.code,
-                  }))}
-                  selectedIds={createForm.assignedLocationIds}
-                  onChange={(assignedLocationIds) => setCreateForm((form) => ({ ...form, assignedLocationIds }))}
-                />
-              </>
+            {canManageAccess && needsAccountAssignment(createForm.roles, createForm.permissionOverrides) && (
+              <ScopeAssignmentSelector
+                label="eBay accounts"
+                idPrefix="new-user-acct"
+                options={ebayAccountOptions.map((account) => ({
+                  id: account.id,
+                  title: account.accountName,
+                  subtitle: account.accountCode,
+                }))}
+                selectedIds={createForm.assignedAccountIds}
+                onChange={(assignedAccountIds) => setCreateForm((form) => ({ ...form, assignedAccountIds }))}
+              />
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={closeCreateDialog} disabled={creating}>
@@ -798,7 +867,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           <DialogHeader>
             <DialogTitle>Edit user</DialogTitle>
             <DialogDescription>
-              {editUser?.email} · {editForm.roles.map((role) => ROLE_LABELS[role]).join(" · ")}
+              {editUser?.email}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSaveEdit} className="space-y-4">
@@ -837,9 +906,9 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               </div>
             </div>
             <div className="grid gap-1.5">
-              <span className="text-sm font-medium">Roles</span>
               {canManageAccess ? (
-                <RoleMultiSelect
+                <RoleSelector
+                  key={editUser?.id}
                   selectedRoles={editForm.roles}
                   disabled={editUser?.id === currentUserId}
                   idPrefix="edit-user"
@@ -856,37 +925,25 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               )}
             </div>
             <PermissionEditor
+              key={editUser?.id}
               roles={editForm.roles}
               value={editForm.permissionOverrides}
               idPrefix="edit-user-permission"
               canManageAccess={canManageAccess}
               onChange={(permissionOverrides) => setEditForm((form) => ({ ...form, permissionOverrides }))}
             />
-            {canManageAccess && !editForm.roles.includes(ROLES.ADMIN) && (
-              <>
-                <ScopeAssignmentSelector
-                  label="eBay accounts"
-                  idPrefix="edit-user-acct"
-                  options={ebayAccountOptions.map((account) => ({
-                    id: account.id,
-                    title: account.accountName,
-                    subtitle: account.accountCode,
-                  }))}
-                  selectedIds={editForm.assignedAccountIds}
-                  onChange={(assignedAccountIds) => setEditForm((form) => ({ ...form, assignedAccountIds }))}
-                />
-                <ScopeAssignmentSelector
-                  label="Warehouse work areas"
-                  idPrefix="edit-user-loc"
-                  options={locationOptions.map((loc) => ({
-                    id: loc.id,
-                    title: loc.name,
-                    subtitle: loc.code,
-                  }))}
-                  selectedIds={editForm.assignedLocationIds}
-                  onChange={(assignedLocationIds) => setEditForm((form) => ({ ...form, assignedLocationIds }))}
-                />
-              </>
+            {canManageAccess && needsAccountAssignment(editForm.roles, editForm.permissionOverrides) && (
+              <ScopeAssignmentSelector
+                label="eBay accounts"
+                idPrefix="edit-user-acct"
+                options={ebayAccountOptions.map((account) => ({
+                  id: account.id,
+                  title: account.accountName,
+                  subtitle: account.accountCode,
+                }))}
+                selectedIds={editForm.assignedAccountIds}
+                onChange={(assignedAccountIds) => setEditForm((form) => ({ ...form, assignedAccountIds }))}
+              />
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditUser(null)} disabled={savingEdit}>

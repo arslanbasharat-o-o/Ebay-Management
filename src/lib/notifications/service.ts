@@ -1,3 +1,7 @@
+import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
+import { buildNotificationAccessFilter } from "./access";
+import { hasAnyPermission, hasPermission, resolvePermissions } from "@/lib/rbac/permissions";
+import { normalizeUserRoles, PERMISSIONS } from "@/lib/rbac/roles";
 import { and, desc, eq, getTableColumns, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
 import {
@@ -5,11 +9,12 @@ import {
   notificationReads,
   notifications,
   users,
+  warehouseLocations,
   type NotificationRecord,
   type NotificationPreferencesRecord,
 } from "@/lib/db/schema";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
-import type { Role } from "@/lib/rbac/roles";
+import type { Permission, Role } from "@/lib/rbac/roles";
 
 export const NOTIFICATION_CATEGORIES = [
   "INTAKE",
@@ -55,6 +60,7 @@ export interface WorkflowNotificationParams extends Omit<CreateNotificationParam
   roles?: Role[];
   excludeUserId?: string;
   actorName?: string;
+  requiredPermissions?: Permission[];
 }
 
 export interface GetNotificationsOptions {
@@ -104,10 +110,23 @@ export async function publishWorkflowNotification(
   params: WorkflowNotificationParams,
   tx?: DrizzleTransaction
 ): Promise<number> {
+  const eventPermissions: Record<string, Permission[]> = {
+    SHIPMENT_READY_TO_PICK: [PERMISSIONS.SHIPPING_PICK],
+    SHIPMENT_READY_TO_PACK: [PERMISSIONS.SHIPPING_PACK],
+    SHIPPING_NEEDS_LABEL: [PERMISSIONS.SHIPPING_CREATE_LABEL],
+    SHIPPING_READY_TO_DISPATCH: [PERMISSIONS.SHIPPING_DISPATCH],
+    SHIPPING_LABEL_READY: [PERMISSIONS.SHIPPING_DISPATCH],
+    SUPPLIER_RETURN_DRAFTED: [PERMISSIONS.DISPOSITION_PROPOSE],
+    SUPPLIER_RETURN_LABEL_ADDED: [PERMISSIONS.SHIPPING_PICK],
+    INBOUND_STOCK_PENDING: [PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.INVENTORY_ADJUST],
+    INSPECTION_COMPLETED: [PERMISSIONS.DISPOSITION_PROPOSE],
+  };
+  params = { ...params, requiredPermissions: params.requiredPermissions ?? eventPermissions[params.type] };
   const executor = tx ?? db;
   const recipientConditions = [];
   if (params.userIds?.length) recipientConditions.push(inArray(users.id, [...new Set(params.userIds)]));
-  if (params.roles?.length) {
+  if (params.requiredPermissions?.length) recipientConditions.push(sql`true`);
+  else if (params.roles?.length) {
     const uniqueRoles = [...new Set(params.roles)];
     recipientConditions.push(
       or(
@@ -119,11 +138,40 @@ export async function publishWorkflowNotification(
   if (recipientConditions.length === 0) return 0;
 
   const conditions = [eq(users.status, "ACTIVE"), or(...recipientConditions)];
-  if (params.excludeUserId) conditions.push(not(eq(users.id, params.excludeUserId)));
-  const recipients = await executor
-    .select({ id: users.id })
-    .from(users)
-    .where(and(...conditions));
+  if (params.excludeUserId && !params.requiredPermissions?.length) conditions.push(not(eq(users.id, params.excludeUserId)));
+  const candidates = await executor.query.users.findMany({
+    where: and(...conditions),
+    with: { permissionOverrides: true, ebayAccountAssignments: true, locationAssignments: true },
+  });
+  const recipients = [];
+  const [incomingArea] = params.type === "INBOUND_STOCK_PENDING" ? await executor.select({ id: warehouseLocations.id })
+    .from(warehouseLocations).where(and(eq(warehouseLocations.isActive, true), eq(warehouseLocations.locationType, "AVAILABLE_STOCK")))
+    .orderBy(warehouseLocations.code).limit(1) : [];
+  for (const user of candidates) {
+    const context: UserSessionContext = {
+      userId: user.id, email: user.email, role: normalizeUserRoles(user.role, user.roles)[0] ?? "VIEW_ONLY", roles: normalizeUserRoles(user.role, user.roles),
+      permissions: resolvePermissions(normalizeUserRoles(user.role, user.roles), user.permissionOverrides),
+      assignedAccountIds: user.ebayAccountAssignments.map(assignment => assignment.ebayAccountId),
+      assignedLocationIds: user.locationAssignments.map(assignment => assignment.warehouseLocationId),
+    };
+    if (!params.userIds?.includes(user.id) && params.requiredPermissions?.length && !hasAnyPermission(context, params.requiredPermissions)) continue;
+    if (params.type === "INBOUND_STOCK_PENDING" && !hasPermission(context, PERMISSIONS.LOCATION_MANAGE) &&
+      (!incomingArea || !context.assignedLocationIds.includes(incomingArea.id) || !hasAnyPermission(context, [PERMISSIONS.INVENTORY_VIEW_STOCK, PERMISSIONS.SHIPPING_PICK]))) continue;
+    const route = params.linkUrl?.split("/")[1];
+    const viewPermission = route === "shipping" ? PERMISSIONS.SHIPPING_VIEW : route === "rma" ? PERMISSIONS.RMA_VIEW
+      : route === "receiving" ? PERMISSIONS.RECEIVING_VIEW : route === "inspection" ? PERMISSIONS.INSPECTION_VIEW
+      : route === "disposition" ? PERMISSIONS.DISPOSITION_VIEW : undefined;
+    if (viewPermission && !hasPermission(context, viewPermission)) continue;
+    if (route === "inventory" && !hasAnyPermission(context, [PERMISSIONS.INVENTORY_VIEW, PERMISSIONS.RECEIVING_VIEW])) continue;
+    const accountScoped = hasPermission(context, PERMISSIONS.EBAY_ACCOUNT_VIEW) && !hasPermission(context, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
+    const needsScopeCheck = viewPermission && (accountScoped || (route === "shipping" && isLocationScopedOperationalUser(context)));
+    if (needsScopeCheck) {
+      const [access] = await executor.select({ allowed: sql<boolean>`coalesce(${buildNotificationAccessFilter(context)}, false)` })
+        .from(sql`(select ${params.linkUrl ?? null}::text as link_url) as notifications`);
+      if (!access?.allowed) continue;
+    }
+    recipients.push(user);
+  }
   if (recipients.length === 0) return 0;
 
   const recipientIds = recipients.map((recipient) => recipient.id);
@@ -185,11 +233,11 @@ export async function createNotification(params: CreateNotificationParams): Prom
 
 function notificationVisibility(user: UserSessionContext) {
   const userRoles = user.roles?.length ? [...new Set([user.role, ...user.roles])] : [user.role];
-  return or(
+  return and(buildNotificationAccessFilter(user), or(
     eq(notifications.userId, user.userId),
     and(isNull(notifications.userId), inArray(notifications.role, userRoles)),
     and(isNull(notifications.userId), isNull(notifications.role))
-  );
+  ));
 }
 
 export async function getUserNotifications(

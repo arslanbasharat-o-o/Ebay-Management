@@ -510,6 +510,11 @@ export async function cancelInboundStockShipment(
       },
       tx
     );
+    await publishWorkflowNotification({
+      category: "INTAKE", type: "INBOUND_STOCK_CANCELLED", title: "Incoming shipment canceled",
+      message: `${locked.shipmentNumber} was canceled.`, linkUrl: `/inventory/incoming/${locked.id}`,
+      userIds: [locked.createdBy], excludeUserId: actor.userId,
+    }, tx);
   });
 
   return getInboundStockShipmentById(shipmentId);

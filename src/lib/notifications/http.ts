@@ -33,6 +33,7 @@ export async function getNotificationSession(req: NextRequest): Promise<UserSess
   return {
     userId: validated.userId,
     role: validated.role,
+    roles: validated.roles,
     email: validated.email,
     assignedAccountIds: validated.assignedAccountIds,
     assignedLocationIds: validated.assignedLocationIds,

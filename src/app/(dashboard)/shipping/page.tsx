@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkflowAlerts, workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
@@ -7,7 +9,7 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
-import { useUserPermission } from "@/components/layout/RoleContext";
+import { useUserPermission, useUserAuthorization } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -25,7 +27,6 @@ import {
   Package,
   Search,
   Plus,
-  ArrowRight,
   ArrowLeft,
   AlertTriangle,
   Box,
@@ -49,6 +50,8 @@ import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { getShippingPendingAction, SHIPPING_ACTION_LABELS } from "@/lib/workflow/actions";
+import { PendingActionDot } from "@/components/ui/pending-action-dot";
 
 interface EbayAccountOption {
   id: string;
@@ -68,6 +71,8 @@ type ShipmentLine = { sku: string; quantity: number };
 const emptyLine: ShipmentLine = { sku: "", quantity: 1 };
 
 export default function ShippingListPage() {
+  const authorization = useUserAuthorization();
+  const { counts: pendingCounts } = useWorkflowAlerts();
   const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
@@ -141,7 +146,7 @@ export default function ShippingListPage() {
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (search.trim()) params.set("search", search.trim());
 
-      const res = await fetch(`/api/shipping?${params.toString()}`);
+      const res = await workflowFetch(`/api/shipping?${params.toString()}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Couldn't load shipments. Try again.");
       if (currentRequestId !== requestId.current) return;
@@ -171,7 +176,7 @@ export default function ShippingListPage() {
     }
     let mounted = true;
 
-    void fetch("/api/accounts")
+    void workflowFetch("/api/accounts")
       .then((response) => {
         if (response.status === 403) {
           if (mounted) setAccountListState({ status: "restricted" });
@@ -197,7 +202,7 @@ export default function ShippingListPage() {
   const fetchInventory = React.useCallback(async () => {
     try {
       setInventoryState({ status: "loading" });
-      const response = await fetch("/api/inventory");
+      const response = await workflowFetch("/api/inventory");
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't load inventory. Try again.");
       const rows: InventoryOption[] = Array.isArray(json?.data) ? json.data : [];
@@ -232,7 +237,7 @@ export default function ShippingListPage() {
 
       const mimeType = resolveLabelMimeType(file.name, file.type);
 
-      const presignRes = await fetch("/api/storage/presign", {
+      const presignRes = await workflowFetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -252,7 +257,7 @@ export default function ShippingListPage() {
       const presignData = await presignRes.json();
       const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
 
-      const uploadRes = await fetch(uploadUrl, {
+      const uploadRes = await workflowFetch(uploadUrl, {
         method: "PUT",
         headers: uploadHeaders || { "Content-Type": mimeType },
         body: file,
@@ -297,7 +302,7 @@ export default function ShippingListPage() {
     setCreating(true);
 
     try {
-      const res = await fetch("/api/shipping", {
+      const res = await workflowFetch("/api/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -345,7 +350,7 @@ export default function ShippingListPage() {
 
       const mimeType = resolveLabelMimeType(file.name, file.type);
 
-      const presignRes = await fetch("/api/storage/presign", {
+      const presignRes = await workflowFetch("/api/storage/presign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -365,7 +370,7 @@ export default function ShippingListPage() {
       const presignData = await presignRes.json();
       const { uploadUrl, fileKey, uploadHeaders } = presignData.data;
 
-      const uploadRes = await fetch(uploadUrl, {
+      const uploadRes = await workflowFetch(uploadUrl, {
         method: "PUT",
         headers: uploadHeaders || { "Content-Type": mimeType },
         body: file,
@@ -423,7 +428,7 @@ export default function ShippingListPage() {
     setCreating(true);
 
     try {
-      const res = await fetch("/api/shipping", {
+      const res = await workflowFetch("/api/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -565,6 +570,8 @@ export default function ShippingListPage() {
                   className={statusFilter === tab.val ? "font-semibold" : "text-muted-foreground"}
                 >
                   {tab.label}
+                  <PendingActionDot count={tab.val === "ALL" ? pendingCounts["/shipping"] : tab.val === "OPEN"
+                    ? (pendingCounts["/shipping"] ?? 0) - (pendingCounts["shipping:PACKED"] ?? 0) : pendingCounts[`shipping:${tab.val}`]} />
                 </Button>
               ))}
             </div>
@@ -636,12 +643,12 @@ export default function ShippingListPage() {
                 shipments.map((shp) => {
                   const totalReq = shp.items?.reduce((acc: number, i: any) => acc + i.requestedQuantity, 0) || 0;
                   const totalPick = shp.items?.reduce((acc: number, i: any) => acc + i.pickedQuantity, 0) || 0;
-                  const isFullyPicked = totalPick >= totalReq;
 
                   return (
                     <TableRow key={shp.id}>
                       <TableCell className="font-medium">
                         <Link href={`/shipping/${shp.id}`} className="hover:underline flex items-center gap-1.5 font-semibold text-foreground hover:text-primary">
+                          <PendingActionDot count={authorization && getShippingPendingAction(shp, authorization) ? 1 : 0} />
                           <Package className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
                           {shp.externalOrderId ? `Order #${shp.externalOrderId}` : shp.customerName || "Shipment"}
                         </Link>
@@ -777,14 +784,8 @@ export default function ShippingListPage() {
 
                           <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
                             <Link href={`/shipping/${shp.id}`}>
-                              {shp.status === "PACKED"
-                                ? "Mark as shipped"
-                                : ["DISPATCHED", "CANCELLED", "DRAFT"].includes(shp.status)
-                                ? "View"
-                                : isFullyPicked
-                                ? "Pack"
-                                : "Gather items"}
-                              <ArrowRight className="h-3.5 w-3.5 ml-1" aria-hidden="true" />
+                              {authorization && getShippingPendingAction(shp, authorization)
+                                ? SHIPPING_ACTION_LABELS[getShippingPendingAction(shp, authorization)!] : "View shipment"}
                             </Link>
                           </Button>
                         </div>

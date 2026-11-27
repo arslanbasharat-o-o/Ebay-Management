@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { attachments, outboundShipments } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
 import { verifyUploadedObject, ALLOWED_LABEL_MIME_TYPES } from "@/lib/storage/s3";
+import { ShippingError } from "@/lib/shipping/engine";
 import { canPerformShipmentAction } from "@/lib/shipping/states";
 import { z } from "zod";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
@@ -180,6 +181,10 @@ export async function POST(
         : undefined;
 
     await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(outboundShipments).where(eq(outboundShipments.id, shipment.id)).for("update");
+      if (!current || current.status === "CANCELLED" || current.status === "DISPATCHED") throw new ShippingError("This shipment can no longer receive a label.", 409);
+      if (current.shippingLabelAttachmentId === attachment.id && (!nextStatus || current.status === nextStatus)) return;
+
       await tx
         .update(outboundShipments)
         .set({
@@ -213,9 +218,7 @@ export async function POST(
           tx
         );
       }
-    });
-
-    if (isSupplierLabelSubmission) {
+    if (isSupplierLabelSubmission && current.status === "DRAFT") {
       await publishWorkflowNotification({
         category: "SHIPPING",
         type: "SUPPLIER_RETURN_LABEL_ADDED",
@@ -224,8 +227,8 @@ export async function POST(
         linkUrl: `/shipping/${shipment.id}`,
         roles: [ROLES.WAREHOUSE_STAFF],
         actorName: session.name,
-      });
-    } else if (shouldMarkPacked) {
+      }, tx);
+    } else if (shouldMarkPacked && current.status === "AWAITING_LABEL") {
       await publishWorkflowNotification({
         category: "SHIPPING",
         type: "SHIPPING_LABEL_READY",
@@ -235,8 +238,11 @@ export async function POST(
         roles: [ROLES.WAREHOUSE_STAFF],
         excludeUserId: session.userId,
         actorName: session.name,
-      });
+      }, tx);
     }
+
+    });
+
 
     return NextResponse.json({
       success: true,

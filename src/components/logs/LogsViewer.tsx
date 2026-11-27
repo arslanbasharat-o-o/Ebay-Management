@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { Download, Eye, Filter, RefreshCw, Search, Shield, Trash2, X } from "lucide-react";
 import { useUserRole } from "@/components/layout/RoleContext";
@@ -95,7 +97,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
     try {
       setClearing(true);
       setClearError(null);
-      const res = await fetch("/api/logs", { method: "DELETE" });
+      const res = await workflowFetch("/api/logs", { method: "DELETE" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to clear activity logs.");
       setClearOpen(false);
@@ -123,7 +125,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
       if (category && category !== "ALL") params.set("category", category);
       if (actionFilter && actionFilter !== "ALL") params.set("action", actionFilter);
 
-      const res = await fetch(`/api/logs?${params.toString()}`);
+      const res = await workflowFetch(`/api/logs?${params.toString()}`);
       if (res.status === 403) {
         throw new Error("You don’t have permission to view activity logs.");
       }

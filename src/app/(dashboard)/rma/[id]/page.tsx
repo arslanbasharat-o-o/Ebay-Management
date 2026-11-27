@@ -1,5 +1,7 @@
 "use client";
 
+import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -173,7 +175,7 @@ export default function RmaDetailPage() {
     setRefreshingTracking(true);
     setTrackingRefreshMessage(null);
     try {
-      const res = await fetch(`/api/rma/${id}/track`, { method: "POST" });
+      const res = await workflowFetch(`/api/rma/${id}/track`, { method: "POST" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to refresh carrier tracking.");
       await fetchRma().catch(() => null);
@@ -191,7 +193,7 @@ export default function RmaDetailPage() {
 
   React.useEffect(() => {
     if (!canViewAccounts) return;
-    fetch("/api/accounts")
+    workflowFetch("/api/accounts")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data?.accounts)) {
@@ -205,7 +207,7 @@ export default function RmaDetailPage() {
     const currentRequestId = ++requestId.current;
     try {
       setLoadState({ status: "loading" });
-      const res = await fetch(`/api/rma/${id}`);
+      const res = await workflowFetch(`/api/rma/${id}`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't load this return. Reload the page and try again.");
       if (!json?.data?.id) throw new Error("Couldn't find this return. Reload the page and try again.");
@@ -262,7 +264,7 @@ export default function RmaDetailPage() {
     try {
       setDeleting(true);
       setDeleteError(null);
-      const res = await fetch(`/api/rma/${rma.id}`, { method: "DELETE" });
+      const res = await workflowFetch(`/api/rma/${rma.id}`, { method: "DELETE" });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to delete this return.");
       setDeleteOpen(false);
@@ -283,7 +285,7 @@ export default function RmaDetailPage() {
       setSavingEdit(true);
       setEditError(null);
       const firstLine = rma?.lineItems?.[0];
-      const response = await fetch(`/api/rma/${rma.id}`, {
+      const response = await workflowFetch(`/api/rma/${rma.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -332,7 +334,7 @@ export default function RmaDetailPage() {
     try {
       setArchiving(true);
       setArchiveError(null);
-      const response = await fetch(`/api/rma/${rma.id}/archive`, {
+      const response = await workflowFetch(`/api/rma/${rma.id}/archive`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -398,7 +400,7 @@ export default function RmaDetailPage() {
     try {
       setTransitioningToStatus(toStatus);
       setTransitionError(null);
-      const res = await fetch(`/api/rma/${rma.id}/status`, {
+      const res = await workflowFetch(`/api/rma/${rma.id}/status`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ toStatus, reason }),
