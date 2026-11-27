@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.6 — 2026-11-28
+
+### Fixed
+
+- Remove duplicated shipping label cards/buttons and redundant `Dimensions` / `Weight` note lines on the shipment detail page, and balance the `Order details` and `Delivery details` columns to eliminate empty vertical whitespace.
+
+### Added
+
+- Add optional customer phone and shipping address fields (`street1`, `street2`, `city`, `state`, `postalCode`, `country`) to the Regular shipment creation form using a shared `ShippingAddressFields` component, and display partial addresses on the shipment detail page.
+
 ## 1.11.5 — 2026-11-28
 
 ### Fixed
