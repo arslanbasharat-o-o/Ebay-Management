@@ -1478,6 +1478,7 @@ export default function ReportsPage() {
                     placeholder="All roles"
                     options={[
                       { value: "ALL", label: "All roles" },
+                      { value: "DEVELOPER", label: "Developer" },
                       { value: "ADMIN", label: "Admin" },
                       { value: "MANAGER", label: "Manager" },
                       { value: "WAREHOUSE_STAFF", label: "Warehouse Staff" },

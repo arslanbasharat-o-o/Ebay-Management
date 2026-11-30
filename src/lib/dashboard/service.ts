@@ -181,7 +181,7 @@ export async function getManagementDashboardMetrics(
     .from(outboundShipments)
     .where(
       and(
-        eq(outboundShipments.status, "DISPATCHED"),
+        inArray(outboundShipments.status, ["DISPATCHED", "DELIVERED"]),
         gte(outboundShipments.dispatchedAt, startOfToday),
         accountShipmentFilter,
         shipmentLocationFilter

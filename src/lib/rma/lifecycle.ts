@@ -21,12 +21,12 @@ import {
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
+  hasFullAccessRole,
   hasPermission,
-  hasRole,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES, type Permission } from "@/lib/rbac/roles";
+import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
@@ -152,7 +152,7 @@ export function assertTransitionPermissionAuthorization(
   // Supplier returns were already sent to the supplier, so only an admin can
   // approve them (close) or reject them (cancel).
   if (currentStatus === "AWAITING_SUPPLIER_APPROVAL") {
-    if (!hasRole(user, ROLES.ADMIN)) {
+    if (!hasFullAccessRole(user)) {
       throw new ForbiddenError("Only an Admin can approve or reject supplier returns.");
     }
     assertPermission(user, PERMISSIONS.DISPOSITION_APPROVE);

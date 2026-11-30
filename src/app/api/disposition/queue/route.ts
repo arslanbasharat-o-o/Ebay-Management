@@ -6,14 +6,12 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasFullAccessRole, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { hasPermission } from "@/lib/rbac/permissions";
 import { db } from "@/lib/db";
 import { dispositionApprovals, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
 import { and, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
-import { ROLES } from "@/lib/rbac/roles";
 
 export async function GET(req: NextRequest) {
   try {
@@ -88,7 +86,7 @@ export async function GET(req: NextRequest) {
       return {
         ...rma,
         isViewerInspector,
-        canAdminSelfApprove: session.role === ROLES.ADMIN &&
+        canAdminSelfApprove: hasFullAccessRole(session) &&
           hasPermission(session, PERMISSIONS.DISPOSITION_APPROVE) &&
           (isViewerInspector || isViewerRequester),
       };

@@ -6,7 +6,7 @@ import * as React from "react";
 import Link from "next/link";
 import { PendingActionDot } from "@/components/ui/pending-action-dot";
 import { AppShell } from "@/components/layout/AppShell";
-import { useHasRole, useUserPermission } from "@/components/layout/RoleContext";
+import { useHasFullAccessRole, useUserPermission } from "@/components/layout/RoleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,7 +28,7 @@ import {
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { getInventoryStockStatus, type InventoryStockStatus } from "@/lib/inventory/status";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { formatCurrency } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -120,7 +120,7 @@ async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[
 }
 
 export default function InventoryPage() {
-  const isAdmin = useHasRole(ROLES.ADMIN);
+  const isAdmin = useHasFullAccessRole();
   const { counts: pendingCounts } = useWorkflowAlerts();
   const canViewShipments = useUserPermission(PERMISSIONS.SHIPPING_VIEW);
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);

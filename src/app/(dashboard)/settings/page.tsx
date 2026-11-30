@@ -6,7 +6,7 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useHasFullAccessRole, useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PasskeyManagement } from "@/components/settings/PasskeyManagement";
 import { UserManagement } from "@/components/settings/UserManagement";
 import { useTheme } from "next-themes";
@@ -54,7 +54,7 @@ import {
 } from "lucide-react";
 import { LogsViewer } from "@/components/logs/LogsViewer";
 import { formatDisplayValue } from "@/lib/ui/display-labels";
-import { PERMISSIONS, ROLE_DESCRIPTIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLE_DESCRIPTIONS, type Role } from "@/lib/rbac/roles";
 import { SOD_POLICY_CATALOG } from "@/lib/rbac/sod";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -121,6 +121,7 @@ function formatEnvironmentLabel(environment: string): string {
 
 export default function SettingsPage() {
   const currentRole = useUserRole();
+  const hasFullAccess = useHasFullAccessRole();
   const { theme, setTheme } = useTheme();
 
   // Active Tab
@@ -1402,7 +1403,7 @@ export default function SettingsPage() {
 
           {canManageUsers && (
             <TabsContent value="users" className="space-y-5 pt-1">
-              <UserManagement currentUserId={profile?.id} canManageAccess={currentRole === ROLES.ADMIN} />
+              <UserManagement currentUserId={profile?.id} canManageAccess={canManageUsers && hasFullAccess} />
             </TabsContent>
           )}
 

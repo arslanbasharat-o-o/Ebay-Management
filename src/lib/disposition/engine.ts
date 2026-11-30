@@ -43,6 +43,7 @@ import {
 } from "@/lib/rbac/scoping";
 import {
   assertPermission,
+  hasFullAccessRole,
   hasPermission,
   hasRole,
   ForbiddenError,
@@ -1015,7 +1016,7 @@ export async function approveDisposition(
     const { dispositionApprovalId, approver, rejectionReason, executeMovements = true, finalDecision = false } = params;
     assertPermission(approver, PERMISSIONS.DISPOSITION_APPROVE);
     const isDirectEbayDecision = finalDecision && hasRole(approver, ROLES.EBAY_STAFF);
-    if (finalDecision && !isDirectEbayDecision && !hasRole(approver, ROLES.ADMIN)) {
+    if (finalDecision && !isDirectEbayDecision && !hasFullAccessRole(approver)) {
       throw new ForbiddenError("Only eBay staff can finalize processing decisions.");
     }
 
@@ -1053,7 +1054,7 @@ export async function approveDisposition(
     // Admin may self-approve after inspection or proposal. This exception is
     // limited to SoD-01/02; permission, account scope, readiness, and scrap
     // authorization checks continue to apply.
-    const isAdminApproval = hasRole(approver, ROLES.ADMIN) && !rejectionReason?.trim();
+    const isAdminApproval = hasFullAccessRole(approver) && !rejectionReason?.trim();
     const approverId = approver.userId.trim().toLowerCase();
     const overriddenSoDRules = new Set<string>();
 

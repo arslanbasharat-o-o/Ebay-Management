@@ -6,7 +6,7 @@ import {
   setUserAccountStatus,
   LastActiveSuperAdminError,
 } from "@/lib/auth/session-guard";
-import { assertPermission, hasRole } from "@/lib/rbac/permissions";
+import { assertPermission, hasFullAccessRole, hasRole } from "@/lib/rbac/permissions";
 import { normalizeUserRoles, PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -39,7 +39,11 @@ export async function POST(req: NextRequest) {
     if (!targetUser) {
       return NextResponse.json({ error: "Couldn't find a user with that email." }, { status: 404 });
     }
-    if (normalizeUserRoles(targetUser.role, targetUser.roles).includes(ROLES.ADMIN) && !hasRole(session, ROLES.ADMIN)) {
+    const targetRoles = normalizeUserRoles(targetUser.role, targetUser.roles);
+    if (targetRoles.includes(ROLES.DEVELOPER) && !hasRole(session, ROLES.DEVELOPER)) {
+      return NextResponse.json({ error: "Only a developer can change a developer account's access." }, { status: 403 });
+    }
+    if (targetRoles.includes(ROLES.ADMIN) && !hasFullAccessRole(session)) {
       return NextResponse.json({ error: "Only an admin can change another admin's access." }, { status: 403 });
     }
 

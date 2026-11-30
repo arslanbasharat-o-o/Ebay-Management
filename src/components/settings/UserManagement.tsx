@@ -53,7 +53,7 @@ import {
   type Role,
 } from "@/lib/rbac/roles";
 
-import { resolvePermissions } from "@/lib/rbac/permissions";
+import { isFullAccessRole, resolvePermissions } from "@/lib/rbac/permissions";
 
 type AccountStatus = "ACTIVE" | "INACTIVE";
 
@@ -138,7 +138,7 @@ function RoleSelector({
 }) {
   const [combineRoles, setCombineRoles] = React.useState(selectedRoles.length > 1);
   const options = ALL_ROLES.filter(
-    (role) => !restrictAdminAndManager || (role !== ROLES.ADMIN && role !== ROLES.MANAGER)
+    (role) => !restrictAdminAndManager || (!isFullAccessRole(role) && role !== ROLES.MANAGER)
   );
   return (
     <div className="space-y-2">
@@ -224,7 +224,7 @@ function PermissionEditor({
   const defaults = new Set(resolvePermissions(roles));
   const effective = new Set(resolvePermissions(roles, Object.entries(value).map(([permission, effect]) => ({ permission, effect }))));
   const overrideCount = Object.keys(value).length;
-  const isAdmin = roles.includes(ROLES.ADMIN);
+  const isAdmin = roles.some(isFullAccessRole);
   const canCustomize = canManageAccess && !isAdmin;
   const showControls = customizing && canCustomize;
   // Location capabilities remain internal; hiding controls must not rewrite saved access.
@@ -514,8 +514,8 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           role: createForm.roles[0],
           roles: createForm.roles,
           password: createForm.password,
-          permissionOverrides: createForm.roles.includes(ROLES.ADMIN) ? {} : createForm.permissionOverrides,
-          ...(canManageAccess && !createForm.roles.includes(ROLES.ADMIN)
+          permissionOverrides: createForm.roles.some(isFullAccessRole) ? {} : createForm.permissionOverrides,
+          ...(canManageAccess && !createForm.roles.some(isFullAccessRole)
             ? {
                 ...(needsAccountAssignment(createForm.roles, createForm.permissionOverrides)
                   ? { assignedAccountIds: createForm.assignedAccountIds } : {}),
@@ -569,7 +569,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
             ? {
                 role: editForm.roles[0],
                 roles: editForm.roles,
-                permissionOverrides: editForm.roles.includes(ROLES.ADMIN) ? {} : editForm.permissionOverrides,
+                permissionOverrides: editForm.roles.some(isFullAccessRole) ? {} : editForm.permissionOverrides,
                 ...(needsAccountAssignment(editForm.roles, editForm.permissionOverrides)
                   ? { assignedAccountIds: editForm.assignedAccountIds } : {}),
               }
@@ -696,7 +696,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                               {ROLE_LABELS[assignedRole] ?? assignedRole}
                             </Badge>
                           ))}
-                          {Object.keys(user.permissionOverrides).length > 0 && !normalizeUserRoles(user.role, user.roles).includes(ROLES.ADMIN) && (
+                          {Object.keys(user.permissionOverrides).length > 0 && !normalizeUserRoles(user.role, user.roles).some(isFullAccessRole) && (
                             <Badge variant="outline" className="whitespace-nowrap font-normal">Custom permissions</Badge>
                           )}
                           {needsAccountAssignment(normalizeUserRoles(user.role, user.roles), user.permissionOverrides) &&

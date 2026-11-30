@@ -17,6 +17,12 @@ import { canPerformShipmentAction } from "@/lib/shipping/states";
 import { z } from "zod";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { recordAuditLog } from "@/lib/audit/logger";
+import {
+  get17TrackApiKey,
+  refreshOutboundShipmentTracking,
+  TrackingError,
+  validateCarrierTrackingNumber,
+} from "@/lib/tracking/carrier-tracker";
 
 const shipmentIdSchema = z.string().uuid();
 const registerLabelSchema = z
@@ -172,7 +178,20 @@ export async function POST(
     }
 
     const cleanCarrier = data.carrier ?? undefined;
-    const cleanTracking = data.trackingNumber?.trim() || undefined;
+    let cleanTracking: string | undefined;
+    if (data.trackingNumber?.trim()) {
+      try {
+        cleanTracking = validateCarrierTrackingNumber(
+          data.trackingNumber,
+          cleanCarrier ?? shipment.carrier
+        );
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof TrackingError ? err.message : "Enter a valid tracking number." },
+          { status: 400 }
+        );
+      }
+    }
     const shouldMarkPacked = isAwaitingLabel && data.completeLabelRequest !== false;
     const nextStatus = isSupplierLabelSubmission
       ? ("PENDING" as const)
@@ -182,7 +201,9 @@ export async function POST(
 
     await db.transaction(async (tx) => {
       const [current] = await tx.select().from(outboundShipments).where(eq(outboundShipments.id, shipment.id)).for("update");
-      if (!current || current.status === "CANCELLED" || current.status === "DISPATCHED") throw new ShippingError("This shipment can no longer receive a label.", 409);
+      if (!current || current.status === "CANCELLED" || current.status === "DISPATCHED" || current.status === "DELIVERED") {
+        throw new ShippingError("This shipment can no longer receive a label.", 409);
+      }
       if (current.shippingLabelAttachmentId === attachment.id && (!nextStatus || current.status === nextStatus)) return;
 
       await tx
@@ -244,9 +265,26 @@ export async function POST(
     });
 
 
+    let trackingWarning: string | undefined;
+    if (cleanTracking && (await get17TrackApiKey())) {
+      try {
+        await refreshOutboundShipmentTracking(shipment.id, session.userId);
+      } catch (err) {
+        trackingWarning =
+          err instanceof TrackingError
+            ? err.message
+            : "Label saved, but 17TRACK could not verify this tracking number yet.";
+      }
+    }
+
     return NextResponse.json({
       success: true,
-      data: { attachmentId: attachment.id, attachment, status: nextStatus ?? shipment.status },
+      data: {
+        attachmentId: attachment.id,
+        attachment,
+        status: nextStatus ?? shipment.status,
+      },
+      ...(trackingWarning ? { trackingWarning } : {}),
     }, { status: reusedExisting ? 200 : 201 });
   } catch (error: any) {
     console.error("[POST /api/shipping/[id]/label] Error:", error);
@@ -290,7 +328,7 @@ export async function DELETE(
       throw new ForbiddenError("You don't have permission to remove shipping labels.");
     }
 
-    if (shipment.status === "DISPATCHED" || shipment.status === "CANCELLED") {
+    if (shipment.status === "DISPATCHED" || shipment.status === "DELIVERED" || shipment.status === "CANCELLED") {
       return NextResponse.json({ error: "This shipment cannot be modified in its current state." }, { status: 409 });
     }
 

@@ -35,6 +35,8 @@ import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { assertEbayAccountAccess, assertLocationAccess, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
+import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
+import { TrackingError } from "@/lib/tracking/seventeen-track";
 import {
   canPerformShipmentAction,
   canTransitionShipment,
@@ -240,6 +242,13 @@ export interface ShipmentWithItems {
   shippingAddress: any;
   carrier: Carrier | null;
   trackingNumber: string | null;
+  trackingStatus: string | null;
+  trackingStatusDetail: string | null;
+  trackingEventAt: Date | null;
+  trackingUpdatedAt: Date | null;
+  trackingRegisteredAt: Date | null;
+  trackingRegistrationError: string | null;
+  deliveredAt: Date | null;
   status: ShipmentStatus;
   packageCount: number;
   shippingLabelAttachmentId: string | null;
@@ -270,6 +279,7 @@ export interface ShipmentWithItems {
   rmaRecord?: any;
   createdByUser?: any;
   dispatchedByUser?: any;
+  trackingEvents?: Array<any>;
 }
 
 function assertShipmentActionAllowed(
@@ -353,6 +363,18 @@ export async function createShipmentOrder(
     throw new ShippingError("Enter a package count of 1 or more.", 400, "INVALID_PACKAGE_COUNT");
   }
 
+  let normalizedInputTracking: string | null = null;
+  if (params.trackingNumber?.trim()) {
+    try {
+      normalizedInputTracking = validateCarrierTrackingNumber(params.trackingNumber, params.carrier);
+    } catch (err) {
+      if (err instanceof TrackingError) {
+        throw new ShippingError(err.message, err.statusCode, "INVALID_TRACKING_NUMBER");
+      }
+      throw err;
+    }
+  }
+
   // 3. Idempotency Check on existing shipment
   if (params.idempotencyKey?.trim()) {
     const existing = await (externalTx ?? db)
@@ -381,7 +403,7 @@ export async function createShipmentOrder(
           customerName: resolvedCustomerName,
           shippingAddress: params.shippingAddress || {},
           carrier: params.carrier || null,
-          trackingNumber: params.trackingNumber?.trim() || null,
+          trackingNumber: normalizedInputTracking,
           status: "PENDING",
           purpose: "GIFT",
           packageCount: params.packageCount ?? 1,
@@ -1026,7 +1048,7 @@ export async function confirmPacking(
       }
     }
 
-    if (shipment.status === "DISPATCHED" || shipment.status === "CANCELLED") {
+    if (shipment.status === "DISPATCHED" || shipment.status === "DELIVERED" || shipment.status === "CANCELLED") {
       throw new InvalidShipmentStateError("You can't pack this shipment right now.");
     }
 
@@ -1221,7 +1243,15 @@ export async function confirmDispatch(
     throw new InvalidCarrierError("Choose USPS, UPS, FedEx, DHL, or Other as the delivery company.");
   }
 
-  const cleanTracking = params.trackingNumber.trim();
+  let cleanTracking: string;
+  try {
+    cleanTracking = validateCarrierTrackingNumber(params.trackingNumber, params.carrier);
+  } catch (err) {
+    if (err instanceof TrackingError) {
+      throw new ShippingError(err.message, err.statusCode, "INVALID_TRACKING_NUMBER");
+    }
+    throw err;
+  }
   const shippedDate = params.shippedDate ? new Date(params.shippedDate) : new Date();
 
   const runner = async (tx: DrizzleTransaction): Promise<ShipmentWithItems> => {
@@ -1239,8 +1269,8 @@ export async function confirmDispatch(
       await assertShipmentLocationAccess(lockedShipment.id, params.userContext, tx);
     }
 
-    // If already dispatched, return the shipment without deducting stock again.
-    if (lockedShipment.status === "DISPATCHED") {
+    // If already dispatched or delivered, return the shipment without deducting stock again.
+    if (lockedShipment.status === "DISPATCHED" || lockedShipment.status === "DELIVERED") {
       return getShipmentById(lockedShipment.id, tx);
     }
 
@@ -1503,8 +1533,8 @@ export async function cancelShipment(
       return getShipmentById(lockedShipment.id, tx);
     }
 
-    // A dispatched shipment cannot be cancelled.
-    if (lockedShipment.status === "DISPATCHED") {
+    // A dispatched or delivered shipment cannot be cancelled.
+    if (lockedShipment.status === "DISPATCHED" || lockedShipment.status === "DELIVERED") {
       throw new CannotCancelDispatchedShipmentError();
     }
     assertShipmentActionAllowed(lockedShipment.status as ShipmentStatus, "CANCEL");
@@ -1674,6 +1704,10 @@ export async function getShipmentById(
           picks: true,
           sourceDispositionItem: { with: { targetLocation: true } },
         },
+      },
+      trackingEvents: {
+        orderBy: (events, { desc: descOrder }) => [descOrder(events.eventAt), descOrder(events.receivedAt)],
+        limit: 20,
       },
       ebayAccount: true,
       vendor: true,

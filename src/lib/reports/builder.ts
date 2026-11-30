@@ -910,7 +910,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
 
       const shipmentJoinConditions = [
         eq(users.id, outboundShipments.dispatchedBy),
-        eq(outboundShipments.status, "DISPATCHED"),
+        inArray(outboundShipments.status, ["DISPATCHED", "DELIVERED"]),
         ...buildDateRangeFilter(outboundShipments.dispatchedAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {
@@ -954,7 +954,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
       if (allowedAccounts !== null && allowedAccounts.length === 0) return [];
 
       const conditions = [
-        eq(outboundShipments.status, "DISPATCHED"),
+        inArray(outboundShipments.status, ["DISPATCHED", "DELIVERED"]),
         ...buildDateRangeFilter(outboundShipments.dispatchedAt, filters.startDate, filters.endDate),
       ];
       if (allowedAccounts !== null) {

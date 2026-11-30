@@ -14,7 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { executeInventoryMovement } from "@/lib/inventory/ledger";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertPermission } from "@/lib/rbac/permissions";
+import { assertPermission, hasFullAccessRole } from "@/lib/rbac/permissions";
 import { recordAuditLog } from "@/lib/audit/logger";
 
 const archiveSchema = z.object({
@@ -32,7 +32,7 @@ export async function POST(
     const session = await validateAndTouchSession(sessionToken);
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     assertPermission(session, PERMISSIONS.RMA_DELETE);
-    if (session.role !== "ADMIN") {
+    if (!hasFullAccessRole(session)) {
       return NextResponse.json({ error: "Only an admin can remove test records from normal work lists." }, { status: 403 });
     }
 

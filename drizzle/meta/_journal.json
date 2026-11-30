@@ -218,6 +218,20 @@
       "when": 1796040000000,
       "tag": "0030_inventory_item_id_marking",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796060000000,
+      "tag": "0031_shipping_tracking_and_delivered",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796061000000,
+      "tag": "0032_developer_role_constraint",
+      "breakpoints": true
     }
   ]
 }

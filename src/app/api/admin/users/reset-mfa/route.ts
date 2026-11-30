@@ -5,7 +5,7 @@ import {
 } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError, hasRole } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasFullAccessRole, hasRole } from "@/lib/rbac/permissions";
 import { normalizeUserRoles, PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -38,7 +38,11 @@ export async function POST(req: NextRequest) {
     if (!targetUser) {
       return NextResponse.json({ error: "Couldn't find a user with that email." }, { status: 404 });
     }
-    if (normalizeUserRoles(targetUser.role, targetUser.roles).includes(ROLES.ADMIN) && !hasRole(session, ROLES.ADMIN)) {
+    const targetRoles = normalizeUserRoles(targetUser.role, targetUser.roles);
+    if (targetRoles.includes(ROLES.DEVELOPER) && !hasRole(session, ROLES.DEVELOPER)) {
+      return NextResponse.json({ error: "Only a developer can reset a developer's sign-in." }, { status: 403 });
+    }
+    if (targetRoles.includes(ROLES.ADMIN) && !hasFullAccessRole(session)) {
       return NextResponse.json({ error: "Only an admin can reset another admin's sign-in." }, { status: 403 });
     }
 

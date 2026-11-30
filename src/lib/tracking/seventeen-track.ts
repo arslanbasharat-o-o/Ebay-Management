@@ -89,7 +89,16 @@ async function request17Track(endpoint: "gettrackinfo" | "register", number: str
 
 function rejectRequest(error: { code: number; message?: string }): never {
   if (error.code === -18019903) {
-    throw new TrackingError("17TRACK could not detect the carrier. Select the delivery company and retry.");
+    throw new TrackingError(
+      "You entered a wrong or unrecognized tracking number for the selected delivery company. Verify the tracking number and carrier, then retry.",
+      400
+    );
+  }
+  if (error.code === -18019904 || error.code === -18019905 || error.code === -18019906 || error.code === -18010002) {
+    throw new TrackingError(
+      "You entered an invalid tracking number. Check the digits and delivery company, then try again.",
+      400
+    );
   }
   if (error.code === -18019907 || error.code === -18019908) {
     throw new TrackingError("17TRACK quota exceeded. Check your 17TRACK account.");
@@ -103,7 +112,8 @@ function rejectRequest(error: { code: number; message?: string }): never {
   throw new TrackingError(
     detail
       ? `17TRACK rejected this tracking number: ${detail.slice(0, 200)}`
-      : "17TRACK rejected this tracking number. Check the number and delivery company."
+      : "You entered a wrong tracking number or 17TRACK could not verify it. Check the number and delivery company.",
+    400
   );
 }
 

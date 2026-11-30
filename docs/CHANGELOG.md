@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.12.2 — 2026-11-30
+
+### Added
+
+- Add `DEVELOPER` role with full VVIP access across all modules and guard checks while preserving existing `ADMIN` permissions.
+- Add `DELIVERED` status and **Delivered** filter tab to Shipping, along with 17TRACK scan history persistence (`shipment_tracking_events`), background auto-polling for packed and shipped orders, automatic transition to `DELIVERED` on carrier delivery, and inline tracking number correction.
+
+### Fixed
+
+- Persist 17TRACK shipment status and scan events in PostgreSQL so carrier progress is retained across page reloads.
+- Validate tracking numbers and detect carrier mismatches or 17TRACK rejections before/during dispatch and label updates, showing clear errors when a wrong tracking number is entered.
+
 ## 1.12.1 — 2026-11-30
 
 ### Added
