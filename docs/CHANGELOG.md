@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.3 — 2026-11-30
+
+### Fixed
+
+- Restrict the `DEVELOPER` role exclusively to `arslan@txparts.com`, blocking assignment or creation for all other accounts in both user management APIs and UI.
+
 ## 1.12.2 — 2026-11-30
 
 ### Added

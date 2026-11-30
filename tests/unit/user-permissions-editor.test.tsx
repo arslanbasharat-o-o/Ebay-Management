@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UserManagement } from "@/components/settings/UserManagement";
 import { resolvePermissions } from "@/lib/rbac/permissions";
-import { ALL_ROLES, PERMISSION_GROUPS, PERMISSION_LABELS, PERMISSIONS, ROLE_LABELS, ROLES } from "@/lib/rbac/roles";
+import { ASSIGNABLE_ROLES, PERMISSION_GROUPS, PERMISSION_LABELS, PERMISSIONS, ROLE_LABELS, ROLES } from "@/lib/rbac/roles";
 
 // Keep these tests focused on access state and saved payloads; the real selector is covered in Playwright.
 vi.mock("@/components/ui/searchable-select", () => ({
@@ -54,14 +54,15 @@ function savedBody(method: string) {
 }
 
 describe("user permissions setup", () => {
-  it.each(ALL_ROLES)("shows effective permissions for %s and keeps single-role selection isolated", async (role) => {
+  it.each(ASSIGNABLE_ROLES)("shows effective permissions for %s and keeps single-role selection isolated", async (role) => {
     const dialog = await openCreate();
+    expect(within(dialog).queryByRole("option", { name: ROLE_LABELS.DEVELOPER })).toBeNull();
     selectRole(dialog, role);
     expect((within(dialog).getByLabelText("User role") as HTMLSelectElement).value).toBe(role);
     expect(within(dialog).queryByRole("group", { name: "Assigned roles" })).toBeNull();
     expect(within(dialog).queryByText(/work area/i)).toBeNull();
     const panel = within(dialog).getByRole("region", { name: "Permissions" });
-    if (role === ROLES.ADMIN || role === ROLES.DEVELOPER) {
+    if (role === ROLES.ADMIN) {
       expect(within(panel).getByText("Full access.")).toBeDefined();
       expect(within(panel).queryByRole("button", { name: "Customize permissions" })).toBeNull();
       return;
@@ -141,7 +142,15 @@ describe("user permissions setup", () => {
   it("lets non-admin user managers review access without customizing it", async () => {
     const dialog = await openCreate(false);
     expect(within(dialog).queryByRole("option", { name: ROLE_LABELS.ADMIN })).toBeNull();
+    expect(within(dialog).queryByRole("option", { name: ROLE_LABELS.DEVELOPER })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Customize permissions" })).toBeNull();
     expect(within(dialog).getByRole("region", { name: "Permissions" })).toBeDefined();
+  });
+
+  it("hides the reserved Developer role when editing any other user account", async () => {
+    render(<UserManagement currentUserId="dev-1" canManageAccess />);
+    fireEvent.click(await screen.findByRole("button", { name: `Edit ${user.name}` }));
+    const dialog = screen.getByRole("dialog", { name: "Edit user" });
+    expect(within(dialog).queryByRole("option", { name: ROLE_LABELS.DEVELOPER })).toBeNull();
   });
 });
