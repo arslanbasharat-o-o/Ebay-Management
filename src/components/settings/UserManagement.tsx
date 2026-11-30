@@ -42,6 +42,7 @@ import {
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import {
   ALL_ROLES,
+  canAssignDeveloperRole,
   normalizeUserRoles,
   PERMISSION_GROUPS,
   PERMISSION_LABELS,
@@ -128,17 +129,21 @@ function RoleSelector({
   onChange,
   disabled = false,
   restrictAdminAndManager = false,
+  allowDeveloperRole = false,
   idPrefix,
 }: {
   selectedRoles: Role[];
   onChange: (roles: Role[]) => void;
   disabled?: boolean;
   restrictAdminAndManager?: boolean;
+  allowDeveloperRole?: boolean;
   idPrefix: string;
 }) {
   const [combineRoles, setCombineRoles] = React.useState(selectedRoles.length > 1);
   const options = ALL_ROLES.filter(
-    (role) => !restrictAdminAndManager || (!isFullAccessRole(role) && role !== ROLES.MANAGER)
+    (role) =>
+      (!restrictAdminAndManager || (!isFullAccessRole(role) && role !== ROLES.MANAGER)) &&
+      (allowDeveloperRole || role !== ROLES.DEVELOPER || selectedRoles.includes(ROLES.DEVELOPER))
   );
   return (
     <div className="space-y-2">
@@ -910,6 +915,7 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                 <RoleSelector
                   key={editUser?.id}
                   selectedRoles={editForm.roles}
+                  allowDeveloperRole={canAssignDeveloperRole(editUser?.email)}
                   disabled={editUser?.id === currentUserId}
                   idPrefix="edit-user"
                   onChange={(roles) => setEditForm((form) => ({ ...form, roles }))}

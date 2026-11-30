@@ -9,12 +9,26 @@ import {
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { ALL_ROLES, normalizeUserRoles, PERMISSION_GROUPS, PERMISSIONS, ROLE_LABELS, ROLES } from "@/lib/rbac/roles";
+import {
+  ALL_ROLES,
+  ASSIGNABLE_ROLES,
+  canAssignDeveloperRole,
+  normalizeUserRoles,
+  PERMISSION_GROUPS,
+  PERMISSIONS,
+  ROLE_LABELS,
+  ROLES,
+} from "@/lib/rbac/roles";
 
 describe("role permission system", () => {
   it("exposes all seven user-facing roles including Developer and Label Creator", () => {
     expect(ALL_ROLES).toEqual(["DEVELOPER", "ADMIN", "MANAGER", "WAREHOUSE_STAFF", "EBAY_STAFF", "LABEL_CREATOR", "VIEW_ONLY"]);
     expect(Object.values(ROLE_LABELS)).toEqual(["Developer", "Admin", "Manager", "Warehouse Staff", "eBay Staff", "Label Creator", "View Only"]);
+    expect(ASSIGNABLE_ROLES).not.toContain(ROLES.DEVELOPER);
+    expect(canAssignDeveloperRole("arslan@txparts.com")).toBe(true);
+    expect(canAssignDeveloperRole(" ARSLAN@txparts.com ")).toBe(true);
+    expect(canAssignDeveloperRole("other@txparts.com")).toBe(false);
+    expect(canAssignDeveloperRole(null)).toBe(false);
   });
 
   it("shows each permission exactly once in the grouped permission editor", () => {

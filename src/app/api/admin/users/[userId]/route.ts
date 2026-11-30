@@ -14,7 +14,14 @@ import { requireUserManagement } from "@/lib/auth/require-user-management";
 import { revokeAllUserSessions } from "@/lib/auth/session-guard";
 import { syncUserScopeAssignments } from "@/lib/auth/user-assignments";
 import { recordAuditLog } from "@/lib/audit/logger";
-import { ALL_ROLES, normalizeUserRoles, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
+import {
+  ALL_ROLES,
+  canAssignDeveloperRole,
+  normalizeUserRoles,
+  ROLES,
+  type Permission,
+  type Role,
+} from "@/lib/rbac/roles";
 import { hasFullAccessRole, hasRole, isFullAccessRole, isPermission } from "@/lib/rbac/permissions";
 
 const roleSchema = z
@@ -122,6 +129,20 @@ export async function PATCH(
         : parsed.data.role
           ? [parsed.data.role]
           : targetRoles;
+      if (nextRoles.includes(ROLES.DEVELOPER) && !canAssignDeveloperRole(target.email)) {
+        throw new UserManagementError(
+          "The Developer role is reserved and cannot be assigned to other accounts.",
+          403,
+          "DEVELOPER_ROLE_RESERVED"
+        );
+      }
+      if (nextRoles.includes(ROLES.DEVELOPER) && !hasRole(session, ROLES.DEVELOPER)) {
+        throw new UserManagementError(
+          "Only a developer can assign or manage the Developer role.",
+          403,
+          "DEVELOPER_ROLE_RESERVED"
+        );
+      }
       const nextRole = nextRoles[0]!;
       const nextStatus = parsed.data.status ?? (target.status as "ACTIVE" | "INACTIVE");
       if (nextRoles.some(isFullAccessRole) && requestedOverrides && Object.keys(requestedOverrides).length > 0) {

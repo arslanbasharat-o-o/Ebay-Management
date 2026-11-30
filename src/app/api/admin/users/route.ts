@@ -144,6 +144,12 @@ export async function POST(request: NextRequest) {
     const name = parsed.data.name;
     const email = parsed.data.email.toLowerCase();
     const assignedRoles = normalizeUserRoles(parsed.data.role, parsed.data.roles);
+    if (assignedRoles.includes(ROLES.DEVELOPER)) {
+      return NextResponse.json(
+        { error: "The Developer role is reserved and cannot be assigned to other accounts." },
+        { status: 403 }
+      );
+    }
     const primaryRole = assignedRoles[0]!;
     const permissionOverrides = assignedRoles.some(isFullAccessRole)
       ? {}

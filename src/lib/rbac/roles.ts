@@ -11,6 +11,12 @@ export const ROLES = {
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
 export const ALL_ROLES: Role[] = Object.values(ROLES);
+export const DEVELOPER_OWNER_EMAIL = "arslan@txparts.com";
+export const ASSIGNABLE_ROLES: Role[] = ALL_ROLES.filter((role) => role !== ROLES.DEVELOPER);
+
+export function canAssignDeveloperRole(email?: string | null): boolean {
+  return typeof email === "string" && email.trim().toLowerCase() === DEVELOPER_OWNER_EMAIL;
+}
 
 export function isRole(value: string): value is Role {
   return (ALL_ROLES as readonly string[]).includes(value);
