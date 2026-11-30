@@ -106,7 +106,7 @@ The shipment record keeps its picking, packing, and dispatch history. A cancella
 
 ## Other areas
 
-- **Inventory**: Creating an item starts with one unit of stock. Change the initial quantity before saving when needed. An eBay item ID added during a relist is marked in red until inventory staff confirm it has been written on the physical item.
+- **Inventory**: Creating an item starts with one unit of stock. Change the initial quantity before saving when needed. When a return decision creates a new eBay item ID, inventory staff with access to that work area get a notification. The ID is marked in red until they confirm it has been written on the physical item.
 - **Overview** summarizes work the signed-in person is allowed to see.
 - **Search** finds records by identifiers such as return number, order number, item ID, or tracking number.
 - **eBay accounts** holds seller accounts used by returns, listings, and shipments.

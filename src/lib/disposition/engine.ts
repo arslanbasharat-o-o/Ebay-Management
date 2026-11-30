@@ -1296,6 +1296,14 @@ export async function approveDisposition(
 
     // Find receiving location for source quarantine stock movements
     const executedMovements: InventoryMovementRecord[] = [];
+    const itemIdMarkingReminders = new Map<string, {
+      sku: string;
+      ebayItemId: string;
+      quantity: number;
+      locationId: string;
+      locationType: string;
+      locationName: string;
+    }>();
 
     if (executeMovements) {
       for (const item of items) {
@@ -1438,6 +1446,13 @@ export async function approveDisposition(
 
             if (channel === "RELIST" && item.relistEbayAccountId) {
               const priceCents = item.relistPriceCents ?? null;
+              const [markingLocation] = movement.destinationLocationId
+                ? await tx.select({
+                    id: warehouseLocations.id,
+                    locationType: warehouseLocations.locationType,
+                    name: warehouseLocations.name,
+                  }).from(warehouseLocations).where(eq(warehouseLocations.id, movement.destinationLocationId)).limit(1)
+                : [];
               await tx
                 .insert(inventoryListings)
                 .values({
@@ -1463,6 +1478,23 @@ export async function approveDisposition(
                     updatedAt: new Date(),
                   },
                 });
+
+              if (item.relistNewItemId?.trim() && markingLocation) {
+                const reminderKey = `${line.sku}:${item.relistNewItemId.trim()}:${markingLocation.id}`;
+                const reminder = itemIdMarkingReminders.get(reminderKey);
+                if (reminder) {
+                  reminder.quantity += item.quantity;
+                } else {
+                  itemIdMarkingReminders.set(reminderKey, {
+                    sku: line.sku,
+                    ebayItemId: item.relistNewItemId.trim(),
+                    quantity: item.quantity,
+                    locationId: markingLocation.id,
+                    locationType: markingLocation.locationType,
+                    locationName: markingLocation.name,
+                  });
+                }
+              }
 
               if (priceCents != null) {
                 await tx
@@ -1602,6 +1634,22 @@ export async function approveDisposition(
       userIds: [rma.createdBy],
       excludeUserId: approver.userId,
     }, tx);
+
+    for (const reminder of itemIdMarkingReminders.values()) {
+      await publishWorkflowNotification({
+        category: "APPROVALS",
+        type: "INVENTORY_ITEM_ID_MARKING_REQUIRED",
+        title: "Mark the new eBay item ID",
+        message: `${rma.rmaNumber}: write eBay item ID ${reminder.ebayItemId} on ${reminder.quantity} ${reminder.sku} item${reminder.quantity === 1 ? "" : "s"} in ${reminder.locationName}, then confirm it in Inventory.`,
+        linkUrl: "/inventory",
+        excludeUserId: approver.userId,
+        excludeActor: true,
+        requiredPermissions: [PERMISSIONS.INVENTORY_MARK_ITEM_ID],
+        requiredAllPermissions: [PERMISSIONS.INVENTORY_VIEW],
+        requiredLocationId: reminder.locationId,
+        requiredLocationType: reminder.locationType,
+      }, tx);
+    }
 
     const lineItemSummaries = reloadedLines.map((l) => {
       const disposedTotal =
