@@ -1,13 +1,13 @@
 /**
  * Disposition Approval / Rejection API Route
- * POST /api/disposition/[id]/approve: Supervisor approval or rejection of split disposition
+ * POST /api/disposition/[id]/approve: Review a legacy pending disposition
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { SoDViolationError } from "@/lib/rbac/sod";
 import {
   approveDisposition,
@@ -50,9 +50,6 @@ export async function POST(
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
-    if (session.role !== ROLES.ADMIN) {
-      return NextResponse.json({ error: "Only Admins can approve or reject item decisions." }, { status: 403 });
-    }
     assertPermission(session, PERMISSIONS.DISPOSITION_APPROVE);
 
     const body = await req.json().catch(() => ({}));

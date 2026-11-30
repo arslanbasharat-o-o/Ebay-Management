@@ -59,7 +59,7 @@ const STATUS_CONFIG: Record<
     text: "text-foreground",
   },
   AWAITING_DISPOSITION_APPROVAL: {
-    label: "Waiting for processing",
+    label: "Decision needed",
     dot: "bg-warning",
     text: "text-foreground",
   },
@@ -69,17 +69,17 @@ const STATUS_CONFIG: Record<
     text: "text-foreground",
   },
   APPROVED_FOR_PROCESSING: {
-    label: "Approved",
+    label: "Decision approved",
     dot: "bg-success",
     text: "text-foreground",
   },
   PROCESSING: {
-    label: "In progress",
+    label: "Processing",
     dot: "bg-info",
     text: "text-foreground",
   },
   COMPLETED: {
-    label: "Complete",
+    label: "Completed",
     dot: "bg-success",
     text: "text-foreground",
   },

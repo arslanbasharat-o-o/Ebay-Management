@@ -12,7 +12,7 @@ The saved Settings key takes precedence over the optional `TRACKING_17TRACK_API_
 
 Creating or changing a tracked return requests tracking information. Numbers not yet registered with 17TRACK are registered once, then checked for scans. Initial carrier results can take several minutes. Missing scans remain unknown; no carrier event, delivery date, or location is invented.
 
-A server worker checks for due returns every minute in batches of ten. Each return is eligible for another automatic check after 30 minutes. A shared Redis lock prevents duplicate worker batches across app processes. Archived and terminal returns, and parcels already reported delivered, are excluded. The queue is indexed by status and last check time. Manual refresh is available on the return detail page.
+A server worker checks for due returns every minute in batches of ten. Tracked returns are automatically refreshed every five minutes; initial registrations without carrier scans are retried after two minutes. A shared Redis lock prevents duplicate worker batches across app processes. Archived and terminal returns, and parcels already reported delivered, are excluded. The return page refreshes saved carrier details while it is open, and manual refresh remains available.
 
 Carrier delivery of a warehouse return advances it to **Delivered awaiting check-in**. Physical receipt, item counts, serials, stock quarantine, and approval still require authorized staff. Completing check-in opens the next-step page directly for users with access. Delivery of a supplier return does not create a warehouse check-in.
 

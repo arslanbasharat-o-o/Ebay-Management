@@ -458,11 +458,11 @@ export async function closePhysicalReceiving(params: {
     await publishWorkflowNotification({
       category: "APPROVALS",
       type: "RECEIVING_CLOSED",
-      title: "Return ready for review",
-      message: `${rma.rmaNumber} has completed check-in.`,
-      linkUrl: `/rma/${rma.id}`,
+      title: "Return ready for a processing decision",
+      message: `${rma.rmaNumber} completed check-in and needs an eBay processing decision.`,
+      linkUrl: `/disposition/${rma.id}`,
       userIds: [rma.createdBy],
-      roles: [ROLES.ADMIN, ROLES.MANAGER],
+      roles: [ROLES.EBAY_STAFF, ROLES.ADMIN],
       excludeUserId: params.actor.userId,
     }, tx);
     return updatedRma!;
@@ -487,6 +487,8 @@ export interface PhysicalReceivingResult {
     quantityDiscrepancy: number;
     discrepancyType: DiscrepancyType;
     discrepancyReason?: string | null;
+    conditionNotes?: string | null;
+    serialNumbers: string[];
   }>;
   movements: InventoryMovementRecord[];
   serializedUnitIds: string[];
@@ -915,6 +917,8 @@ export async function confirmPhysicalReceiving(
             sourceReferenceType: "RMA_RECEIVING",
             sourceReferenceId: session.id,
             actorId: params.actor.userId,
+            actorEmail: params.actor.email,
+            actorRole: params.actor.role,
             reason: `Physical receiving dock intake for RMA ${rma.rmaNumber} line #${lineItem.lineNumber}`,
             idempotencyKey: `RCV-SESSION-${session.id}-LINE-${lineItem.id}`,
             notes: itemInput.conditionNotes ?? null,
@@ -934,6 +938,8 @@ export async function confirmPhysicalReceiving(
         quantityDiscrepancy: discrepancyQty,
         discrepancyType,
         discrepancyReason: itemInput.discrepancyReason ?? null,
+        conditionNotes: itemInput.conditionNotes?.trim() || null,
+        serialNumbers: itemInput.serializedUnits?.map((unit) => unit.serialNumber.trim().toUpperCase()) ?? [],
       });
     }
 
@@ -1009,6 +1015,9 @@ export async function confirmPhysicalReceiving(
           totalUnitsReceived: totalReceivedUnits,
           receivingLocationId: params.receivingLocationId,
           discrepancyCount: itemsResult.filter((i) => i.discrepancyType !== "NONE").length,
+          receivedItems: itemsResult,
+          photoCount: (params.photoAttachments?.length ?? 0) + (params.attachmentIds?.length ?? 0),
+          photoFileNames: params.photoAttachments?.map((photo) => photo.fileName) ?? [],
         },
         metadata: {
           previousStatus,

@@ -23,7 +23,7 @@ export async function pollReturnTracking(): Promise<void> {
       sql`coalesce(${rmaRecords.trackingStatus}, '') <> 'DELIVERED'`,
       or(
         sql`${rmaRecords.trackingUpdatedAt} is null`,
-        lt(rmaRecords.trackingUpdatedAt, new Date(now - 30 * 60_000)),
+        lt(rmaRecords.trackingUpdatedAt, new Date(now - 5 * 60_000)),
         and(
           sql`coalesce(${rmaRecords.trackingStatus}, 'UNKNOWN') in ('', 'UNKNOWN')`,
           sql`coalesce(${rmaRecords.trackingRegistrationError}, '') in ('', 'Carrier scans not yet available')`,
@@ -33,7 +33,9 @@ export async function pollReturnTracking(): Promise<void> {
     )).orderBy(sql`${rmaRecords.trackingUpdatedAt} asc nulls first`, asc(rmaRecords.createdAt)).limit(10);
     for (const record of due) {
       try { await refreshRmaTracking(record.id); }
-      catch (error) { console.warn("[17TRACK poll]", error instanceof Error ? error.message : "Tracking failed"); }
+      catch (error) {
+        console.warn(`[17TRACK poll] RMA ${record.id}:`, error instanceof Error ? error.message : "Tracking failed");
+      }
       // Stay below 17TRACK's request limits, including a first registration.
       await new Promise((resolve) => setTimeout(resolve, 1100));
     }
@@ -44,7 +46,11 @@ export async function pollReturnTracking(): Promise<void> {
 
 export function startTrackingPoller(): void {
   if (globalThis.__trackingPoller) return;
-  const tick = () => { void pollReturnTracking().catch(() => console.warn("[17TRACK poll] Tracking services unavailable; retrying on the next interval.")); };
+  const tick = () => {
+    void pollReturnTracking().catch((error) => {
+      console.warn("[17TRACK poll] Batch failed:", error instanceof Error ? error.message : "Tracking services unavailable.");
+    });
+  };
   setTimeout(tick, 5_000).unref();
   globalThis.__trackingPoller = setInterval(tick, 60_000);
   globalThis.__trackingPoller.unref();

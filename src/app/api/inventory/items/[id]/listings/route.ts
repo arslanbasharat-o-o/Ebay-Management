@@ -8,6 +8,7 @@ import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/perm
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertEbayAccountAccess, buildAccountScopeFilter } from "@/lib/rbac/scoping";
 import { databaseId } from "@/lib/validation";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 const listingSchema = z.object({
   ebayAccountId: databaseId,
@@ -15,15 +16,6 @@ const listingSchema = z.object({
   listedPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
   isActive: z.boolean().optional(),
 });
-
-async function assertProductExists(productId: string) {
-  const [product] = await db
-    .select({ id: inventoryProducts.id })
-    .from(inventoryProducts)
-    .where(eq(inventoryProducts.id, productId))
-    .limit(1);
-  return Boolean(product);
-}
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -45,6 +37,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         ebayItemId: inventoryListings.ebayItemId,
         listedPriceCents: inventoryListings.listedPriceCents,
         isActive: inventoryListings.isActive,
+        itemIdMarkingPending: inventoryListings.itemIdMarkingPending,
+        itemIdMarkedAt: inventoryListings.itemIdMarkedAt,
       })
       .from(inventoryListings)
       .innerJoin(ebayAccounts, eq(inventoryListings.ebayAccountId, ebayAccounts.id))
@@ -81,7 +75,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "You don't have access to manage listing prices." }, { status: 403 });
     }
     assertEbayAccountAccess(session, parsed.data.ebayAccountId, "manage listings for this eBay account");
-    if (!(await assertProductExists(id))) {
+    const [product] = await db.select({ id: inventoryProducts.id, sku: inventoryProducts.sku })
+      .from(inventoryProducts).where(eq(inventoryProducts.id, id)).limit(1);
+    if (!product) {
       return NextResponse.json({ error: "Couldn't find this inventory item." }, { status: 404 });
     }
 
@@ -89,29 +85,69 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .where(and(eq(ebayAccounts.id, parsed.data.ebayAccountId), eq(ebayAccounts.isActive, true)));
     if (!account) return NextResponse.json({ error: "Choose an active eBay account." }, { status: 400 });
 
-    const now = new Date();
-    const [listing] = await db
-      .insert(inventoryListings)
-      .values({
-        inventoryProductId: id,
-        ebayAccountId: parsed.data.ebayAccountId,
-        ebayItemId: parsed.data.ebayItemId?.trim() || null,
-        listedPriceCents: parsed.data.listedPriceCents ?? null,
-        isActive: parsed.data.isActive ?? true,
-        createdBy: session.userId,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [inventoryListings.inventoryProductId, inventoryListings.ebayAccountId],
-        set: {
-          ...(parsed.data.ebayItemId !== undefined ? { ebayItemId: parsed.data.ebayItemId?.trim() || null } : {}),
-          ...(parsed.data.listedPriceCents !== undefined ? { listedPriceCents: parsed.data.listedPriceCents } : {}),
-          ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
+    const listing = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(inventoryListings).where(and(
+        eq(inventoryListings.inventoryProductId, id),
+        eq(inventoryListings.ebayAccountId, parsed.data.ebayAccountId),
+      )).for("update");
+      const now = new Date();
+      const nextItemId = parsed.data.ebayItemId !== undefined
+        ? parsed.data.ebayItemId?.trim() || null
+        : current?.ebayItemId ?? null;
+      const itemIdChanged = nextItemId !== (current?.ebayItemId ?? null);
+      const [saved] = await tx
+        .insert(inventoryListings)
+        .values({
+          inventoryProductId: id,
+          ebayAccountId: parsed.data.ebayAccountId,
+          ebayItemId: nextItemId,
+          listedPriceCents: parsed.data.listedPriceCents ?? null,
+          isActive: parsed.data.isActive ?? true,
+          itemIdMarkingPending: Boolean(nextItemId),
+          createdBy: session.userId,
+          createdAt: now,
           updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [inventoryListings.inventoryProductId, inventoryListings.ebayAccountId],
+          set: {
+            ...(parsed.data.ebayItemId !== undefined ? { ebayItemId: nextItemId } : {}),
+            ...(parsed.data.listedPriceCents !== undefined ? { listedPriceCents: parsed.data.listedPriceCents } : {}),
+            ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
+            ...(itemIdChanged ? {
+              itemIdMarkingPending: Boolean(nextItemId),
+              itemIdMarkedAt: null,
+              itemIdMarkedBy: null,
+            } : {}),
+            updatedAt: now,
+          },
+        })
+        .returning();
+      if (!saved) throw new ForbiddenError("Couldn't save this listing.");
+      await recordAuditLog({
+        actorId: session.userId,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: current ? "INVENTORY_LISTING_UPDATED" : "INVENTORY_LISTING_CREATED",
+        entityType: "INVENTORY_LISTING",
+        entityId: saved.id,
+        oldValues: current ? {
+          sku: product.sku,
+          ebayItemId: current.ebayItemId,
+          listedPriceCents: current.listedPriceCents,
+          isActive: current.isActive,
+        } : null,
+        newValues: {
+          sku: product.sku,
+          ebayAccountId: saved.ebayAccountId,
+          ebayItemId: saved.ebayItemId,
+          listedPriceCents: saved.listedPriceCents,
+          isActive: saved.isActive,
+          itemIdMarkingPending: saved.itemIdMarkingPending,
         },
-      })
-      .returning();
+      }, tx);
+      return saved;
+    });
 
     return NextResponse.json({ data: listing }, { status: 201 });
   } catch (error) {

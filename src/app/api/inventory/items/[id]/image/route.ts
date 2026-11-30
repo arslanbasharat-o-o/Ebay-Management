@@ -6,6 +6,7 @@ import { attachments, inventoryProducts } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { recordAuditLog } from "@/lib/audit/logger";
 import { deleteStorageObject, resolveBucketName, verifyUploadedObject } from "@/lib/storage/s3";
 
 const imageSchema = z.object({
@@ -21,7 +22,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     assertPermission(session, PERMISSIONS.INVENTORY_ADJUST);
     const { id } = await params;
-    const product = await db.query.inventoryProducts.findFirst({ where: eq(inventoryProducts.id, id), columns: { id: true } });
+    const product = await db.query.inventoryProducts.findFirst({
+      where: eq(inventoryProducts.id, id),
+      columns: { id: true, sku: true, name: true },
+    });
     if (!product) return NextResponse.json({ error: "Couldn't find this inventory item." }, { status: 404 });
 
     const parsed = imageSchema.safeParse(await req.json().catch(() => undefined));
@@ -51,7 +55,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         eq(attachments.entityId, id),
         eq(attachments.category, "OTHER"),
       ));
-      await tx.insert(attachments).values({
+      const [saved] = await tx.insert(attachments).values({
         entityType: "INVENTORY_ITEM",
         entityId: id,
         fileName: image.fileName,
@@ -60,7 +64,29 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         fileSizeBytes: image.fileSizeBytes,
         category: "OTHER",
         uploadedBy: session.userId,
-      });
+      }).returning({ id: attachments.id });
+      await recordAuditLog({
+        actorId: session.userId,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: "INVENTORY_IMAGE_UPDATED",
+        entityType: "INVENTORY_PRODUCT",
+        entityId: id,
+        oldValues: previous.length ? {
+          replacedImages: previous.map((attachment) => ({
+            fileName: attachment.fileName,
+            mimeType: attachment.mimeType,
+            fileSizeBytes: attachment.fileSizeBytes,
+          })),
+        } : null,
+        newValues: {
+          attachmentId: saved?.id,
+          fileName: image.fileName,
+          mimeType: image.mimeType,
+          fileSizeBytes: image.fileSizeBytes,
+        },
+        metadata: { sku: product.sku, name: product.name },
+      }, tx);
     });
 
     if (previous.length > 0) {

@@ -373,6 +373,8 @@ export async function receiveInboundStockShipment(params: {
             sourceReferenceType: "MANUAL_STOCK_RECEIPT",
             sourceReferenceId: locked.id,
             actorId: params.actor.userId,
+            actorEmail: params.actor.email,
+            actorRole: params.actor.role,
             reason: `Incoming stock shipment ${locked.shipmentNumber} check-in`,
             notes: params.receivingNotes?.trim() || submitted.discrepancyNotes?.trim() || null,
             idempotencyKey: `${receiptKeyPrefix}${line.id}`,

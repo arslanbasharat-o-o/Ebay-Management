@@ -44,6 +44,8 @@ export interface ExecuteMovementParams {
   sourceReferenceType: SourceReferenceType;
   sourceReferenceId: string;
   actorId: string;
+  actorEmail?: string;
+  actorRole?: string;
   approvalReference?: string | null;
   reason: string;
   idempotencyKey: string;
@@ -920,6 +922,8 @@ export async function executeInventoryMovement(
     await recordAuditLog(
       {
         actorId: normActorId,
+        actorEmail: params.actorEmail,
+        actorRole: params.actorRole,
         action: `INVENTORY_MOVEMENT_${params.movementType}`,
         entityType: "INVENTORY_MOVEMENT",
         entityId: createdMovement.id,

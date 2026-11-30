@@ -6,11 +6,11 @@ const DISPLAY_LABELS: Record<string, string> = {
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: "Ready to check in",
   RECEIVED: "Checked in",
   INSPECTION_IN_PROGRESS: "Being checked",
-  AWAITING_DISPOSITION_APPROVAL: "Waiting for processing",
+  AWAITING_DISPOSITION_APPROVAL: "Decision needed",
   AWAITING_SUPPLIER_APPROVAL: "Waiting for admin approval",
-  APPROVED_FOR_PROCESSING: "Approved",
-  PROCESSING: "In progress",
-  COMPLETED: "Complete",
+  APPROVED_FOR_PROCESSING: "Decision approved",
+  PROCESSING: "Processing",
+  COMPLETED: "Completed",
   CANCELLED: "Canceled",
   PENDING: "Waiting",
   PICKING: "Gathering",
@@ -129,7 +129,7 @@ export function formatActivityReason(reason: string): string {
     return "Check-in finished. Sent for item check.";
   }
   if (reason.startsWith("Receiving closed: All expected quantities were received")) {
-    return "Check-in finished. Ready for processing.";
+    return "Check-in finished. Ready for an eBay processing decision.";
   }
   if (reason.startsWith("Receiving closed:")) {
     return `Check-in finished. ${reason.slice("Receiving closed:".length).trim()}`;
@@ -144,18 +144,20 @@ export function formatActivityReason(reason: string): string {
   if (reason.startsWith("Legacy receiving reopened:")) {
     return `Earlier check-in reopened: ${reason.slice("Legacy receiving reopened:".length).trim()}`;
   }
-  if (reason.startsWith("Split disposition proposal submitted")) return "Next steps sent for approval.";
-  if (reason.startsWith("Split disposition approved by")) return "Next steps approved.";
+  if (reason.startsWith("Split disposition proposal submitted")) return "Processing decision submitted for review.";
+  if (reason.startsWith("Split disposition approved by")) return "Processing decision approved.";
+  if (reason.startsWith("Final eBay decision approved")) return "Final eBay decision approved. Return completed.";
+  if (reason.startsWith("Approved item decisions were executed")) return "Approved next steps applied. Return completed.";
   if (reason.startsWith("All ") && (reason.includes("Inspection recommendations submitted") || reason.includes("inspected by"))) {
     const checkedCount = reason.match(/^All (\d+) received line item/);
     const count = checkedCount ? Number(checkedCount[1]) : undefined;
-    return `${count === undefined ? "Items" : `${count} item${count === 1 ? "" : "s"}`} checked. Ready for next step.`;
+    return `${count === undefined ? "Items" : `${count} item${count === 1 ? "" : "s"}`} checked. Ready for an eBay processing decision.`;
   }
   if (reason.startsWith("Supplier refund decision:")) return reason;
   if (reason.startsWith("Supplier rejected")) return "Supplier rejected the return claim.";
   if (reason.startsWith("Disposition [")) return "Approved next steps applied to stock.";
   if (reason === "Inventory ledger stock movements executed for split disposition") {
-    return "Stock updated for approved next steps.";
+    return "Stock updated for the processing decision.";
   }
 
   const shipmentReservation = reason.match(/^Outbound reservation for shipment (.+)$/);

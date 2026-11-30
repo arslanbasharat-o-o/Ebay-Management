@@ -1,9 +1,8 @@
 /**
  * Split disposition approval and inventory movement.
  *
- * A team member proposes a next step (relist, supplier return, or dispose) and an
- * Admin approves it. Approval enforces separation of duties and moves stock
- * through the inventory ledger in the same transaction.
+ * eBay staff finalize a next step (relist, supplier return, or dispose). The
+ * decision and stock movement are saved in one transaction.
  */
 
 import { eq, and, asc, gt, inArray, isNotNull, sql } from "drizzle-orm";
@@ -170,6 +169,7 @@ export interface CreateDispositionProposalParams {
   requester: UserSessionContext;
   items: DispositionItemInput[];
   notes?: string;
+  finalDecision?: boolean;
 }
 
 export interface ApproveDispositionParams {
@@ -177,6 +177,7 @@ export interface ApproveDispositionParams {
   approver: UserSessionContext;
   rejectionReason?: string;
   executeMovements?: boolean; // Defaults to true
+  finalDecision?: boolean;
 }
 
 export interface DispositionApprovalResult {
@@ -585,7 +586,7 @@ async function assertRmaReadyForDisposition(
 }
 
 /**
- * Creates a disposition proposal.
+ * Creates a disposition proposal, or a final decision when finalDecision is true.
  *
  * Validates:
  * - RMA existence and status eligibility
@@ -601,7 +602,7 @@ export async function createDispositionProposal(
   externalTx?: DrizzleTransaction
 ): Promise<{ dispositionApprovalId: string; rmaId: string; itemCount: number }> {
   const runner = async (tx: DrizzleTransaction) => {
-    const { rmaId, requester, items, notes } = params;
+    const { rmaId, requester, items, notes, finalDecision = false } = params;
 
     assertPermission(requester, PERMISSIONS.DISPOSITION_PROPOSE);
 
@@ -620,7 +621,7 @@ export async function createDispositionProposal(
       throw new DispositionError(`Couldn't find this return. Reload the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(requester, rma.ebayAccountId, "send next steps for approval");
+    assertRmaAccountAccess(requester, rma.ebayAccountId, "choose next steps");
 
     if (!DISPOSITION_ELIGIBLE_RMA_STATUSES.includes(rma.status)) {
       throw new InvalidRmaStateForDispositionError(rma.status, rma.rmaNumber);
@@ -833,46 +834,47 @@ export async function createDispositionProposal(
       }
     }
 
-    // 7. Transition RMA status to AWAITING_DISPOSITION_APPROVAL if currently RECEIVED, INSPECTION_IN_PROGRESS, or APPROVED_FOR_PROCESSING
-    if (canTransitionRmaStatus(rma.status, "AWAITING_DISPOSITION_APPROVAL")) {
+    // Leave a review-stage status only for legacy proposals awaiting a separate reviewer.
+    if (!finalDecision && canTransitionRmaStatus(rma.status, "AWAITING_DISPOSITION_APPROVAL")) {
       await transitionRmaStatus({
         rmaId: rma.id,
         toStatus: "AWAITING_DISPOSITION_APPROVAL",
         actorId: requester.userId,
-        reason: "Item decisions submitted for Admin approval",
+        reason: "Item decisions submitted for review",
         actorUser: requester,
       }, tx);
     }
 
-    // 8. Audit Log
-    await recordAuditLog(
-      {
-        actorId: requester.userId,
-        actorEmail: requester.email,
-        actorRole: requester.role,
-        action: "DISPOSITION_PROPOSAL_CREATED",
-        entityType: "DISPOSITION_APPROVAL",
-        entityId: approval.id,
-        newValues: {
-          rmaId: rma.id,
-          rmaNumber: rma.rmaNumber,
-          itemCount: items.length,
-          status: "PENDING",
+    if (!finalDecision) {
+      await recordAuditLog(
+        {
+          actorId: requester.userId,
+          actorEmail: requester.email,
+          actorRole: requester.role,
+          action: "DISPOSITION_PROPOSAL_CREATED",
+          entityType: "DISPOSITION_APPROVAL",
+          entityId: approval.id,
+          newValues: {
+            rmaId: rma.id,
+            rmaNumber: rma.rmaNumber,
+            itemCount: items.length,
+            status: "PENDING",
+          },
         },
-      },
-      tx
-    );
+        tx
+      );
 
-    await publishWorkflowNotification({
-      category: "APPROVALS",
-      type: "DISPOSITION_SUBMITTED",
-      title: "Next steps submitted for approval",
-      message: `${rma.rmaNumber} has ${items.length} item decision(s) waiting for Admin review.`,
-      linkUrl: `/disposition/${rma.id}`,
-      roles: [ROLES.ADMIN],
-      excludeUserId: requester.userId,
-      actorName: requester.name,
-    }, tx);
+      await publishWorkflowNotification({
+        category: "APPROVALS",
+        type: "DISPOSITION_SUBMITTED",
+        title: "Next steps submitted for review",
+        message: `${rma.rmaNumber} has ${items.length} item decision(s) waiting for review.`,
+        linkUrl: `/disposition/${rma.id}`,
+        roles: [ROLES.ADMIN, ROLES.EBAY_STAFF],
+        excludeUserId: requester.userId,
+        actorName: requester.name,
+      }, tx);
+    }
 
     return {
       dispositionApprovalId: approval.id,
@@ -1002,22 +1004,19 @@ async function ensureSupplierReturnDrafts(params: {
 }
 
 /**
- * Approves and executes a split disposition.
- *
- * Requires Admin. The approver cannot be the inspector or the requester, and
- * total allocations
- * must stay within the received quantity. Stock moves through the ledger in the
- * same transaction, and repeated calls return the existing result.
+ * Finalizes and executes a split disposition. Legacy proposals still require
+ * a separate reviewer; new eBay decisions are finalized in one transaction.
  */
 export async function approveDisposition(
   params: ApproveDispositionParams,
   externalTx?: DrizzleTransaction
 ): Promise<DispositionApprovalResult> {
   const runner = async (tx: DrizzleTransaction): Promise<DispositionApprovalResult> => {
-    const { dispositionApprovalId, approver, rejectionReason, executeMovements = true } = params;
-
-    if (!hasRole(approver, ROLES.ADMIN)) {
-      throw new ForbiddenError("Only Admins can approve or reject item decisions.");
+    const { dispositionApprovalId, approver, rejectionReason, executeMovements = true, finalDecision = false } = params;
+    assertPermission(approver, PERMISSIONS.DISPOSITION_APPROVE);
+    const isDirectEbayDecision = finalDecision && hasRole(approver, ROLES.EBAY_STAFF);
+    if (finalDecision && !isDirectEbayDecision && !hasRole(approver, ROLES.ADMIN)) {
+      throw new ForbiddenError("Only eBay staff can finalize processing decisions.");
     }
 
     // 1. Fetch & Row-Lock Disposition Approval Record
@@ -1071,8 +1070,6 @@ export async function approveDisposition(
       });
     }
 
-    assertPermission(approver, PERMISSIONS.DISPOSITION_APPROVE);
-
     // Non-admins cannot approve a proposal they submitted.
     const isSelfProposed = Boolean(
       approval.requestedBy &&
@@ -1080,9 +1077,9 @@ export async function approveDisposition(
     );
     if (isSelfProposed && isAdminApproval) {
       overriddenSoDRules.add("SOD-02");
-    } else if (isSelfProposed) {
+    } else if (isSelfProposed && !isDirectEbayDecision) {
       throw new SoDViolationError(
-        `You can't approve choices you submitted. Ask another Admin to review return ${rma.rmaNumber}.`
+        `You can't approve choices you submitted. Ask another eBay staff member to review return ${rma.rmaNumber}.`
       );
     }
     await assertRmaReadyForDisposition(rma.id, rma.rmaNumber, "approved", tx);
@@ -1342,6 +1339,8 @@ export async function approveDisposition(
             sourceReferenceType: "DISPOSITION",
             sourceReferenceId: approval.id,
             actorId: approver.userId,
+            actorEmail: approver.email,
+            actorRole: approver.role,
             approvalReference: approval.id,
             reason: `Disposition [${channel}] execution for RMA ${rma.rmaNumber} line #${line.lineNumber}`,
             idempotencyKey: `DISP-APPR-${approval.id}-ITEM-${item.id}`,
@@ -1447,6 +1446,7 @@ export async function approveDisposition(
                   ebayItemId: item.relistNewItemId ?? null,
                   listedPriceCents: priceCents,
                   isActive: true,
+                  itemIdMarkingPending: true,
                   createdBy: approver.userId,
                   createdAt: new Date(),
                   updatedAt: new Date(),
@@ -1456,6 +1456,9 @@ export async function approveDisposition(
                   set: {
                     ...(item.relistNewItemId ? { ebayItemId: item.relistNewItemId } : {}),
                     ...(priceCents != null ? { listedPriceCents: priceCents } : {}),
+                    itemIdMarkingPending: true,
+                    itemIdMarkedAt: null,
+                    itemIdMarkedBy: null,
                     isActive: true,
                     updatedAt: new Date(),
                   },
@@ -1499,26 +1502,50 @@ export async function approveDisposition(
         .where(eq(dispositionApprovals.id, approval.id));
     }
 
-    // Transition RMA to APPROVED_FOR_PROCESSING
-    if (rma.status === "AWAITING_DISPOSITION_APPROVAL" || rma.status === "INSPECTION_IN_PROGRESS") {
-      await transitionRmaStatus({
-        rmaId: rma.id,
-        toStatus: "APPROVED_FOR_PROCESSING",
-        actorId: approver.userId,
-        reason: `Split disposition approved by ${approver.role} (${approver.userId})`,
-        actorUser: approver,
-      }, tx);
+    const reloadedLines = await tx
+      .select()
+      .from(rmaLineItems)
+      .where(eq(rmaLineItems.rmaId, rma.id));
+    const allReceivedItemsDisposed = reloadedLines.length > 0 && reloadedLines.every((line) =>
+      line.restockedQuantity + line.relistedQuantity + line.returnedQuantity +
+      line.repairedQuantity + line.scrappedQuantity + line.holdQuantity >= line.receivedQuantity
+    );
+    const returnCompleted = executeMovements && allReceivedItemsDisposed;
+
+    if (finalDecision && !returnCompleted) {
+      throw new DispositionError("Choose a next step for every checked-in item before finalizing this return.", 422, "INCOMPLETE_FINAL_DECISION");
     }
 
-    // Transition RMA to PROCESSING if movements were executed
-    if (executeMovements && executedMovements.length > 0 && rma.status !== "PROCESSING") {
+    if (returnCompleted && canTransitionRmaStatus(rma.status, "COMPLETED")) {
       await transitionRmaStatus({
         rmaId: rma.id,
-        toStatus: "PROCESSING",
+        toStatus: "COMPLETED",
         actorId: approver.userId,
-        reason: "Inventory ledger stock movements executed for split disposition",
+        reason: finalDecision
+          ? "Final eBay decision approved; all received items were processed and the return was completed."
+          : "Approved item decisions were executed; all received items were processed and the return was completed.",
         actorUser: approver,
       }, tx);
+    } else {
+      if (rma.status === "AWAITING_DISPOSITION_APPROVAL" || rma.status === "INSPECTION_IN_PROGRESS") {
+        await transitionRmaStatus({
+          rmaId: rma.id,
+          toStatus: "APPROVED_FOR_PROCESSING",
+          actorId: approver.userId,
+          reason: `Split disposition approved by ${approver.role} (${approver.userId})`,
+          actorUser: approver,
+        }, tx);
+      }
+
+      if (executeMovements && executedMovements.length > 0 && rma.status !== "PROCESSING") {
+        await transitionRmaStatus({
+          rmaId: rma.id,
+          toStatus: "PROCESSING",
+          actorId: approver.userId,
+          reason: "Inventory ledger stock movements executed for split disposition",
+          actorUser: approver,
+        }, tx);
+      }
     }
 
     await recordAuditLog(
@@ -1534,7 +1561,26 @@ export async function approveDisposition(
           rmaNumber: rma.rmaNumber,
           approvedBy: approval.approvedBy ?? approver.userId,
           status: "APPROVED",
+          finalDecision,
           executedMovementsCount: executedMovements.length,
+          returnStatus: returnCompleted ? "COMPLETED" : "PROCESSING",
+          itemDecisions: items.map((item) => ({
+            sku: lineMap.get(item.rmaLineItemId)?.sku,
+            channel: item.dispositionChannel,
+            quantity: item.quantity,
+            conditionGrade: item.conditionGrade,
+            targetLocationId: item.targetLocationId,
+            relistEbayAccountId: item.relistEbayAccountId,
+            relistNewItemId: item.relistNewItemId,
+            serializedUnitId: item.serializedUnitId,
+            vendorId: item.vendorId,
+            vendorRmaNumber: item.vendorRmaNumber,
+            repairWorkOrderId: item.repairWorkOrderId,
+            repairTechnicianId: item.repairTechnicianId,
+            scrapReason: item.scrapReason,
+            holdReason: item.holdReason,
+          })),
+          inventoryMovementIds: executedMovements.map((movement) => movement.id),
           hasScrap,
           totalScrapQty,
         },
@@ -1548,17 +1594,14 @@ export async function approveDisposition(
     await publishWorkflowNotification({
       category: "APPROVALS",
       type: "DISPOSITION_APPROVED",
-      title: "Next steps approved",
-      message: `${rma.rmaNumber} was approved. The approved item actions are now recorded in inventory.`,
+      title: returnCompleted ? "Return completed" : "Next steps approved",
+      message: returnCompleted
+        ? `${rma.rmaNumber} was approved. Inventory was updated and the return is complete.`
+        : `${rma.rmaNumber} was approved. The approved item actions are now recorded in inventory.`,
       linkUrl: `/rma/${rma.id}`,
       userIds: [rma.createdBy],
       excludeUserId: approver.userId,
     }, tx);
-
-    const reloadedLines = await tx
-      .select()
-      .from(rmaLineItems)
-      .where(eq(rmaLineItems.rmaId, rma.id));
 
     const lineItemSummaries = reloadedLines.map((l) => {
       const disposedTotal =
@@ -1619,6 +1662,7 @@ export async function createAndApproveDisposition(params: {
         requester: params.requester,
         items: params.items,
         notes: params.notes,
+        finalDecision: true,
       },
       tx
     );
@@ -1628,6 +1672,7 @@ export async function createAndApproveDisposition(params: {
         dispositionApprovalId: proposal.dispositionApprovalId,
         approver: params.approver,
         executeMovements: true,
+        finalDecision: true,
       },
       tx
     );

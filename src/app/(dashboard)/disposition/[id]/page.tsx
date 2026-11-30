@@ -315,19 +315,19 @@ export default function SplitDispositionReviewPage() {
     (item: any) => item.dispositionChannel === "RETURN_TO_VENDOR" || item.dispositionChannel === "VENDOR_RETURN"
   );
   const pageTitle = existingApproval?.status === "PENDING" && canApprove
-    ? "Review next steps"
+    ? "Review processing decision"
     : existingApproval?.status === "APPROVED"
-      ? "Approved next steps"
+      ? "Processing decision approved"
       : existingApproval?.status === "REJECTED" && canPropose
-        ? "Update next steps"
+        ? "Update processing decision"
         : canPropose
-          ? "Choose next steps"
+          ? "Choose processing decision"
           : "Return details";
 
   const handleSubmitProposal = async () => {
     if (isOverAllocated || totalAllocated === 0 || lineItems.length === 0) return;
     if (totalAllocated !== receivedQty) {
-      setErrorMessage("Choose a next step for every checked-in item.");
+      setErrorMessage("Choose a processing outcome for every checked-in item.");
       return;
     }
     if (hasChannel("RELIST") && (!relistAccountId || !relistNewItemId.trim())) {
@@ -388,7 +388,7 @@ export default function SplitDispositionReviewPage() {
       }
 
       if (items.length === 0) {
-        throw new Error("Choose at least one next step before requesting approval.");
+        throw new Error("Choose at least one next step before finalizing the decision.");
       }
 
       const propRes = await workflowFetch("/api/disposition", {
@@ -399,22 +399,15 @@ export default function SplitDispositionReviewPage() {
 
       if (!propRes.ok) {
         const err = await propRes.json();
-        throw new Error(err.error || "Couldn't send these choices for approval. Try again.");
+        throw new Error(err.error || "Couldn't finalize these choices. Try again.");
       }
 
-      const json = await propRes.json();
-      setExistingApproval({
-        id: json.data.dispositionApprovalId,
-        status: "PENDING",
-        items,
-      });
-      setIsViewerRequester(true);
-      const successText = "Next steps sent for approval. Stock updates after approval.";
-      setSuccessMessage(successText);
-      toast.success(successText);
+      await propRes.json();
+      toast.success("Final decision approved. Return completed.");
+      router.push(`/rma/${rma.id}`);
     } catch (e: any) {
-      console.error("Proposal submission error:", e);
-      const errText = e.message || "Couldn't send these choices for approval. Try again.";
+      console.error("Final decision error:", e);
+      const errText = e.message || "Couldn't finalize these choices. Try again.";
       setErrorMessage(errText);
       toast.error(errText);
     } finally {
@@ -445,7 +438,7 @@ export default function SplitDispositionReviewPage() {
         throw new Error(err.error || "Couldn't approve these choices. Try again.");
       }
 
-      toast.success("Next steps approved.");
+      toast.success("Processing decision approved.");
       router.push("/disposition");
     } catch (e: any) {
       console.error("Approval error:", e);
@@ -550,7 +543,7 @@ export default function SplitDispositionReviewPage() {
           <div className="flex items-start gap-3 rounded-md border border-success/30 bg-success/10 p-4 text-success">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-sm font-medium">Next steps approved</p>
+              <p className="text-sm font-medium">Processing decision approved</p>
               <p className="mt-1 text-sm text-success">
                 {hasSupplierReturn ? "Supplier shipment draft created. Add the supplier-provided label before warehouse processing." : "Inventory updated."}
                 {existingApproval.approvedByUser?.name ? ` Approved by ${existingApproval.approvedByUser.name}.` : ""}
@@ -563,11 +556,11 @@ export default function SplitDispositionReviewPage() {
           <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
             <Layers className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
-              <p className="text-sm font-medium">{canApprove ? "Awaiting your review" : "Waiting for Admin review"}</p>
+              <p className="text-sm font-medium">{canApprove ? "Awaiting your review" : "Waiting for eBay review"}</p>
               <p className="mt-1 text-sm text-warning">
                 {canApprove
                   ? "Approve these choices to update inventory or create the supplier shipment draft."
-                  : "Inventory changes and supplier shipment drafts wait for Admin approval."}
+                  : "Inventory changes and supplier shipment drafts wait for an eBay decision."}
               </p>
             </div>
           </div>
@@ -588,7 +581,7 @@ export default function SplitDispositionReviewPage() {
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <div>
               <p className="text-sm font-medium">Proposal returned</p>
-              <p className="mt-1 text-sm">{canPropose ? existingApproval.rejectionReason || "Update the choices and send them for approval again." : "eBay staff can update the choices and resubmit them."}</p>
+              <p className="mt-1 text-sm">{canPropose ? existingApproval.rejectionReason || "Update the choices and finalize the decision again." : "eBay staff can update the choices and finalize the decision again."}</p>
             </div>
           </div>
         )}
@@ -598,9 +591,9 @@ export default function SplitDispositionReviewPage() {
           <div className="flex items-start gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-4 text-destructive">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
-              <div className="font-semibold text-sm">Admin review required</div>
+              <div className="font-semibold text-sm">Another decision maker required</div>
               <div className="mt-1 text-sm">
-                You checked this return, so you can&apos;t approve its next steps. An Admin must review them.
+                You checked this return, so you can&apos;t finalize its next steps. Another eBay staff member must decide.
               </div>
             </div>
           </div>
@@ -612,7 +605,7 @@ export default function SplitDispositionReviewPage() {
             <div>
               <div className="font-semibold text-sm">Another approver is needed</div>
               <div className="mt-1 text-sm">
-                You suggested these next steps, so you can&apos;t approve them. An Admin must review them.
+                You suggested these next steps, so another eBay staff member must decide.
               </div>
             </div>
           </div>
@@ -883,7 +876,7 @@ export default function SplitDispositionReviewPage() {
         <Card className={canEditProposal && isOverAllocated ? "border-destructive/40" : ""}>
           <CardHeader className="pb-3">
             <CardTitle className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-              <span>{canPropose || existingApproval ? "Next-step proposal" : "Checked-in items"}</span>
+              <span>{canPropose || existingApproval ? "Processing decision" : "Checked-in items"}</span>
               <span className={cn(
                 "shrink-0 font-mono text-xs tabular-nums px-2.5 py-1 rounded-md",
                 isOverAllocated
@@ -1025,7 +1018,7 @@ export default function SplitDispositionReviewPage() {
                             onChange={(val) => updateSerializedChannel(line.id, unit.id, val)}
                             disabled={!canEditProposal || submitting}
                             placeholder="Choose a next step"
-                            searchPlaceholder="Search next steps..."
+                            searchPlaceholder="Search processing outcomes..."
                             triggerClassName="h-9 text-xs"
                             options={SELECTABLE_CHANNELS.map((channel) => ({
                               value: channel,
@@ -1035,7 +1028,7 @@ export default function SplitDispositionReviewPage() {
                         </div>
                       )) : (
                         <p role="alert" className="rounded-md bg-warning/10 p-3 text-sm text-warning">
-                          Add serial numbers during check-in before choosing next steps.
+                          Add serial numbers during check-in before choosing a processing outcome.
                         </p>
                       )}
                     </div>
@@ -1261,7 +1254,7 @@ export default function SplitDispositionReviewPage() {
                           />
                         </div>
                         <p className="text-xs text-muted-foreground sm:col-span-2">
-                          Admin approval creates the shipment draft. Add the supplier&apos;s label before warehouse processing.
+                          The eBay decision creates the shipment draft. Add the supplier&apos;s label before warehouse processing.
                         </p>
                       </div>
                     )}
@@ -1371,7 +1364,7 @@ export default function SplitDispositionReviewPage() {
                     className="w-full sm:w-auto min-w-[170px] text-xs font-semibold"
                   >
                     <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                    Approve next steps
+                    Approve processing decision
                   </Button>
                 </>
               ) : canPropose && !isProposalLocked ? (
@@ -1380,11 +1373,11 @@ export default function SplitDispositionReviewPage() {
                   onClick={handleSubmitProposal}
                   disabled={submitting || isOverAllocated || !isAllocationComplete}
                   isPending={submittingAction === "propose"}
-                  loadingText="Sending for approval…"
+                  loadingText="Approving decision…"
                   className="w-full sm:w-auto min-w-[170px] text-xs font-semibold"
                 >
                   <Send className="mr-1.5 h-3.5 w-3.5" />
-                  Send for approval
+                  Approve and complete return
                 </Button>
               ) : null}
             </div>

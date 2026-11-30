@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
-        error: "Send these choices for approval, then open them to approve.",
+        error: "Open Processing, choose the item outcomes, and approve the final eBay decision there.",
         code: "DISPOSITION_APPROVAL_ID_REQUIRED",
       },
       { status: 410 }
