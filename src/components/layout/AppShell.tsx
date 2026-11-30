@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 import { useUserAuthorization, RoleProvider } from "./RoleContext";
@@ -20,6 +21,8 @@ interface AppShellProps {
   onLogout?: () => void;
 }
 
+let lastPageView: { path: string; at: number } | null = null;
+
 function AppShellInner({
   children,
   userRole,
@@ -31,6 +34,8 @@ function AppShellInner({
   onLogout,
 }: AppShellProps) {
   const auth = useUserAuthorization();
+  const pathname = usePathname();
+  const lastLoggedPath = React.useRef<string | null>(null);
   const contextRole = auth?.role;
   const propRole = Object.values(ROLES).includes(userRole as Role) ? (userRole as Role) : undefined;
   const effectiveRole: Role | undefined = contextRole ?? propRole;
@@ -38,6 +43,22 @@ function AppShellInner({
   const effectiveEmail = userEmail ?? auth?.userEmail;
   const effectiveName = userName ?? auth?.userName;
   const effectivePermissions = userPermissions ?? auth?.permissions;
+
+  React.useEffect(() => {
+    if (!pathname || lastLoggedPath.current === pathname) return;
+    const now = Date.now();
+    if (lastPageView?.path === pathname && now - lastPageView.at < 1500) {
+      lastLoggedPath.current = pathname;
+      return;
+    }
+    lastLoggedPath.current = pathname;
+    lastPageView = { path: pathname, at: now };
+    void fetch("/api/activity/page-view", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: pathname }),
+    }).catch(() => {});
+  }, [pathname]);
 
   return (
     <div className="operations-shell flex min-h-screen flex-col bg-background">

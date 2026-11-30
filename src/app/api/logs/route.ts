@@ -9,8 +9,9 @@ import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 
 const categoryTypes: Record<string, string[]> = {
   RMA: ["RMA", "RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "DISPOSITION_APPROVAL"],
-  INVENTORY: ["INVENTORY", "INVENTORY_ITEM", "INVENTORY_MOVEMENT"],
-  SHIPPING: ["SHIPPING", "SHIPMENT_ORDER"],
+  INVENTORY: ["INVENTORY", "INVENTORY_ITEM", "INVENTORY_MOVEMENT", "INVENTORY_PRODUCT", "INVENTORY_LISTING", "INBOUND_STOCK_SHIPMENT"],
+  PAGE: ["PAGE"],
+  SHIPPING: ["SHIPPING", "SHIPMENT_ORDER", "OUTBOUND_SHIPMENT"],
   LOCATION: ["LOCATION", "WAREHOUSE_LOCATION"],
   USER: ["USER", "EBAY_ACCOUNT"],
 };
@@ -108,21 +109,28 @@ export async function GET(req: NextRequest) {
         "Entity ID",
         "IP Address",
         "User Agent",
+        "Changes",
+        "Recorded Data",
+        "Metadata",
       ];
+      const csvCell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
 
       const csvRows = [
-        headers.join(","),
+        headers.map(csvCell).join(","),
         ...allLogs.map((log) =>
           [
-            `"${log.createdAt.toISOString()}"`,
-            `"${(log.actorEmail || "").replace(/"/g, '""')}"`,
-            `"${log.actorRole || ""}"`,
-            `"${log.action || ""}"`,
-            `"${log.entityType || ""}"`,
-            `"${log.entityId || ""}"`,
-            `"${log.requestIp || ""}"`,
-            `"${(log.userAgent || "").replace(/"/g, '""')}"`,
-          ].join(",")
+            log.createdAt.toISOString(),
+            log.actorEmail,
+            log.actorRole,
+            log.action,
+            log.entityType,
+            log.entityId,
+            log.requestIp,
+            log.userAgent,
+            JSON.stringify(log.diff ?? {}),
+            JSON.stringify(log.newValues ?? {}),
+            JSON.stringify(log.metadata ?? {}),
+          ].map(csvCell).join(",")
         ),
       ];
 

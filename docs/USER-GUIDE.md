@@ -2,7 +2,7 @@
 
 ## The short version
 
-Staff enter an eBay return, record the parcel when it physically reaches the warehouse, check the received items, and recommend what should happen to each one. An authorized second person approves those next steps. The system then updates stock and keeps a history of each action. Outbound customer shipments are handled in the separate **Shipping** area.
+Staff enter an eBay return, record the parcel when it physically reaches the warehouse, and check the received items. eBay staff make the final processing decision. The system updates stock and completes the return when every received item has an outcome. Outbound customer shipments are handled in the separate **Shipping** area.
 
 ## How the app works
 
@@ -22,7 +22,7 @@ The browser is where staff enter and review work. The server is responsible for 
 | Admin | Full access, including user, permission, and setting management. |
 | Manager | Oversee daily operations, inventory, staff workflows, approvals, and reports. |
 | Warehouse Staff | Check in and inspect items, then pick, pack, and ship. Stock information is viewable; stock management can be granted separately. |
-| eBay Staff | Manage eBay returns and orders for assigned accounts. |
+| eBay Staff | Manage returns and make final processing decisions for assigned accounts. |
 | View Only | Review permitted information without changing records. |
 
 Each user can also have specific permissions allowed or blocked on top of their role. Account and work-area assignments further limit what a person can view or change. Admins should confirm these settings when setting up staff access.
@@ -40,10 +40,10 @@ Each user can also have specific permissions allowed or blocked on top of their 
 | Ready to check in | Delivery is reported. The warehouse has not counted the parcel yet. | Physically check in the package. |
 | Checked in | Staff saved physical item counts. Check-in may still be open for more parcels. | Finish check-in when all parcels have been counted. |
 | Being checked | An older return is in a separate item-check step. | Finish the item check so the return reaches review. |
-| Waiting for approval | Every received line has been checked and next steps are awaiting approval. | An authorized second person reviews the proposal. |
-| Approved | Next steps have been approved. | The app records the related inventory movements. |
-| In progress | Approved next steps are applied; any remaining work can be completed. | Finish the work, then close the return. |
-| Complete | The return is closed. | No further return work is expected. |
+| Decision needed | Check-in and any required item checks are complete. | eBay staff records a final outcome for every received item. |
+| Decision approved | A legacy decision was approved. | The app records the related inventory movements. |
+| Processing | A legacy or partial decision has been applied. | Finish any remaining item decisions. |
+| Completed | The final decision and inventory movements are recorded. | No further return work is expected. |
 | Canceled | The return was stopped. | This is a closed state. |
 
 ### 1. Enter the return
@@ -69,11 +69,11 @@ Use only the actions that match what has happened. The app may let staff skip an
 2. Choose the package condition, then add item photos and notes about the items when they help explain a defect.
 3. For every product line, enter the number physically present. Do not change the count to match the paperwork; if fewer units arrived than expected, enter the reason before confirming.
 4. Each new item line is set up for serial tracking. Enter one unique serial number for every unit received on that line.
-5. Choose **Confirm check-in**. The received items are recorded and the return is sent to the reviewers in one step. If expected items are missing, enter the reason before confirming.
+5. Choose **Confirm check-in**. The received items are recorded and the return becomes available for an eBay processing decision. If expected items are missing, enter the reason before confirming.
 
 Carrier delivery alone never performs these steps.
 
-### 4. Choose and approve what happens to the items
+### 4. Choose final outcomes for the items
 
 In **Processing**, assign every received unit to an outcome. You can split a line across outcomes, but the total cannot be more than the amount physically received.
 
@@ -82,14 +82,14 @@ In **Processing**, assign every received unit to an outcome. You can split a lin
 | Return to stock | Make the item available in stock after grading. |
 | List on eBay | Set the item aside to be listed again. |
 | Repair | Record the repair job number and repairer account. |
-| Dispose | Record why the item is being disposed of. A manager or administrator must approve this. |
+| Dispose | Record why the item is being disposed of. eBay staff need scrap authorization. |
 | Set aside | Keep the item on hold and record why. |
 
 The app places those items in the standard area for each outcome.
 
-Send the choices for approval. Stock does not change while they are pending. A manager or administrator reviews them; the person who suggested them and a person who checked the items cannot approve that same return. After approval, the app records the stock movements and the return becomes **In progress**.
+Approve the decision. The app records the stock movements immediately and completes the return when all physically received items have an outcome. A person who checked the items cannot finalize that return.
 
-When all received units have an approved outcome and the work is complete, an authorized manager, administrator, or stock manager can choose **Complete return** on the return record. Missing expected units remain documented as a check-in discrepancy; completion applies to the units that were actually received.
+Missing expected units remain documented as a check-in discrepancy; completion applies to the units that were actually received.
 
 ### 5. Create an outbound customer shipment
 
@@ -106,6 +106,7 @@ The shipment record keeps its picking, packing, and dispatch history. A cancella
 
 ## Other areas
 
+- **Inventory**: Creating an item starts with one unit of stock. Change the initial quantity before saving when needed. An eBay item ID added during a relist is marked in red until inventory staff confirm it has been written on the physical item.
 - **Overview** summarizes work the signed-in person is allowed to see.
 - **Search** finds records by identifiers such as return number, order number, item ID, or tracking number.
 - **eBay accounts** holds seller accounts used by returns, listings, and shipments.
@@ -114,8 +115,8 @@ The shipment record keeps its picking, packing, and dispatch history. A cancella
 
 ## What the app records
 
-Each return keeps its status changes, receiving sessions, item checks, next-step proposals and approvals, and related stock movements. The activity history shows who performed actions and when. Staff should enter counts and notes at the time work happens so the record matches the warehouse floor.
+Each return keeps its status changes, receiving sessions, item checks, final decisions, and related stock movements. Activity logs record page opens, shipment picking and packing, inventory changes, item decisions, stock movements, actors, and status changes. Staff should enter counts and notes at the time work happens so the record matches the warehouse floor.
 
 ## A short staff briefing
 
-“Enter the eBay return details and product lines in **Returns**. Accept the request and keep its parcel status current. When the parcel reaches the warehouse, use **Receive & check** to record its condition, actual quantities, and serial numbers, finish check-in, and verify and grade the received products. In **Processing**, assign every received unit an outcome and send it for approval. Once a separate authorized person approves, the system updates stock; an authorized person then completes the return. Customer orders leave through the separate **Shipping** workflow.”
+“Enter the eBay return details and product lines in **Returns**. Accept the request and keep its parcel status current. When the parcel reaches the warehouse, use **Receive & check** to record its condition, actual quantities, and serial numbers, finish check-in, and verify and grade the received products. In **Processing**, eBay staff assign every received unit an outcome and approve the final decision. The system updates stock and completes the return automatically. Customer orders leave through the separate **Shipping** workflow.”

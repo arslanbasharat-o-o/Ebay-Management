@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -17,6 +18,9 @@ import { assertEbayAccountAccess, assertLocationAccess, buildAccountScopeFilter,
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { databaseId } from "@/lib/validation";
+import { getDefaultLocationId } from "@/lib/warehouse/default-location";
+import { executeInventoryMovement } from "@/lib/inventory/ledger";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 const createProductSchema = z.object({
   sku: z.string().trim().min(1, "Enter a SKU.").max(120),
@@ -24,6 +28,7 @@ const createProductSchema = z.object({
   description: z.string().trim().max(2000).optional().nullable(),
   unitCostCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
   ebayPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
+  initialQuantity: z.number().int().min(0).max(100_000).default(1),
   listing: z.object({
     ebayAccountId: databaseId,
     ebayItemId: z.string().trim().max(100).optional(),
@@ -80,6 +85,10 @@ export async function GET(req: NextRequest) {
     });
 
     const productIds = products.map((product) => product.id);
+    const visibleSkus = new Set(visibleBalances.map((balance) => balance.sku));
+    const markableProductIds = products
+      .filter((product) => visibleSkus.has(product.sku))
+      .map((product) => product.id);
     const imageRows = productIds.length
       ? await db.select().from(attachments).where(and(
           eq(attachments.entityType, "INVENTORY_ITEM"),
@@ -104,6 +113,8 @@ export async function GET(req: NextRequest) {
             ebayItemId: inventoryListings.ebayItemId,
             listedPriceCents: inventoryListings.listedPriceCents,
             isActive: inventoryListings.isActive,
+            itemIdMarkingPending: inventoryListings.itemIdMarkingPending,
+            itemIdMarkedAt: inventoryListings.itemIdMarkedAt,
           })
           .from(inventoryListings)
           .innerJoin(ebayAccounts, eq(inventoryListings.ebayAccountId, ebayAccounts.id))
@@ -113,6 +124,19 @@ export async function GET(req: NextRequest) {
               : inArray(inventoryListings.inventoryProductId, productIds)
           )
           .orderBy(ebayAccounts.accountName)
+      : [];
+    const pendingItemIdRows = markableProductIds.length && !hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW) &&
+      hasPermission(session, PERMISSIONS.INVENTORY_MARK_ITEM_ID)
+      ? await db.select({
+          id: inventoryListings.id,
+          inventoryProductId: inventoryListings.inventoryProductId,
+          ebayItemId: inventoryListings.ebayItemId,
+        })
+        .from(inventoryListings)
+        .where(and(
+          inArray(inventoryListings.inventoryProductId, markableProductIds),
+          eq(inventoryListings.itemIdMarkingPending, true),
+        ))
       : [];
     const listingsByProduct = new Map<string, typeof listingRows>();
     for (const listing of listingRows) {
@@ -245,6 +269,9 @@ export async function GET(req: NextRequest) {
         returnedQuantity: disposition?.returned ?? 0,
         scrappedQuantity: disposition?.scrapped ?? 0,
         locations: Array.from(item.locations.values()).sort((a, b) => a.name.localeCompare(b.name)),
+        pendingItemIds: pendingItemIdRows
+          .filter((listing) => listing.inventoryProductId === item.productId)
+          .map((listing) => ({ id: listing.id, ebayItemId: listing.ebayItemId })),
       };
     });
 
@@ -275,7 +302,20 @@ export async function POST(req: NextRequest) {
 
     const { listing } = parsed.data;
     if (listing) assertEbayAccountAccess(session, listing.ebayAccountId, "add an eBay listing");
+    const initialLocationId = parsed.data.initialQuantity > 0
+      ? await getDefaultLocationId("AVAILABLE_STOCK")
+      : null;
     const result = await db.transaction(async (tx) => {
+      if (initialLocationId) {
+        const [location] = await tx.select().from(warehouseLocations).where(and(
+          eq(warehouseLocations.id, initialLocationId),
+          eq(warehouseLocations.isActive, true),
+        )).limit(1);
+        if (!location || location.locationType !== "AVAILABLE_STOCK") {
+          return { error: "Choose an active available stock area.", status: 400 } as const;
+        }
+        assertLocationAccess(session, location.id, location.locationType);
+      }
       if (listing) {
         const [account] = await tx.select({ id: ebayAccounts.id }).from(ebayAccounts)
           .where(and(eq(ebayAccounts.id, listing.ebayAccountId), eq(ebayAccounts.isActive, true)))
@@ -297,9 +337,43 @@ export async function POST(req: NextRequest) {
           ebayAccountId: listing.ebayAccountId,
           ebayItemId: listing.ebayItemId || null,
           listedPriceCents: parsed.data.ebayPriceCents ?? null,
+          itemIdMarkingPending: Boolean(listing.ebayItemId?.trim()),
           createdBy: session.userId,
         });
       }
+      if (initialLocationId && parsed.data.initialQuantity > 0) {
+        const sourceReferenceId = randomUUID();
+        await executeInventoryMovement({
+          sku: product.sku,
+          quantity: parsed.data.initialQuantity,
+          destinationLocationId: initialLocationId,
+          destinationState: "AVAILABLE",
+          movementType: "MANUAL_RECEIPT",
+          sourceReferenceType: "MANUAL_STOCK_RECEIPT",
+          sourceReferenceId,
+          actorId: session.userId,
+          actorEmail: session.email,
+          actorRole: session.role,
+          reason: "Initial stock recorded when the inventory item was created.",
+          idempotencyKey: `inventory-item-create:${product.id}:${sourceReferenceId}`,
+        }, tx);
+      }
+      await recordAuditLog({
+        actorId: session.userId,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: "INVENTORY_ITEM_CREATED",
+        entityType: "INVENTORY_PRODUCT",
+        entityId: product.id,
+        newValues: {
+          sku: product.sku,
+          name: product.name,
+          description: product.description,
+          initialQuantity: parsed.data.initialQuantity,
+          ebayAccountId: listing?.ebayAccountId ?? null,
+          ebayItemId: listing?.ebayItemId?.trim() || null,
+        },
+      }, tx);
       return { product } as const;
     });
 

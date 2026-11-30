@@ -51,6 +51,7 @@ const CATEGORIES = [
   { value: "AUTH", label: "Sign-in & authentication" },
   { value: "RMA", label: "Returns & RMAs" },
   { value: "INVENTORY", label: "Inventory" },
+  { value: "PAGE", label: "Page views" },
   { value: "SHIPPING", label: "Shipping" },
   { value: "LOCATION", label: "Work areas" },
   { value: "USER", label: "Users & accounts" },
@@ -65,8 +66,51 @@ const ACTIONS = [
   { value: "RMA_UPDATED", label: "Update return" },
   { value: "PHYSICAL_RECEIVING_CONFIRMED", label: "Receive item" },
   { value: "INSPECTION_SUBMITTED", label: "Inspection complete" },
-  { value: "DISPOSITION_APPROVED", label: "Approve disposition" },
+  { value: "INSPECTION_LOCATION_ASSIGNED", label: "Assign item check area" },
+  { value: "DISPOSITION_PROPOSAL_CREATED", label: "Submit legacy decision" },
+  { value: "DISPOSITION_APPROVED", label: "Finalize processing decision" },
+  { value: "DISPOSITION_REJECTED", label: "Reject processing decision" },
+  { value: "RMA_STATUS_TRANSITION", label: "Return status changed" },
+  { value: "RMA_PAGE_VIEWED", label: "Opened return" },
+  { value: "SHIPMENT_PAGE_VIEWED", label: "Opened shipment" },
+  { value: "PROCESSING_PAGE_VIEWED", label: "Opened processing decision" },
+  { value: "INVENTORY_PAGE_VIEWED", label: "Opened inventory" },
+  { value: "INSPECTION_PAGE_VIEWED", label: "Opened item check" },
+  { value: "RECEIVING_PAGE_VIEWED", label: "Opened check-in" },
+  { value: "PAGE_VIEWED", label: "Opened page" },
+  { value: "INVENTORY_ITEM_CREATED", label: "Created inventory item" },
+  { value: "INVENTORY_ITEM_UPDATED", label: "Updated inventory item" },
+  { value: "INVENTORY_ITEM_DELETED", label: "Deleted inventory item" },
+  { value: "INVENTORY_IMAGE_UPDATED", label: "Updated inventory image" },
+  { value: "INVENTORY_LISTING_CREATED", label: "Added eBay listing" },
+  { value: "INVENTORY_LISTING_UPDATED", label: "Updated eBay listing" },
+  { value: "INVENTORY_LISTING_DELETED", label: "Removed eBay listing" },
+  { value: "INVENTORY_ITEM_ID_MARKED", label: "Marked eBay item ID on item" },
+  { value: "INVENTORY_MOVEMENT_RESTOCK_AVAILABLE", label: "Restock items" },
+  { value: "INVENTORY_MOVEMENT_RELIST_RESERVED", label: "Set aside items to list" },
+  { value: "INVENTORY_MOVEMENT_RTV_TRANSFER", label: "Send items to supplier" },
+  { value: "INVENTORY_MOVEMENT_REPAIR_TRANSFER", label: "Send items for repair" },
+  { value: "INVENTORY_MOVEMENT_SCRAP_TRANSFER", label: "Dispose of items" },
+  { value: "INVENTORY_MOVEMENT_HOLD_TRANSFER", label: "Set aside items" },
+  { value: "INVENTORY_MOVEMENT_MANUAL_RECEIPT", label: "Receive stock" },
+  { value: "INVENTORY_MOVEMENT_CYCLE_COUNT_ADJUSTMENT", label: "Adjust stock count" },
+  { value: "INVENTORY_MOVEMENT_RECEIVING_INTO_QUARANTINE", label: "Receive return into quarantine" },
+  { value: "INVENTORY_MOVEMENT_QUARANTINE_TO_INSPECTION", label: "Move return to item check" },
+  { value: "INVENTORY_MOVEMENT_SHIPMENT_RESERVATION", label: "Reserve shipment stock" },
+  { value: "INVENTORY_MOVEMENT_SHIPMENT_PICK", label: "Pick shipment stock" },
+  { value: "INVENTORY_MOVEMENT_SHIPMENT_DISPATCH", label: "Dispatch shipment stock" },
+  { value: "INVENTORY_MOVEMENT_SHIPMENT_CANCEL_RELEASE", label: "Release canceled shipment stock" },
   { value: "SHIPMENT_DISPATCHED", label: "Dispatch shipment" },
+  { value: "SHIPMENT_ITEMS_PICKED", label: "Pick shipment items" },
+  { value: "SHIPMENT_PACKED", label: "Pack shipment" },
+  { value: "SHIPMENT_LABEL_REQUESTED", label: "Request shipping label" },
+  { value: "SHIPMENT_LABEL_CREATED", label: "Shipping label created" },
+  { value: "SHIPMENT_CANCELLED", label: "Cancel shipment" },
+  { value: "SHIPMENT_CREATED", label: "Create shipment" },
+  { value: "SHIPMENT_ORDER_CREATED", label: "Create shipment order" },
+  { value: "INBOUND_STOCK_SHIPMENT_CREATED", label: "Create incoming stock shipment" },
+  { value: "INBOUND_STOCK_CHECKED_IN", label: "Check in incoming stock" },
+  { value: "INBOUND_STOCK_CANCELLED", label: "Cancel incoming stock shipment" },
   { value: "LOCATION_UPDATED", label: "Update work area" },
   { value: "CREATE_LOCATION", label: "Create work area" },
   { value: "USER_CREATED", label: "User created" },
@@ -162,8 +206,8 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
     window.location.href = `/api/logs?${params.toString()}`;
   };
 
-  const formatAction = (action: string) => {
-    switch (action) {
+  const formatAction = (log: AuditLog) => {
+    switch (log.action) {
       case "USER_LOGIN":
         return <span className="font-medium text-success">Login</span>;
       case "USER_LOGOUT":
@@ -183,10 +227,46 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
         return <span className="font-medium text-success">Inspection complete</span>;
       case "APPROVE_DISPOSITION":
       case "DISPOSITION_APPROVED":
-        return <span className="font-medium text-success">Disposition approved</span>;
+        return <span className="font-medium text-success">Processing decision finalized</span>;
+      case "DISPOSITION_PROPOSAL_CREATED":
+        return <span className="font-medium text-info">Decision submitted for review</span>;
+      case "DISPOSITION_REJECTED":
+        return <span className="font-medium text-warning">Processing decision rejected</span>;
+      case "RMA_STATUS_TRANSITION":
+        return log.newValues?.status === "COMPLETED"
+          ? <span className="font-medium text-success">Return completed</span>
+          : <span className="font-medium text-info">Return status changed</span>;
+      case "RMA_PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened return</span>;
+      case "SHIPMENT_PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened shipment</span>;
+      case "PROCESSING_PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened processing decision</span>;
+      case "INVENTORY_PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened inventory</span>;
+      case "INSPECTION_PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened item check</span>;
+      case "RECEIVING_PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened check-in</span>;
+      case "PAGE_VIEWED":
+        return <span className="font-medium text-info">Opened page</span>;
+      case "INVENTORY_ITEM_CREATED":
+        return <span className="font-medium text-primary">Inventory item created</span>;
+      case "INVENTORY_ITEM_UPDATED":
+        return <span className="font-medium text-foreground">Inventory item updated</span>;
+      case "INVENTORY_IMAGE_UPDATED":
+        return <span className="font-medium text-foreground">Inventory image updated</span>;
+      case "INVENTORY_ITEM_ID_MARKED":
+        return <span className="font-medium text-success">eBay item ID marked on item</span>;
       case "DISPATCH_SHIPMENT":
       case "SHIPMENT_DISPATCHED":
         return <span className="font-medium text-success">Shipment dispatched</span>;
+      case "SHIPMENT_ITEMS_PICKED":
+        return <span className="font-medium text-info">Shipment items picked</span>;
+      case "SHIPMENT_PACKED":
+        return <span className="font-medium text-info">Shipment packed</span>;
+      case "SHIPMENT_LABEL_REQUESTED":
+        return <span className="font-medium text-info">Shipping label requested</span>;
       case "CREATE_LOCATION":
         return <span className="font-medium text-primary">Work area created</span>;
       case "LOCATION_UPDATED":
@@ -202,7 +282,10 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
       case "USER_UPDATED":
         return <span className="font-medium text-foreground">User updated</span>;
       default:
-        return <span className="font-medium text-foreground">{formatDisplayValue(action)}</span>;
+        if (log.action.startsWith("INVENTORY_MOVEMENT_")) {
+          return <span className="font-medium text-info">Stock movement: {formatDisplayValue(log.action.slice("INVENTORY_MOVEMENT_".length))}</span>;
+        }
+        return <span className="font-medium text-foreground">{formatDisplayValue(log.action)}</span>;
     }
   };
 
@@ -216,7 +299,11 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
       case "RMA":
         return "Return";
       case "INVENTORY":
+      case "INVENTORY_PRODUCT":
+      case "INVENTORY_LISTING":
         return "Inventory";
+      case "PAGE":
+        return "Page view";
       case "SHIPPING":
         return "Shipping";
       case "USER":
@@ -444,7 +531,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {formatAction(log.action)}
+                      {formatAction(log)}
                     </TableCell>
                     <TableCell>
                       <span className="text-xs font-medium text-muted-foreground">
@@ -564,6 +651,17 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
                   </span>
                   <pre className="max-h-60 overflow-auto rounded-md border border-border/60 bg-muted/20 p-3 font-mono text-xs">
                     {JSON.stringify(selectedLog.diff, null, 2)}
+                  </pre>
+                </div>
+              )}
+
+              {selectedLog.newValues && Object.keys(selectedLog.newValues).length > 0 && (
+                <div>
+                  <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block mb-1">
+                    Recorded data
+                  </span>
+                  <pre className="max-h-80 overflow-auto rounded-md border border-border/60 bg-muted/20 p-3 font-mono text-xs">
+                    {JSON.stringify(selectedLog.newValues, null, 2)}
                   </pre>
                 </div>
               )}

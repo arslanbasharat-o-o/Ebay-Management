@@ -1,6 +1,6 @@
 /**
  * Disposition Approvals Queue API Route
- * GET /api/disposition/queue: Role-specific eBay decision and Admin review queues
+ * GET /api/disposition/queue: Returns awaiting an eBay processing decision
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";

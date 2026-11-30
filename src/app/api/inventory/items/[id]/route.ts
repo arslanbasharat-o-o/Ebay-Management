@@ -30,16 +30,44 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "You don't have access to manage product prices." }, { status: 403 });
     }
 
-    const [product] = await db.update(inventoryProducts)
-      .set({
-        name: parsed.data.name,
-        description: parsed.data.description || null,
-        ...(parsed.data.unitCostCents !== undefined ? { unitCostCents: parsed.data.unitCostCents } : {}),
-        ...(parsed.data.ebayPriceCents !== undefined ? { ebayPriceCents: parsed.data.ebayPriceCents } : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(inventoryProducts.id, id))
-      .returning();
+    const product = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(inventoryProducts).where(eq(inventoryProducts.id, id)).for("update");
+      if (!current) return null;
+      const [updated] = await tx.update(inventoryProducts)
+        .set({
+          name: parsed.data.name,
+          description: parsed.data.description || null,
+          ...(parsed.data.unitCostCents !== undefined ? { unitCostCents: parsed.data.unitCostCents } : {}),
+          ...(parsed.data.ebayPriceCents !== undefined ? { ebayPriceCents: parsed.data.ebayPriceCents } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(inventoryProducts.id, id))
+        .returning();
+      if (!updated) return null;
+      await recordAuditLog({
+        actorId: session.userId,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: "INVENTORY_ITEM_UPDATED",
+        entityType: "INVENTORY_PRODUCT",
+        entityId: id,
+        oldValues: {
+          sku: current.sku,
+          name: current.name,
+          description: current.description,
+          unitCostCents: current.unitCostCents,
+          ebayPriceCents: current.ebayPriceCents,
+        },
+        newValues: {
+          sku: updated.sku,
+          name: updated.name,
+          description: updated.description,
+          unitCostCents: updated.unitCostCents,
+          ebayPriceCents: updated.ebayPriceCents,
+        },
+      }, tx);
+      return updated;
+    });
     if (!product) return NextResponse.json({ error: "Couldn't find this inventory item." }, { status: 404 });
     return NextResponse.json({
       data: {

@@ -69,6 +69,8 @@ type InventoryListing = {
   ebayItemId: string | null;
   listedPriceCents: number | null;
   isActive: boolean;
+  itemIdMarkingPending: boolean;
+  itemIdMarkedAt: string | Date | null;
 };
 
 type InventoryItem = {
@@ -87,6 +89,7 @@ type InventoryItem = {
   stateTotals: Record<string, number>;
   locations: StockLocation[];
   listings: InventoryListing[];
+  pendingItemIds?: { id: string; ebayItemId: string | null }[];
 };
 
 type AccountOption = { id: string; accountName: string; accountCode: string; isActive: boolean };
@@ -122,6 +125,7 @@ export default function InventoryPage() {
   const canViewShipments = useUserPermission(PERMISSIONS.SHIPPING_VIEW);
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
   const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
+  const canMarkItemId = useUserPermission(PERMISSIONS.INVENTORY_MARK_ITEM_ID);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
   const canViewCosts = useUserPermission(PERMISSIONS.INVENTORY_COST_VIEW);
@@ -151,6 +155,7 @@ export default function InventoryPage() {
   const [deletingItem, setDeletingItem] = React.useState(false);
   const [deleteItemError, setDeleteItemError] = React.useState<string | null>(null);
   const [form, setForm] = React.useState({ sku: "", name: "", description: "" });
+  const [initialQuantity, setInitialQuantity] = React.useState("1");
   const [initialListing, setInitialListing] = React.useState({ ebayAccountId: "", ebayItemId: "" });
   const [createAccounts, setCreateAccounts] = React.useState<AccountOption[]>([]);
   const [createAccountsStatus, setCreateAccountsStatus] = React.useState<"loading" | "ready" | "error">("loading");
@@ -179,6 +184,7 @@ export default function InventoryPage() {
   const listingOperationRef = React.useRef(false);
   const listingRequestId = React.useRef(0);
   const [listingError, setListingError] = React.useState<string | null>(null);
+  const [markingListingId, setMarkingListingId] = React.useState<string | null>(null);
   const fileInputRefs = React.useRef<Record<string, HTMLInputElement | null>>({});
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const loadError = getResourceLoadError(loadState);
@@ -407,6 +413,7 @@ export default function InventoryPage() {
       ebayItemId: existingListing?.ebayItemId || "",
     });
     setForm({ sku: item?.sku || "", name: item?.name || "", description: item?.description || "" });
+    setInitialQuantity("1");
     setPriceForm({
       ebayPrice: item?.ebayPriceCents == null ? "" : (item.ebayPriceCents / 100).toFixed(2),
       unitCost: item?.unitCostCents == null ? "" : (item.unitCostCents / 100).toFixed(2),
@@ -540,6 +547,31 @@ export default function InventoryPage() {
     }
   };
 
+  const handleMarkItemIdComplete = async (productId: string, listingId: string, ebayItemId: string) => {
+    if (!canMarkItemId || markingListingId) return;
+    setMarkingListingId(listingId);
+    setPageMessage(null);
+    try {
+      const response = await workflowFetch(`/api/inventory/items/${productId}/listings/${listingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markItemIdComplete: true, expectedEbayItemId: ebayItemId }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(json?.error || "Couldn't update the item ID status.");
+      setPageMessage({ type: "success", text: `Item ID ${ebayItemId} marked on the item.` });
+      await loadInventory();
+      if (listingItem?.productId === productId) await refreshListings(productId);
+    } catch (error) {
+      setPageMessage({
+        type: "error",
+        text: error instanceof Error ? error.message : "Couldn't update the item ID status.",
+      });
+    } finally {
+      setMarkingListingId(null);
+    }
+  };
+
   const refreshListings = async (productId: string) => {
     const rows = await fetchListings(productId);
     setListings(rows);
@@ -656,7 +688,12 @@ export default function InventoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isExistingProduct
           ? { name: form.name, description: form.description, ...prices }
-          : { ...form, ...prices, ...(initialListing.ebayAccountId ? { listing: initialListing } : {}) }),
+          : {
+              ...form,
+              ...prices,
+              initialQuantity: Number(initialQuantity),
+              ...(initialListing.ebayAccountId ? { listing: initialListing } : {}),
+            }),
       });
       const json = await response.json().catch(() => null);
       if (!response.ok) throw new Error(json?.error || "Couldn't save this item. Try again.");
@@ -1033,12 +1070,52 @@ export default function InventoryPage() {
                               {item.listings.map((listing) => (
                                 <li key={listing.id} className="break-words">
                                   {listing.accountName}
-                                  {listing.ebayItemId && <span className="ml-1 text-xs text-muted-foreground">{listing.ebayItemId}</span>}
+                                  {listing.ebayItemId && <span className="ml-1 font-mono text-xs text-muted-foreground">{listing.ebayItemId}</span>}
+                                  {listing.itemIdMarkingPending && (
+                                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                                      <Badge variant="destructive" className="gap-1">
+                                        <AlertTriangle aria-hidden="true" className="size-3" />
+                                        Mark ID on item
+                                      </Badge>
+                                      {canMarkItemId && item.productId && listing.ebayItemId && (
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          className="h-7 px-2 text-xs"
+                                          onClick={() => void handleMarkItemIdComplete(item.productId!, listing.id, listing.ebayItemId!)}
+                                          isPending={markingListingId === listing.id}
+                                          disabled={markingListingId !== null && markingListingId !== listing.id}
+                                        >
+                                          Confirm marked
+                                        </Button>
+                                      )}
+                                    </div>
+                                  )}
                                   {!listing.isActive && <span className="ml-1 text-xs text-muted-foreground">Inactive</span>}
                                 </li>
                               ))}
                             </ul>
                           )}
+                          {item.pendingItemIds?.map((pending) => (
+                            <div key={pending.id} className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                              <AlertTriangle aria-label="eBay item ID needs to be marked on the physical item" className="size-4 text-destructive" />
+                              <span className="font-mono font-medium">{pending.ebayItemId}</span>
+                              {canMarkItemId && item.productId && pending.ebayItemId && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => void handleMarkItemIdComplete(item.productId!, pending.id, pending.ebayItemId!)}
+                                  isPending={markingListingId === pending.id}
+                                  disabled={markingListingId !== null && markingListingId !== pending.id}
+                                >
+                                  Confirm marked
+                                </Button>
+                              )}
+                            </div>
+                          ))}
                           {canManage && canViewAccounts && item.productId ? (
                             <Button type="button" size="sm" variant="ghost" className="h-auto px-0 py-1 text-primary" onClick={() => void openListingsDialog(item)}>
                               {item.listings.length ? "Manage listings" : "Add listing"}
@@ -1176,6 +1253,20 @@ export default function InventoryPage() {
                 Item name
                 <Input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required maxLength={200} autoComplete="off" />
               </label>
+              {!editing?.productId && (
+                <label className="block space-y-1.5 text-sm font-medium">
+                  Initial stock quantity
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="1"
+                    value={initialQuantity}
+                    onChange={(event) => setInitialQuantity(event.target.value)}
+                    required
+                  />
+                </label>
+              )}
               <label className="block space-y-1.5 text-sm font-medium">
                 Description <span className="font-normal text-muted-foreground">(optional)</span>
                 <Textarea value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} rows={3} maxLength={2000} />

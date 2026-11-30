@@ -117,7 +117,9 @@ export async function POST(req: NextRequest) {
     await recordAuditLog({ actorId: session.userId, actorEmail: session.email, actorRole: session.role,
       action: "INTEGRATION_CREDENTIAL_UPDATED", entityType: "INTEGRATION_SETTING", entityId: "17track.api_key" }, tx);
     });
-    void pollReturnTracking().catch(() => {});
+    void pollReturnTracking().catch((error) => {
+      console.warn("[17TRACK poll] Initial refresh failed:", error instanceof Error ? error.message : "Tracking services unavailable.");
+    });
     return NextResponse.json({
       success: true,
       message: "17TRACK API key verified and saved securely.",

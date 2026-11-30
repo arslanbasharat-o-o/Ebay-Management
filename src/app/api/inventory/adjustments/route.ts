@@ -84,6 +84,8 @@ export async function POST(req: NextRequest) {
       sourceReferenceType: "CYCLE_COUNT_ADJUSTMENT",
       sourceReferenceId: data.idempotencyKey,
       actorId: session.userId,
+      actorEmail: session.email,
+      actorRole: session.role,
       reason: data.reason,
       notes: data.notes || null,
       idempotencyKey: `stock-adjustment:${data.idempotencyKey}`,

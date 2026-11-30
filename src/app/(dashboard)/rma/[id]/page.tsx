@@ -124,14 +124,6 @@ const RMA_PROGRESS_ACTIONS: Partial<
       permissions: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
     },
   ],
-  PROCESSING: [
-    {
-      toStatus: "COMPLETED",
-      label: "Complete return",
-      reason: "Approved next steps have been completed.",
-      permissions: [PERMISSIONS.RMA_PROCESS],
-    },
-  ],
 };
 
 export default function RmaDetailPage() {
@@ -143,6 +135,7 @@ export default function RmaDetailPage() {
   const authorization = useUserAuthorization();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
   const canViewNextSteps = useUserPermission(PERMISSIONS.DISPOSITION_VIEW);
+  const canProcessReturn = useUserPermission(PERMISSIONS.RMA_PROCESS);
   const canUpdateRma = useUserPermission(PERMISSIONS.RMA_UPDATE);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
 
@@ -169,6 +162,7 @@ export default function RmaDetailPage() {
   const [refreshingTracking, setRefreshingTracking] = React.useState(false);
   const [trackingRefreshMessage, setTrackingRefreshMessage] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+  const autoCompletionAttempted = React.useRef(new Set<string>());
 
   const handleRefreshTracking = async () => {
     if (!id || refreshingTracking) return;
@@ -232,6 +226,66 @@ export default function RmaDetailPage() {
       requestId.current += 1;
     };
   }, [id, fetchRma]);
+
+  React.useEffect(() => {
+    if (!id || !rma?.trackingNumber) return;
+    const refreshTrackingSnapshot = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const response = await workflowFetch(`/api/rma/${id}/track`);
+        if (!response.ok) return;
+        const json = await response.json();
+        if (!json?.data) return;
+        setRma((current: any) => current?.id === id && current.trackingNumber === json.data.trackingNumber
+          ? { ...current, ...json.data }
+          : current);
+      } catch {
+        // Keep the last loaded carrier details until the next refresh.
+      }
+    };
+    const interval = window.setInterval(() => { void refreshTrackingSnapshot(); }, 60_000);
+    document.addEventListener("visibilitychange", refreshTrackingSnapshot);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshTrackingSnapshot);
+    };
+  }, [id, rma?.trackingNumber]);
+
+  const handleRmaStatusTransition = React.useCallback(async (toStatus: RmaStatus, reason: string) => {
+    try {
+      setTransitioningToStatus(toStatus);
+      setTransitionError(null);
+      const res = await workflowFetch(`/api/rma/${id}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toStatus, reason }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || "Couldn't update this return. Try again.");
+      await fetchRma();
+    } catch (error) {
+      setTransitionError(error instanceof Error ? error.message : "Couldn't update this return. Try again.");
+    } finally {
+      setTransitioningToStatus(null);
+    }
+  }, [fetchRma, id]);
+
+  React.useEffect(() => {
+    if (!canProcessReturn || rma?.status !== "PROCESSING" || autoCompletionAttempted.current.has(id)) return;
+    const lineItems = Array.isArray(rma.lineItems) ? rma.lineItems : [];
+    const allReceivedItemsDisposed = lineItems.length > 0 && lineItems.every((line: any) =>
+      (Number(line.restockedQuantity) || 0) +
+      (Number(line.relistedQuantity) || 0) +
+      (Number(line.returnedQuantity) || 0) +
+      (Number(line.repairedQuantity) || 0) +
+      (Number(line.scrappedQuantity) || 0) +
+      (Number(line.holdQuantity) || 0) >= (Number(line.receivedQuantity) || 0)
+    );
+    if (!allReceivedItemsDisposed) return;
+
+    autoCompletionAttempted.current.add(id);
+    void handleRmaStatusTransition("COMPLETED", "Previously approved next steps were already completed.");
+  }, [canProcessReturn, handleRmaStatusTransition, id, rma]);
 
   const openEditDialog = () => {
     const firstLine = rma?.lineItems?.[0];
@@ -396,25 +450,6 @@ export default function RmaDetailPage() {
       canTransitionRmaStatus(rma.status as RmaStatus, toStatus)
   );
 
-  const handleRmaStatusTransition = async (toStatus: RmaStatus, reason: string) => {
-    try {
-      setTransitioningToStatus(toStatus);
-      setTransitionError(null);
-      const res = await workflowFetch(`/api/rma/${rma.id}/status`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ toStatus, reason }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "Couldn't update this return. Try again.");
-      await fetchRma();
-    } catch (error) {
-      setTransitionError(error instanceof Error ? error.message : "Couldn't update this return. Try again.");
-    } finally {
-      setTransitioningToStatus(null);
-    }
-  };
-
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
@@ -545,7 +580,7 @@ export default function RmaDetailPage() {
                 </Button>
               )}
               {canViewNextSteps && ["AWAITING_DISPOSITION_APPROVAL", "APPROVED_FOR_PROCESSING", "PROCESSING"].includes(rma.status) && (
-                <Button asChild><Link href={`/disposition/${rma.id}`}>View next steps</Link></Button>
+                <Button asChild><Link href={`/disposition/${rma.id}`}>View processing decision</Link></Button>
               )}
               {isReceivable && canConfirmReceiving && (
                 <Button asChild className="gap-2">

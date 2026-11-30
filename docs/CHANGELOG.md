@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.12.0 — 2026-11-30
+
+### Added
+
+- Start new inventory items with one unit by default, allow staff to set an initial quantity, and record that stock through the inventory ledger.
+- Flag new eBay item IDs after relisting and show them to authorized inventory staff until they confirm the ID has been marked on the physical item.
+- Record dashboard page opens and add actor, item, and state details to inventory and shipment activity records.
+
+### Fixed
+
+- Align return timeline status and reason text with the actual processing decision and completion steps.
+- Use the same shipment entity type for picking and other shipment audit events so Shipping filters include the complete shipment history.
+- Clarify receiving and processing notifications and route them to the staff responsible for the next action.
+
+## 1.11.7 — 2026-11-30
+
+### Fixed
+
+- Make eBay processing decisions final: apply stock movements on approval, close fully dispositioned returns automatically, and remove the separate Admin approval and manual completion steps from the normal flow.
+- Automatically close older in-progress returns on the return page when their already-approved item decisions are complete.
+- Refresh saved return tracking details in the open return page, poll active carrier status every five minutes, and log the affected return when automatic tracking fails.
+- Record item-level processing decisions and actor details in activity logs, with filters for return status, decision, and stock movement events.
+
 ## 1.11.6 — 2026-11-28
 
 ### Fixed

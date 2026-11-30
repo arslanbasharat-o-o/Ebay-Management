@@ -55,17 +55,17 @@ export default function DispositionQueuePage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1680px] flex-col gap-6">
         <div>
-          <h1 className="type-page-title">Processing</h1>
+              <h1 className="type-page-title">Processing</h1>
         </div>
 
         <Card>
           <CardHeader>
             <CardTitle>
-              Returns waiting for processing
+              Returns needing a decision
               <span className="ml-1 font-mono text-sm font-normal text-muted-foreground">{loadError ? "—" : queue.length}</span>
             </CardTitle>
           </CardHeader>
-          <Table caption="Returns waiting for processing">
+          <Table caption="Returns needing a decision">
             <TableHeader>
               <TableRow>
                 <TableHead>eBay order</TableHead>
@@ -78,7 +78,7 @@ export default function DispositionQueuePage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={6} label="Loading returns for processing" />
+                <TableSkeletonRows columns={6} label="Loading returns needing a decision" />
               ) : loadError ? (
                 <TableStateRow colSpan={6}>
                   <div className="flex flex-col items-center gap-3">
@@ -89,7 +89,7 @@ export default function DispositionQueuePage() {
               ) : queue.length === 0 ? (
                 <TableStateRow colSpan={6} className="text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-6 w-6 text-success" />
-                  No returns are waiting for processing.
+                  No returns need a processing decision.
                 </TableStateRow>
               ) : (
                 queue.map((rma) => {
@@ -117,7 +117,7 @@ export default function DispositionQueuePage() {
                           <span className="text-sm font-medium text-foreground">Decision needed</span>
                         ) : rma.canAdminSelfApprove ? (
                           <span className="text-sm font-medium text-success">Admin review available</span>
-                        ) : rma.isViewerInspector ? (
+                        ) : rma.isViewerInspector || rma.isViewerRequester ? (
                           <span className="flex items-center gap-2 text-sm font-medium text-destructive">
                             <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Needs another reviewer
                           </span>
@@ -131,7 +131,7 @@ export default function DispositionQueuePage() {
                         <Button asChild size="sm" className="gap-1">
                           <Link href={`/disposition/${rma.id}`}>
                             <PendingActionDot count={(hasPendingProposal ? canReview : canPropose) ? 1 : 0} />
-                            {hasPendingProposal && canReview ? "Review proposal" : canPropose ? "Choose next steps" : "View return"}
+                            {hasPendingProposal && canReview ? "Review processing decision" : canPropose ? "Choose processing decision" : "View return"}
                             <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           </Link>
                         </Button>

@@ -735,7 +735,12 @@ export async function submitInspectionChecklist(
           itemId: lineItem.itemId,
           appearanceGrade,
           functionalStatus,
+          functionalTestPassed,
+          inspectionDetails,
+          inspectorNotes: inspectorNotes?.trim() || null,
+          serializedUnitsChecked: serializedUnitIds?.length ?? 0,
           photoCount: savedAttachments.length,
+          photoFileNames: savedAttachments.map((photo) => photo.fileName),
         },
         metadata: {
           skuVerified,
@@ -798,8 +803,8 @@ export async function submitInspectionChecklist(
       await publishWorkflowNotification({
         category: "APPROVALS",
         type: "INSPECTION_COMPLETED",
-        title: "Item checks ready for review",
-        message: `${rma.rmaNumber} has completed item checks and is ready for eBay account review.`,
+        title: "Return ready for a processing decision",
+        message: `${rma.rmaNumber} passed item checks and needs an eBay processing decision.`,
         linkUrl: `/disposition/${rma.id}`,
         roles: [ROLES.EBAY_STAFF],
         actorName: actor.name,

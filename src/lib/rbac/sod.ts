@@ -5,19 +5,19 @@ export const SOD_POLICY_CATALOG = [
   {
     id: "SOD-01",
     name: "Inspector self-approval",
-    rule: "An inspector cannot approve a disposition they inspected; Admin can override this and the override is audited.",
+    rule: "An inspector cannot finalize a disposition they inspected; the restriction is audited.",
     enforced: true,
   },
   {
     id: "SOD-02",
     name: "Proposer self-approval",
-    rule: "A user cannot approve their own disposition proposal; Admin can override this and the override is audited.",
+    rule: "A user cannot approve their own legacy disposition proposal; Admin overrides are audited.",
     enforced: true,
   },
   {
     id: "SOD-03",
     name: "Scrap authorization",
-    rule: "An Admin must approve inventory write-offs to scrap.",
+    rule: "A user with scrap authorization must approve inventory write-offs.",
     enforced: true,
   },
   {
@@ -51,7 +51,7 @@ export function assertInspectorCannotApprove(params: {
 
   if (!cleanInspector || !cleanApprover || cleanInspector === cleanApprover) {
     throw new SoDViolationError(
-      "You can't approve next steps for a return you checked. Ask an Admin to review it."
+      "You can't finalize next steps for a return you checked. Ask another eBay staff member to decide."
     );
   }
 }

@@ -409,8 +409,10 @@ export async function createShipmentOrder(
       await recordAuditLog(
         {
           actorId: params.actorId,
+          actorEmail: params.userContext?.email,
+          actorRole: params.userContext?.role,
           action: "SHIPMENT_ORDER_CREATED",
-          entityType: "OUTBOUND_SHIPMENT",
+          entityType: "SHIPMENT_ORDER",
           entityId: shipment.id,
           metadata: {
             shipmentNumber,
@@ -574,6 +576,8 @@ export async function createShipmentOrder(
           sourceReferenceType: "SHIPMENT",
           sourceReferenceId: shipment.id,
           actorId: params.actorId,
+          actorEmail: params.userContext?.email,
+          actorRole: params.userContext?.role,
           reason: `Outbound reservation for shipment ${shipmentNumber}`,
           idempotencyKey: `SHIP_RES:${shipment.id}:${lineItem.id}:${res.locationId}`,
           serializedUnitIds: res.serializedUnitIds,
@@ -586,6 +590,8 @@ export async function createShipmentOrder(
     await recordAuditLog(
       {
         actorId: params.actorId,
+        actorEmail: params.userContext?.email,
+        actorRole: params.userContext?.role,
         action: "SHIPMENT_CREATED",
         entityType: "SHIPMENT_ORDER",
         entityId: shipment.id,
@@ -593,7 +599,17 @@ export async function createShipmentOrder(
           shipmentNumber,
           status: "PENDING",
           customerName: resolvedCustomerName,
+          ebayAccountId: shipment.ebayAccountId,
+          externalOrderId: shipment.externalOrderId,
+          carrier: shipment.carrier,
+          trackingNumber: shipment.trackingNumber,
           itemCount: createdItems.length,
+          items: resolvedItems.map(({ item, locationId }) => ({
+            sku: item.sku,
+            quantity: item.quantity,
+            locationId,
+            serializedUnitCount: item.serializedUnitIds?.length ?? 0,
+          })),
         },
       },
       tx
@@ -678,6 +694,7 @@ export async function confirmPickLines(
     );
 
     const hadUnpickedBefore = shipment.items.some(item => item.pickedQuantity < item.requestedQuantity);
+    const pickDetails: Array<Record<string, unknown>> = [];
 
     for (const pickInput of params.picks) {
       const item = shipment.items.find((i) => i.id === pickInput.itemId);
@@ -729,7 +746,8 @@ export async function confirmPickLines(
       }
       if (params.userContext) assertLocationAccess(params.userContext, pickLocationId, location.locationType);
 
-      const newPicked = item.pickedQuantity + pickInput.quantity;
+      const previousPicked = item.pickedQuantity;
+      const newPicked = previousPicked + pickInput.quantity;
       if (newPicked > item.requestedQuantity) {
         throw new PickQuantityExceededError(
           `You have gathered ${newPicked} ${item.sku} items, but this shipment needs ${item.requestedQuantity}.`
@@ -840,6 +858,16 @@ export async function confirmPickLines(
           barcodeScanned: item.sku,
         });
       }
+      pickDetails.push({
+        shipmentItemId: item.id,
+        sku: item.sku,
+        quantityPicked: pickInput.quantity,
+        previousPickedQuantity: previousPicked,
+        totalPickedQuantity: newPicked,
+        requestedQuantity: item.requestedQuantity,
+        locationId: pickLocationId,
+        serializedUnitIds: pickInput.serializedUnitIds ?? [],
+      });
     }
 
     // Refresh items to compute status
@@ -861,6 +889,23 @@ export async function confirmPickLines(
         updatedAt: new Date(),
       })
       .where(eq(outboundShipments.id, shipment.id));
+
+    await recordAuditLog({
+      actorId: params.actorId,
+      actorEmail: params.userContext?.email,
+      actorRole: params.userContext?.role,
+      action: "SHIPMENT_ITEMS_PICKED",
+      entityType: "SHIPMENT_ORDER",
+      entityId: shipment.id,
+      oldValues: { status: shipment.status },
+      newValues: {
+        status: newStatus,
+        pickedQuantity: totalPick,
+        requestedQuantity: totalReq,
+        pickedItems: pickDetails,
+      },
+      metadata: { shipmentNumber: shipment.shipmentNumber },
+    }, tx);
 
     if (totalPick === totalReq && hadUnpickedBefore) {
       await publishWorkflowNotification({
@@ -1096,6 +1141,8 @@ export async function confirmPacking(
     await recordAuditLog(
       {
         actorId: params.actorId,
+        actorEmail: params.userContext?.email,
+        actorRole: params.userContext?.role,
         action: params.requestLabel ? "SHIPMENT_LABEL_REQUESTED" : "SHIPMENT_PACKED",
         entityType: "SHIPMENT_ORDER",
         entityId: shipment.id,
@@ -1106,6 +1153,13 @@ export async function confirmPacking(
           packageWeight: params.packageWeight,
           packageWeightUnit: params.packageWeight !== undefined ? weightUnit : undefined,
           dimensions: normalizedDimensions,
+          packingNotes: params.notes?.trim() || null,
+          packedItems: shipment.items.map((item) => ({
+            sku: item.sku,
+            requestedQuantity: item.requestedQuantity,
+            pickedQuantity: item.pickedQuantity,
+            packedQuantity: item.pickedQuantity,
+          })),
         },
       },
       tx
@@ -1255,6 +1309,8 @@ export async function confirmDispatch(
             sourceReferenceType: "VENDOR_RETURN",
             sourceReferenceId: dispositionItem.id,
             actorId: params.actorId,
+            actorEmail: params.userContext?.email,
+            actorRole: params.userContext?.role,
             reason: `Supplier return dispatch via ${params.carrier} tracking: ${cleanTracking}`,
             idempotencyKey: `RTV_DISPATCH:${shipment.id}:${item.id}`,
             serializedUnitIds: item.isSerialized ? serializedUnitIds : undefined,
@@ -1292,6 +1348,8 @@ export async function confirmDispatch(
               sourceReferenceType: "SHIPMENT",
               sourceReferenceId: shipment.id,
               actorId: params.actorId,
+              actorEmail: params.userContext?.email,
+              actorRole: params.userContext?.role,
               reason: `Outbound dispatch via ${params.carrier} tracking: ${cleanTracking}`,
               idempotencyKey: `SHIP_DISP:${shipment.id}:${item.id}:${locId}`,
               serializedUnitIds: uIds,
@@ -1340,6 +1398,8 @@ export async function confirmDispatch(
                 sourceReferenceType: "SHIPMENT",
                 sourceReferenceId: shipment.id,
                 actorId: params.actorId,
+                actorEmail: params.userContext?.email,
+                actorRole: params.userContext?.role,
                 reason: `Outbound dispatch via ${params.carrier} tracking: ${cleanTracking}`,
                 idempotencyKey: `SHIP_DISP:${shipment.id}:${item.id}:${locId}:${resMov.id}`,
             },
@@ -1371,6 +1431,8 @@ export async function confirmDispatch(
     await recordAuditLog(
       {
         actorId: params.actorId,
+        actorEmail: params.userContext?.email,
+        actorRole: params.userContext?.role,
         action: "SHIPMENT_DISPATCHED",
         entityType: "SHIPMENT_ORDER",
         entityId: shipment.id,
@@ -1513,6 +1575,8 @@ export async function cancelShipment(
           sourceReferenceType: "SHIPMENT",
           sourceReferenceId: shipment.id,
           actorId: params.actorId,
+          actorEmail: params.userContext?.email,
+          actorRole: params.userContext?.role,
           reason: `Shipment cancellation stock release: ${cleanReason}`,
           notes: `RELEASE_FOR:${resMov.id}`,
           idempotencyKey: `SHIP_CANCEL_REL:${shipment.id}:${resMov.id}`,
@@ -1569,6 +1633,8 @@ export async function cancelShipment(
     await recordAuditLog(
       {
         actorId: params.actorId,
+        actorEmail: params.userContext?.email,
+        actorRole: params.userContext?.role,
         action: "SHIPMENT_CANCELLED",
         entityType: "SHIPMENT_ORDER",
         entityId: shipment.id,

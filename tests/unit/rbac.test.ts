@@ -163,8 +163,9 @@ describe("role permission system", () => {
     };
 
     expect(() => assertPermission(operator, PERMISSIONS.RMA_CREATE)).not.toThrow();
+    expect(() => assertPermission(operator, PERMISSIONS.DISPOSITION_APPROVE)).not.toThrow();
     expect(() => assertPermission(operator, PERMISSIONS.RECEIVING_CONFIRM)).toThrow(ForbiddenError);
-    expect(() => assertPermission(operator, PERMISSIONS.DISPOSITION_APPROVE)).toThrow(ForbiddenError);
+    expect(() => assertPermission(operator, PERMISSIONS.CAN_APPROVE_SCRAP)).toThrow(ForbiddenError);
   });
 
   it("supports combined permission checks", () => {

@@ -6,11 +6,11 @@ describe("Return timeline labels & incoming stock page titles", () => {
   it("formats current inspection and receiving activity reasons cleanly", () => {
     expect(
       formatActivityReason("All 2 received line item(s) inspected by Alex. Ready for eBay staff to choose the next step.")
-    ).toBe("2 items checked. Ready for next step.");
+    ).toBe("2 items checked. Ready for an eBay processing decision.");
 
     expect(
       formatActivityReason("Receiving closed: All expected quantities were received.")
-    ).toBe("Check-in finished. Ready for processing.");
+    ).toBe("Check-in finished. Ready for an eBay processing decision.");
 
     expect(formatActivityReason("Supplier rejected return and refund claim")).toBe(
       "Supplier rejected the return claim."

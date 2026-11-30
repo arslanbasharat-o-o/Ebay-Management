@@ -22,10 +22,11 @@ import {
 import {
   assertPermission,
   hasPermission,
+  hasRole,
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Permission } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
@@ -60,10 +61,10 @@ const RMA_STATUS_LABELS: Record<RmaStatus, string> = {
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: "ready to check in",
   RECEIVED: "checked in",
   INSPECTION_IN_PROGRESS: "being checked",
-  AWAITING_DISPOSITION_APPROVAL: "waiting for approval",
+  AWAITING_DISPOSITION_APPROVAL: "decision needed",
   AWAITING_SUPPLIER_APPROVAL: "waiting for admin approval",
-  APPROVED_FOR_PROCESSING: "approved",
-  PROCESSING: "in progress",
+  APPROVED_FOR_PROCESSING: "decision approved",
+  PROCESSING: "processing",
   COMPLETED: "completed",
   CANCELLED: "cancelled",
 };
@@ -151,6 +152,9 @@ export function assertTransitionPermissionAuthorization(
   // Supplier returns were already sent to the supplier, so only an admin can
   // approve them (close) or reject them (cancel).
   if (currentStatus === "AWAITING_SUPPLIER_APPROVAL") {
+    if (!hasRole(user, ROLES.ADMIN)) {
+      throw new ForbiddenError("Only an Admin can approve or reject supplier returns.");
+    }
     assertPermission(user, PERMISSIONS.DISPOSITION_APPROVE);
     return;
   }
@@ -271,6 +275,18 @@ async function executeTransition(
   }
 
   if (toStatus === "COMPLETED") {
+    if (currentStatus !== "AWAITING_SUPPLIER_APPROVAL") {
+      const [latestApproval] = await tx
+        .select({ status: dispositionApprovals.status })
+        .from(dispositionApprovals)
+        .where(eq(dispositionApprovals.rmaId, rma.id))
+        .orderBy(desc(dispositionApprovals.updatedAt), desc(dispositionApprovals.createdAt))
+        .limit(1);
+      if (!latestApproval || latestApproval.status !== "APPROVED") {
+        throw new RmaValidationError("Approve the final item decision before completing this return.");
+      }
+    }
+
     const [pendingApproval] = await tx
       .select({ id: dispositionApprovals.id })
       .from(dispositionApprovals)

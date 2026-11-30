@@ -551,13 +551,13 @@ describe("F28–F32: Split Disposition Approval & Ledger PostgreSQL Integration 
       expect(u2!.currentState).toBe("SCRAP_PENDING");
       expect(u2!.currentLocationId).toBe(scrapCageId);
 
-      // Verify RMA status progression
+      // Verify RMA status progression (auto-completes once all received items are disposed)
       const [updatedRma] = await db
         .select()
         .from(rmaRecords)
         .where(eq(rmaRecords.id, testRmaId));
       expect(updatedRma).toBeDefined();
-      expect(updatedRma!.status).toBe("PROCESSING");
+      expect(updatedRma!.status).toBe("COMPLETED");
     });
 
     it("verifies idempotency: repeated approval call does not duplicate stock adjustments (F17)", async () => {

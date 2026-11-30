@@ -974,6 +974,9 @@ export const inventoryListings = pgTable(
     ebayItemId: text("ebay_item_id"),
     listedPriceCents: integer("listed_price_cents"),
     isActive: boolean("is_active").default(true).notNull(),
+    itemIdMarkingPending: boolean("item_id_marking_pending").default(false).notNull(),
+    itemIdMarkedAt: timestamp("item_id_marked_at", { withTimezone: true }),
+    itemIdMarkedBy: text("item_id_marked_by").references(() => users.id, { onDelete: "set null" }),
     createdBy: text("created_by").notNull().references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -986,6 +989,7 @@ export const inventoryListings = pgTable(
     index("idx_listing_product").on(table.inventoryProductId),
     index("idx_listing_account").on(table.ebayAccountId),
     index("idx_listing_ebay_item").on(table.ebayItemId),
+    index("idx_listing_item_marking_pending").on(table.itemIdMarkingPending),
     check(
       "chk_inventory_listing_price_non_negative",
       sql`${table.listedPriceCents} IS NULL OR ${table.listedPriceCents} >= 0`

@@ -1,6 +1,6 @@
 /**
  * Split Disposition API Route
- * POST /api/disposition: Submit item decisions for Admin approval
+ * POST /api/disposition: Finalize eBay item decisions and update inventory
  */
 
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
@@ -9,7 +9,7 @@ import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import {
-  createDispositionProposal,
+  createAndApproveDisposition,
   DispositionError,
   ConservationOfQuantityViolationError,
   InvalidRmaStateForDispositionError,
@@ -115,9 +115,10 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    const result = await createDispositionProposal({
+    const result = await createAndApproveDisposition({
       rmaId: data.rmaId,
       requester: session,
+      approver: session,
       items: normalizedItems,
       notes: data.notes ?? undefined,
     });
@@ -148,7 +149,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: error.message || "Couldn't send these choices for approval. Check the details and try again." },
+      { error: error.message || "Couldn't finalize these choices. Check the details and try again." },
       { status: 500 }
     );
   }

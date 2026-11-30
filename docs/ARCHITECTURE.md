@@ -27,11 +27,11 @@ State names and legal transitions are defined in domain modules and checked by t
 | RMA lifecycle | `src/lib/rma/states.ts` | `src/lib/rma/lifecycle.ts` validates transitions, authorization, and writes status history. |
 | Physical receiving | `src/lib/receiving/states.ts` | Receiving operations validate eligible RMA states. Closure is recorded in RMA status history and blocks later receipts. |
 | Inspection | `src/lib/inspection/states.ts` | A line is complete only when it has an inspection session with `completedAt`. |
-| Disposition approval | `src/lib/disposition/states.ts` | Approval records move from pending to an approved or rejected terminal state. |
+| Disposition decision | `src/lib/disposition/states.ts` | Final eBay decisions move to an approved terminal state; legacy pending proposals may still be approved or rejected. |
 | Inventory | `src/lib/inventory/states.ts` | Movement type, source/destination states, and reference type are validated by the inventory ledger. Serialized-unit transitions are derived from the movement contract. |
 | Outbound shipping | `src/lib/shipping/states.ts` | Shipment transitions and permitted actions are checked by the shipping engine. |
 
-Disposition proposal and approval both require receiving closure and completed inspections for every received RMA line. Inventory quantity changes, RMA status changes, receiving records, and their audit history are committed transactionally.
+Disposition decisions require receiving closure and completed inspections for every received RMA line. eBay staff finalize decisions and inventory quantity changes, RMA status changes, and audit history are committed transactionally. Complete decisions close the return automatically.
 
 ## Database
 

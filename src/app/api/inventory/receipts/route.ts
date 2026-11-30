@@ -59,6 +59,8 @@ export async function POST(req: NextRequest) {
         sourceReferenceType: "MANUAL_STOCK_RECEIPT",
         sourceReferenceId: data.idempotencyKey,
         actorId: session.userId,
+        actorEmail: session.email,
+        actorRole: session.role,
         reason: data.reason,
         notes: data.notes || null,
         idempotencyKey: `manual-stock-receipt:${data.idempotencyKey}`,
