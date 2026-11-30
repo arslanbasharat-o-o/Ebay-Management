@@ -1,6 +1,6 @@
-import { isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
+import { assertLocationAccess, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { buildNotificationAccessFilter } from "./access";
-import { hasAnyPermission, hasPermission, resolvePermissions } from "@/lib/rbac/permissions";
+import { ForbiddenError, hasAnyPermission, hasPermission, resolvePermissions } from "@/lib/rbac/permissions";
 import { normalizeUserRoles, PERMISSIONS } from "@/lib/rbac/roles";
 import { and, desc, eq, getTableColumns, inArray, isNull, not, or, sql } from "drizzle-orm";
 import { db, type DrizzleTransaction } from "@/lib/db";
@@ -59,8 +59,12 @@ export interface WorkflowNotificationParams extends Omit<CreateNotificationParam
   userIds?: string[];
   roles?: Role[];
   excludeUserId?: string;
+  excludeActor?: boolean;
   actorName?: string;
   requiredPermissions?: Permission[];
+  requiredAllPermissions?: Permission[];
+  requiredLocationId?: string;
+  requiredLocationType?: string;
 }
 
 export interface GetNotificationsOptions {
@@ -120,12 +124,13 @@ export async function publishWorkflowNotification(
     SUPPLIER_RETURN_LABEL_ADDED: [PERMISSIONS.SHIPPING_PICK],
     INBOUND_STOCK_PENDING: [PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.INVENTORY_ADJUST],
     INSPECTION_COMPLETED: [PERMISSIONS.DISPOSITION_PROPOSE],
+    INVENTORY_ITEM_ID_MARKING_REQUIRED: [PERMISSIONS.INVENTORY_MARK_ITEM_ID],
   };
   params = { ...params, requiredPermissions: params.requiredPermissions ?? eventPermissions[params.type] };
   const executor = tx ?? db;
   const recipientConditions = [];
   if (params.userIds?.length) recipientConditions.push(inArray(users.id, [...new Set(params.userIds)]));
-  if (params.requiredPermissions?.length) recipientConditions.push(sql`true`);
+  if (params.requiredPermissions?.length || params.requiredAllPermissions?.length) recipientConditions.push(sql`true`);
   else if (params.roles?.length) {
     const uniqueRoles = [...new Set(params.roles)];
     recipientConditions.push(
@@ -138,7 +143,9 @@ export async function publishWorkflowNotification(
   if (recipientConditions.length === 0) return 0;
 
   const conditions = [eq(users.status, "ACTIVE"), or(...recipientConditions)];
-  if (params.excludeUserId && !params.requiredPermissions?.length) conditions.push(not(eq(users.id, params.excludeUserId)));
+  if (params.excludeUserId && (!params.requiredPermissions?.length || params.excludeActor)) {
+    conditions.push(not(eq(users.id, params.excludeUserId)));
+  }
   const candidates = await executor.query.users.findMany({
     where: and(...conditions),
     with: { permissionOverrides: true, ebayAccountAssignments: true, locationAssignments: true },
@@ -155,6 +162,16 @@ export async function publishWorkflowNotification(
       assignedLocationIds: user.locationAssignments.map(assignment => assignment.warehouseLocationId),
     };
     if (!params.userIds?.includes(user.id) && params.requiredPermissions?.length && !hasAnyPermission(context, params.requiredPermissions)) continue;
+    if (!params.userIds?.includes(user.id) && params.requiredAllPermissions?.length &&
+      !params.requiredAllPermissions.every((permission) => hasPermission(context, permission))) continue;
+    if (params.requiredLocationId) {
+      try {
+        assertLocationAccess(context, params.requiredLocationId, params.requiredLocationType);
+      } catch (error) {
+        if (error instanceof ForbiddenError) continue;
+        throw error;
+      }
+    }
     if (params.type === "INBOUND_STOCK_PENDING" && !hasPermission(context, PERMISSIONS.LOCATION_MANAGE) &&
       (!incomingArea || !context.assignedLocationIds.includes(incomingArea.id) || !hasAnyPermission(context, [PERMISSIONS.INVENTORY_VIEW_STOCK, PERMISSIONS.SHIPPING_PICK]))) continue;
     const route = params.linkUrl?.split("/")[1];

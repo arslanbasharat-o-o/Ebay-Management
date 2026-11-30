@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.1 — 2026-11-30
+
+### Added
+
+- Notify inventory staff with access to the item's work area when a completed eBay decision creates an item ID that needs to be marked.
+
 ## 1.12.0 — 2026-11-30
 
 ### Added
