@@ -4,8 +4,8 @@ import { desc, ilike, or, and, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { auditLogs } from "@/lib/db/schema";
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
-import { hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { hasFullAccessRole, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 const categoryTypes: Record<string, string[]> = {
   RMA: ["RMA", "RMA_RECORD", "RECEIVING_SESSION", "INSPECTION_SESSION", "DISPOSITION_APPROVAL"],
@@ -183,7 +183,7 @@ export async function DELETE(req: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
-    if (session.role !== ROLES.ADMIN) {
+    if (!hasFullAccessRole(session)) {
       return NextResponse.json({ error: "Only Admins can clear activity logs." }, { status: 403 });
     }
 

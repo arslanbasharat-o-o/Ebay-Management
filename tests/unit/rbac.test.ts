@@ -12,9 +12,9 @@ import {
 import { ALL_ROLES, normalizeUserRoles, PERMISSION_GROUPS, PERMISSIONS, ROLE_LABELS, ROLES } from "@/lib/rbac/roles";
 
 describe("role permission system", () => {
-  it("exposes all six user-facing roles including Label Creator", () => {
-    expect(ALL_ROLES).toEqual(["ADMIN", "MANAGER", "WAREHOUSE_STAFF", "EBAY_STAFF", "LABEL_CREATOR", "VIEW_ONLY"]);
-    expect(Object.values(ROLE_LABELS)).toEqual(["Admin", "Manager", "Warehouse Staff", "eBay Staff", "Label Creator", "View Only"]);
+  it("exposes all seven user-facing roles including Developer and Label Creator", () => {
+    expect(ALL_ROLES).toEqual(["DEVELOPER", "ADMIN", "MANAGER", "WAREHOUSE_STAFF", "EBAY_STAFF", "LABEL_CREATOR", "VIEW_ONLY"]);
+    expect(Object.values(ROLE_LABELS)).toEqual(["Developer", "Admin", "Manager", "Warehouse Staff", "eBay Staff", "Label Creator", "View Only"]);
   });
 
   it("shows each permission exactly once in the grouped permission editor", () => {

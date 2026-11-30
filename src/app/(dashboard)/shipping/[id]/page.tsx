@@ -37,6 +37,7 @@ import {
   ExternalLink,
   FileText,
   Printer,
+  Pencil,
 } from "lucide-react";
 import { CarrierTrackingProgressBar, type TrackingScanEvent } from "@/components/rma/CarrierTrackingProgressBar";
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
@@ -108,13 +109,22 @@ export default function ShippingWorkstationDetailPage() {
   const [labelTracking, setLabelTracking] = React.useState("");
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
 
-  // Dispatch Form States
+  // Dispatch & Tracking Form States
   const [carrier, setCarrier] = React.useState("");
   const [carrierTracking, setCarrierTracking] = React.useState<{
-    status: string; statusDetail?: string | null; eventAt?: string | null; events: TrackingScanEvent[];
+    status: string;
+    statusDetail?: string | null;
+    eventAt?: string | null;
+    updatedAt?: string | null;
+    events: TrackingScanEvent[];
   } | null>(null);
   const [refreshingTracking, setRefreshingTracking] = React.useState(false);
   const [trackingError, setTrackingError] = React.useState<string | null>(null);
+  const [editingTracking, setEditingTracking] = React.useState(false);
+  const [editCarrier, setEditCarrier] = React.useState("");
+  const [editTrackingNumber, setEditTrackingNumber] = React.useState("");
+  const [savingTracking, setSavingTracking] = React.useState(false);
+  const [trackingUpdateError, setTrackingUpdateError] = React.useState<string | null>(null);
   const refreshCarrierTracking = async () => {
     if (refreshingTracking) return;
     setRefreshingTracking(true);
@@ -124,9 +134,37 @@ export default function ShippingWorkstationDetailPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Couldn't refresh tracking.");
       setCarrierTracking(result.data);
+      await fetchShipment();
     } catch (error) {
       setTrackingError(error instanceof Error ? error.message : "Couldn't refresh tracking.");
     } finally { setRefreshingTracking(false); }
+  };
+  const handleSaveTrackingCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingTracking) return;
+    setSavingTracking(true);
+    setTrackingUpdateError(null);
+    try {
+      const response = await workflowFetch(`/api/shipping/${id}/track`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          carrier: editCarrier,
+          trackingNumber: editTrackingNumber.trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Couldn't update tracking number.");
+      setEditingTracking(false);
+      await fetchShipment();
+      if (result.trackingWarning) {
+        setTrackingError(result.trackingWarning);
+      }
+    } catch (error) {
+      setTrackingUpdateError(error instanceof Error ? error.message : "Couldn't update tracking number.");
+    } finally {
+      setSavingTracking(false);
+    }
   };
   const [trackingNumber, setTrackingNumber] = React.useState("");
   const [dispatchLoading, setDispatchLoading] = React.useState(false);
@@ -166,11 +204,29 @@ export default function ShippingWorkstationDetailPage() {
       if (json.data.carrier) {
         setCarrier(json.data.carrier);
         setLabelCarrier(json.data.carrier);
+        setEditCarrier(json.data.carrier);
       }
       if (json.data.trackingNumber) {
         setTrackingNumber(json.data.trackingNumber);
         setLabelTracking(json.data.trackingNumber);
+        setEditTrackingNumber(json.data.trackingNumber);
       }
+      if (json.data.trackingStatus || (Array.isArray(json.data.trackingEvents) && json.data.trackingEvents.length > 0)) {
+        setCarrierTracking({
+          status: json.data.trackingStatus || "UNKNOWN",
+          statusDetail: json.data.trackingStatusDetail ?? null,
+          eventAt: json.data.trackingEventAt ?? null,
+          updatedAt: json.data.trackingUpdatedAt ?? null,
+          events: json.data.trackingEvents ?? [],
+        });
+      } else {
+        setCarrierTracking(null);
+      }
+      setTrackingError(
+        json.data.trackingRegistrationError && json.data.trackingRegistrationError !== "Carrier scans not yet available"
+          ? json.data.trackingRegistrationError
+          : null
+      );
       setLoadState({ status: "ready" });
     } catch (e) {
       if (currentRequestId !== requestId.current) return;
@@ -282,6 +338,9 @@ export default function ShippingWorkstationDetailPage() {
         throw new Error(data.error || "Couldn't save the shipping label. Try again.");
       }
       await fetchShipment();
+      if (data.trackingWarning) {
+        setTrackingError(data.trackingWarning);
+      }
     } catch (err: any) {
       setLabelUploadError(err.message || "Couldn't save the shipping label. Try again.");
     } finally {
@@ -427,7 +486,10 @@ export default function ShippingWorkstationDetailPage() {
         throw new Error(data.error || "Couldn't mark this shipment as shipped. Try again.");
       }
 
-      fetchShipment();
+      await fetchShipment();
+      if (data.trackingWarning) {
+        setTrackingError(data.trackingWarning);
+      }
     } catch (err: any) {
       setDispatchError(`Couldn't mark this shipment as shipped: ${err.message}`);
     } finally {
@@ -495,9 +557,10 @@ export default function ShippingWorkstationDetailPage() {
   const isFullyPicked = totalPick >= totalReq && totalReq > 0;
   const isPartiallyPicked = totalPick > 0 && !isFullyPicked;
   const isAwaitingLabel = shipment.status === "AWAITING_LABEL";
-  const isMeasuredAndPacked = isAwaitingLabel || shipment.status === "PACKED" || shipment.status === "DISPATCHED";
-  const isPacked = shipment.status === "PACKED" || shipment.status === "DISPATCHED";
-  const isDispatched = shipment.status === "DISPATCHED";
+  const isDeliveredShipment = shipment.status === "DELIVERED";
+  const isDispatched = shipment.status === "DISPATCHED" || isDeliveredShipment;
+  const isMeasuredAndPacked = isAwaitingLabel || shipment.status === "PACKED" || isDispatched;
+  const isPacked = shipment.status === "PACKED" || isDispatched;
   const isSupplierReturn = shipment.purpose === "SUPPLIER_RETURN";
   const isGiftShipment = shipment.purpose === "GIFT";
   const awaitingSupplierLabel = isSupplierReturn && shipment.status === "DRAFT";
@@ -524,6 +587,10 @@ export default function ShippingWorkstationDetailPage() {
       label: "Ship",
       state: isDispatched ? "complete" as const : shipment.status === "PACKED" ? "active" as const : "pending" as const,
     },
+    {
+      label: "Delivered",
+      state: isDeliveredShipment ? "complete" as const : shipment.status === "DISPATCHED" ? "active" as const : "pending" as const,
+    },
   ];
 
   return (
@@ -547,8 +614,10 @@ export default function ShippingWorkstationDetailPage() {
                  <PendingActionDot count={shipment && pendingAuthorization && getShippingPendingAction(shipment, pendingAuthorization) ? 1 : 0} /></h1>
                 <Badge
                   variant={
-                    shipment.status === "DISPATCHED"
+                    shipment.status === "DELIVERED"
                       ? "success"
+                      : shipment.status === "DISPATCHED"
+                      ? "secondary"
                       : shipment.status === "CANCELLED"
                       ? "destructive"
                       : shipment.status === "AWAITING_LABEL"
@@ -612,7 +681,7 @@ export default function ShippingWorkstationDetailPage() {
         </div>
 
         {!awaitingSupplierLabel && (
-          <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-5 sm:gap-x-0">
+          <ol aria-label="Shipment steps" className="grid grid-cols-2 gap-x-4 gap-y-2 border-b sm:grid-cols-6 sm:gap-x-0">
             {progressSteps.map((step, index) => (
               <li
                 key={step.label}
@@ -795,12 +864,84 @@ export default function ShippingWorkstationDetailPage() {
 
           <Card className="lg:col-span-7">
             <CardHeader className="py-3">
-              <CardTitle className="flex items-center gap-2">
-                <Box className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                Delivery details
+              <CardTitle className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <Box className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  Delivery details
+                </span>
+                {shipment.trackingNumber &&
+                  shipment.status !== "CANCELLED" &&
+                  (canDispatch || canCreateLabel) && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        setTrackingUpdateError(null);
+                        setEditCarrier(shipment.carrier || "");
+                        setEditTrackingNumber(shipment.trackingNumber || "");
+                        setEditingTracking((prev) => !prev);
+                      }}
+                    >
+                      <Pencil className="mr-1 h-3 w-3" aria-hidden="true" />
+                      {editingTracking ? "Cancel" : "Edit tracking"}
+                    </Button>
+                  )}
               </CardTitle>
             </CardHeader>
-            <CardContent className="text-sm space-y-2">
+            <CardContent className="text-sm space-y-3">
+              {editingTracking && (
+                <form onSubmit={handleSaveTrackingCorrection} className="space-y-3 rounded-md border bg-muted/20 p-3">
+                  {trackingUpdateError && (
+                    <p role="alert" className="text-xs font-medium text-destructive">
+                      {trackingUpdateError}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">Delivery company *</label>
+                      <SearchableSelect
+                        aria-label="Edit delivery company"
+                        value={editCarrier}
+                        onChange={(val) => setEditCarrier(val)}
+                        disabled={savingTracking}
+                        placeholder="Select delivery company"
+                        searchPlaceholder="Search carriers..."
+                        options={[
+                          { value: "USPS", label: "USPS" },
+                          { value: "UPS", label: "UPS" },
+                          { value: "FEDEX", label: "FedEx" },
+                          { value: "DHL", label: "DHL" },
+                          { value: "OTHER", label: "Other" },
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="edit-tracking-number" className="mb-1 block text-xs font-medium">Tracking number *</label>
+                      <Input
+                        id="edit-tracking-number"
+                        value={editTrackingNumber}
+                        onChange={(e) => setEditTrackingNumber(e.target.value)}
+                        disabled={savingTracking}
+                        required
+                        className="font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={savingTracking || !editCarrier || !editTrackingNumber.trim()}
+                      isPending={savingTracking}
+                      loadingText="Updating tracking…"
+                    >
+                      Save tracking &amp; track
+                    </Button>
+                  </div>
+                </form>
+              )}
               {shipment.trackingNumber ? (
                 <CarrierTrackingProgressBar
                   carrier={shipment.carrier}
@@ -808,6 +949,7 @@ export default function ShippingWorkstationDetailPage() {
                   trackingStatus={carrierTracking?.status}
                   trackingStatusDetail={carrierTracking?.statusDetail}
                   trackingEventAt={carrierTracking?.eventAt}
+                  trackingUpdatedAt={carrierTracking?.updatedAt}
                   events={carrierTracking?.events}
                   onRefresh={refreshCarrierTracking}
                   isRefreshing={refreshingTracking}
@@ -856,6 +998,11 @@ export default function ShippingWorkstationDetailPage() {
               {shipment.dispatchedAt && (
                 <div className="text-xs tabular-nums text-muted-foreground pt-1">
                   Sent on: {new Date(shipment.dispatchedAt).toLocaleString()}
+                </div>
+              )}
+              {shipment.deliveredAt && (
+                <div className="text-xs tabular-nums text-success pt-0.5 font-medium">
+                  Delivered on: {new Date(shipment.deliveredAt).toLocaleString()}
                 </div>
               )}
             </CardContent>
@@ -1362,8 +1509,10 @@ export default function ShippingWorkstationDetailPage() {
                   <Send className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   Shipping details
                 </div>
-                {shipment.status === "DISPATCHED" ? (
-                  <Badge variant="success">Shipped</Badge>
+                {isDeliveredShipment ? (
+                  <Badge variant="success">Delivered</Badge>
+                ) : shipment.status === "DISPATCHED" ? (
+                  <Badge variant="secondary">Shipped</Badge>
                 ) : (
                   <Badge variant="default">Ready to ship</Badge>
                 )}
@@ -1371,11 +1520,11 @@ export default function ShippingWorkstationDetailPage() {
             </CardHeader>
 
             <CardContent className="p-4 space-y-4">
-              {shipment.status === "DISPATCHED" ? (
+              {isDispatched ? (
                 <div className="space-y-3 rounded-md border border-success/20 bg-success/5 p-4 text-success">
                   <div className="flex items-center gap-2 text-sm font-medium">
                     <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                    Shipment sent
+                    {isDeliveredShipment ? "Shipment delivered" : "Shipment sent"}
                   </div>
                   <div className="space-y-2 text-sm">
                     <div className="flex flex-wrap items-center gap-2">

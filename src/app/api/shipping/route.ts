@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { attachments, outboundShipments } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { get17TrackApiKey, refreshOutboundShipmentTracking, TrackingError } from "@/lib/tracking/carrier-tracker";
 
 const createShipmentSchema = z
   .object({
@@ -224,7 +225,22 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, data: shipment }, { status: 201 });
+    let trackingWarning: string | undefined;
+    if (shipment.trackingNumber && (await get17TrackApiKey())) {
+      try {
+        await refreshOutboundShipmentTracking(shipment.id, session.userId);
+      } catch (err) {
+        trackingWarning =
+          err instanceof TrackingError
+            ? err.message
+            : "Shipment created, but 17TRACK could not verify the tracking number yet.";
+      }
+    }
+
+    return NextResponse.json(
+      { success: true, data: shipment, ...(trackingWarning ? { trackingWarning } : {}) },
+      { status: 201 }
+    );
   } catch (error: any) {
     console.error("[POST /api/shipping] Error:", error);
 

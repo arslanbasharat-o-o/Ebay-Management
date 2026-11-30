@@ -319,16 +319,20 @@ describe("Milestone 1 Adversarial Challenge: RBAC, Scoping, SoD & Audit Redactio
       expect(() => assertPermission(opsManager, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toThrow(ForbiddenError);
     });
 
-    it("CHALLENGE 2.5: ADMIN is the ONLY role with USER_MANAGE and EBAY_ACCOUNT_MANAGE", () => {
-      const nonSuperAdminRoles = Object.values(ROLES).filter((r) => r !== ROLES.ADMIN);
+    it("CHALLENGE 2.5: only full-access roles (DEVELOPER and ADMIN) have USER_MANAGE and EBAY_ACCOUNT_MANAGE", () => {
+      const nonSuperAdminRoles = Object.values(ROLES).filter(
+        (r) => r !== ROLES.ADMIN && r !== ROLES.DEVELOPER
+      );
 
       for (const role of nonSuperAdminRoles) {
         expect(hasPermission(role, PERMISSIONS.USER_MANAGE)).toBe(false);
         expect(hasPermission(role, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(false);
       }
 
-      expect(hasPermission(ROLES.ADMIN, PERMISSIONS.USER_MANAGE)).toBe(true);
-      expect(hasPermission(ROLES.ADMIN, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(true);
+      for (const fullRole of [ROLES.DEVELOPER, ROLES.ADMIN]) {
+        expect(hasPermission(fullRole, PERMISSIONS.USER_MANAGE)).toBe(true);
+        expect(hasPermission(fullRole, PERMISSIONS.EBAY_ACCOUNT_MANAGE)).toBe(true);
+      }
     });
 
     it("CHALLENGE 2.6: Forged or unknown roles are rejected for all permissions", () => {

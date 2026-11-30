@@ -4,8 +4,7 @@ import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
 
 import * as React from "react";
 import { Download, Eye, Filter, RefreshCw, Search, Shield, Trash2, X } from "lucide-react";
-import { useUserRole } from "@/components/layout/RoleContext";
-import { ROLES } from "@/lib/rbac/roles";
+import { useHasFullAccessRole } from "@/components/layout/RoleContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -131,8 +130,7 @@ export function LogsViewer({ embedded = false }: { embedded?: boolean }) {
   const [totalLogs, setTotalLogs] = React.useState(0);
   const [selectedLog, setSelectedLog] = React.useState<AuditLog | null>(null);
 
-  const role = useUserRole();
-  const isAdmin = role === ROLES.ADMIN;
+  const isAdmin = useHasFullAccessRole();
   const [clearOpen, setClearOpen] = React.useState(false);
   const [clearing, setClearing] = React.useState(false);
   const [clearError, setClearError] = React.useState<string | null>(null);

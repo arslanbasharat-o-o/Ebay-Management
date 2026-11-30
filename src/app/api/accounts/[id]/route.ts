@@ -17,8 +17,8 @@ import {
   dispositionApprovals,
   physicalReceivingSessions,
 } from "@/lib/db/schema";
-import { assertPermission, ForbiddenError, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
+import { assertPermission, ForbiddenError, hasFullAccessRole, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 
 import { databaseId } from "@/lib/validation";
@@ -140,7 +140,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const session = await getSession(req);
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     assertPermission(session, PERMISSIONS.EBAY_ACCOUNT_MANAGE);
-    if (session.role !== ROLES.ADMIN) {
+    if (!hasFullAccessRole(session)) {
       return NextResponse.json({ error: "Only Admins can delete eBay accounts." }, { status: 403 });
     }
 

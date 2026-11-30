@@ -17,7 +17,7 @@ import { requireUserManagement } from "@/lib/auth/require-user-management";
 import { syncUserScopeAssignments } from "@/lib/auth/user-assignments";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { ALL_ROLES, normalizeUserRoles, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
-import { hasRole, isPermission } from "@/lib/rbac/permissions";
+import { hasFullAccessRole, isFullAccessRole, isPermission } from "@/lib/rbac/permissions";
 import { eq, sql } from "drizzle-orm";
 
 const roleSchema = z
@@ -145,18 +145,18 @@ export async function POST(request: NextRequest) {
     const email = parsed.data.email.toLowerCase();
     const assignedRoles = normalizeUserRoles(parsed.data.role, parsed.data.roles);
     const primaryRole = assignedRoles[0]!;
-    const permissionOverrides = assignedRoles.includes(ROLES.ADMIN)
+    const permissionOverrides = assignedRoles.some(isFullAccessRole)
       ? {}
       : (parsed.data.permissionOverrides ?? {});
     const assignedAccountIds = parsed.data.assignedAccountIds;
     const assignedLocationIds = parsed.data.assignedLocationIds;
     if (
-      (assignedRoles.includes(ROLES.ADMIN) ||
+      (assignedRoles.some(isFullAccessRole) ||
         assignedRoles.includes(ROLES.MANAGER) ||
         Object.keys(permissionOverrides).length > 0 ||
         assignedAccountIds !== undefined ||
         assignedLocationIds !== undefined) &&
-      !hasRole(session, ROLES.ADMIN)
+      !hasFullAccessRole(session)
     ) {
       return NextResponse.json({ error: "Only an admin can assign this role or customize access." }, { status: 403 });
     }

@@ -55,8 +55,8 @@ import {
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
-import { useUserAuthorization, useUserPermission, useUserRole } from "@/components/layout/RoleContext";
-import { PERMISSIONS, ROLES, type Permission } from "@/lib/rbac/roles";
+import { useHasFullAccessRole, useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
+import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
 import { canDeleteUnreceivedReturn, canTransitionRmaStatus, type RmaStatus } from "@/lib/rma/states";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
@@ -130,8 +130,7 @@ export default function RmaDetailPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
-  const role = useUserRole();
-  const isAdmin = role === ROLES.ADMIN;
+  const isAdmin = useHasFullAccessRole();
   const authorization = useUserAuthorization();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
   const canViewNextSteps = useUserPermission(PERMISSIONS.DISPOSITION_VIEW);
@@ -537,7 +536,7 @@ export default function RmaDetailPage() {
                   </DropdownMenu>
                 );
               })()}
-              {authorization?.role === "ADMIN" && !rma.isArchived && (rma.status === "COMPLETED" || rma.status === "CANCELLED") && (
+              {isAdmin && !rma.isArchived && (rma.status === "COMPLETED" || rma.status === "CANCELLED") && (
                 <Button
                   variant="outline"
                   className="gap-2"

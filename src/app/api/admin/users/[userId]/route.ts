@@ -15,7 +15,7 @@ import { revokeAllUserSessions } from "@/lib/auth/session-guard";
 import { syncUserScopeAssignments } from "@/lib/auth/user-assignments";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { ALL_ROLES, normalizeUserRoles, ROLES, type Permission, type Role } from "@/lib/rbac/roles";
-import { hasRole, isPermission } from "@/lib/rbac/permissions";
+import { hasFullAccessRole, hasRole, isFullAccessRole, isPermission } from "@/lib/rbac/permissions";
 
 const roleSchema = z
   .string()
@@ -76,7 +76,7 @@ export async function PATCH(
       }
     }
     if (
-      !hasRole(session, ROLES.ADMIN) &&
+      !hasFullAccessRole(session) &&
       (parsed.data.role !== undefined ||
         parsed.data.roles !== undefined ||
         requestedOverrides !== undefined ||
@@ -109,7 +109,10 @@ export async function PATCH(
         throw new UserManagementError("Couldn't find that user.", 404, "USER_NOT_FOUND");
       }
       const targetRoles = normalizeUserRoles(target.role, target.roles);
-      if (targetRoles.includes(ROLES.ADMIN) && !hasRole(session, ROLES.ADMIN)) {
+      if (targetRoles.includes(ROLES.DEVELOPER) && !hasRole(session, ROLES.DEVELOPER)) {
+        throw new UserManagementError("Only a developer can change a developer account.", 403, "ADMIN_ACCOUNT_PROTECTED");
+      }
+      if (targetRoles.includes(ROLES.ADMIN) && !hasFullAccessRole(session)) {
         throw new UserManagementError("Only an admin can change an admin account.", 403, "ADMIN_ACCOUNT_PROTECTED");
       }
 
@@ -121,7 +124,7 @@ export async function PATCH(
           : targetRoles;
       const nextRole = nextRoles[0]!;
       const nextStatus = parsed.data.status ?? (target.status as "ACTIVE" | "INACTIVE");
-      if (nextRoles.includes(ROLES.ADMIN) && requestedOverrides && Object.keys(requestedOverrides).length > 0) {
+      if (nextRoles.some(isFullAccessRole) && requestedOverrides && Object.keys(requestedOverrides).length > 0) {
         throw new UserManagementError("Admin accounts always keep full access.", 400, "ADMIN_FULL_ACCESS");
       }
       const existingOverrideRows = await tx
@@ -129,7 +132,7 @@ export async function PATCH(
         .from(userPermissionOverrides)
         .where(eq(userPermissionOverrides.userId, target.id));
       const currentOverrides = Object.fromEntries(existingOverrideRows.map((row) => [row.permission, row.effect]));
-      const nextOverrides = nextRoles.includes(ROLES.ADMIN)
+      const nextOverrides = nextRoles.some(isFullAccessRole)
         ? {}
         : requestedOverrides ?? currentOverrides;
       const sorted = (value: Record<string, unknown>) => JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
@@ -226,7 +229,7 @@ export async function PATCH(
         await tx.delete(sessions).where(eq(sessions.userId, target.id));
       }
 
-      if (nextRoles.includes(ROLES.ADMIN) || requestedOverrides !== undefined) {
+      if (nextRoles.some(isFullAccessRole) || requestedOverrides !== undefined) {
         await tx.delete(userPermissionOverrides).where(eq(userPermissionOverrides.userId, target.id));
         const rows = Object.entries(nextOverrides).map(([permission, effect]) => ({
           userId: target.id,

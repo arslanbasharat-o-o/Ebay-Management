@@ -3,8 +3,11 @@ import { normalizeUserRoles, PERMISSIONS, type Permission, ROLES, type Role } fr
 const P = PERMISSIONS;
 const permissionSet = (...permissions: Permission[]) => new Set<Permission>(permissions);
 
+export const FULL_ACCESS_ROLES: readonly Role[] = [ROLES.DEVELOPER, ROLES.ADMIN];
+
 /** Default access for each role. Per-user overrides are applied on top. */
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
+  DEVELOPER: new Set<Permission>(Object.values(P)),
   ADMIN: new Set<Permission>(Object.values(P)),
   MANAGER: permissionSet(
     P.RMA_CREATE, P.RMA_ACCEPT, P.RMA_VIEW, P.RMA_UPDATE, P.RMA_TRANSITION, P.RMA_CANCEL,
@@ -73,7 +76,15 @@ export function hasRole(subject: Role | PermissionSubject, role: Role): boolean 
   return getSubjectRoles(subject).includes(role);
 }
 
-/** Resolve role defaults plus explicit user grants/restrictions. Admin remains full access. */
+export function isFullAccessRole(role: string): boolean {
+  return role === ROLES.DEVELOPER || role === ROLES.ADMIN;
+}
+
+export function hasFullAccessRole(subject: Role | PermissionSubject): boolean {
+  return getSubjectRoles(subject).some((role) => isFullAccessRole(role));
+}
+
+/** Resolve role defaults plus explicit user grants/restrictions. Developer & Admin remain full access. */
 export function resolvePermissions(
   roleOrRoles: Role | readonly Role[],
   overrides: readonly { permission: string; effect: string }[] = []
@@ -88,7 +99,7 @@ export function resolvePermissions(
       effective.add(permission);
     }
   }
-  if (!roles.includes(ROLES.ADMIN)) {
+  if (!roles.some((role) => isFullAccessRole(role))) {
     for (const override of overrides) {
       if (!isPermission(override.permission)) continue;
       if (override.effect === "GRANT") effective.add(override.permission);

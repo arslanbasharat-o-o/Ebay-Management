@@ -1,5 +1,6 @@
 /** The roles assignable to application users. */
 export const ROLES = {
+  DEVELOPER: "DEVELOPER",
   ADMIN: "ADMIN",
   MANAGER: "MANAGER",
   WAREHOUSE_STAFF: "WAREHOUSE_STAFF",
@@ -32,6 +33,7 @@ export function normalizeUserRoles(
 }
 
 export const ROLE_LABELS: Record<Role, string> = {
+  DEVELOPER: "Developer",
   ADMIN: "Admin",
   MANAGER: "Manager",
   WAREHOUSE_STAFF: "Warehouse Staff",
@@ -40,6 +42,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   VIEW_ONLY: "View Only",
 };
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  DEVELOPER: "Full VVIP developer access across every module, permission, diagnostic, and setting.",
   ADMIN: "Full access to every module, user, permission, and setting.",
   MANAGER: "Manage daily operations, inventory, staff workflows, and reports.",
   WAREHOUSE_STAFF: "Check in, inspect, pick, pack, and ship items.",

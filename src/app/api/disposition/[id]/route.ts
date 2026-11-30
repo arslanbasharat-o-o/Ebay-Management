@@ -6,8 +6,8 @@
 import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/session-guard";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { assertPermission, ForbiddenError, hasFullAccessRole, hasPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { DISPOSITION_CHANNEL_CONFIG } from "@/lib/disposition/engine";
 import { db } from "@/lib/db";
@@ -315,7 +315,7 @@ export async function GET(
           ...proposalOptions,
           isViewerInspector,
           isViewerRequester: false,
-          canAdminSelfApprove: session.role === ROLES.ADMIN,
+          canAdminSelfApprove: hasFullAccessRole(session),
           canPropose,
           canApprove,
         },
@@ -344,7 +344,7 @@ export async function GET(
         ...proposalOptions,
         isViewerInspector,
         isViewerRequester,
-        canAdminSelfApprove: session.role === ROLES.ADMIN,
+        canAdminSelfApprove: hasFullAccessRole(session),
         canPropose,
         canApprove,
       },

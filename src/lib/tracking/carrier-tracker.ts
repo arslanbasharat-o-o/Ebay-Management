@@ -1,14 +1,18 @@
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { integrationSettings, rmaRecords, rmaTrackingEvents } from "@/lib/db/schema";
+import { integrationSettings, outboundShipments, rmaRecords, rmaTrackingEvents, shipmentTrackingEvents } from "@/lib/db/schema";
 import { decryptIntegrationSecret } from "@/lib/settings/integration-secret";
 import { handleCarrierDeliveryUpdate } from "@/lib/receiving/session";
 import type { Carrier } from "@/lib/shipping/engine";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
+import { recordAuditLog } from "@/lib/audit/logger";
 import { ROLES } from "@/lib/rbac/roles";
+import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { query17Track, TrackingError } from "./seventeen-track";
+import { detectCarrier, normalizeTrackingNumber, validateCarrierTrackingNumber } from "./validation";
 export { TrackingError } from "./seventeen-track";
+export { detectCarrier, normalizeTrackingNumber, validateCarrierTrackingNumber } from "./validation";
 
 export type TrackingStatus =
   | "DELIVERED"
@@ -39,39 +43,6 @@ export interface CarrierTrackingResult {
   deliveredAt?: Date | null;
   events: NormalizedTrackingEvent[];
   raw?: Record<string, unknown>;
-}
-
-export function normalizeTrackingNumber(value: string | null | undefined): string {
-  return (value ?? "").replace(/[\s.-]/g, "").trim().toUpperCase();
-}
-
-/**
- * Recognizes carrier based on barcode / tracking number standards.
- */
-export function detectCarrier(trackingNumber: string, explicitCarrier?: Carrier | string | null): Carrier {
-  if (explicitCarrier) {
-    const norm = explicitCarrier.trim().toUpperCase();
-    if (norm === "OTHER") return "OTHER";
-    if (norm.includes("USPS") || norm.includes("POSTAL")) return "USPS";
-    if (norm.includes("UPS") || norm.includes("UNITED PARCEL")) return "UPS";
-    if (norm.includes("FEDEX")) return "FEDEX";
-    if (norm.includes("DHL")) return "DHL";
-  }
-
-  const num = normalizeTrackingNumber(trackingNumber);
-  if (/^1Z[0-9A-Z]{16}$/i.test(num) || /^T\d{10}$/i.test(num)) {
-    return "UPS";
-  }
-  if (/^(9[2-5]\d{20}|\d{20}|\d{22}|[A-Z]{2}\d{9}[A-Z]{2})$/i.test(num)) {
-    return "USPS";
-  }
-  if (/^(\d{12}|\d{15}|96\d{20})$/i.test(num)) {
-    return "FEDEX";
-  }
-  if (/^(\d{10}|GM\d{16})$/i.test(num)) {
-    return "DHL";
-  }
-  return "OTHER";
 }
 
 export async function get17TrackApiKey(): Promise<string | null> {
@@ -215,4 +186,253 @@ export async function refreshRmaTracking(
   });
 
   return { success: true, status: result.status };
+}
+
+/**
+ * Refreshes an outbound shipment's 17TRACK status, persists scan history, and
+ * moves DISPATCHED shipments to DELIVERED when the carrier confirms delivery.
+ */
+export async function refreshOutboundShipmentTracking(
+  shipmentId: string,
+  actorId?: string
+): Promise<{
+  success: boolean;
+  carrier: Carrier;
+  trackingNumber: string;
+  status: TrackingStatus;
+  statusDetail: string | null;
+  eventAt: Date | null;
+  deliveredAt: Date | null;
+  events: NormalizedTrackingEvent[];
+  shipmentStatus: string;
+}> {
+  const shipment = await db.query.outboundShipments.findFirst({ where: eq(outboundShipments.id, shipmentId) });
+  if (!shipment) {
+    throw new TrackingError("Shipment not found.", 404);
+  }
+  if (!shipment.trackingNumber?.trim()) {
+    throw new TrackingError("No tracking number recorded on this shipment.", 400);
+  }
+  const trackingNumber = normalizeTrackingNumber(shipment.trackingNumber);
+  let result: CarrierTrackingResult;
+  try {
+    result = await trackShipment(trackingNumber, shipment.carrier);
+  } catch (error) {
+    const errMsg = error instanceof TrackingError ? error.message : "17TRACK lookup failed. Try again.";
+    await db.update(outboundShipments).set({
+      trackingUpdatedAt: new Date(),
+      trackingRegistrationError: errMsg,
+      updatedAt: new Date(),
+    }).where(and(eq(outboundShipments.id, shipment.id), eq(outboundShipments.trackingNumber, shipment.trackingNumber)));
+    throw error;
+  }
+
+  let updatedShipmentStatus = shipment.status;
+  let updatedDeliveredAt = shipment.deliveredAt ?? null;
+
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(outboundShipments).where(eq(outboundShipments.id, shipment.id)).for("update");
+    if (!current || normalizeTrackingNumber(current.trackingNumber) !== trackingNumber) {
+      throw new TrackingError("The tracking number changed. Refresh the shipment and try again.", 409);
+    }
+
+    const preserveSnapshot =
+      (Boolean(current.trackingStatus) && current.trackingStatus !== "UNKNOWN" && result.status === "UNKNOWN") ||
+      Boolean(current.trackingEventAt && result.eventAt && current.trackingEventAt > result.eventAt);
+
+    const nextTrackingStatus = preserveSnapshot ? current.trackingStatus : result.status;
+    const nextStatusDetail = preserveSnapshot
+      ? current.trackingStatusDetail
+      : (result.statusDetail ?? null);
+    const nextEventAt = preserveSnapshot
+      ? current.trackingEventAt
+      : (result.eventAt ?? null);
+    const now = new Date();
+    const shouldMarkDelivered =
+      result.status === "DELIVERED" &&
+      current.status === "DISPATCHED";
+    const deliveredAt = shouldMarkDelivered
+      ? (result.deliveredAt ?? result.eventAt ?? now)
+      : current.deliveredAt;
+
+    updatedShipmentStatus = shouldMarkDelivered ? "DELIVERED" : current.status;
+    updatedDeliveredAt = deliveredAt ?? null;
+
+    await tx
+      .update(outboundShipments)
+      .set({
+        carrier: current.carrier ?? result.carrier,
+        trackingStatus: nextTrackingStatus,
+        trackingStatusDetail: nextStatusDetail,
+        trackingEventAt: nextEventAt,
+        trackingUpdatedAt: now,
+        trackingRegisteredAt: current.trackingRegisteredAt ?? now,
+        trackingRegistrationError:
+          result.status === "UNKNOWN" && !preserveSnapshot
+            ? "Carrier scans not yet available"
+            : null,
+        ...(shouldMarkDelivered ? { status: "DELIVERED", deliveredAt } : {}),
+        updatedAt: now,
+      })
+      .where(eq(outboundShipments.id, shipment.id));
+
+    if (result.events.length > 0) {
+      await tx.insert(shipmentTrackingEvents).values(result.events.map((event) => ({
+        shipmentId: shipment.id,
+        provider: "17TRACK",
+        providerEventKey: generateEventKey(shipment.id, trackingNumber, event),
+        carrier: result.carrier,
+        status: event.status,
+        subStatus: event.subStatus ?? null,
+        description: event.description,
+        location: event.location ?? null,
+        eventAt: event.eventAt ?? null,
+        rawPayload: event.rawPayload ?? {},
+      }))).onConflictDoNothing({ target: shipmentTrackingEvents.providerEventKey });
+    }
+
+    if (shouldMarkDelivered) {
+      await recordAuditLog(
+        {
+          actorId: actorId ?? current.dispatchedBy ?? current.createdBy,
+          action: "SHIPMENT_DELIVERED",
+          entityType: "SHIPMENT_ORDER",
+          entityId: current.id,
+          oldValues: { status: current.status, trackingStatus: current.trackingStatus },
+          newValues: {
+            status: "DELIVERED",
+            carrier: result.carrier,
+            trackingNumber,
+            deliveredAt,
+          },
+        },
+        tx
+      );
+
+      await publishWorkflowNotification(
+        {
+          category: "SHIPPING",
+          type: "SHIPMENT_DELIVERED",
+          title: "Shipment delivered",
+          message: `${current.shipmentNumber} (${current.customerName}) was marked delivered by ${result.carrier}.`,
+          linkUrl: `/shipping/${current.id}`,
+          userIds: [current.createdBy],
+          actorName: "CARRIER_TRACKER",
+        },
+        tx
+      );
+    } else if (result.status === "EXCEPTION" && current.trackingStatus !== "EXCEPTION") {
+      await publishWorkflowNotification(
+        {
+          category: "SHIPPING",
+          type: "SHIPMENT_TRACKING_EXCEPTION",
+          title: "Shipment delivery issue",
+          message: `${current.shipmentNumber} (${current.customerName}) reported a carrier exception: ${result.statusDetail ?? "Check carrier tracking"}`,
+          linkUrl: `/shipping/${current.id}`,
+          userIds: [current.createdBy],
+          roles: [ROLES.MANAGER],
+          actorName: "CARRIER_TRACKER",
+        },
+        tx
+      );
+    }
+  });
+
+  return {
+    success: true,
+    carrier: result.carrier,
+    trackingNumber,
+    status: result.status,
+    statusDetail: result.statusDetail ?? null,
+    eventAt: result.eventAt ?? null,
+    deliveredAt: updatedDeliveredAt,
+    events: result.events,
+    shipmentStatus: updatedShipmentStatus,
+  };
+}
+
+/**
+ * Updates carrier & tracking number on a packed/dispatched shipment (for example to fix a typo),
+ * clears stale tracking events, and immediately re-tracks via 17TRACK when configured.
+ */
+export async function updateOutboundShipmentTracking(
+  shipmentId: string,
+  input: { carrier: Carrier; trackingNumber: string },
+  actor: Pick<UserSessionContext, "userId" | "email" | "role">
+): Promise<{
+  carrier: Carrier;
+  trackingNumber: string;
+  trackingWarning?: string;
+}> {
+  const cleanNumber = validateCarrierTrackingNumber(input.trackingNumber, input.carrier);
+
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(outboundShipments)
+      .where(eq(outboundShipments.id, shipmentId))
+      .for("update");
+
+    if (!current) throw new TrackingError("Shipment not found.", 404);
+    if (current.status === "CANCELLED") {
+      throw new TrackingError("Cannot update tracking on a canceled shipment.", 409);
+    }
+
+    const changed =
+      normalizeTrackingNumber(current.trackingNumber) !== cleanNumber ||
+      current.carrier !== input.carrier;
+
+    await tx
+      .update(outboundShipments)
+      .set({
+        carrier: input.carrier,
+        trackingNumber: cleanNumber,
+        ...(changed
+          ? {
+              trackingStatus: null,
+              trackingStatusDetail: null,
+              trackingEventAt: null,
+              trackingUpdatedAt: null,
+              trackingRegisteredAt: null,
+              trackingRegistrationError: null,
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(outboundShipments.id, shipmentId));
+
+    if (changed) {
+      await tx.delete(shipmentTrackingEvents).where(eq(shipmentTrackingEvents.shipmentId, shipmentId));
+      await recordAuditLog(
+        {
+          actorId: actor.userId,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: "SHIPMENT_TRACKING_UPDATED",
+          entityType: "SHIPMENT_ORDER",
+          entityId: shipmentId,
+          oldValues: { carrier: current.carrier, trackingNumber: current.trackingNumber },
+          newValues: { carrier: input.carrier, trackingNumber: cleanNumber },
+        },
+        tx
+      );
+    }
+  });
+
+  if (await get17TrackApiKey()) {
+    try {
+      await refreshOutboundShipmentTracking(shipmentId, actor.userId);
+    } catch (error) {
+      return {
+        carrier: input.carrier,
+        trackingNumber: cleanNumber,
+        trackingWarning:
+          error instanceof TrackingError
+            ? error.message
+            : "Saved the tracking number, but 17TRACK could not verify it yet.",
+      };
+    }
+  }
+
+  return { carrier: input.carrier, trackingNumber: cleanNumber };
 }

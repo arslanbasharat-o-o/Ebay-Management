@@ -28,6 +28,7 @@ import {
   serializedUnits,
   inventoryMovementSerializedItems,
   outboundShipments,
+  shipmentTrackingEvents,
   outboundShipmentItems,
   shipmentPicks,
   attachments,
@@ -416,6 +417,14 @@ export const outboundShipmentsRelations = relations(outboundShipments, ({ one, m
     references: [dispositionApprovals.id],
   }),
   items: many(outboundShipmentItems),
+  trackingEvents: many(shipmentTrackingEvents),
+}));
+
+export const shipmentTrackingEventsRelations = relations(shipmentTrackingEvents, ({ one }) => ({
+  shipment: one(outboundShipments, {
+    fields: [shipmentTrackingEvents.shipmentId],
+    references: [outboundShipments.id],
+  }),
 }));
 
 export const outboundShipmentItemsRelations = relations(

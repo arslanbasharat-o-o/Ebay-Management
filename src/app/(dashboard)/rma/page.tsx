@@ -6,7 +6,7 @@ import * as React from "react";
 import { canDeleteUnreceivedReturn } from "@/lib/rma/states";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useHasFullAccessRole, useUserPermission } from "@/components/layout/RoleContext";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +51,7 @@ function formatItemCount(count: number | undefined, noun = "item") {
 }
 
 export default function RmaListPage() {
-  const role = useUserRole();
+  const isAdmin = useHasFullAccessRole();
   const canCreateRma = useUserPermission(PERMISSIONS.RMA_CREATE);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const [rmas, setRmas] = React.useState<any[]>([]);
@@ -361,7 +361,7 @@ export default function RmaListPage() {
                           </DropdownMenuContent>
                         </DropdownMenu>
 
-                        {role === "ADMIN" && canDeleteUnreceivedReturn(rma) && (
+                        {isAdmin && canDeleteUnreceivedReturn(rma) && (
                           <Button
                             variant="outline"
                             size="icon"

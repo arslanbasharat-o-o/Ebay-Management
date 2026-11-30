@@ -1,8 +1,8 @@
 import { and, eq, exists, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dispositionApprovals, inboundStockShipments, inspectionSessions, outboundShipmentItems, outboundShipments, physicalReceivingSessions, rmaLineItems, rmaRecords, rmaStatusHistory, supplierRefunds, warehouseLocations } from "@/lib/db/schema";
-import { hasAnyPermission, hasPermission, hasRole, type UserSessionContext } from "@/lib/rbac/permissions";
-import { PERMISSIONS as P, ROLES } from "@/lib/rbac/roles";
+import { hasAnyPermission, hasFullAccessRole, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
+import { PERMISSIONS as P } from "@/lib/rbac/roles";
 import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { buildShipmentReadScopeFilter } from "@/lib/shipping/scoping";
 import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
@@ -38,7 +38,7 @@ export async function getPendingActionCounts(user: UserSessionContext): Promise<
   if (hasPermission(user, P.RMA_VIEW)) {
     const actions = [];
     if (hasPermission(user, P.RMA_ACCEPT)) actions.push(and(warehouseReturn, eq(rmaRecords.status, "DRAFT")));
-    if (hasRole(user, ROLES.ADMIN) && hasPermission(user, P.DISPOSITION_APPROVE)) actions.push(eq(rmaRecords.status, "AWAITING_SUPPLIER_APPROVAL"));
+    if (hasFullAccessRole(user) && hasPermission(user, P.DISPOSITION_APPROVE)) actions.push(eq(rmaRecords.status, "AWAITING_SUPPLIER_APPROVAL"));
     if (actions.length) countRmas("/rma", or(...actions));
   }
   if (hasPermission(user, P.RECEIVING_VIEW) && hasPermission(user, P.RECEIVING_CONFIRM)) {
@@ -65,7 +65,7 @@ export async function getPendingActionCounts(user: UserSessionContext): Promise<
   }
   if (hasPermission(user, P.DISPOSITION_VIEW)) {
     const actions = [];
-    if (hasRole(user, ROLES.ADMIN) && hasPermission(user, P.DISPOSITION_APPROVE)) actions.push(pendingApproval());
+    if (hasFullAccessRole(user) && hasPermission(user, P.DISPOSITION_APPROVE)) actions.push(pendingApproval());
     if (hasPermission(user, P.DISPOSITION_PROPOSE)) actions.push(sql`NOT (${pendingApproval()})`);
     if (actions.length) countRmas("/disposition", and(warehouseReturn, receiptScope, eq(rmaRecords.status, "AWAITING_DISPOSITION_APPROVAL"), or(...actions)));
   }

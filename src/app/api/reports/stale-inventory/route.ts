@@ -7,7 +7,7 @@ import {
   type GetStaleInventoryFilters,
 } from "@/lib/inventory/stale-inventory-monitor";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
-import { hasPermission } from "@/lib/rbac/permissions";
+import { hasFullAccessRole, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS, type Role } from "@/lib/rbac/roles";
 
 async function getSession(req: NextRequest): Promise<UserSessionContext | null> {
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
 
     // Must have permission to manage notifications or be admin/manager
     const canNotify =
-      session.role === "ADMIN" ||
+      hasFullAccessRole(session) ||
       session.role === "MANAGER" ||
       hasPermission(session, PERMISSIONS.NOTIFICATION_MANAGE);
 

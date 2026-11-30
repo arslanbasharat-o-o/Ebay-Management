@@ -4,7 +4,7 @@ import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
 
 import * as React from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { useUserPermission, useUserRole } from "@/components/layout/RoleContext";
+import { useHasFullAccessRole, useUserPermission } from "@/components/layout/RoleContext";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Store, Search, Pencil, Trash2 } from "lucide-react";
-import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 interface EbayAccount {
   id: string;
@@ -39,8 +39,7 @@ interface EbayAccount {
 }
 
 export default function AccountsPage() {
-  const role = useUserRole();
-  const isAdmin = role === ROLES.ADMIN;
+  const isAdmin = useHasFullAccessRole();
   const canManageAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_MANAGE);
   const [accounts, setAccounts] = React.useState<EbayAccount[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });

@@ -110,15 +110,15 @@ export function assertPhysicalReceiptAuthorized(params: {
  * stock twice.
  */
 export interface DispatchCheckParams {
-  shipmentStatus: "PENDING" | "PICKING" | "PACKED" | "DISPATCHED" | "CANCELLED";
+  shipmentStatus: "PENDING" | "PICKING" | "PACKED" | "DISPATCHED" | "DELIVERED" | "CANCELLED";
   totalRequested: number;
   totalPicked: number;
   actor: UserSessionContext;
 }
 
 export function assertDispatchEligibility(params: DispatchCheckParams): { alreadyDispatched: boolean } {
-  // If already dispatched, signal caller to return existing record without double deduction
-  if (params.shipmentStatus === "DISPATCHED") {
+  // If already dispatched/delivered, signal caller to return existing record without double deduction
+  if (params.shipmentStatus === "DISPATCHED" || params.shipmentStatus === "DELIVERED") {
     return { alreadyDispatched: true };
   }
 

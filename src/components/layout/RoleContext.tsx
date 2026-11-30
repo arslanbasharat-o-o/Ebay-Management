@@ -3,7 +3,7 @@
 import * as React from "react";
 import { normalizeUserRoles, type Role } from "@/lib/rbac/roles";
 import type { Permission } from "@/lib/rbac/roles";
-import { hasPermission, hasRole, resolvePermissions } from "@/lib/rbac/permissions";
+import { hasFullAccessRole, hasPermission, hasRole, resolvePermissions } from "@/lib/rbac/permissions";
 
 export interface UserAuthorization {
   role: Role;
@@ -56,6 +56,11 @@ export function useUserRole() {
 export function useHasRole(role: Role) {
   const authorization = React.useContext(RoleContext);
   return authorization ? hasRole(authorization, role) : false;
+}
+
+export function useHasFullAccessRole() {
+  const authorization = React.useContext(RoleContext);
+  return authorization ? hasFullAccessRole(authorization) : false;
 }
 
 export function useUserAuthorization() {

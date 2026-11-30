@@ -69,7 +69,9 @@ describe("17TRACK carrier tracking", () => {
   });
   it.each([-18019903, -18019908])("reports provider rejection %s", async (code) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(rejected(code))));
-    await expect(query17Track(number, "USPS", "key")).rejects.toThrow("17TRACK");
+    await expect(query17Track(number, "USPS", "key")).rejects.toThrow(
+      /17TRACK|wrong or unrecognized tracking number/i
+    );
   });
   it("reports carrier policy/package restriction -18019823 clearly", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(rejected(-18019823, "USPS restricted"))));

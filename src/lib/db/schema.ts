@@ -231,10 +231,10 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    check("ck_users_role", sql`${table.role} in ('ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'LABEL_CREATOR', 'VIEW_ONLY')`),
+    check("ck_users_role", sql`${table.role} in ('DEVELOPER', 'ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'LABEL_CREATOR', 'VIEW_ONLY')`),
     check(
       "ck_users_roles",
-      sql`cardinality(${table.roles}) >= 1 AND ${table.roles} <@ ARRAY['ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'LABEL_CREATOR', 'VIEW_ONLY']::text[]`
+      sql`cardinality(${table.roles}) >= 1 AND ${table.roles} <@ ARRAY['DEVELOPER', 'ADMIN', 'MANAGER', 'WAREHOUSE_STAFF', 'EBAY_STAFF', 'LABEL_CREATOR', 'VIEW_ONLY']::text[]`
     ),
     index("idx_users_email").on(table.email),
     index("idx_users_status").on(table.status),
@@ -1137,6 +1137,13 @@ export const outboundShipments = pgTable(
     shippingAddress: jsonb("shipping_address").notNull(),
     carrier: carrierEnum("carrier"),
     trackingNumber: text("tracking_number"),
+    trackingStatus: text("tracking_status"),
+    trackingStatusDetail: text("tracking_status_detail"),
+    trackingEventAt: timestamp("tracking_event_at", { withTimezone: true }),
+    trackingUpdatedAt: timestamp("tracking_updated_at", { withTimezone: true }),
+    trackingRegisteredAt: timestamp("tracking_registered_at", { withTimezone: true }),
+    trackingRegistrationError: text("tracking_registration_error"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     status: shipmentStatusEnum("status").default("DRAFT").notNull(),
     packageCount: integer("package_count").default(1).notNull(),
     packageWeight: text("package_weight"),
@@ -1172,6 +1179,33 @@ export const outboundShipments = pgTable(
     index("idx_shp_created_at").on(table.createdAt),
     check("chk_shp_pkg_gt_zero", sql`${table.packageCount} > 0`),
     check("chk_shp_number_format", sql`${table.shipmentNumber} ~ '^SHIP-[0-9]{4}-[0-9]{6,}$'`),
+  ]
+);
+
+/**
+ * Persisted Carrier Tracking Events for Outbound Shipments
+ */
+export const shipmentTrackingEvents = pgTable(
+  "shipment_tracking_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    shipmentId: uuid("shipment_id")
+      .notNull()
+      .references(() => outboundShipments.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull().default("INTERNAL"),
+    providerEventKey: text("provider_event_key").notNull().unique(),
+    carrier: text("carrier"),
+    status: text("status").notNull(),
+    subStatus: text("sub_status"),
+    description: text("description"),
+    location: text("location"),
+    eventAt: timestamp("event_at", { withTimezone: true }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).defaultNow().notNull(),
+    rawPayload: jsonb("raw_payload").$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    index("idx_shp_tracking_event_shipment").on(table.shipmentId, table.eventAt),
+    index("idx_shp_tracking_event_received").on(table.receivedAt),
   ]
 );
 

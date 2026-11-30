@@ -501,7 +501,9 @@ export default function ShippingListPage() {
       case "PACKED":
         return <Badge variant="info">Packed</Badge>;
       case "DISPATCHED":
-        return <Badge variant="success">Shipped</Badge>;
+        return <Badge variant="secondary">Shipped</Badge>;
+      case "DELIVERED":
+        return <Badge variant="success">Delivered</Badge>;
       case "CANCELLED":
         return <Badge variant="destructive">Canceled</Badge>;
       default:
@@ -558,6 +560,7 @@ export default function ShippingListPage() {
                 { label: "Needs label", val: "AWAITING_LABEL" },
                 { label: "Packed", val: "PACKED" },
                 { label: "Shipped", val: "DISPATCHED" },
+                { label: "Delivered", val: "DELIVERED" },
                 { label: "Canceled", val: "CANCELLED" },
               ].map((tab) => (
                 <Button
@@ -702,6 +705,15 @@ export default function ShippingListPage() {
                         ) : (
                           <span className="text-xs text-muted-foreground">No delivery company</span>
                         )}
+                        {shp.trackingRegistrationError && !["UNKNOWN", "DELIVERED"].includes(shp.trackingStatus || "") ? (
+                          <div className="mt-1 text-xs font-medium text-destructive truncate max-w-[220px]" title={shp.trackingRegistrationError}>
+                            {shp.trackingRegistrationError}
+                          </div>
+                        ) : shp.trackingStatus && shp.trackingStatus !== "UNKNOWN" ? (
+                          <div className="mt-1 text-xs text-muted-foreground truncate max-w-[220px]" title={shp.trackingStatusDetail || undefined}>
+                            17TRACK: <span className="font-medium text-foreground">{formatDisplayValue(shp.trackingStatus)}</span>
+                          </div>
+                        ) : null}
                         {shp.dimensions && shp.packageWeight && (
                           <div className="mt-1 text-xs text-muted-foreground tabular-nums">
                             {shp.dimensions.length}×{shp.dimensions.width}×{shp.dimensions.height} {shp.dimensions.unit || "in"} · {shp.packageWeight} {shp.packageWeightUnit || "lbs"}
@@ -781,7 +793,7 @@ export default function ShippingListPage() {
                             </DropdownMenuContent>
                           </DropdownMenu>
 
-                          <Button asChild size="sm" variant={shp.status === "DISPATCHED" ? "outline" : "default"}>
+                          <Button asChild size="sm" variant={["DISPATCHED", "DELIVERED"].includes(shp.status) ? "outline" : "default"}>
                             <Link href={`/shipping/${shp.id}`}>
                               {authorization && getShippingPendingAction(shp, authorization)
                                 ? SHIPPING_ACTION_LABELS[getShippingPendingAction(shp, authorization)!] : "View shipment"}

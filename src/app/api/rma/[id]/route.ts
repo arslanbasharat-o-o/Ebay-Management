@@ -8,7 +8,7 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertEbayAccountAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
-import { assertPermission } from "@/lib/rbac/permissions";
+import { assertPermission, hasFullAccessRole } from "@/lib/rbac/permissions";
 import { db, isUniqueViolation } from "@/lib/db";
 import { RmaValidationError } from "@/lib/rma/intake";
 import { normalizeTrackingNumber } from "@/lib/tracking/carrier-tracker";
@@ -27,7 +27,7 @@ import { recordAuditLog } from "@/lib/audit/logger";
 import { and, eq, or, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
-import { ROLES, PERMISSIONS } from "@/lib/rbac/roles";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
 
 const lineItemUpdateSchema = z.object({
@@ -269,7 +269,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Couldn't find this return. Reload the page and try again." }, { status: 404 });
     }
 
-    if (session.role !== ROLES.ADMIN) {
+    if (!hasFullAccessRole(session)) {
       assertEbayAccountAccess(session, rma.ebayAccountId, "update this return");
     }
 
@@ -465,7 +465,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
     }
 
-    if (session.role !== ROLES.ADMIN) {
+    if (!hasFullAccessRole(session)) {
       return NextResponse.json({ error: "Only Admins can delete returns." }, { status: 403 });
     }
 

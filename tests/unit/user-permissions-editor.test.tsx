@@ -61,7 +61,7 @@ describe("user permissions setup", () => {
     expect(within(dialog).queryByRole("group", { name: "Assigned roles" })).toBeNull();
     expect(within(dialog).queryByText(/work area/i)).toBeNull();
     const panel = within(dialog).getByRole("region", { name: "Permissions" });
-    if (role === ROLES.ADMIN) {
+    if (role === ROLES.ADMIN || role === ROLES.DEVELOPER) {
       expect(within(panel).getByText("Full access.")).toBeDefined();
       expect(within(panel).queryByRole("button", { name: "Customize permissions" })).toBeNull();
       return;
