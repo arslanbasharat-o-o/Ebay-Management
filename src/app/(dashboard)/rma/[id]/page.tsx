@@ -578,8 +578,10 @@ export default function RmaDetailPage() {
                   </Link>
                 </Button>
               )}
-              {canViewNextSteps && ["AWAITING_DISPOSITION_APPROVAL", "APPROVED_FOR_PROCESSING", "PROCESSING"].includes(rma.status) && (
-                <Button asChild><Link href={`/disposition/${rma.id}`}>View processing decision</Link></Button>
+              {canViewNextSteps && (["AWAITING_DISPOSITION_APPROVAL", "APPROVED_FOR_PROCESSING", "PROCESSING"].includes(rma.status) || (rma.dispositionApprovals?.length ?? 0) > 0) && (
+                <Button asChild variant={rma.status === "COMPLETED" ? "outline" : "default"}>
+                  <Link href={`/disposition/${rma.id}`}>View processing decision</Link>
+                </Button>
               )}
               {isReceivable && canConfirmReceiving && (
                 <Button asChild className="gap-2">
@@ -686,6 +688,21 @@ export default function RmaDetailPage() {
                   <div className="min-w-0">
                     <span className="text-xs text-muted-foreground block">Return destination</span>
                     <span className="font-medium">Already disposed</span>
+                  </div>
+                )}
+                {rma.intakePath === "WAREHOUSE" && rma.decisionSummary?.primaryLabel && (
+                  <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+                    <span className="text-xs text-muted-foreground block">Processing decision</span>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <Badge variant={rma.decisionSummary.status === "APPROVED" ? "secondary" : "outline"}>
+                        {rma.decisionSummary.primaryLabel}
+                      </Badge>
+                      {rma.decisionSummary.secondaryText && (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {rma.decisionSummary.secondaryText}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
                 {rma.intakePath !== "WAREHOUSE" && rma.pathNotes && (

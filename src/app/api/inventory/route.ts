@@ -370,7 +370,7 @@ export async function POST(req: NextRequest) {
           ebayAccountId: listing.ebayAccountId,
           ebayItemId: listing.ebayItemId || null,
           listedPriceCents: parsed.data.ebayPriceCents ?? null,
-          itemIdMarkingPending: Boolean(listing.ebayItemId?.trim()),
+          itemIdMarkingPending: false,
           createdBy: session.userId,
         });
       }

@@ -206,7 +206,7 @@ export function SearchableSelect({
             hideWhenDetached
             aria-label={ariaLabel || placeholder}
             className={cn(
-              "z-[60] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden rounded-xl border border-border/60 bg-popover p-1 text-popover-foreground shadow-soft-lg dark:border-white/10 dark:shadow-none",
+              "z-[60] flex max-h-[var(--radix-popover-content-available-height)] min-w-[var(--radix-popover-trigger-width)] w-auto max-w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border/60 bg-popover p-1 text-popover-foreground shadow-soft-lg dark:border-white/10 dark:shadow-none",
               popoverClassName
             )}
             onOpenAutoFocus={(event) => {

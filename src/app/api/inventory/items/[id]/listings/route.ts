@@ -103,7 +103,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           ebayItemId: nextItemId,
           listedPriceCents: parsed.data.listedPriceCents ?? null,
           isActive: parsed.data.isActive ?? true,
-          itemIdMarkingPending: Boolean(nextItemId),
+          itemIdMarkingPending: false,
           createdBy: session.userId,
           createdAt: now,
           updatedAt: now,
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             ...(parsed.data.listedPriceCents !== undefined ? { listedPriceCents: parsed.data.listedPriceCents } : {}),
             ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
             ...(itemIdChanged ? {
-              itemIdMarkingPending: Boolean(nextItemId),
+              itemIdMarkingPending: false,
               itemIdMarkedAt: null,
               itemIdMarkedBy: null,
             } : {}),

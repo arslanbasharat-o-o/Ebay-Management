@@ -245,7 +245,21 @@ export default function MarkItemIdsPage() {
               ) : (
                 filteredItems.map((item) => {
                   const entries = getPendingIdMarkingEntries(item);
-                  const activeLocations = item.locations.filter((loc) => loc.quantity > 0);
+                  const activeLocations = Array.from(
+                    item.locations
+                      .filter(
+                        (loc) =>
+                          loc.quantity > 0 &&
+                          loc.state !== "SHIPPED" &&
+                          loc.state !== "SCRAPPED" &&
+                          loc.state !== "REMOVED"
+                      )
+                      .reduce((byName, loc) => {
+                        byName.set(loc.name, (byName.get(loc.name) ?? 0) + loc.quantity);
+                        return byName;
+                      }, new Map<string, number>())
+                      .entries()
+                  ).map(([name, quantity]) => ({ name, quantity }));
                   return (
                     <TableRow key={item.sku}>
                       <TableCell>

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.12.5 — 2026-12-02
+
+### Added
+
+- Display the processing decision (including channel, supplier decision, and relisted eBay item IDs) in the **Decision** column on Returns (`/rma`) and in the return overview on `/rma/[id]`.
+- Add a **Decision** filter, **Clear filters** action, and pagination controls on Returns (`/rma`), and expand `/rma` search to match line-item SKUs, item names, buyer names, supplier names, and relisted eBay item IDs.
+
+### Fixed
+
+- Include all active `RMA_STATUSES` with unified labels in the Returns (`/rma`) status filter, auto-clear stale account filter selections, and align responsive filter controls.
+- Deliver return completion notifications (`DISPOSITION_APPROVED` and `RMA_SUPPLIER_APPROVED`) to all admins, managers, account-assigned eBay staff, and the return creator instead of restricting alerts solely to `rma.createdBy`.
+- Restrict **Mark item IDs** (`itemIdMarkingPending = true`) exclusively to returned items with a `RELIST` decision and new eBay item ID, preventing newly created catalog items and regular listing edits from entering `/inventory/mark-ids`.
+- Exclude `SHIPPED`, `SCRAPPED`, and `REMOVED` stock rows and merge per-location quantities on `/inventory/mark-ids` and pending counts so location quantities are never duplicated.
+
 ## 1.12.4 — 2026-12-01
 
 ### Added

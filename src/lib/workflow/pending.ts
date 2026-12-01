@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNull, notExists, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { dispositionApprovals, inboundStockShipments, inspectionSessions, inventoryBalances, inventoryListings, inventoryProducts, outboundShipmentItems, outboundShipments, physicalReceivingSessions, rmaLineItems, rmaRecords, rmaStatusHistory, supplierRefunds, warehouseLocations } from "@/lib/db/schema";
 import { hasAnyPermission, hasFullAccessRole, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
@@ -108,6 +108,7 @@ export async function getPendingActionCounts(user: UserSessionContext): Promise<
         .where(and(
           eq(inventoryBalances.sku, inventoryProducts.sku),
           sql`${inventoryBalances.quantityOnHand} > 0`,
+          notInArray(inventoryBalances.state, ["SHIPPED", "SCRAPPED", "REMOVED"]),
           hasPermission(user, P.LOCATION_MANAGE)
             ? undefined
             : assigned.length > 0

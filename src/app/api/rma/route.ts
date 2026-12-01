@@ -15,7 +15,7 @@ import {
 import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { db } from "@/lib/db";
-import { rmaRecords, attachments } from "@/lib/db/schema";
+import { rmaRecords, attachments, rmaLineItems, dispositionApprovals, dispositionItems } from "@/lib/db/schema";
 import { verifyUploadedObject } from "@/lib/storage/s3";
 import {
   createRma,
@@ -23,12 +23,23 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike, inArray, exists, notExists } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
+import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
 import { refreshRmaTracking, validateCarrierTrackingNumber, TrackingError } from "@/lib/tracking/carrier-tracker";
 
 const RMA_LIST_STATUSES = ["ALL", ...RMA_STATUSES] as const;
+const RMA_LIST_DECISIONS = [
+  "ALL",
+  "RELIST",
+  "RETURN_TO_VENDOR",
+  "RESTOCK",
+  "REPAIR",
+  "SCRAP",
+  "HOLD",
+  "UNDECIDED",
+] as const;
 
 const createRmaSchema = z.object({
   ebayAccountId: z.string().uuid(),
@@ -98,6 +109,7 @@ const listRmaQuerySchema = z.object({
   status: z.enum(RMA_LIST_STATUSES).optional(),
   accountId: z.string().uuid().optional(),
   destination: z.enum(["ALL", "WAREHOUSE", "SUPPLIER", "DISPOSED"]).optional(),
+  decision: z.enum(RMA_LIST_DECISIONS).optional(),
   q: z.string().trim().max(200).optional(),
 });
 
@@ -130,6 +142,7 @@ export async function GET(req: NextRequest) {
       status: searchParams.get("status") || undefined,
       accountId: searchParams.get("accountId") || undefined,
       destination: searchParams.get("destination") || undefined,
+      decision: searchParams.get("decision") || undefined,
       q: searchParams.get("q") || undefined,
     });
     if (!parsedQuery.success) {
@@ -144,6 +157,7 @@ export async function GET(req: NextRequest) {
       status: statusFilter,
       accountId: accountFilter,
       destination: destinationFilter,
+      decision: decisionFilter,
       q: query,
     } = parsedQuery.data;
     const offset = (page - 1) * limit;
@@ -169,13 +183,97 @@ export async function GET(req: NextRequest) {
       conditions.push(eq(rmaRecords.status, statusFilter as any));
     }
 
+    if (decisionFilter && decisionFilter !== "ALL") {
+      const hasApprovedChannel = (channel: "RELIST" | "RETURN_TO_VENDOR" | "RESTOCK" | "REPAIR" | "SCRAP" | "HOLD") =>
+        exists(
+          db
+            .select({ id: dispositionItems.id })
+            .from(dispositionItems)
+            .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+            .where(
+              and(
+                eq(dispositionApprovals.rmaId, rmaRecords.id),
+                eq(dispositionApprovals.status, "APPROVED"),
+                eq(dispositionItems.dispositionChannel, channel)
+              )
+            )
+        );
+
+      if (decisionFilter === "UNDECIDED") {
+        conditions.push(
+          and(
+            eq(rmaRecords.intakePath, "WAREHOUSE"),
+            notExists(
+              db
+                .select({ id: dispositionApprovals.id })
+                .from(dispositionApprovals)
+                .where(
+                  and(
+                    eq(dispositionApprovals.rmaId, rmaRecords.id),
+                    eq(dispositionApprovals.status, "APPROVED")
+                  )
+                )
+            )
+          )!
+        );
+      } else if (decisionFilter === "RETURN_TO_VENDOR") {
+        conditions.push(
+          or(
+            hasApprovedChannel("RETURN_TO_VENDOR"),
+            eq(rmaRecords.intakePath, "SUPPLIER")
+          )!
+        );
+      } else if (decisionFilter === "SCRAP") {
+        conditions.push(
+          or(
+            hasApprovedChannel("SCRAP"),
+            eq(rmaRecords.intakePath, "DISPOSED")
+          )!
+        );
+      } else {
+        conditions.push(hasApprovedChannel(decisionFilter));
+      }
+    }
+
     if (query) {
       const searchFilter = or(
         ilike(rmaRecords.rmaNumber, `%${query}%`),
         ilike(rmaRecords.returnRequestId, `%${query}%`),
         ilike(rmaRecords.orderId, `%${query}%`),
         ilike(rmaRecords.trackingNumber, `%${query}%`),
-        ilike(rmaRecords.buyerUsername, `%${query}%`)
+        ilike(rmaRecords.buyerUsername, `%${query}%`),
+        ilike(rmaRecords.buyerName, `%${query}%`),
+        ilike(rmaRecords.supplierName, `%${query}%`),
+        exists(
+          db
+            .select({ id: rmaLineItems.id })
+            .from(rmaLineItems)
+            .where(
+              and(
+                eq(rmaLineItems.rmaId, rmaRecords.id),
+                or(
+                  ilike(rmaLineItems.sku, `%${query}%`),
+                  ilike(rmaLineItems.itemId, `%${query}%`),
+                  ilike(rmaLineItems.title, `%${query}%`)
+                )
+              )
+            )
+        ),
+        exists(
+          db
+            .select({ id: dispositionItems.id })
+            .from(dispositionItems)
+            .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+            .where(
+              and(
+                eq(dispositionApprovals.rmaId, rmaRecords.id),
+                or(
+                  ilike(dispositionItems.relistNewItemId, `%${query}%`),
+                  ilike(dispositionItems.vendorRmaNumber, `%${query}%`)
+                )
+              )
+            )
+        )
       );
       if (searchFilter) conditions.push(searchFilter);
     }
@@ -195,6 +293,16 @@ export async function GET(req: NextRequest) {
         with: {
           ebayAccount: true,
           lineItems: true,
+          dispositionApprovals: {
+            with: {
+              items: {
+                with: {
+                  relistEbayAccount: true,
+                  vendor: true,
+                },
+              },
+            },
+          },
         },
       }),
     ]);
@@ -228,6 +336,7 @@ export async function GET(req: NextRequest) {
     const data = rows.map((r) => ({
       ...r,
       labelAttachment: r.labelAttachmentId ? labelAttachmentMap[r.labelAttachmentId] || null : null,
+      decisionSummary: summarizeRmaDecision(r),
     }));
 
     return NextResponse.json({
