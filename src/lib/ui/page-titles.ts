@@ -14,6 +14,7 @@ const EXACT_ROUTE_TITLES: Record<string, string> = {
   "/shipping": "Shipping",
   "/inventory": "Inventory",
   "/inventory/incoming": "Incoming stock",
+  "/inventory/mark-ids": "Mark item IDs",
   "/refunds": "Supplier returns",
   "/supplier-returns": "Supplier returns",
   "/accounts": "eBay accounts",

@@ -640,7 +640,7 @@ export default function ShippingWorkstationDetailPage() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -1014,7 +1014,7 @@ export default function ShippingWorkstationDetailPage() {
           <Card className="border-primary/20">
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Package className="h-5 w-5 text-primary" aria-hidden="true" />
                   Gather items
                 </div>
@@ -1157,7 +1157,7 @@ export default function ShippingWorkstationDetailPage() {
           <Card className={(!isFullyPicked || !shipmentCanBePacked) && !isMeasuredAndPacked ? "opacity-75 border-border" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Box className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   Dimensions &amp; weight
                 </div>
@@ -1335,7 +1335,7 @@ export default function ShippingWorkstationDetailPage() {
           <Card className={isAwaitingLabel ? "border-warning/40" : ""}>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Upload className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   Shipping label
                 </div>
@@ -1505,7 +1505,7 @@ export default function ShippingWorkstationDetailPage() {
           <Card>
             <CardHeader className="border-b border-border bg-muted/20 py-3">
               <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Send className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   Shipping details
                 </div>

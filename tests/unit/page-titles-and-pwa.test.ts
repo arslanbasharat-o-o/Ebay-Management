@@ -23,6 +23,8 @@ describe("Page title mapping", () => {
     ["/shipping", "Shipping | eBay Management"],
     ["/shipping/shp-1", "Shipment details | eBay Management"],
     ["/inventory", "Inventory | eBay Management"],
+    ["/inventory/incoming", "Incoming stock | eBay Management"],
+    ["/inventory/mark-ids", "Mark item IDs | eBay Management"],
     ["/refunds", "Supplier returns | eBay Management"],
     ["/supplier-returns", "Supplier returns | eBay Management"],
     ["/accounts", "eBay accounts | eBay Management"],

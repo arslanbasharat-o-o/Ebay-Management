@@ -37,8 +37,14 @@ const createShipmentSchema = z
       })
       .optional()
       .nullable(),
-    carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
-    trackingNumber: z.string().optional().nullable(),
+    carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"], {
+      message: "Select a delivery company.",
+    }),
+    trackingNumber: z
+      .string({ message: "Enter a tracking number." })
+      .trim()
+      .min(1, "Enter a tracking number.")
+      .max(120),
     packageCount: z.number().int().positive().default(1),
     notes: z.string().optional().nullable(),
     idempotencyKey: z.string().optional().nullable(),
@@ -178,7 +184,7 @@ export async function POST(req: NextRequest) {
     const parsed = createShipmentSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Check the form and try again.", details: parsed.error.flatten() },
+        { error: parsed.error.issues[0]?.message || "Check the form and try again.", details: parsed.error.flatten() },
         { status: 400 }
       );
     }

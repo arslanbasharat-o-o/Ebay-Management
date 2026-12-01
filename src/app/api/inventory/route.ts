@@ -21,6 +21,7 @@ import { databaseId } from "@/lib/validation";
 import { getDefaultLocationId } from "@/lib/warehouse/default-location";
 import { executeInventoryMovement } from "@/lib/inventory/ledger";
 import { recordAuditLog } from "@/lib/audit/logger";
+import { verifyUploadedObject } from "@/lib/storage/s3";
 
 const createProductSchema = z.object({
   sku: z.string().trim().min(1, "Enter a SKU.").max(120),
@@ -29,6 +30,15 @@ const createProductSchema = z.object({
   unitCostCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
   ebayPriceCents: z.number().int().min(0).max(100_000_000).optional().nullable(),
   initialQuantity: z.number().int().min(0).max(100_000).default(1),
+  image: z.object(
+    {
+      fileName: z.string().min(1).max(255),
+      fileKey: z.string().min(1),
+      mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+      fileSizeBytes: z.number().int().positive().max(25 * 1024 * 1024),
+    },
+    { message: "Upload an item photo before adding this item." }
+  ),
   listing: z.object({
     ebayAccountId: databaseId,
     ebayItemId: z.string().trim().max(100).optional(),
@@ -300,7 +310,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "You don't have access to manage product prices." }, { status: 403 });
     }
 
-    const { listing } = parsed.data;
+    const { listing, image } = parsed.data;
+    const validUpload = await verifyUploadedObject({
+      bucketType: "photos",
+      category: "OTHER",
+      entityType: "INVENTORY_ITEM",
+      fileName: image.fileName,
+      uploaderId: session.userId,
+      fileKey: image.fileKey,
+      mimeType: image.mimeType,
+      fileSizeBytes: image.fileSizeBytes,
+    });
+    if (!validUpload) {
+      return NextResponse.json({ error: "Upload a valid item photo before adding this item." }, { status: 400 });
+    }
     if (listing) assertEbayAccountAccess(session, listing.ebayAccountId, "add an eBay listing");
     const initialLocationId = parsed.data.initialQuantity > 0
       ? await getDefaultLocationId("AVAILABLE_STOCK")
@@ -331,6 +354,16 @@ export async function POST(req: NextRequest) {
         createdBy: session.userId,
       }).onConflictDoNothing({ target: inventoryProducts.sku }).returning();
       if (!product) return { error: "That SKU already has an inventory record.", status: 409 } as const;
+      await tx.insert(attachments).values({
+        entityType: "INVENTORY_ITEM",
+        entityId: product.id,
+        fileName: image.fileName,
+        fileKey: image.fileKey,
+        mimeType: image.mimeType,
+        fileSizeBytes: image.fileSizeBytes,
+        category: "OTHER",
+        uploadedBy: session.userId,
+      });
       if (listing) {
         await tx.insert(inventoryListings).values({
           inventoryProductId: product.id,

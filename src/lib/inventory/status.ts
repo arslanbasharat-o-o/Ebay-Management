@@ -36,3 +36,62 @@ export function getInventoryStockStatus({
   if (returnedQuantity > 0) return "RETURNED_TO_SUPPLIER";
   return "OUT_OF_STOCK";
 }
+
+export interface PendingIdListingEntry {
+  id: string;
+  ebayItemId: string;
+  accountName: string | null;
+  accountCode: string | null;
+  isActive: boolean;
+}
+
+export function getPendingIdMarkingEntries(item: {
+  listings?: Array<{
+    id: string;
+    accountName?: string | null;
+    accountCode?: string | null;
+    ebayItemId: string | null;
+    isActive?: boolean;
+    itemIdMarkingPending?: boolean;
+  }>;
+  pendingItemIds?: Array<{ id: string; ebayItemId: string | null }>;
+}): PendingIdListingEntry[] {
+  const entries: PendingIdListingEntry[] = [];
+  const seen = new Set<string>();
+
+  for (const listing of item.listings ?? []) {
+    const cleanItemId = listing.ebayItemId?.trim();
+    if (listing.itemIdMarkingPending && cleanItemId) {
+      seen.add(listing.id);
+      entries.push({
+        id: listing.id,
+        ebayItemId: cleanItemId,
+        accountName: listing.accountName ?? null,
+        accountCode: listing.accountCode ?? null,
+        isActive: listing.isActive ?? true,
+      });
+    }
+  }
+
+  for (const pending of item.pendingItemIds ?? []) {
+    const cleanItemId = pending.ebayItemId?.trim();
+    if (cleanItemId && !seen.has(pending.id)) {
+      seen.add(pending.id);
+      entries.push({
+        id: pending.id,
+        ebayItemId: cleanItemId,
+        accountName: null,
+        accountCode: null,
+        isActive: true,
+      });
+    }
+  }
+
+  return entries;
+}
+
+export function hasPendingItemIdMarking(
+  item: Parameters<typeof getPendingIdMarkingEntries>[0]
+): boolean {
+  return getPendingIdMarkingEntries(item).length > 0;
+}

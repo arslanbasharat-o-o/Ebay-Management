@@ -15,9 +15,12 @@ import {
   AlertTriangle,
   Loader2,
   RefreshCw,
+  ExternalLink,
+  Maximize2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { printAttachmentDocument } from "@/lib/ui/print-label";
 
 export interface DocumentPreviewFile {
   url: string;
@@ -53,8 +56,18 @@ export function DocumentPreviewModal({
   const [rotation, setRotation] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [hasError, setHasError] = React.useState(false);
+  const [reloadNonce, setReloadNonce] = React.useState(0);
   const [labelFormat, setLabelFormat] = React.useState<"thermal" | "standard">("thermal");
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
+  const imageStageRef = React.useRef<HTMLDivElement>(null);
+  const dragState = React.useRef<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    scrollLeft: 0,
+    scrollTop: 0,
+    moved: false,
+  });
 
   // Load workstation preference if available
   React.useEffect(() => {
@@ -126,6 +139,17 @@ export function DocumentPreviewModal({
     setRotation(0);
   };
   const handleRotate = () => setRotation((r) => (r + 90) % 360);
+  const handleRotateLeft = () => setRotation((r) => (r + 270) % 360);
+  const handleOpenInTab = React.useCallback(() => {
+    if (!file?.url) return;
+    window.open(file.url, "_blank", "noopener,noreferrer");
+  }, [file?.url]);
+  const handleReloadDocument = React.useCallback(() => {
+    setHasError(false);
+    setLoading(true);
+    setReloadNonce((n) => n + 1);
+  }, []);
+  const isLabelFile = file?.category === "CARRIER_LABEL" || file?.category === "RETURN_LABEL";
 
   const handleDownload = React.useCallback(() => {
     if (!file) return;
@@ -139,128 +163,19 @@ export function DocumentPreviewModal({
 
   const handlePrint = React.useCallback(() => {
     if (!file) return;
-
-    if (isPdf) {
-      // 1. Direct print on the existing PDF iframe
-      if (iframeRef.current?.contentWindow) {
-        try {
-          iframeRef.current.contentWindow.focus();
-          iframeRef.current.contentWindow.print();
-          return;
-        } catch {
-          // Cross-origin / sandboxed PDF viewer restriction, fall through to dedicated iframe
-        }
-      }
-
-      // 2. Hidden dedicated print iframe
-      try {
-        const printIframe = document.createElement("iframe");
-    printIframe.setAttribute("sandbox", "allow-same-origin allow-modals");
-        printIframe.style.position = "fixed";
-        printIframe.style.right = "0";
-        printIframe.style.bottom = "0";
-        printIframe.style.width = "0";
-        printIframe.style.height = "0";
-        printIframe.style.border = "0";
-        printIframe.src = file.url;
-        document.body.appendChild(printIframe);
-
-        printIframe.onload = () => {
-          try {
-            printIframe.contentWindow?.focus();
-            printIframe.contentWindow?.print();
-          } catch (err) {
-            console.error("PDF in-page print failed:", err);
-          }
-        };
-
-        setTimeout(() => {
-          try {
-            if (printIframe.parentNode) {
-              printIframe.parentNode.removeChild(printIframe);
-            }
-          } catch {
-            // Ignore
-          }
-        }, 60000);
-        return;
-      } catch (err) {
-        console.error("PDF print frame error:", err);
-        return;
-      }
-    }
-
-    // 3. For Image files:
-    const printIframe = document.createElement("iframe");
-    printIframe.setAttribute("sandbox", "allow-same-origin allow-modals");
-    printIframe.style.position = "fixed";
-    printIframe.style.right = "0";
-    printIframe.style.bottom = "0";
-    printIframe.style.width = "0";
-    printIframe.style.height = "0";
-    printIframe.style.border = "0";
-    document.body.appendChild(printIframe);
-
-    const doc = printIframe.contentWindow?.document;
-    if (!doc) return;
-
     const isThermal = labelFormat === "thermal";
     const pageCSS = isThermal
       ? "@page { size: 4in 6in; margin: 0; }"
       : "@page { size: auto; margin: 10mm; }";
-
-    doc.open();
-    doc.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Print attachment</title>
-          <style>
-            ${pageCSS}
-            html, body {
-              margin: 0;
-              padding: 0;
-              height: 100%;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              background: #fff;
-            }
-            img {
-              max-width: 100%;
-              max-height: 100%;
-              object-fit: contain;
-              transform: rotate(${rotation}deg);
-            }
-          </style>
-        </head>
-        <body>
-
-        </body>
-      </html>
-    `);
-    doc.close();
-
-    doc.title = file.fileName;
-    const image = doc.createElement("img");
-    image.alt = file.fileName;
-    image.onload = () => {
-      setTimeout(() => {
-        try { printIframe.contentWindow?.focus(); printIframe.contentWindow?.print(); }
-        catch { setHasError(true); }
-      }, 150);
-    };
-    image.onerror = () => { setHasError(true); printIframe.remove(); };
-    image.src = file.url;
-    doc.body.appendChild(image);
-
-    setTimeout(() => {
-      try {
-        document.body.removeChild(printIframe);
-      } catch {
-        // Ignore
-      }
-    }, 60000);
+    printAttachmentDocument({
+      url: file.url,
+      fileName: file.fileName,
+      isPdf,
+      pageCss: pageCSS,
+      rotation,
+      existingPdfIframe: iframeRef.current,
+      onError: () => setHasError(true),
+    });
   }, [file, isPdf, labelFormat, rotation]);
 
   // Keyboard controls
@@ -301,25 +216,25 @@ export function DocumentPreviewModal({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           className={cn(
-            "fixed left-[50%] top-[50%] z-50 flex h-[94vh] w-[96vw] max-w-6xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+            "fixed left-[50%] top-[50%] z-50 flex h-[92dvh] w-[96vw] max-w-6xl translate-x-[-50%] translate-y-[-50%] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
           )}
           aria-label={file.fileName}
         >
           {/* Header */}
-          <div className="flex shrink-0 items-center justify-between border-b border-border bg-muted/40 px-5 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2.5 sm:px-5 sm:py-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:h-9 sm:w-9">
                 {isPdf ? (
-                  <FileText className="h-5 w-5" aria-hidden="true" />
+                  <FileText className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
                 ) : (
-                  <ImageIcon className="h-5 w-5" aria-hidden="true" />
+                  <ImageIcon className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" />
                 )}
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="truncate text-sm font-semibold text-foreground">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <DialogPrimitive.Title className="truncate text-sm font-semibold text-foreground">
                     {file.fileName}
-                  </h2>
+                  </DialogPrimitive.Title>
                   <span className="shrink-0 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
                     {categoryLabel}
                   </span>
@@ -333,14 +248,25 @@ export function DocumentPreviewModal({
             </div>
 
             {/* Action Buttons */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleOpenInTab}
+                title="Open in new tab"
+                className="h-8 gap-1.5 px-2 text-xs font-medium sm:px-2.5"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden md:inline">Open</span>
+              </Button>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={handlePrint}
                 title="Print document (Ctrl+P / Cmd+P)"
-                className="h-8 gap-1.5 px-2.5 text-xs font-medium"
+                className="h-8 gap-1.5 px-2 text-xs font-medium sm:px-2.5"
               >
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Print</span>
@@ -351,7 +277,7 @@ export function DocumentPreviewModal({
                 size="sm"
                 onClick={handleDownload}
                 title="Download file"
-                className="h-8 gap-1.5 px-2.5 text-xs font-medium"
+                className="h-8 gap-1.5 px-2 text-xs font-medium sm:px-2.5"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Download</span>
@@ -359,7 +285,7 @@ export function DocumentPreviewModal({
               <DialogPrimitive.Close asChild>
                 <Button
                   type="button"
-                  variant="icon"
+                  variant="ghost"
                   size="icon"
                   aria-label="Close preview"
                   className="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground"
@@ -371,9 +297,9 @@ export function DocumentPreviewModal({
           </div>
 
           {/* Subtoolbar Controls */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-5 py-2">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-3 py-2 sm:px-5">
             {isImage ? (
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <Button
                   type="button"
                   variant="ghost"
@@ -381,11 +307,11 @@ export function DocumentPreviewModal({
                   onClick={handleZoomOut}
                   disabled={zoom <= 0.5}
                   title="Zoom out (-)"
-                  className="h-7 w-7"
+                  className="h-8 w-8"
                 >
                   <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
-                <span className="w-12 text-center font-mono text-xs tabular-nums text-muted-foreground">
+                <span className="w-11 text-center font-mono text-xs tabular-nums text-muted-foreground">
                   {Math.round(zoom * 100)}%
                 </span>
                 <Button
@@ -395,7 +321,7 @@ export function DocumentPreviewModal({
                   onClick={handleZoomIn}
                   disabled={zoom >= 3}
                   title="Zoom in (+)"
-                  className="h-7 w-7"
+                  className="h-8 w-8"
                 >
                   <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
@@ -404,8 +330,18 @@ export function DocumentPreviewModal({
                   variant="ghost"
                   size="icon"
                   onClick={handleResetZoom}
-                  title="Reset zoom (0)"
-                  className="h-7 w-7"
+                  title="Fit to screen (0)"
+                  className="h-8 w-8"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleRotateLeft}
+                  title="Rotate counter-clockwise 90°"
+                  className="h-8 w-8"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
@@ -415,53 +351,72 @@ export function DocumentPreviewModal({
                   size="icon"
                   onClick={handleRotate}
                   title="Rotate 90° (R)"
-                  className="h-7 w-7"
+                  className="h-8 w-8"
                 >
                   <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">PDF viewer</span>
-                <span>•</span>
-                <span>Native high-resolution render</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">Document viewer</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleReloadDocument}
+                  className="h-7 gap-1 px-2 text-xs"
+                >
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                  Reload
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenInTab}
+                  className="h-7 gap-1 px-2 text-xs"
+                >
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  Open full view
+                </Button>
               </div>
             )}
 
-            {/* Print format selector */}
-            <div className="flex items-center gap-2">
-              <span className="hidden text-xs text-muted-foreground sm:inline">Format:</span>
-              <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setLabelFormat("thermal")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 font-medium transition-colors",
-                    labelFormat === "thermal"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  4×6 Thermal
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLabelFormat("standard")}
-                  className={cn(
-                    "rounded-md px-2.5 py-1 font-medium transition-colors",
-                    labelFormat === "standard"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  8.5×11 Sheet
-                </button>
+            {(isPdf || isLabelFile) && (
+              <div className="flex items-center gap-2">
+                <span className="hidden text-xs text-muted-foreground sm:inline">Print format:</span>
+                <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setLabelFormat("thermal")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 font-medium transition-colors",
+                      labelFormat === "thermal"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    4×6 Thermal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLabelFormat("standard")}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 font-medium transition-colors",
+                      labelFormat === "standard"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    8.5×11 Sheet
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Main Viewer Canvas */}
-          <div className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-zinc-950/80 p-4 sm:p-6">
+          <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden bg-zinc-950/90 p-2 sm:p-5">
             {loading && !hasError && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background/60 backdrop-blur-sm">
                 <Loader2 className="h-7 w-7 animate-spin text-primary" aria-hidden="true" />
@@ -470,12 +425,12 @@ export function DocumentPreviewModal({
             )}
 
             {hasError ? (
-              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-8 text-center shadow-lg">
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-6 text-center shadow-lg sm:p-8">
                 <AlertTriangle className="h-9 w-9 text-destructive" aria-hidden="true" />
                 <div>
                   <p className="text-sm font-semibold text-foreground">Document could not be displayed</p>
-                  <p className="mt-1 text-xs text-muted-foreground max-w-sm">
-                    The file may be in an unsupported format or your browser has blocked embedded frame rendering.
+                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                    Open the file in a new tab or download it if your device restricts embedded document rendering.
                   </p>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
@@ -483,34 +438,36 @@ export function DocumentPreviewModal({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      setHasError(false);
-                      setLoading(true);
-                    }}
+                    onClick={handleReloadDocument}
                     className="gap-1.5"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                     Retry
                   </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={handleOpenInTab} className="gap-1.5">
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    Open in new tab
+                  </Button>
                   <Button type="button" size="sm" onClick={handleDownload} className="gap-1.5">
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    Download file
+                    Download
                   </Button>
                 </div>
               </div>
             ) : isPdf ? (
-              <div className="flex h-full w-full flex-col items-center justify-center">
+              <div className="flex h-full min-h-0 w-full flex-col items-center justify-center">
                 {/* Note: In Chromium, CSS transforms on parents of PDF iframes cause blank white renders.
                     We avoid transform on the PDF container completely. */}
                 <div
                   className={cn(
-                    "flex h-full w-full flex-col items-center justify-center transition-all duration-200",
+                    "flex min-h-0 w-full flex-1 flex-col items-center justify-center transition-all duration-200",
                     labelFormat === "thermal"
-                      ? "max-w-[480px] max-h-[720px] aspect-[4/6]"
-                      : "max-w-5xl max-h-[82vh]"
+                      ? "max-w-[480px] max-h-[720px]"
+                      : "max-w-5xl max-h-full"
                   )}
                 >
                   <iframe
+                    key={`${pdfSourceUrl}-${reloadNonce}`}
                     ref={iframeRef}
                     src={pdfSourceUrl}
                     title={file.fileName}
@@ -524,43 +481,102 @@ export function DocumentPreviewModal({
                 </div>
 
                 {/* Helper fallback action bar below viewer */}
-                <div className="mt-3 flex items-center justify-center gap-2 text-xs text-zinc-400">
-                  <span>Having trouble viewing?</span>
-                  <button
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-xs text-zinc-300">
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleOpenInTab}
+                    className="h-7 gap-1.5 px-2.5 text-xs"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    Open full view
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
                     onClick={handleDownload}
-                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                    className="h-7 gap-1.5 px-2.5 text-xs"
                   >
                     <Download className="h-3 w-3" aria-hidden="true" />
-                    Download file
-                  </button>
+                    Download
+                  </Button>
                 </div>
               </div>
             ) : (
               <div
-                className="flex h-full w-full items-center justify-center overflow-auto"
-                style={{
-                  transform: `scale(${zoom}) rotate(${rotation}deg)`,
-                  transformOrigin: "center center",
-                  transition: "transform 150ms ease-out",
+                ref={imageStageRef}
+                onMouseDown={(e) => {
+                  if (zoom <= 1 || !imageStageRef.current) return;
+                  dragState.current = {
+                    active: true,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    scrollLeft: imageStageRef.current.scrollLeft,
+                    scrollTop: imageStageRef.current.scrollTop,
+                    moved: false,
+                  };
                 }}
+                onMouseMove={(e) => {
+                  if (!dragState.current.active || !imageStageRef.current) return;
+                  const dx = e.clientX - dragState.current.startX;
+                  const dy = e.clientY - dragState.current.startY;
+                  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragState.current.moved = true;
+                  imageStageRef.current.scrollLeft = dragState.current.scrollLeft - dx;
+                  imageStageRef.current.scrollTop = dragState.current.scrollTop - dy;
+                }}
+                onMouseUp={() => {
+                  dragState.current.active = false;
+                }}
+                onMouseLeave={() => {
+                  dragState.current.active = false;
+                }}
+                className={cn(
+                  "flex h-full w-full overflow-auto overscroll-contain p-2",
+                  zoom > 1 ? "cursor-grab active:cursor-grabbing" : "items-center justify-center"
+                )}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={file.url}
-                  alt={file.fileName}
-                  loading="eager"
-                  decoding="async"
-                  onLoad={() => setLoading(false)}
-                  onError={() => {
-                    setLoading(false);
-                    setHasError(true);
-                  }}
-                  className={cn(
-                    "max-h-[78vh] max-w-[88vw] rounded-xl object-contain shadow-2xl transition-opacity duration-200",
-                    loading && "opacity-0"
-                  )}
-                />
+                <div
+                  className="m-auto flex shrink-0 items-center justify-center transition-all duration-150 ease-out"
+                  style={
+                    zoom > 1
+                      ? {
+                          width: `${Math.round(zoom * 100)}%`,
+                          minWidth: `${Math.round(zoom * 100)}%`,
+                        }
+                      : undefined
+                  }
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={file.url}
+                    alt={file.fileName}
+                    loading="eager"
+                    decoding="async"
+                    draggable={false}
+                    onClick={() => {
+                      if (dragState.current.moved) {
+                        dragState.current.moved = false;
+                        return;
+                      }
+                      setZoom((current) => (current > 1 ? 1 : 2));
+                    }}
+                    onLoad={() => setLoading(false)}
+                    onError={() => {
+                      setLoading(false);
+                      setHasError(true);
+                    }}
+                    style={{ transform: `rotate(${rotation}deg)` }}
+                    className={cn(
+                      "rounded-xl object-contain shadow-2xl transition-all duration-200 select-none",
+                      zoom > 1
+                        ? "h-auto w-full cursor-zoom-out"
+                        : "max-h-[72dvh] max-w-full cursor-zoom-in",
+                      loading && "opacity-0"
+                    )}
+                  />
+                </div>
               </div>
             )}
           </div>

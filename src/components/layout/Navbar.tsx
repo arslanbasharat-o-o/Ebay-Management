@@ -110,16 +110,16 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur-sm transition-colors">
-      <div className="mx-auto flex h-14 w-full max-w-[1680px] items-center justify-between gap-4 px-3 sm:px-4 lg:px-6">
+      <div className="mx-auto flex h-14 w-full max-w-[1680px] items-center justify-between gap-2 px-2.5 sm:gap-4 sm:px-4 lg:px-6">
         <Link
           href="/"
           aria-label="eBay Management overview"
-          className="flex h-full shrink-0 items-center gap-3 transition-opacity hover:opacity-90"
+          className="flex h-full min-w-0 items-center gap-2 transition-opacity hover:opacity-90 sm:gap-3"
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <PackageCheck aria-hidden="true" className="h-4 w-4" />
           </span>
-          <span className="text-sm font-semibold tracking-tight text-foreground">
+          <span className="truncate text-sm font-semibold tracking-tight text-foreground">
             eBay Management
           </span>
         </Link>

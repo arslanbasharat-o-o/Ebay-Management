@@ -5,6 +5,7 @@ import { Eye, FileText, Trash2, Download, Printer, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { printAttachmentDocument } from "@/lib/ui/print-label";
 
 interface FilePreviewCardProps {
   file: DocumentPreviewFile;
@@ -83,33 +84,12 @@ export function FilePreviewCard({
       onPrint();
       return;
     }
-    try {
-      const printIframe = document.createElement("iframe");
-      printIframe.style.position = "fixed";
-      printIframe.style.right = "0";
-      printIframe.style.bottom = "0";
-      printIframe.style.width = "0";
-      printIframe.style.height = "0";
-      printIframe.style.border = "0";
-      printIframe.src = file.url;
-      document.body.appendChild(printIframe);
-      printIframe.onload = () => {
-        try {
-          printIframe.contentWindow?.focus();
-          printIframe.contentWindow?.print();
-        } catch (err) {
-          console.error("Print error:", err);
-        }
-      };
-      setTimeout(() => {
-        try {
-          document.body.removeChild(printIframe);
-        } catch {}
-      }, 60000);
-    } catch (err) {
-      console.error("Print frame error:", err);
-    }
-  }, [file.url, onPrint]);
+    printAttachmentDocument({
+      url: file.url,
+      fileName: file.fileName,
+      isPdf,
+    });
+  }, [file.fileName, file.url, isPdf, onPrint]);
 
   // Prominent Shipping Label Presentation (FedEx / Carrier Style)
   if (isShippingLabel) {
