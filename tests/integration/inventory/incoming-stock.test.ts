@@ -67,7 +67,7 @@ describe("incoming stock authorization and durable retry safety", () => {
     const headers = { "x-user-id": userId, "x-user-role": "ADMIN" };
     expect((await incomingDetail(new NextRequest("http://localhost/api/inventory/incoming/invalid", { headers }), { params: Promise.resolve({ id: "invalid" }) })).status).toBe(400);
     expect((await createIncoming(new NextRequest("http://localhost/api/inventory/incoming", {
-      method: "POST", headers, body: JSON.stringify({ supplierName: "Audit", expectedDate: "2026-02-30", items: [{ sku, title: "Audit", expectedQuantity: 1 }] }),
+      method: "POST", headers, body: JSON.stringify({ supplierName: "Audit", carrier: "USPS", trackingNumber: "9400111899223190001234", expectedDate: "2026-02-30", items: [{ sku, title: "Audit", expectedQuantity: 1 }] }),
     }))).status).toBe(400);
   });
 

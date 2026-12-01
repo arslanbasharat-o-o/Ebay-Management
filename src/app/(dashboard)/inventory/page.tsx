@@ -27,8 +27,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
-import { getInventoryStockStatus, type InventoryStockStatus } from "@/lib/inventory/status";
+import { getInventoryStockStatus, hasPendingItemIdMarking, type InventoryStockStatus } from "@/lib/inventory/status";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
 import { formatCurrency } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -45,6 +46,7 @@ import {
   Plus,
   Search,
   Send,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -125,7 +127,6 @@ export default function InventoryPage() {
   const canViewShipments = useUserPermission(PERMISSIONS.SHIPPING_VIEW);
   const canManage = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
   const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
-  const canMarkItemId = useUserPermission(PERMISSIONS.INVENTORY_MARK_ITEM_ID);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
   const canViewCosts = useUserPermission(PERMISSIONS.INVENTORY_COST_VIEW);
@@ -136,6 +137,8 @@ export default function InventoryPage() {
   const [bulkEbayAccountId, setBulkEbayAccountId] = React.useState("");
   const [bulkOrderId, setBulkOrderId] = React.useState("");
   const [bulkCustomerName, setBulkCustomerName] = React.useState("");
+  const [bulkCarrier, setBulkCarrier] = React.useState("");
+  const [bulkTrackingNumber, setBulkTrackingNumber] = React.useState("");
   const [bulkStreet1, setBulkStreet1] = React.useState("");
   const [bulkCity, setBulkCity] = React.useState("");
   const [bulkState, setBulkState] = React.useState("");
@@ -184,7 +187,6 @@ export default function InventoryPage() {
   const listingOperationRef = React.useRef(false);
   const listingRequestId = React.useRef(0);
   const [listingError, setListingError] = React.useState<string | null>(null);
-  const [markingListingId, setMarkingListingId] = React.useState<string | null>(null);
   const fileInputRefs = React.useRef<Record<string, HTMLInputElement | null>>({});
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const loadError = getResourceLoadError(loadState);
@@ -250,6 +252,8 @@ export default function InventoryPage() {
     setBulkAddSku("");
     setBulkOrderId("");
     setBulkCustomerName("");
+    setBulkCarrier("");
+    setBulkTrackingNumber("");
     setBulkStreet1("");
     setBulkCity("");
     setBulkState("");
@@ -275,6 +279,17 @@ export default function InventoryPage() {
         return;
       }
     }
+    if (!bulkCarrier) {
+      setBulkError("Select a delivery company.");
+      return;
+    }
+    let validatedBulkTracking: string;
+    try {
+      validatedBulkTracking = validateCarrierTrackingNumber(bulkTrackingNumber, bulkCarrier);
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : "Enter a valid tracking number.");
+      return;
+    }
 
     const hasAddress = Boolean(
       bulkStreet1.trim() || bulkCity.trim() || bulkState.trim() || bulkPostalCode.trim()
@@ -292,6 +307,8 @@ export default function InventoryPage() {
           customerName:
             bulkCustomerName.trim() ||
             (bulkOrderId.trim() ? `Order ${bulkOrderId.trim()}` : "Shipment"),
+          carrier: bulkCarrier,
+          trackingNumber: validatedBulkTracking,
           ...(hasAddress
             ? {
                 shippingAddress: {
@@ -349,19 +366,27 @@ export default function InventoryPage() {
     }
   };
 
-  const totalOnHand = items.reduce((total, item) => total + item.onHand, 0);
-  const totalAvailable = items.reduce((total, item) => total + item.available, 0);
-  const heldItems = items.filter((item) => item.onHand > item.available && !item.listings.some((l) => l.isActive)).length;
-  const supplierReturnCount = items.filter((item) => {
+  const itemsNeedingIdMarking = React.useMemo(
+    () => items.filter(hasPendingItemIdMarking),
+    [items]
+  );
+  const normalItems = React.useMemo(
+    () => items.filter((item) => !hasPendingItemIdMarking(item)),
+    [items]
+  );
+  const totalOnHand = normalItems.reduce((total, item) => total + item.onHand, 0);
+  const totalAvailable = normalItems.reduce((total, item) => total + item.available, 0);
+  const heldItems = normalItems.filter((item) => item.onHand > item.available && !item.listings.some((l) => l.isActive)).length;
+  const supplierReturnCount = normalItems.filter((item) => {
     const status = getItemStatus(item);
     return status === "RETURN_TO_SUPPLIER" || status === "RETURNED_TO_SUPPLIER";
   }).length;
-  const disposalCount = items.filter((item) => {
+  const disposalCount = normalItems.filter((item) => {
     const status = getItemStatus(item);
     return status === "PENDING_DISPOSAL" || status === "SCRAPPED";
   }).length;
 
-  const filteredItems = items.filter((item) => {
+  const filteredItems = normalItems.filter((item) => {
     const query = search.trim().toLowerCase();
     const matchesSearch = !query ||
       item.name.toLowerCase().includes(query) ||
@@ -397,13 +422,13 @@ export default function InventoryPage() {
 
   React.useEffect(() => {
     const availableSkuSet = new Set(
-      items.filter((item) => item.available > 0).map((item) => item.sku)
+      normalItems.filter((item) => item.available > 0).map((item) => item.sku)
     );
     setSelectedSkus((current) => {
       const next = current.filter((sku) => availableSkuSet.has(sku));
       return next.length === current.length ? current : next;
     });
-  }, [items]);
+  }, [normalItems]);
 
   const openCreateDialog = (item?: InventoryItem) => {
     setEditing(item || null);
@@ -547,37 +572,13 @@ export default function InventoryPage() {
     }
   };
 
-  const handleMarkItemIdComplete = async (productId: string, listingId: string, ebayItemId: string) => {
-    if (!canMarkItemId || markingListingId) return;
-    setMarkingListingId(listingId);
-    setPageMessage(null);
-    try {
-      const response = await workflowFetch(`/api/inventory/items/${productId}/listings/${listingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ markItemIdComplete: true, expectedEbayItemId: ebayItemId }),
-      });
-      const json = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(json?.error || "Couldn't update the item ID status.");
-      setPageMessage({ type: "success", text: `Item ID ${ebayItemId} marked on the item.` });
-      await loadInventory();
-      if (listingItem?.productId === productId) await refreshListings(productId);
-    } catch (error) {
-      setPageMessage({
-        type: "error",
-        text: error instanceof Error ? error.message : "Couldn't update the item ID status.",
-      });
-    } finally {
-      setMarkingListingId(null);
-    }
-  };
-
   const refreshListings = async (productId: string) => {
     const rows = await fetchListings(productId);
     setListings(rows);
     setItems((current) => current.map((item) =>
       item.productId === productId ? { ...item, listings: rows } : item
     ));
+    window.dispatchEvent(new Event("sidebar:alerts-updated"));
   };
 
   const handleSaveListing = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -678,6 +679,51 @@ export default function InventoryPage() {
     setPageMessage(null);
     try {
       const isExistingProduct = Boolean(editing?.productId);
+      const selectedPhoto = photoFile;
+      if (!isExistingProduct && !selectedPhoto) {
+        setFormError("Upload an item photo before adding this item.");
+        setSaving(false);
+        return;
+      }
+
+      let uploadedImagePayload:
+        | { fileName: string; fileKey: string; mimeType: string; fileSizeBytes: number }
+        | undefined;
+      if (!isExistingProduct && selectedPhoto) {
+        const mimeType = (allowedPhotoTypes.has(selectedPhoto.type) ? selectedPhoto.type : "").toLowerCase();
+        if (!allowedPhotoTypes.has(mimeType)) {
+          throw new Error("Choose a JPG, PNG, or WebP image.");
+        }
+        const presignResponse = await workflowFetch("/api/storage/presign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: selectedPhoto.name,
+            mimeType,
+            fileSizeBytes: selectedPhoto.size,
+            category: "OTHER",
+            entityType: "INVENTORY_ITEM",
+          }),
+        });
+        const presign = await presignResponse.json().catch(() => null);
+        if (!presignResponse.ok) throw new Error(presign?.error || "Couldn't prepare the photo upload.");
+
+        const uploadResponse = await workflowFetch(presign.data.uploadUrl, {
+          method: "PUT",
+          headers: presign.data.uploadHeaders || { "Content-Type": mimeType },
+          body: selectedPhoto,
+        });
+        if (!uploadResponse.ok) {
+          throw new Error(`The photo couldn't be uploaded (storage returned ${uploadResponse.status}). Try again.`);
+        }
+        uploadedImagePayload = {
+          fileName: selectedPhoto.name,
+          fileKey: presign.data.fileKey,
+          mimeType,
+          fileSizeBytes: selectedPhoto.size,
+        };
+      }
+
       const moneyToCents = (value: string) => value.trim() === "" ? null : Math.round(Number(value) * 100);
       const prices = canManagePrices ? {
         ebayPriceCents: moneyToCents(priceForm.ebayPrice),
@@ -692,6 +738,7 @@ export default function InventoryPage() {
               ...form,
               ...prices,
               initialQuantity: Number(initialQuantity),
+              image: uploadedImagePayload,
               ...(initialListing.ebayAccountId ? { listing: initialListing } : {}),
             }),
       });
@@ -715,7 +762,6 @@ export default function InventoryPage() {
         sku: json?.data?.sku || form.sku.trim(),
         name: json?.data?.name || form.name.trim(),
       };
-      const selectedPhoto = photoFile;
       setDialogOpen(false);
       setPhotoFile(null);
       setPageMessage({
@@ -723,7 +769,8 @@ export default function InventoryPage() {
         text: isExistingProduct ? "Item details saved." : "Item added to the catalog.",
       });
       await loadInventory();
-      if (selectedPhoto && savedItem.productId) {
+      window.dispatchEvent(new Event("sidebar:alerts-updated"));
+      if (isExistingProduct && selectedPhoto && savedItem.productId) {
         await handleImage(savedItem, selectedPhoto);
       }
     } catch (error) {
@@ -827,6 +874,16 @@ export default function InventoryPage() {
               </Button>
             )}
             <Button asChild variant="outline" className="gap-2">
+              <Link href="/inventory/mark-ids">
+                <Tag aria-hidden="true" className="size-4" />
+                Mark item IDs
+                <PendingActionDot
+                  count={!loadError && loadState.status === "ready" ? itemsNeedingIdMarking.length : pendingCounts["/inventory/mark-ids"]}
+                  label="items needing item ID marking"
+                />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="gap-2">
               <Link href="/inventory/incoming">
                 <Package aria-hidden="true" className="size-4" />
                 Incoming stock
@@ -850,7 +907,7 @@ export default function InventoryPage() {
         <section aria-label="Inventory summary" className="grid gap-3 sm:grid-cols-3">
           <Card><CardContent className="flex items-center gap-4 p-4 sm:p-5">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Boxes aria-hidden="true" className="size-5" /></span>
-            <div className="min-w-0"><p className="type-caption text-muted-foreground">Tracked items</p><p className="type-metric-value">{items.length}</p></div>
+            <div className="min-w-0"><p className="type-caption text-muted-foreground">Tracked items</p><p className="type-metric-value">{normalItems.length}</p></div>
           </CardContent></Card>
           <Card><CardContent className="flex items-center gap-4 p-4 sm:p-5">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground"><Package aria-hidden="true" className="size-5" /></span>
@@ -890,11 +947,11 @@ export default function InventoryPage() {
           </div>
           <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1" aria-label="Filter inventory">
             {([
-              ["AVAILABLE", `Available (${items.filter((item) => item.available > 0).length})`],
+              ["AVAILABLE", `Available (${normalItems.filter((item) => item.available > 0).length})`],
               ["HELD", `Held (${heldItems})`],
               ["SUPPLIER_RETURN", `Supplier return (${supplierReturnCount})`],
               ["DISPOSAL", `Disposal (${disposalCount})`],
-              ["OUT", `Out of stock (${items.filter((item) => item.onHand === 0).length})`],
+              ["OUT", `Out of stock (${normalItems.filter((item) => item.onHand === 0).length})`],
             ] as [ViewFilter, string][]).map(([filter, label]) => (
               <Button
                 key={filter}
@@ -1071,51 +1128,11 @@ export default function InventoryPage() {
                                 <li key={listing.id} className="break-words">
                                   {listing.accountName}
                                   {listing.ebayItemId && <span className="ml-1 font-mono text-xs text-muted-foreground">{listing.ebayItemId}</span>}
-                                  {listing.itemIdMarkingPending && (
-                                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                                      <Badge variant="destructive" className="gap-1">
-                                        <AlertTriangle aria-hidden="true" className="size-3" />
-                                        Mark ID on item
-                                      </Badge>
-                                      {canMarkItemId && item.productId && listing.ebayItemId && (
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          variant="outline"
-                                          className="h-7 px-2 text-xs"
-                                          onClick={() => void handleMarkItemIdComplete(item.productId!, listing.id, listing.ebayItemId!)}
-                                          isPending={markingListingId === listing.id}
-                                          disabled={markingListingId !== null && markingListingId !== listing.id}
-                                        >
-                                          Confirm marked
-                                        </Button>
-                                      )}
-                                    </div>
-                                  )}
                                   {!listing.isActive && <span className="ml-1 text-xs text-muted-foreground">Inactive</span>}
                                 </li>
                               ))}
                             </ul>
                           )}
-                          {item.pendingItemIds?.map((pending) => (
-                            <div key={pending.id} className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-                              <AlertTriangle aria-label="eBay item ID needs to be marked on the physical item" className="size-4 text-destructive" />
-                              <span className="font-mono font-medium">{pending.ebayItemId}</span>
-                              {canMarkItemId && item.productId && pending.ebayItemId && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  onClick={() => void handleMarkItemIdComplete(item.productId!, pending.id, pending.ebayItemId!)}
-                                  isPending={markingListingId === pending.id}
-                                  disabled={markingListingId !== null && markingListingId !== pending.id}
-                                >
-                                  Confirm marked
-                                </Button>
-                              )}
-                            </div>
-                          ))}
                           {canManage && canViewAccounts && item.productId ? (
                             <Button type="button" size="sm" variant="ghost" className="h-auto px-0 py-1 text-primary" onClick={() => void openListingsDialog(item)}>
                               {item.listings.length ? "Manage listings" : "Add listing"}
@@ -1316,7 +1333,12 @@ export default function InventoryPage() {
               </div>}
               <div className="space-y-1.5">
                 <span className="block text-sm font-medium">
-                  Item photo <span className="font-normal text-muted-foreground">(optional)</span>
+                  Item photo{" "}
+                  {editing?.productId && editing?.imageUrl ? (
+                    <span className="font-normal text-muted-foreground">(optional)</span>
+                  ) : (
+                    "*"
+                  )}
                 </span>
                 <div className="flex items-center gap-3">
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-input bg-muted/20 p-3 transition-colors hover:bg-accent/30 focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
@@ -1708,6 +1730,35 @@ export default function InventoryPage() {
                   value={bulkCustomerName}
                   onChange={(event) => setBulkCustomerName(event.target.value)}
                   required
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-carrier" className="text-sm font-medium">Delivery company *</label>
+                <SearchableSelect
+                  id="bulk-carrier"
+                  aria-label="Delivery company"
+                  value={bulkCarrier}
+                  onChange={(value) => setBulkCarrier(value)}
+                  required
+                  placeholder="Select delivery company"
+                  options={[
+                    { value: "USPS", label: "USPS" },
+                    { value: "UPS", label: "UPS" },
+                    { value: "FEDEX", label: "FedEx" },
+                    { value: "DHL", label: "DHL" },
+                    { value: "OTHER", label: "Other" },
+                  ]}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-tracking-number" className="text-sm font-medium">Tracking number *</label>
+                <Input
+                  id="bulk-tracking-number"
+                  value={bulkTrackingNumber}
+                  onChange={(event) => setBulkTrackingNumber(event.target.value)}
+                  placeholder="Enter tracking number"
+                  required
+                  className="font-mono"
                 />
               </div>
               <div className="grid gap-1.5 sm:col-span-2">

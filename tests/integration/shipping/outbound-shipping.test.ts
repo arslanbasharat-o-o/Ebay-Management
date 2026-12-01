@@ -850,6 +850,7 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
             country: "US",
           },
           carrier: "USPS",
+          trackingNumber: "9400111899223190001234",
           items: [{ sku: testSkuStandard, quantity: 1, locationId: locBinAId }],
         }),
       });
@@ -1068,6 +1069,8 @@ describe("Milestone 5: Outbound Warehouse Shipping, Picking, Packing & Dispatch 
             country: "US",
             phone: "+1 512-555-0199",
           },
+          carrier: "USPS",
+          trackingNumber: "9400111899223190005678",
           notes: "Customer apology gift",
         }),
       });

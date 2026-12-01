@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { getInventoryStockStatus } from "@/lib/inventory/status";
+import {
+  getInventoryStockStatus,
+  getPendingIdMarkingEntries,
+  hasPendingItemIdMarking,
+} from "@/lib/inventory/status";
 
 const base = { available: 0, onHand: 0, stateTotals: {} as Record<string, number> };
 
@@ -30,5 +34,70 @@ describe("getInventoryStockStatus", () => {
     expect(getInventoryStockStatus({ ...base, scrappedQuantity: 4 })).toBe("SCRAPPED");
     expect(getInventoryStockStatus({ ...base, returnedQuantity: 4 })).toBe("RETURNED_TO_SUPPLIER");
     expect(getInventoryStockStatus(base)).toBe("OUT_OF_STOCK");
+  });
+});
+
+describe("pending eBay item ID marking helpers", () => {
+  it("extracts pending listing IDs with account info and deduplicates against pendingItemIds", () => {
+    const item = {
+      listings: [
+        {
+          id: "l-1",
+          accountName: "hybrid-sales-inc",
+          accountCode: "HYB",
+          ebayItemId: " 335995751619 ",
+          isActive: true,
+          itemIdMarkingPending: true,
+        },
+        {
+          id: "l-2",
+          accountName: "hybrid-sales-inc",
+          accountCode: "HYB",
+          ebayItemId: "999888777",
+          isActive: true,
+          itemIdMarkingPending: false,
+        },
+      ],
+      pendingItemIds: [
+        { id: "l-1", ebayItemId: "335995751619" },
+        { id: "l-3", ebayItemId: "111222333" },
+      ],
+    };
+
+    expect(hasPendingItemIdMarking(item)).toBe(true);
+    expect(getPendingIdMarkingEntries(item)).toEqual([
+      {
+        id: "l-1",
+        ebayItemId: "335995751619",
+        accountName: "hybrid-sales-inc",
+        accountCode: "HYB",
+        isActive: true,
+      },
+      {
+        id: "l-3",
+        ebayItemId: "111222333",
+        accountName: null,
+        accountCode: null,
+        isActive: true,
+      },
+    ]);
+  });
+
+  it("ignores blank item IDs so items without an ID remain in normal inventory", () => {
+    const cleanItem = {
+      listings: [
+        {
+          id: "l-1",
+          accountName: "Account",
+          accountCode: "ACC",
+          ebayItemId: "  ",
+          isActive: true,
+          itemIdMarkingPending: true,
+        },
+      ],
+      pendingItemIds: [],
+    };
+    expect(hasPendingItemIdMarking(cleanItem)).toBe(false);
+    expect(getPendingIdMarkingEntries(cleanItem)).toEqual([]);
   });
 });

@@ -36,6 +36,7 @@ async function assertMarkingWorkAreaAccess(
     .where(eq(inventoryProducts.id, productId))
     .limit(1);
   if (!product) throw new ForbiddenError("Couldn't find this inventory item.");
+  if (hasPermission(session, PERMISSIONS.LOCATION_MANAGE)) return;
   const balances = await db.select({
     locationId: inventoryBalances.locationId,
     locationType: warehouseLocations.locationType,

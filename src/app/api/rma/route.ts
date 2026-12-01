@@ -26,7 +26,7 @@ import {
 import { eq, and, sql, desc, or, ilike, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
-import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
+import { refreshRmaTracking, validateCarrierTrackingNumber, TrackingError } from "@/lib/tracking/carrier-tracker";
 
 const RMA_LIST_STATUSES = ["ALL", ...RMA_STATUSES] as const;
 
@@ -72,7 +72,25 @@ const createRmaSchema = z.object({
       })
     )
     .min(1, "Add at least one product."),
-});
+})
+  .superRefine((data, ctx) => {
+    if (data.intakePath !== "DISPOSED") {
+      if (!data.carrier) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["carrier"],
+          message: "Select a delivery company.",
+        });
+      }
+      if (!data.trackingNumber?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["trackingNumber"],
+          message: "Enter a tracking number.",
+        });
+      }
+    }
+  });
 
 const listRmaQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
@@ -257,12 +275,22 @@ export async function POST(req: NextRequest) {
     const parseResult = createRmaSchema.safeParse(body);
     if (!parseResult.success) {
       return NextResponse.json(
-        { error: "Check the form and try again.", details: parseResult.error.flatten() },
+        { error: parseResult.error.issues[0]?.message || "Check the form and try again.", details: parseResult.error.flatten() },
         { status: 400 }
       );
     }
 
     const data = parseResult.data;
+    if (data.intakePath !== "DISPOSED") {
+      try {
+        data.trackingNumber = validateCarrierTrackingNumber(data.trackingNumber, data.carrier);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof TrackingError ? err.message : "Enter a valid tracking number." },
+          { status: 400 }
+        );
+      }
+    }
     assertEbayAccountAccess(session, data.ebayAccountId, "create RMAs");
     if (data.labelAttachment) {
       const isOwnedUpload = await verifyUploadedObject({

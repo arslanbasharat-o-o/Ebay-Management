@@ -110,6 +110,8 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
       returnRequestId: duplicateReturnId,
       orderId: `ORD-API-1-${RUN_ID}`,
       buyerUsername: "api_buyer_1",
+      carrier: "USPS",
+      trackingNumber: `940011189922319${RUN_ID.slice(-7)}`,
       reasonCategory: "DEFECTIVE",
       lineItems: [
         {
@@ -227,6 +229,8 @@ describe("HTTP API Layer Adversarial Stress & Status Code Verification", () => {
         returnRequestId: `RET-API-UNAUTH-${RUN_ID}`,
         orderId: `ORD-API-UNAUTH-${RUN_ID}`,
         buyerUsername: "unauth_buyer",
+        carrier: "USPS",
+        trackingNumber: `940011189922329${RUN_ID.slice(-7)}`,
         reasonCategory: "DEFECTIVE",
         lineItems: [
           {

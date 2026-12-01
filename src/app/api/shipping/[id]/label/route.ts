@@ -178,6 +178,7 @@ export async function POST(
     }
 
     const cleanCarrier = data.carrier ?? undefined;
+    const candidateTracking = data.trackingNumber?.trim() || shipment.trackingNumber?.trim() || "";
     let cleanTracking: string | undefined;
     if (data.trackingNumber?.trim()) {
       try {
@@ -193,6 +194,12 @@ export async function POST(
       }
     }
     const shouldMarkPacked = isAwaitingLabel && data.completeLabelRequest !== false;
+    if (shouldMarkPacked && !candidateTracking) {
+      return NextResponse.json(
+        { error: "Enter a tracking number before saving this shipping label." },
+        { status: 400 }
+      );
+    }
     const nextStatus = isSupplierLabelSubmission
       ? ("PENDING" as const)
       : shouldMarkPacked

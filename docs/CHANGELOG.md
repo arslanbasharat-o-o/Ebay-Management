@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.12.4 — 2026-12-01
+
+### Added
+
+- Add dedicated **Mark item IDs** page (`/inventory/mark-ids`) and header shortcut with pending-count badge on Inventory (`/inventory`), allowing warehouse staff to inspect items requiring physical eBay item ID marking in one place.
+- Upgrade `DocumentPreviewModal` image viewer (pan, drag, click-to-zoom, fit to screen, rotate left/right, open in new tab) and PDF/document viewer actions (**Open**, **Open full view**, **Reload**, **Print**, **Download**).
+
+### Changed
+
+- Remove inline `Mark ID on item` and `Confirm marked` controls from the main Inventory table and separate items awaiting ID marking until **Confirm marked** returns them to normal inventory.
+- Move the **All** filter tab to the end (after **Canceled**) on Shipping (`/shipping`).
+- Require an uploaded item photo when adding new inventory items (`/inventory` UI and `POST /api/inventory`).
+- Require delivery company and tracking number across order creation, bulk shipments, gift shipments, incoming stock receipts, label completion, and warehouse/supplier returns.
+
+### Fixed
+
+- Fix mobile printing across iOS Safari, Android Chrome, and installed PWAs by printing parcel slips and images synchronously via an in-page `@media print` surface (`#txparts-print-surface`) and opening PDFs natively on mobile devices.
+- Improve mobile responsiveness in `Navbar`, modals, action toolbars, and table scroll viewports (removing overlapping sticky mobile table columns and preventing horizontal page overflow).
+
 ## 1.12.3 — 2026-11-30
 
 ### Fixed

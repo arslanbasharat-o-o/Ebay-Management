@@ -208,6 +208,9 @@ describe("Inventory page bulk order shipment creation", () => {
 
     fireEvent.change(await screen.findByLabelText(/Customer name/i), { target: { value: "Jane Buyer" } });
     fireEvent.change(screen.getByLabelText(/eBay order #/i), { target: { value: "12-34567-89012" } });
+    fireEvent.click(screen.getByLabelText("Delivery company"));
+    fireEvent.click(await screen.findByRole("option", { name: "USPS" }));
+    fireEvent.change(screen.getByLabelText(/Tracking number/i), { target: { value: "9400111899223190001234" } });
 
     const alphaQtyInput = document.getElementById("bulk-qty-SKU-ALPHA") as HTMLInputElement;
     fireEvent.change(alphaQtyInput, { target: { value: "3" } });
@@ -223,6 +226,8 @@ describe("Inventory page bulk order shipment creation", () => {
       expect(body.purpose).toBe("ORDER");
       expect(body.customerName).toBe("Jane Buyer");
       expect(body.externalOrderId).toBe("12-34567-89012");
+      expect(body.carrier).toBe("USPS");
+      expect(body.trackingNumber).toBe("9400111899223190001234");
       expect(body.items).toEqual([
         { sku: "SKU-ALPHA", quantity: 3 },
         { sku: "SKU-BETA", quantity: 1 },

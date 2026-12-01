@@ -389,7 +389,7 @@ export default function RmaListPage() {
       </div>
 
       <Dialog open={showTypeModal} onOpenChange={setShowTypeModal}>
-        <DialogContent className="max-w-2xl p-0 gap-0 overflow-hidden">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl p-0 gap-0 overflow-y-auto">
           <DialogHeader className="p-6 pb-2">
             <DialogTitle>Select return destination</DialogTitle>
           </DialogHeader>

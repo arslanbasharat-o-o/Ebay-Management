@@ -40,6 +40,7 @@ test("completed check-in opens next steps directly", async ({ adminPage: page },
   const accountId = TEST_USERS.EBAY_STAFF.assignedAccounts![0];
   const create = await page.request.post("/api/rma", { data: {
     ebayAccountId: accountId, orderId: run, returnRequestId: run, buyerUsername: "release-workflow",
+    carrier: "USPS", trackingNumber: "9400111899223190001234",
     reasonCategory: "OTHER", lineItems: [{ sku, title: "Release workflow item", expectedQuantity: 1 }],
   } });
   expect(create.status()).toBe(201);
@@ -76,7 +77,8 @@ test("incoming stock check-in preserves quantities on retries and protects costs
   const warehouseContext = await browser.newContext({ baseURL: E2E_BASE_URL });
   const sku = `INCOMING-E2E-${Date.now()}`;
   const created = await page.request.post("/api/inventory/incoming", { data: {
-    supplierName: "E2E incoming supplier", items: [{ sku, title: "E2E incoming item", expectedQuantity: 10, unitCostCents: 250 }],
+    supplierName: "E2E incoming supplier", carrier: "USPS", trackingNumber: "9400111899223190009999",
+    items: [{ sku, title: "E2E incoming item", expectedQuantity: 10, unitCostCents: 250 }],
   } });
   expect(created.status()).toBe(201);
   const shipment = (await created.json()).data;

@@ -10,12 +10,20 @@ import {
 } from "@/lib/inventory/incoming";
 import { assertPermission, ForbiddenError, hasAnyPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
+import { TrackingError } from "@/lib/tracking/seventeen-track";
 
 const createSchema = z.object({
   supplierName: z.string().trim().min(1, "Enter the supplier or source name.").max(200),
   referenceNumber: z.string().trim().max(120).optional().nullable(),
-  carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
-  trackingNumber: z.string().trim().max(120).optional().nullable(),
+  carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"], {
+    message: "Select a delivery company.",
+  }),
+  trackingNumber: z
+    .string({ message: "Enter a tracking number." })
+    .trim()
+    .min(1, "Enter a tracking number.")
+    .max(120),
   expectedDate: z.iso.date().optional().nullable(),
   notes: z.string().trim().max(2000).optional().nullable(),
   items: z
@@ -85,8 +93,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    let normalizedTracking: string;
+    try {
+      normalizedTracking = validateCarrierTrackingNumber(parsed.data.trackingNumber, parsed.data.carrier);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof TrackingError ? err.message : "Enter a valid tracking number." },
+        { status: 400 }
+      );
+    }
+
     const shipment = await createInboundStockShipment({
       ...parsed.data,
+      trackingNumber: normalizedTracking,
       actor: session,
     });
     return NextResponse.json({ success: true, data: serializeInboundStockShipment(shipment, session) }, { status: 201 });

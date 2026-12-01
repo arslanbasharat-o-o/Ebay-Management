@@ -71,9 +71,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (entityType === "INVENTORY_ITEM" && (!entityId || category !== "OTHER")) {
+    if (entityType === "INVENTORY_ITEM" && category !== "OTHER") {
       return NextResponse.json(
-        { error: "Choose an inventory item before uploading its photo." },
+        { error: "Choose an inventory photo upload category." },
         { status: 400 }
       );
     }

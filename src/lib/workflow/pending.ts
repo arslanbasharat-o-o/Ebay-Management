@@ -1,9 +1,9 @@
 import { and, eq, exists, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { dispositionApprovals, inboundStockShipments, inspectionSessions, outboundShipmentItems, outboundShipments, physicalReceivingSessions, rmaLineItems, rmaRecords, rmaStatusHistory, supplierRefunds, warehouseLocations } from "@/lib/db/schema";
+import { dispositionApprovals, inboundStockShipments, inspectionSessions, inventoryBalances, inventoryListings, inventoryProducts, outboundShipmentItems, outboundShipments, physicalReceivingSessions, rmaLineItems, rmaRecords, rmaStatusHistory, supplierRefunds, warehouseLocations } from "@/lib/db/schema";
 import { hasAnyPermission, hasFullAccessRole, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
 import { PERMISSIONS as P } from "@/lib/rbac/roles";
-import { buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
+import { buildAccountScopeFilter, buildRmaReadScopeFilter, isLocationScopedOperationalUser } from "@/lib/rbac/scoping";
 import { buildShipmentReadScopeFilter } from "@/lib/shipping/scoping";
 import { buildRefundReadScopeFilter } from "@/lib/refunds/scoping";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
@@ -99,12 +99,39 @@ export async function getPendingActionCounts(user: UserSessionContext): Promise<
     const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(inboundStockShipments).where(inArray(inboundStockShipments.status, ["PENDING", "PARTIALLY_RECEIVED"]));
     counts["/inventory/incoming"] = Number(row?.count ?? 0);
   })());
+  if (hasPermission(user, P.INVENTORY_VIEW) && hasPermission(user, P.INVENTORY_MARK_ITEM_ID)) tasks.push((async () => {
+    const hasEbayScope = hasPermission(user, P.EBAY_ACCOUNT_VIEW);
+    const hasAccessibleStock = exists(
+      db.select({ id: inventoryBalances.id })
+        .from(inventoryBalances)
+        .innerJoin(warehouseLocations, eq(inventoryBalances.locationId, warehouseLocations.id))
+        .where(and(
+          eq(inventoryBalances.sku, inventoryProducts.sku),
+          sql`${inventoryBalances.quantityOnHand} > 0`,
+          hasPermission(user, P.LOCATION_MANAGE)
+            ? undefined
+            : assigned.length > 0
+              ? inArray(warehouseLocations.id, assigned)
+              : sql`false`
+        ))
+    );
+    const [row] = await db
+      .select({ count: sql<number>`count(distinct ${inventoryProducts.id})::int` })
+      .from(inventoryListings)
+      .innerJoin(inventoryProducts, eq(inventoryListings.inventoryProductId, inventoryProducts.id))
+      .where(and(
+        eq(inventoryListings.itemIdMarkingPending, true),
+        sql`length(trim(coalesce(${inventoryListings.ebayItemId}, ''))) > 0`,
+        hasEbayScope ? buildAccountScopeFilter(user, inventoryListings.ebayAccountId) : hasAccessibleStock
+      ));
+    counts["/inventory/mark-ids"] = Number(row?.count ?? 0);
+  })());
   if (hasPermission(user, P.RMA_VIEW) && hasPermission(user, P.RMA_UPDATE)) tasks.push((async () => {
     const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(supplierRefunds).where(and(eq(supplierRefunds.status, "PENDING"), buildRefundReadScopeFilter(user)));
     counts["/refunds"] = Number(row?.count ?? 0);
   })());
   await Promise.all(tasks);
   counts["/receiving"] = (counts["receiving:checkIn"] ?? 0) + (counts["/inspection"] ?? 0);
-  counts["/inventory"] = (counts["/inventory/incoming"] ?? 0) + (counts["inventory:shipments"] ?? 0);
+  counts["/inventory"] = (counts["/inventory/incoming"] ?? 0) + (counts["inventory:shipments"] ?? 0) + (counts["/inventory/mark-ids"] ?? 0);
   return counts;
 }

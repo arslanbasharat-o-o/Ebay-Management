@@ -215,6 +215,14 @@ export default function IncomingStockPage() {
       setCreateError("Enter the supplier or source name.");
       return;
     }
+    if (!carrier) {
+      setCreateError("Select a delivery company.");
+      return;
+    }
+    if (!trackingNumber.trim()) {
+      setCreateError("Enter a tracking number.");
+      return;
+    }
     if (lines.length === 0) {
       setCreateError("Add at least one item.");
       return;
@@ -442,15 +450,15 @@ export default function IncomingStockPage() {
                 />
               </label>
               <div className="grid gap-1.5">
-                <label htmlFor="incoming-carrier" className="text-sm font-medium">Carrier</label>
+                <label htmlFor="incoming-carrier" className="text-sm font-medium">Carrier *</label>
                 <SearchableSelect
                   id="incoming-carrier"
                   aria-label="Carrier"
                   value={carrier}
                   onChange={setCarrier}
-                  placeholder="Optional carrier"
+                  required
+                  placeholder="Select delivery company"
                   options={[
-                    { value: "", label: "Not specified" },
                     { value: "USPS", label: "USPS" },
                     { value: "UPS", label: "UPS" },
                     { value: "FEDEX", label: "FedEx" },
@@ -460,10 +468,11 @@ export default function IncomingStockPage() {
                 />
               </div>
               <label className="grid gap-1.5 text-sm font-medium">
-                Tracking number
+                Tracking number *
                 <Input
                   value={trackingNumber}
                   onChange={(event) => setTrackingNumber(event.target.value)}
+                  required
                   maxLength={120}
                 />
               </label>

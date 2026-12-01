@@ -24,6 +24,7 @@ import {
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
+import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
@@ -361,10 +362,22 @@ function NewRmaForm() {
       return;
     }
 
-    if (intakePath === "WAREHOUSE" && !reasonCategory.trim()) {
-      setErrorMessage("Select a return reason.");
-      document.getElementById("reasonCategory")?.focus();
-      return;
+    if (intakePath === "WAREHOUSE") {
+      if (!carrier) {
+        setErrorMessage("Select a delivery company.");
+        document.getElementById("carrier")?.focus();
+        return;
+      }
+      if (!trackingNumber.trim()) {
+        setErrorMessage("Enter the return tracking number.");
+        document.getElementById("tracking-number")?.focus();
+        return;
+      }
+      if (!reasonCategory.trim()) {
+        setErrorMessage("Select a return reason.");
+        document.getElementById("reasonCategory")?.focus();
+        return;
+      }
     }
 
     if (intakePath === "SUPPLIER") {
@@ -379,8 +392,24 @@ function NewRmaForm() {
         document.getElementById("supplier-decision")?.focus();
         return;
       }
+      if (!carrier) {
+        setErrorMessage("Select a delivery company.");
+        document.getElementById("carrier")?.focus();
+        return;
+      }
       if (!trackingNumber.trim()) {
         setErrorMessage("Enter the supplier return tracking number.");
+        document.getElementById("tracking-number")?.focus();
+        return;
+      }
+    }
+
+    let validatedTracking: string | undefined;
+    if (intakePath !== "DISPOSED") {
+      try {
+        validatedTracking = validateCarrierTrackingNumber(trackingNumber, carrier);
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : "Enter a valid tracking number.");
         document.getElementById("tracking-number")?.focus();
         return;
       }
@@ -440,8 +469,8 @@ function NewRmaForm() {
         returnRequestId: returnRequestId.trim() || orderId.trim(),
         orderId: orderId.trim(),
         buyerUsername: buyerUsername.trim(),
-        carrier: intakePath === "DISPOSED" ? undefined : (carrier || undefined),
-        trackingNumber: intakePath === "DISPOSED" ? undefined : (trackingNumber.trim() || undefined),
+        carrier: intakePath === "DISPOSED" ? undefined : carrier,
+        trackingNumber: intakePath === "DISPOSED" ? undefined : validatedTracking,
         priority,
         reasonCategory: effectiveReasonCategory,
         internalNotes: internalNotes.trim() || undefined,
@@ -723,12 +752,13 @@ function NewRmaForm() {
               </CardHeader>
               <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="carrier" className="text-sm font-medium">Delivery company</label>
+                  <label htmlFor="carrier" className="text-sm font-medium">Delivery company *</label>
                   <SearchableSelect
                     id="carrier"
                     name="carrier"
                     value={carrier}
                     onChange={(val) => setCarrier(val)}
+                    required
                     placeholder="Select delivery company"
                     searchPlaceholder="Search delivery company..."
                     options={[
@@ -743,12 +773,13 @@ function NewRmaForm() {
                 </div>
 
                 <div>
-                  <label htmlFor="tracking-number" className="text-sm font-medium">Tracking number</label>
+                  <label htmlFor="tracking-number" className="text-sm font-medium">Tracking number *</label>
                   <Input
                     id="tracking-number"
                     placeholder="Tracking number"
                     value={trackingNumber}
                     onChange={(e) => setTrackingNumber(e.target.value)}
+                    required
                     className="mt-1 font-mono text-sm"
                   />
                 </div>
@@ -1176,7 +1207,7 @@ function NewRmaForm() {
           </CardContent>
         </Card>
 
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" onClick={() => router.back()}>
             Cancel
           </Button>

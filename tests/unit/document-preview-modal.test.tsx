@@ -69,16 +69,23 @@ describe("Document and Label Preview Components", () => {
     expect(screen.getByText("Defect photo")).toBeDefined();
     expect(screen.getByText("200 KB")).toBeDefined();
 
-    // Zoom controls
+    // Zoom and rotate controls for images (without label format clutter on item/defect photos)
     const zoomInBtn = screen.getByTitle(/zoom in/i);
     const zoomOutBtn = screen.getByTitle(/zoom out/i);
-    const rotateBtn = screen.getByTitle(/rotate 90/i);
+    const rotateBtn = screen.getByTitle(/Rotate 90/i);
+    const rotateLeftBtn = screen.getByTitle(/Rotate counter-clockwise 90/i);
+    const fitBtn = screen.getByTitle(/Fit to screen/i);
+    const openTabBtn = screen.getByTitle(/Open in new tab/i);
 
     expect(screen.getByText("100%")).toBeDefined();
     fireEvent.click(zoomInBtn);
     expect(screen.getByText("125%")).toBeDefined();
     fireEvent.click(zoomOutBtn);
     expect(screen.getByText("100%")).toBeDefined();
+    expect(fitBtn).toBeDefined();
+    expect(rotateLeftBtn).toBeDefined();
+    expect(openTabBtn).toBeDefined();
+    expect(screen.queryByText("4×6 Thermal")).toBeNull();
 
     // Rotate
     fireEvent.click(rotateBtn);
@@ -115,8 +122,13 @@ describe("Document and Label Preview Components", () => {
     expect(iframe).toBeDefined();
     expect(iframe.getAttribute("src")).toContain("/api/storage/attachment/label-789");
 
-    // Check print format buttons
+    // Check print format buttons & document actions
     expect(screen.getByText("4×6 Thermal")).toBeDefined();
     expect(screen.getByText("8.5×11 Sheet")).toBeDefined();
+    expect(screen.getByRole("button", { name: /Reload/i })).toBeDefined();
+    expect(screen.getAllByRole("button", { name: /Open full view/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTitle(/Open in new tab/i)).toBeDefined();
+    expect(screen.getAllByRole("button", { name: /Print/i }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", { name: /Download/i }).length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -55,6 +55,7 @@ import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
+import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getShippingPendingAction, SHIPPING_ACTION_LABELS } from "@/lib/workflow/actions";
 import { PendingActionDot } from "@/components/ui/pending-action-dot";
@@ -98,6 +99,8 @@ export default function ShippingListPage() {
   const [customerPhone, setCustomerPhone] = React.useState("");
   const [externalOrderId, setExternalOrderId] = React.useState("");
   const [ebayAccountId, setEbayAccountId] = React.useState("");
+  const [regularCarrier, setRegularCarrier] = React.useState("");
+  const [regularTrackingNumber, setRegularTrackingNumber] = React.useState("");
   const [regularAddress, setRegularAddress] = React.useState<ShippingAddressFormValues>(EMPTY_SHIPPING_ADDRESS);
   const [accounts, setAccounts] = React.useState<EbayAccountOption[]>([]);
   const [accountListState, setAccountListState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -294,6 +297,23 @@ export default function ShippingListPage() {
     if (creating || inventoryState.status !== "ready") return;
     setCreateError(null);
 
+    if (!regularCarrier) {
+      const msg = "Select a delivery company.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    let validatedTracking: string;
+    try {
+      validatedTracking = validateCarrierTrackingNumber(regularTrackingNumber, regularCarrier);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Enter a valid tracking number.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
     // Validate line items
     if (lines.length === 0 || lines.some((l) => !l.sku || l.quantity < 1)) {
       const msg = "Select an item and enter a quantity for each line.";
@@ -317,6 +337,8 @@ export default function ShippingListPage() {
             name: resolvedCustomerName,
             phone: customerPhone,
           }),
+          carrier: regularCarrier,
+          trackingNumber: validatedTracking,
           labelAttachment: labelAttachment || undefined,
           items: lines.map((l) => ({
             sku: l.sku.trim(),
@@ -337,6 +359,8 @@ export default function ShippingListPage() {
       setCustomerPhone("");
       setExternalOrderId("");
       setEbayAccountId("");
+      setRegularCarrier("");
+      setRegularTrackingNumber("");
       setRegularAddress(EMPTY_SHIPPING_ADDRESS);
       setLabelAttachment(null);
       setLines([emptyLine]);
@@ -428,6 +452,23 @@ export default function ShippingListPage() {
       return;
     }
 
+    if (!giftCarrier) {
+      const msg = "Select a delivery company.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    let validatedGiftTracking: string;
+    try {
+      validatedGiftTracking = validateCarrierTrackingNumber(giftTrackingNumber, giftCarrier);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Enter a valid tracking number.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
     if (!giftLabelAttachment) {
       const msg = "Attach the shipping label provided by the eBay team.";
       setCreateError(msg);
@@ -450,8 +491,8 @@ export default function ShippingListPage() {
             name: giftCustomerName,
             phone: giftCustomerPhone,
           }),
-          carrier: giftCarrier || undefined,
-          trackingNumber: giftTrackingNumber.trim() || undefined,
+          carrier: giftCarrier,
+          trackingNumber: validatedGiftTracking,
           labelAttachment: giftLabelAttachment || undefined,
           notes: giftNotes.trim() || undefined,
         }),
@@ -555,13 +596,13 @@ export default function ShippingListPage() {
             </div>
             <div className="inline-flex w-full flex-wrap items-center gap-1 rounded-lg border bg-card p-1 lg:w-auto" aria-label="Filter shipments">
               {[
-                { label: "All", val: "ALL" },
                 { label: "Open", val: "OPEN" },
                 { label: "Needs label", val: "AWAITING_LABEL" },
                 { label: "Packed", val: "PACKED" },
                 { label: "Shipped", val: "DISPATCHED" },
                 { label: "Delivered", val: "DELIVERED" },
                 { label: "Canceled", val: "CANCELLED" },
+                { label: "All", val: "ALL" },
               ].map((tab) => (
                 <Button
                   key={tab.val}
@@ -823,7 +864,7 @@ export default function ShippingListPage() {
             }
           }}
         >
-          <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl lg:max-w-5xl w-[96vw] sm:p-0">
+          <DialogContent className="flex max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[96vw] sm:max-w-4xl lg:max-w-5xl sm:p-0">
             {createModalMode === "select" ? (
               <>
                 <DialogHeader className="shrink-0 border-b border-border px-6 py-4 pr-14">
@@ -1019,9 +1060,9 @@ export default function ShippingListPage() {
                       <div className="space-y-3">
                         <div>
                           <label htmlFor="giftCarrier" className="mb-1 block text-sm font-medium">
-                            Delivery company (optional)
+                            Delivery company *
                           </label>
-                          <Select value={giftCarrier} onValueChange={(val) => setGiftCarrier(val)}>
+                          <Select value={giftCarrier} onValueChange={(val) => setGiftCarrier(val)} required>
                             <SelectTrigger id="giftCarrier">
                               <SelectValue placeholder="Choose delivery company" />
                             </SelectTrigger>
@@ -1037,13 +1078,15 @@ export default function ShippingListPage() {
 
                         <div>
                           <label htmlFor="giftTrackingNumber" className="mb-1 block text-sm font-medium">
-                            Tracking number (optional)
+                            Tracking number *
                           </label>
                           <Input
                             id="giftTrackingNumber"
                             placeholder="Enter tracking number from eBay label"
                             value={giftTrackingNumber}
                             onChange={(e) => setGiftTrackingNumber(e.target.value)}
+                            required
+                            className="font-mono"
                           />
                         </div>
 
@@ -1117,7 +1160,7 @@ export default function ShippingListPage() {
                     type="submit"
                     isPending={creating}
                     loadingText="Creating gift shipment…"
-                    disabled={!giftEbayAccountId || !giftEbayOrderId.trim() || !giftLabelAttachment || uploadingGiftLabel}
+                    disabled={!giftEbayAccountId || !giftEbayOrderId.trim() || !giftCarrier || !giftTrackingNumber.trim() || !giftLabelAttachment || uploadingGiftLabel}
                   >
                     <Gift className="mr-1.5 h-4 w-4" aria-hidden="true" />
                     Create shipment
@@ -1248,16 +1291,50 @@ export default function ShippingListPage() {
                     </div>
                   </div>
 
-                  {/* Shipping Label Section */}
-                  <div className="space-y-3">
-                    <div className="border-b border-border pb-1.5">
+                  {/* Tracking & Shipping Label Section */}
+                  <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="border-b border-border/60 pb-1.5">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                        Shipping label (optional)
+                        Tracking details &amp; shipping label
                       </span>
                     </div>
 
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="regularCarrier" className="mb-1 block text-sm font-medium">
+                          Delivery company *
+                        </label>
+                        <Select value={regularCarrier} onValueChange={(val) => setRegularCarrier(val)} required>
+                          <SelectTrigger id="regularCarrier">
+                            <SelectValue placeholder="Choose delivery company" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="USPS">USPS</SelectItem>
+                            <SelectItem value="UPS">UPS</SelectItem>
+                            <SelectItem value="FEDEX">FedEx</SelectItem>
+                            <SelectItem value="DHL">DHL</SelectItem>
+                            <SelectItem value="OTHER">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div>
+                        <label htmlFor="regularTrackingNumber" className="mb-1 block text-sm font-medium">
+                          Tracking number *
+                        </label>
+                        <Input
+                          id="regularTrackingNumber"
+                          placeholder="Enter tracking number"
+                          value={regularTrackingNumber}
+                          onChange={(e) => setRegularTrackingNumber(e.target.value)}
+                          required
+                          className="font-mono"
+                        />
+                      </div>
+                    </div>
+
                     <FileUploadDropzone
-                      title="Attach shipping label"
+                      title="Attach shipping label (optional)"
                       hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
                       uploading={uploadingLabel}
                       uploadingText="Uploading label…"
