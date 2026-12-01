@@ -144,7 +144,7 @@ export async function PATCH(
           ...(parsed.data.listedPriceCents !== undefined ? { listedPriceCents: parsed.data.listedPriceCents } : {}),
           ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
           ...(itemIdChanged ? {
-            itemIdMarkingPending: Boolean(nextItemId),
+            itemIdMarkingPending: false,
             itemIdMarkedAt: null,
             itemIdMarkedBy: null,
           } : {}),

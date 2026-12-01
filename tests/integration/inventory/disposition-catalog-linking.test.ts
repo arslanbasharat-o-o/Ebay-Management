@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { pool, db } from "@/lib/db";
 import { createDispositionProposal, approveDisposition } from "@/lib/disposition/engine";
-import { inventoryProducts, inventoryListings, rmaLineItems } from "@/lib/db/schema";
+import { inventoryProducts, inventoryListings, rmaLineItems, notifications } from "@/lib/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import { ROLES } from "@/lib/rbac/roles";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
@@ -55,6 +55,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
   };
 
   const cleanup = async () => {
+    await pool.query(`DELETE FROM notifications WHERE link_url = '/rma/${rmaId}';`);
     await pool.query(`DELETE FROM inventory_listings WHERE inventory_product_id IN (SELECT id FROM inventory_products WHERE sku IN ('${restockSku}', '${relistSku}', '${holdSku}'));`);
     await pool.query(`DELETE FROM inventory_products WHERE sku IN ('${restockSku}', '${relistSku}', '${holdSku}');`);
     await pool.query(`DELETE FROM disposition_items WHERE rma_line_item_id IN ('${restockLineId}', '${relistLineId}', '${holdLineId}');`);
@@ -225,6 +226,7 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
     expect(listing?.ebayItemId).toBe(relistNewItemId);
     expect(listing?.listedPriceCents).toBeNull();
     expect(listing?.isActive).toBe(true);
+    expect(listing?.itemIdMarkingPending).toBe(true);
 
     const [firstListing] = await db
       .select()
@@ -236,5 +238,21 @@ describe("Disposition custom-item catalog linking & RELIST listings", () => {
         )
       );
     expect(firstListing?.ebayItemId).toBe("998877665545");
+    expect(firstListing?.itemIdMarkingPending).toBe(true);
+
+    // Decision completion notifies assigned eBay staff and creator (excluding approver).
+    const completionAlerts = await db
+      .select()
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.linkUrl, `/rma/${rmaId}`),
+          eq(notifications.type, "DISPOSITION_APPROVED")
+        )
+      );
+    expect(completionAlerts.some((alert) => alert.userId === requester.userId)).toBe(true);
+    expect(completionAlerts.every((alert) => alert.userId !== approver.userId)).toBe(true);
+    expect(completionAlerts[0]?.message).toContain("Relist on eBay");
+    expect(completionAlerts[0]?.message).toContain(relistNewItemId);
   });
 });

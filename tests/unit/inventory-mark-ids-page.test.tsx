@@ -60,7 +60,10 @@ function buildInventoryPayload(pending: boolean) {
       returnedQuantity: 0,
       scrappedQuantity: 0,
       stateTotals: { AVAILABLE: 5 },
-      locations: [{ locationId: "loc-1", code: "STOCK", name: "Stock", locationType: "AVAILABLE_STOCK", state: "AVAILABLE", quantity: 5 }],
+      locations: [
+        { locationId: "loc-1", code: "STOCK", name: "Main storage", locationType: "AVAILABLE_STOCK", state: "AVAILABLE", quantity: 5 },
+        { locationId: "loc-1", code: "STOCK", name: "Main storage", locationType: "AVAILABLE_STOCK", state: "SHIPPED", quantity: 1 },
+      ],
       listings: [
         {
           id: "list-mark-1",
@@ -171,6 +174,8 @@ describe("Inventory & Mark item IDs workflow split", () => {
 
     await screen.findByText("Banpresto Shanks Figure");
     expect(screen.queryByText("Normal In Stock Part")).toBeNull();
+    expect(screen.getByText("Main storage (5)")).toBeDefined();
+    expect(screen.queryByText("Main storage (5), Main storage (1)")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Confirm marked" }));
 

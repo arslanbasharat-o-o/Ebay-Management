@@ -29,6 +29,7 @@ import { z } from "zod";
 import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
+import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
 
 const lineItemUpdateSchema = z.object({
   id: z.string().uuid(),
@@ -101,6 +102,24 @@ export async function GET(
           },
         },
         trackingEvents: true,
+        dispositionApprovals: {
+          with: {
+            requestedByUser: {
+              columns: { id: true, name: true, email: true },
+            },
+            approvedByUser: {
+              columns: { id: true, name: true, email: true },
+            },
+            items: {
+              with: {
+                relistEbayAccount: true,
+                vendor: true,
+                targetLocation: true,
+                rmaLineItem: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -218,6 +237,14 @@ export async function GET(
     const statusHistory = [...(rma.statusHistory ?? [])].sort((left, right) =>
       new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
     );
+    const dispositionApprovalsSorted = [...(rma.dispositionApprovals ?? [])].sort((left, right) =>
+      new Date(right.approvedAt ?? right.createdAt).getTime() -
+      new Date(left.approvedAt ?? left.createdAt).getTime()
+    );
+    const decisionSummary = summarizeRmaDecision({
+      ...rma,
+      dispositionApprovals: dispositionApprovalsSorted,
+    });
 
     return NextResponse.json({
       success: true,
@@ -225,6 +252,8 @@ export async function GET(
         ...rma,
         statusHistory,
         trackingEvents,
+        dispositionApprovals: dispositionApprovalsSorted,
+        decisionSummary,
         attachments: attachmentsWithUrls,
       },
     });

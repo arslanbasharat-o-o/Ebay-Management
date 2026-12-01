@@ -51,6 +51,7 @@ import {
 } from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES, type Role } from "@/lib/rbac/roles";
 import { transitionRmaStatus } from "@/lib/rma/lifecycle";
+import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
 import { canTransitionRmaStatus } from "@/lib/rma/states";
 import { hasReceivingClosure } from "@/lib/receiving/session";
 import { recordAuditLog } from "@/lib/audit/logger";
@@ -1624,16 +1625,36 @@ export async function approveDisposition(
       tx
     );
 
+    const decisionSummary = summarizeRmaDecision({
+      status: returnCompleted ? "COMPLETED" : "PROCESSING",
+      intakePath: rma.intakePath,
+      dispositionApprovals: [{
+        status: "APPROVED",
+        approvedAt: approvalTimestamp,
+        items: items.map((item) => ({
+          dispositionChannel: item.dispositionChannel,
+          quantity: item.quantity,
+          relistNewItemId: item.relistNewItemId,
+          vendorRmaNumber: item.vendorRmaNumber,
+        })),
+      }],
+    });
+    const decisionText = decisionSummary.primaryLabel
+      ? `${decisionSummary.primaryLabel}${decisionSummary.secondaryText ? ` (${decisionSummary.secondaryText})` : ""}`
+      : null;
+
     await publishWorkflowNotification({
       category: "APPROVALS",
       type: "DISPOSITION_APPROVED",
-      title: returnCompleted ? "Return completed" : "Next steps approved",
+      title: returnCompleted ? "Return decision completed" : "Next steps approved",
       message: returnCompleted
-        ? `${rma.rmaNumber} was approved. Inventory was updated and the return is complete.`
-        : `${rma.rmaNumber} was approved. The approved item actions are now recorded in inventory.`,
+        ? `${rma.rmaNumber} is complete.${decisionText ? ` Decision: ${decisionText}.` : " Inventory was updated."}`
+        : `${rma.rmaNumber} was approved${decisionText ? ` (${decisionText})` : ""}. Inventory was updated.`,
       linkUrl: `/rma/${rma.id}`,
       userIds: [rma.createdBy],
+      roles: [ROLES.DEVELOPER, ROLES.ADMIN, ROLES.MANAGER, ROLES.EBAY_STAFF],
       excludeUserId: approver.userId,
+      actorName: approver.name,
     }, tx);
 
     for (const reminder of itemIdMarkingReminders.values()) {

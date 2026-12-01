@@ -26,7 +26,7 @@ import {
   ForbiddenError,
   type UserSessionContext,
 } from "@/lib/rbac/permissions";
-import { PERMISSIONS, type Permission } from "@/lib/rbac/roles";
+import { PERMISSIONS, ROLES, type Permission } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { PHYSICAL_RECEIPT_SOURCE_STATUSES } from "@/lib/receiving/states";
@@ -417,13 +417,15 @@ async function executeTransition(
     await publishWorkflowNotification({
       category: "APPROVALS",
       type: toStatus === "COMPLETED" ? "RMA_SUPPLIER_APPROVED" : "RMA_SUPPLIER_REJECTED",
-      title: toStatus === "COMPLETED" ? "Supplier return approved" : "Supplier return rejected",
+      title: toStatus === "COMPLETED" ? "Supplier return completed" : "Supplier return rejected",
       message: toStatus === "COMPLETED"
-        ? `${rma.rmaNumber} was approved and closed.`
+        ? `${rma.rmaNumber} was approved and closed${rma.supplierDecision ? ` (${rma.supplierDecision})` : ""}.`
         : `${rma.rmaNumber} was rejected during review.`,
       linkUrl: `/rma/${rma.id}`,
       userIds: [rma.createdBy],
+      roles: [ROLES.DEVELOPER, ROLES.ADMIN, ROLES.MANAGER, ROLES.EBAY_STAFF],
       excludeUserId: actorUser?.userId,
+      actorName: actorUser?.name,
     }, tx);
   }
 

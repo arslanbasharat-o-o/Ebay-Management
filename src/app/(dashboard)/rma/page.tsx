@@ -3,7 +3,7 @@
 import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
 
 import * as React from "react";
-import { canDeleteUnreceivedReturn } from "@/lib/rma/states";
+import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useHasFullAccessRole, useUserPermission } from "@/components/layout/RoleContext";
@@ -21,7 +21,7 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag } from "lucide-react";
+import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -45,6 +45,19 @@ import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
 
+const DESTINATION_VALUES = new Set(["ALL", "WAREHOUSE", "SUPPLIER", "DISPOSED"]);
+const DECISION_VALUES = new Set([
+  "ALL",
+  "RELIST",
+  "RETURN_TO_VENDOR",
+  "RESTOCK",
+  "REPAIR",
+  "SCRAP",
+  "HOLD",
+  "UNDECIDED",
+]);
+const STATUS_VALUES = new Set<string>(["ALL", ...RMA_STATUSES]);
+
 function formatItemCount(count: number | undefined, noun = "item") {
   const quantity = count || 1;
   return `${quantity} ${noun}${quantity === 1 ? "" : "s"}`;
@@ -56,6 +69,7 @@ export default function RmaListPage() {
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const [rmas, setRmas] = React.useState<any[]>([]);
   const [accounts, setAccounts] = React.useState<{ id: string; accountName: string; accountCode: string }[]>([]);
+  const [accountsLoaded, setAccountsLoaded] = React.useState(false);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
@@ -63,12 +77,60 @@ export default function RmaListPage() {
   const [statusFilter, setStatusFilter] = useStickyState("rma.statusFilter", "ALL");
   const [accountFilter, setAccountFilter] = useStickyState("rma.accountFilter", "ALL");
   const [destinationFilter, setDestinationFilter] = useStickyState("rma.destinationFilter", "ALL");
+  const [decisionFilter, setDecisionFilter] = useStickyState("rma.decisionFilter", "ALL");
+  const [page, setPage] = React.useState(1);
+  const [pagination, setPagination] = React.useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
   const [showTypeModal, setShowTypeModal] = React.useState(false);
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [deleteRma, setDeleteRma] = React.useState<any | null>(null);
   const [deletingRma, setDeletingRma] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+
+  const effectiveStatus = STATUS_VALUES.has(statusFilter) ? statusFilter : "ALL";
+  const effectiveDestination = DESTINATION_VALUES.has(destinationFilter) ? destinationFilter : "ALL";
+  const effectiveDecision = DECISION_VALUES.has(decisionFilter) ? decisionFilter : "ALL";
+  const effectiveAccount =
+    !canViewAccounts || (accountsLoaded && accountFilter !== "ALL" && !accounts.some((acc) => acc.id === accountFilter))
+      ? "ALL"
+      : accountFilter;
+
+  React.useEffect(() => {
+    if (statusFilter !== effectiveStatus) setStatusFilter(effectiveStatus);
+    if (destinationFilter !== effectiveDestination) setDestinationFilter(effectiveDestination);
+    if (decisionFilter !== effectiveDecision) setDecisionFilter(effectiveDecision);
+    if (accountsLoaded && accountFilter !== effectiveAccount) setAccountFilter("ALL");
+  }, [
+    statusFilter,
+    effectiveStatus,
+    destinationFilter,
+    effectiveDestination,
+    decisionFilter,
+    effectiveDecision,
+    accountsLoaded,
+    accountFilter,
+    effectiveAccount,
+    setStatusFilter,
+    setDestinationFilter,
+    setDecisionFilter,
+    setAccountFilter,
+  ]);
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    effectiveStatus !== "ALL" ||
+    effectiveAccount !== "ALL" ||
+    effectiveDestination !== "ALL" ||
+    effectiveDecision !== "ALL";
+
+  const clearAllFilters = () => {
+    setSearch("");
+    setStatusFilter("ALL");
+    setAccountFilter("ALL");
+    setDestinationFilter("ALL");
+    setDecisionFilter("ALL");
+    setPage(1);
+  };
 
   const handleDeleteRma = async () => {
     if (!deleteRma?.id) return;
@@ -88,14 +150,19 @@ export default function RmaListPage() {
   };
 
   React.useEffect(() => {
-    if (!canViewAccounts) return;
+    if (!canViewAccounts) {
+      setAccounts([]);
+      setAccountsLoaded(true);
+      return;
+    }
     workflowFetch("/api/accounts")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         const active = (data?.accounts || []).filter((a: any) => a.isActive);
         setAccounts(active);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setAccountsLoaded(true));
   }, [canViewAccounts]);
 
   const fetchRmas = React.useCallback(async () => {
@@ -103,16 +170,27 @@ export default function RmaListPage() {
     try {
       setLoadState({ status: "loading" });
       const params = new URLSearchParams();
-      if (search) params.set("q", search);
-      if (statusFilter !== "ALL") params.set("status", statusFilter);
-      if (accountFilter !== "ALL") params.set("accountId", accountFilter);
-      if (destinationFilter !== "ALL") params.set("destination", destinationFilter);
+      params.set("page", String(page));
+      params.set("limit", "25");
+      if (search.trim()) params.set("q", search.trim());
+      if (effectiveStatus !== "ALL") params.set("status", effectiveStatus);
+      if (effectiveAccount !== "ALL") params.set("accountId", effectiveAccount);
+      if (effectiveDestination !== "ALL") params.set("destination", effectiveDestination);
+      if (effectiveDecision !== "ALL") params.set("decision", effectiveDecision);
 
       const res = await workflowFetch(`/api/rma?${params.toString()}`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || "Couldn't load the returns. Try again.");
       if (currentRequestId !== requestId.current) return;
       setRmas(Array.isArray(json?.data) ? json.data : []);
+      if (json?.pagination) {
+        setPagination({
+          page: Number(json.pagination.page || page),
+          limit: Number(json.pagination.limit || 25),
+          total: Number(json.pagination.total || 0),
+          totalPages: Math.max(1, Number(json.pagination.totalPages || 1)),
+        });
+      }
       setLoadState({ status: "ready" });
     } catch (e) {
       if (currentRequestId !== requestId.current) return;
@@ -122,7 +200,7 @@ export default function RmaListPage() {
         message: e instanceof Error ? e.message : "Couldn't load the returns. Try again.",
       });
     }
-  }, [search, statusFilter, accountFilter, destinationFilter]);
+  }, [page, search, effectiveStatus, effectiveAccount, effectiveDestination, effectiveDecision]);
 
   React.useEffect(() => {
     const timer = setTimeout(fetchRmas, 250);
@@ -149,71 +227,124 @@ export default function RmaListPage() {
 
         {/* Filters and Search Bar */}
         <Card>
-          <CardContent className="p-4 flex flex-col md:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full md:w-96">
-              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <Input
-                aria-label="Search returns"
-                placeholder="Search by eBay order, return ID, buyer, or tracking"
-                className="pl-9"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-              {canViewAccounts && accounts.length > 0 && (
-                <div className="w-full sm:w-56">
+          <CardContent className="p-4 flex flex-col gap-3">
+            <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+              <div className="relative w-full lg:max-w-sm">
+                <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  aria-label="Search returns"
+                  placeholder="Search order, return ID, item ID, buyer, or tracking"
+                  className="pl-9"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-2.5 w-full lg:w-auto lg:justify-end">
+                {canViewAccounts && accounts.length > 0 && (
+                  <div className="w-full lg:w-48">
+                    <SearchableSelect
+                      aria-label="Filter returns by eBay account"
+                      value={effectiveAccount}
+                      onChange={(val) => {
+                        setAccountFilter(val);
+                        setPage(1);
+                      }}
+                      placeholder="Filter by account"
+                      searchPlaceholder="Search accounts..."
+                      options={[
+                        { value: "ALL", label: "All eBay accounts" },
+                        ...accounts.map((acc) => ({
+                          value: acc.id,
+                          label: acc.accountName,
+                          subLabel: acc.accountCode,
+                        })),
+                      ]}
+                    />
+                  </div>
+                )}
+                <div className="w-full lg:w-44">
                   <SearchableSelect
-                    aria-label="Filter returns by eBay account"
-                    value={accountFilter}
-                    onChange={(val) => setAccountFilter(val)}
-                    placeholder="Filter by account"
-                    searchPlaceholder="Search accounts..."
+                    aria-label="Filter returns by destination"
+                    value={effectiveDestination}
+                    onChange={(val) => {
+                      setDestinationFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder="Filter by destination"
+                    searchPlaceholder="Search destination..."
                     options={[
-                      { value: "ALL", label: "All eBay accounts" },
-                      ...accounts.map((acc) => ({
-                        value: acc.id,
-                        label: acc.accountName,
-                        subLabel: acc.accountCode,
-                      })),
+                      { value: "ALL", label: "All destinations" },
+                      { value: "WAREHOUSE", label: "Warehouse" },
+                      { value: "SUPPLIER", label: "Supplier" },
+                      { value: "DISPOSED", label: "Disposed" },
                     ]}
                   />
                 </div>
-              )}
-              <div className="w-full sm:w-48">
-                <SearchableSelect
-                  aria-label="Filter returns by destination"
-                  value={destinationFilter}
-                  onChange={(val) => setDestinationFilter(val)}
-                  placeholder="Filter by destination"
-                  searchPlaceholder="Search destination..."
-                  options={[
-                    { value: "ALL", label: "All destinations" },
-                    { value: "WAREHOUSE", label: "Warehouse" },
-                    { value: "SUPPLIER", label: "Supplier" },
-                    { value: "DISPOSED", label: "Disposed" },
-                  ]}
-                />
-              </div>
-              <div className="w-full sm:w-56">
-                <SearchableSelect
-                  aria-label="Filter returns by status"
-                  value={statusFilter}
-                  onChange={(val) => setStatusFilter(val)}
-                  placeholder="Filter by status"
-                  searchPlaceholder="Search status..."
-                  options={[
-                    { value: "ALL", label: "All statuses" },
-                    { value: "ACCEPTED", label: "Accepted" },
-                    { value: "IN_TRANSIT", label: "In transit" },
-                    { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
-                    { value: "RECEIVED", label: "Checked in" },
-                    { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
-                    { value: "AWAITING_SUPPLIER_APPROVAL", label: "Supplier approval" },
-                    { value: "COMPLETED", label: "Complete" },
-                    { value: "CANCELLED", label: "Canceled" },
-                  ]}
-                />
+                <div className="w-full lg:w-52">
+                  <SearchableSelect
+                    aria-label="Filter returns by status"
+                    value={effectiveStatus}
+                    onChange={(val) => {
+                      setStatusFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder="Filter by status"
+                    searchPlaceholder="Search status..."
+                    options={[
+                      { value: "ALL", label: "All statuses" },
+                      { value: "DRAFT", label: "Draft" },
+                      { value: "ACCEPTED", label: "Accepted" },
+                      { value: "AWAITING_SHIPMENT", label: "Waiting for shipment" },
+                      { value: "IN_TRANSIT", label: "On the way" },
+                      { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
+                      { value: "RECEIVED", label: "Checked in" },
+                      { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
+                      { value: "AWAITING_DISPOSITION_APPROVAL", label: "Decision needed" },
+                      { value: "AWAITING_SUPPLIER_APPROVAL", label: "Waiting for admin approval" },
+                      { value: "APPROVED_FOR_PROCESSING", label: "Decision approved" },
+                      { value: "PROCESSING", label: "Processing" },
+                      { value: "COMPLETED", label: "Completed" },
+                      { value: "CANCELLED", label: "Canceled" },
+                    ]}
+                  />
+                </div>
+                <div className="w-full lg:w-48">
+                  <SearchableSelect
+                    aria-label="Filter returns by decision"
+                    value={effectiveDecision}
+                    onChange={(val) => {
+                      setDecisionFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder="Filter by decision"
+                    searchPlaceholder="Search decisions..."
+                    options={[
+                      { value: "ALL", label: "All decisions" },
+                      { value: "RELIST", label: "Relist on eBay" },
+                      { value: "RETURN_TO_VENDOR", label: "Return to supplier" },
+                      { value: "RESTOCK", label: "Restock" },
+                      { value: "REPAIR", label: "Repair" },
+                      { value: "SCRAP", label: "Scrap" },
+                      { value: "HOLD", label: "Hold" },
+                      { value: "UNDECIDED", label: "No decision yet" },
+                    ]}
+                  />
+                </div>
+                {hasActiveFilters && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearAllFilters}
+                    className="h-9 gap-1.5 text-muted-foreground hover:text-foreground justify-center"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    Clear filters
+                  </Button>
+                )}
               </div>
             </div>
           </CardContent>
@@ -221,7 +352,7 @@ export default function RmaListPage() {
 
         {/* RMA Data Table */}
         <Card>
-          <Table caption="Returns" className="min-w-[58rem]">
+          <Table caption="Returns" className="min-w-[66rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>eBay order</TableHead>
@@ -230,6 +361,7 @@ export default function RmaListPage() {
                 <TableHead>eBay return ID</TableHead>
                 <TableHead>Buyer eBay name</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Decision</TableHead>
                 <TableHead className="text-right">Items</TableHead>
                 <TableHead>Delivery company / tracking</TableHead>
                 <TableHead>Date created</TableHead>
@@ -238,17 +370,26 @@ export default function RmaListPage() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={10} label="Loading returns" />
+                <TableSkeletonRows columns={11} label="Loading returns" />
               ) : loadError ? (
-                <TableStateRow colSpan={10}>
+                <TableStateRow colSpan={11}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : rmas.length === 0 ? (
-                <TableStateRow colSpan={10} className="text-sm text-muted-foreground">
-                  No returns match these filters. Clear filters or create a return to begin.
+                <TableStateRow colSpan={11} className="text-sm text-muted-foreground">
+                  {hasActiveFilters ? (
+                    <div className="flex flex-col items-center gap-2 py-2">
+                      <span>No returns match these filters.</span>
+                      <Button variant="outline" size="sm" onClick={clearAllFilters}>
+                        Clear filters
+                      </Button>
+                    </div>
+                  ) : (
+                    "No returns created yet."
+                  )}
                 </TableStateRow>
               ) : (
                 rmas.map((rma) => (
@@ -279,6 +420,25 @@ export default function RmaListPage() {
                     <TableCell>{rma.buyerUsername}</TableCell>
                     <TableCell>
                       <RmaStatusBadge status={rma.status} />
+                    </TableCell>
+                    <TableCell>
+                      {rma.decisionSummary?.primaryLabel ? (
+                        <div className="flex flex-col items-start gap-1 max-w-[14rem]">
+                          <Badge
+                            variant={rma.decisionSummary.status === "APPROVED" ? "secondary" : "outline"}
+                            className="whitespace-normal text-left font-medium"
+                          >
+                            {rma.decisionSummary.primaryLabel}
+                          </Badge>
+                          {rma.decisionSummary.secondaryText && (
+                            <span className="font-mono text-[11px] text-muted-foreground break-all">
+                              {rma.decisionSummary.secondaryText}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
                     <TableCell>
@@ -385,6 +545,38 @@ export default function RmaListPage() {
               )}
             </TableBody>
           </Table>
+          {!loading && !loadError && pagination.total > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+              <span>
+                Showing {(pagination.page - 1) * pagination.limit + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} returns
+              </span>
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <span className="tabular-nums px-1">
+                    Page {pagination.page} of {pagination.totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={pagination.page >= pagination.totalPages}
+                    onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}
+                  >
+                    Next
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
         </Card>
       </div>
 
