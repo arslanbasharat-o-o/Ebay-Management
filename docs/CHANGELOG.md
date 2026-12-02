@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.8 — 2026-12-02
+
+### Fixed
+
+- Override vulnerable transitive `cross-spawn`, `minimatch`, and `ws` versions with patched releases.
+- Keep the Compose recovery tag aligned with the latest versioned app image.
+- Enforce sign-in rate limits in test and production environments.
+- Create E2E personas with matching current and legacy role fields.
+- Restore disposable MFA state after session-revocation coverage.
+
 ## 1.12.7 — 2026-12-02
 
 ### Added

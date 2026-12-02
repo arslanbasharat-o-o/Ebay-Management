@@ -10,6 +10,7 @@ playwright-report/
 .turbo/
 .pnpm-store/
 .vercel/
+.release/
 
 # Local agent and editor state
 .agents/
