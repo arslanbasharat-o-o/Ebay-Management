@@ -165,7 +165,7 @@ export function assertTransitionPermissionAuthorization(
 
   const requiredPermissions = TRANSITION_PERMISSION_RULES[targetStatus];
   if (requiredPermissions && !requiredPermissions.some((permission) => hasPermission(user, permission))) {
-    throw new ForbiddenError("You don't have permission to move this return to the next step.");
+    throw new ForbiddenError("You don't have permission to move this return to processing.");
   }
 
   // Cancelling after physical receipt requires its own explicit permission.
@@ -249,7 +249,7 @@ async function executeTransition(
 
     if (!latestApproval || latestApproval.status !== "APPROVED") {
       throw new RmaValidationError(
-        "Get approval for the next steps before moving this return forward."
+        "Get approval for the processing decision before moving this return forward."
       );
     }
 
@@ -268,7 +268,7 @@ async function executeTransition(
 
       if (!executedMovement) {
         throw new RmaValidationError(
-          "Finish the approved next steps before moving this return forward."
+          "Finish processing before moving this return forward."
         );
       }
     }
@@ -340,7 +340,7 @@ async function executeTransition(
 
     if (pendingApproval || unfinishedItem || hasUndisposedReceivedUnits) {
       throw new RmaValidationError(
-        "Finish the next steps for all checked-in items and get any needed approvals before closing this return."
+        "Finish processing all checked-in items and get any needed approvals before closing this return."
       );
     }
   }

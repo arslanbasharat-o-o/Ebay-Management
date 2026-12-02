@@ -353,7 +353,7 @@ export async function POST(req: NextRequest) {
         ebayPriceCents: parsed.data.ebayPriceCents ?? null,
         createdBy: session.userId,
       }).onConflictDoNothing({ target: inventoryProducts.sku }).returning();
-      if (!product) return { error: "That SKU already has an inventory record.", status: 409 } as const;
+      if (!product) return { error: "That item ID already has an inventory record.", status: 409 } as const;
       await tx.insert(attachments).values({
         entityType: "INVENTORY_ITEM",
         entityId: product.id,

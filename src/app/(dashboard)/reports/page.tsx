@@ -823,11 +823,11 @@ export default function ReportsPage() {
               />
 
               <ReportsDonutChart
-                title="Disposition &amp; recovery channels"
+                title="Processing &amp; recovery channels"
                 data={dispositionDonutData}
                 centerLabel="Total Units"
                 centerValue={countFormat.format(dispositionDonutData.reduce((sum, d) => sum + d.value, 0))}
-                emptyText="No items dispositioned for these filters."
+                emptyText="No items processed for these filters."
               />
             </div>
 

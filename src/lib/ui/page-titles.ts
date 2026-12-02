@@ -28,8 +28,8 @@ const EXACT_ROUTE_TITLES: Record<string, string> = {
 
 const PREFIX_ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: "/rma/", title: "Return details" },
-  { prefix: "/receiving/", title: "Receiving workspace" },
-  { prefix: "/inspection/", title: "Inspection" },
+  { prefix: "/receiving/", title: "Check-in details" },
+  { prefix: "/inspection/", title: "Item check details" },
   { prefix: "/disposition/", title: "Processing details" },
   { prefix: "/shipping/", title: "Shipment details" },
   { prefix: "/inventory/incoming/", title: "Incoming shipment" },

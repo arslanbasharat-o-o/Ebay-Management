@@ -39,6 +39,6 @@ export async function POST(req: NextRequest) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
-    return NextResponse.json({ error: error.message || "Couldn't approve these next steps. Try again." }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Couldn't approve this processing decision. Try again." }, { status: 500 });
   }
 }

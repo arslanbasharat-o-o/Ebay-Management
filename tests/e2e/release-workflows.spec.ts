@@ -33,7 +33,7 @@ test("Settings offers 17TRACK credentials and shows a rejected key without savin
   await expect(page.getByText(/Enter a valid 17TRACK API key/)).toBeVisible();
 });
 
-test("completed check-in opens next steps directly", async ({ adminPage: page }, testInfo) => {
+test("completed check-in opens processing directly", async ({ adminPage: page }, testInfo) => {
   const { TEST_USERS, dbHelper } = await import("./fixtures");
   const run = `RELEASE-${Date.now()}`;
   const sku = `${run}-SKU`;
@@ -52,7 +52,7 @@ test("completed check-in opens next steps directly", async ({ adminPage: page },
     await page.getByLabel("Serial number for item 1, item 1", { exact: true }).fill(`${run}-SERIAL`);
     await page.getByRole("button", { name: "Confirm check-in", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/disposition/${rma.id}$`));
-    await expect(page.getByRole("heading", { name: "Choose next steps", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Choose processing decision", exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("next-steps-after-checkin.png"), fullPage: true });
     const saved = await page.request.get(`/api/rma/${rma.id}`);

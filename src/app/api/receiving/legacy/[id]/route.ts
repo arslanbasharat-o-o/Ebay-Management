@@ -52,7 +52,7 @@ export async function GET(
       return NextResponse.json({ error: error.message, code: error.code }, { status: 403 });
     }
     return NextResponse.json(
-      { error: error.message || "Couldn't check the receiving status. Try again." },
+      { error: error.message || "Couldn't verify the check-in status. Try again." },
       { status: error.statusCode || 500 }
     );
   }

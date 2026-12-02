@@ -642,8 +642,8 @@ export async function createShipmentOrder(
         {
           category: "SHIPPING",
           type: "SHIPMENT_READY_TO_PICK",
-          title: "New shipment to pull",
-          message: `${shipmentNumber} (${resolvedCustomerName}) is ready to pull and pack.`,
+          title: "New shipment to pick",
+          message: `${shipmentNumber} (${resolvedCustomerName}) is ready to pick and pack.`,
           linkUrl: `/shipping/${shipment.id}`,
           roles: [ROLES.WAREHOUSE_STAFF],
           excludeUserId: params.actorId,

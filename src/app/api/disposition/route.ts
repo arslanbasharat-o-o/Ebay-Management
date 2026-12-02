@@ -54,7 +54,7 @@ const splitDispositionSchema = z.object({
         notes: z.string().optional().nullable(),
       }).strict()
     )
-    .min(1, "Add at least one item to the disposition."),
+    .min(1, "Add at least one item to process."),
 });
 
 export async function POST(req: NextRequest) {

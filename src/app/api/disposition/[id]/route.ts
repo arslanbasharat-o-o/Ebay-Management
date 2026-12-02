@@ -291,7 +291,7 @@ export async function GET(
 
       if (!rma) {
         return NextResponse.json(
-          { error: "Couldn't find this return or its next steps. Reload the page and try again." },
+          { error: "Couldn't find this return or its processing details. Reload the page and try again." },
           { status: 404 }
         );
       }
@@ -357,7 +357,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { error: error.message || "Couldn't load these next steps. Try again." },
+      { error: error.message || "Couldn't load these processing details. Try again." },
       { status: 500 }
     );
   }

@@ -712,7 +712,7 @@ export function InspectionDetailSkeleton() {
 export function DispositionQueueSkeleton() {
   return (
     <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group mx-auto flex w-full max-w-[1680px] flex-col gap-6">
-      <span className="sr-only">Loading next steps</span>
+      <span className="sr-only">Loading processing queue</span>
 
       <div aria-hidden="true">
         <Skeleton className="h-7 w-36" />
@@ -722,7 +722,7 @@ export function DispositionQueueSkeleton() {
         <CardHeader>
           <Skeleton className="h-5 w-44" />
         </CardHeader>
-        <Table caption="Next steps loading">
+        <Table caption="Processing queue loading">
           <TableHeader>
             <TableRow>
               <TableHead><Skeleton className="h-3.5 w-24" /></TableHead>
@@ -734,7 +734,7 @@ export function DispositionQueueSkeleton() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            <TableSkeletonRows columns={6} rows={6} label="Loading next steps" />
+            <TableSkeletonRows columns={6} rows={6} label="Loading processing queue" />
           </TableBody>
         </Table>
       </Card>
@@ -749,7 +749,7 @@ export function DispositionQueueSkeleton() {
 export function DispositionDetailSkeleton() {
   return (
     <div role="status" aria-live="polite" aria-busy="true" className="skeleton-group mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
-      <span className="sr-only">Loading next steps details</span>
+      <span className="sr-only">Loading processing details</span>
 
       <div aria-hidden="true" className="flex flex-col gap-3">
         <Skeleton className="h-4 w-36" />

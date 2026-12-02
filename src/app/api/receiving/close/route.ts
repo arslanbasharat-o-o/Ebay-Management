@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: error.message || "Couldn't close receiving. Try again." },
+      { error: error.message || "Couldn't finish check-in. Try again." },
       { status: error.statusCode || 500 }
     );
   }

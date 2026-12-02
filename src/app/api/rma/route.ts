@@ -23,7 +23,7 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike, inArray, exists, notExists } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
@@ -171,7 +171,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (accountFilter) {
-      assertRmaReadAccess(session, accountFilter, "query RMAs for this account");
+      assertRmaReadAccess(session, accountFilter, "view returns for this account");
       conditions.push(eq(rmaRecords.ebayAccountId, accountFilter));
     }
 
@@ -185,14 +185,14 @@ export async function GET(req: NextRequest) {
 
     if (decisionFilter && decisionFilter !== "ALL") {
       const hasApprovedChannel = (channel: "RELIST" | "RETURN_TO_VENDOR" | "RESTOCK" | "REPAIR" | "SCRAP" | "HOLD") =>
-        exists(
+        inArray(
+          rmaRecords.id,
           db
-            .select({ id: dispositionItems.id })
-            .from(dispositionItems)
-            .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+            .select({ rmaId: dispositionApprovals.rmaId })
+            .from(dispositionApprovals)
+            .innerJoin(dispositionItems, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
             .where(
               and(
-                eq(dispositionApprovals.rmaId, rmaRecords.id),
                 eq(dispositionApprovals.status, "APPROVED"),
                 eq(dispositionItems.dispositionChannel, channel)
               )
@@ -203,16 +203,12 @@ export async function GET(req: NextRequest) {
         conditions.push(
           and(
             eq(rmaRecords.intakePath, "WAREHOUSE"),
-            notExists(
+            notInArray(
+              rmaRecords.id,
               db
-                .select({ id: dispositionApprovals.id })
+                .select({ rmaId: dispositionApprovals.rmaId })
                 .from(dispositionApprovals)
-                .where(
-                  and(
-                    eq(dispositionApprovals.rmaId, rmaRecords.id),
-                    eq(dispositionApprovals.status, "APPROVED")
-                  )
-                )
+                .where(eq(dispositionApprovals.status, "APPROVED"))
             )
           )!
         );
@@ -244,33 +240,29 @@ export async function GET(req: NextRequest) {
         ilike(rmaRecords.buyerUsername, `%${query}%`),
         ilike(rmaRecords.buyerName, `%${query}%`),
         ilike(rmaRecords.supplierName, `%${query}%`),
-        exists(
+        inArray(
+          rmaRecords.id,
           db
-            .select({ id: rmaLineItems.id })
+            .select({ rmaId: rmaLineItems.rmaId })
             .from(rmaLineItems)
             .where(
-              and(
-                eq(rmaLineItems.rmaId, rmaRecords.id),
-                or(
-                  ilike(rmaLineItems.sku, `%${query}%`),
-                  ilike(rmaLineItems.itemId, `%${query}%`),
-                  ilike(rmaLineItems.title, `%${query}%`)
-                )
+              or(
+                ilike(rmaLineItems.sku, `%${query}%`),
+                ilike(rmaLineItems.itemId, `%${query}%`),
+                ilike(rmaLineItems.title, `%${query}%`)
               )
             )
         ),
-        exists(
+        inArray(
+          rmaRecords.id,
           db
-            .select({ id: dispositionItems.id })
-            .from(dispositionItems)
-            .innerJoin(dispositionApprovals, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
+            .select({ rmaId: dispositionApprovals.rmaId })
+            .from(dispositionApprovals)
+            .innerJoin(dispositionItems, eq(dispositionItems.dispositionApprovalId, dispositionApprovals.id))
             .where(
-              and(
-                eq(dispositionApprovals.rmaId, rmaRecords.id),
-                or(
-                  ilike(dispositionItems.relistNewItemId, `%${query}%`),
-                  ilike(dispositionItems.vendorRmaNumber, `%${query}%`)
-                )
+              or(
+                ilike(dispositionItems.relistNewItemId, `%${query}%`),
+                ilike(dispositionItems.vendorRmaNumber, `%${query}%`)
               )
             )
         )
@@ -351,9 +343,15 @@ export async function GET(req: NextRequest) {
     });
   } catch (error: any) {
     console.error("[GET /api/rma] Error:", error);
+    const statusCode = error.statusCode || 500;
     return NextResponse.json(
-      { error: error.message || "Couldn't load the returns. Try again." },
-      { status: error.statusCode || 500 }
+      {
+        error:
+          statusCode >= 500
+            ? "Couldn't load the returns. Try again."
+            : error.message || "Couldn't load the returns. Try again.",
+      },
+      { status: statusCode }
     );
   }
 }
@@ -400,7 +398,7 @@ export async function POST(req: NextRequest) {
         );
       }
     }
-    assertEbayAccountAccess(session, data.ebayAccountId, "create RMAs");
+    assertEbayAccountAccess(session, data.ebayAccountId, "create returns");
     if (data.labelAttachment) {
       const isOwnedUpload = await verifyUploadedObject({
         bucketType: "labels",

@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       authorized: true,
-      message: "You can approve the disposal of items as part of their next steps.",
+      message: "You can approve item disposal while choosing processing decisions.",
     });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {

@@ -1,0 +1,99 @@
+name: Deploy to KVM4
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-kvm4
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to KVM4 Production
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Read app version from package.json
+        id: version
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "release_dir=v${APP_VERSION}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure SSH key
+        env:
+          KVM4_SSH_KEY: ${{ secrets.KVM4_SSH_KEY }}
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KVM4_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$KVM4_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync release and deploy on KVM4
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+          APP_VERSION: ${{ steps.version.outputs.app_version }}
+          RELEASE_DIR: ${{ steps.version.outputs.release_dir }}
+        run: |
+          TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
+          ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "mkdir -p '${TARGET}'"
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            --exclude '.git' \
+            --exclude 'node_modules' \
+            --exclude '.next' \
+            --exclude '.next-local' \
+            --exclude '.env*' \
+            ./ "${KVM4_USER}@${KVM4_HOST}:${TARGET}/"
+
+          ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF
+          set -euo pipefail
+          cp -p /opt/ebay-management/current/.env "${TARGET}/.env"
+          cd "${TARGET}"
+          docker build -f docker/Dockerfile --build-arg NEXT_PUBLIC_APP_URL=https://ebay.txparts.io -t "ebay-management-app:${APP_VERSION}" .
+          ln -sfn "${TARGET}" /opt/ebay-management/current
+
+          docker stop ebay-management-web-1 || true
+          docker rm ebay-management-web-1 || true
+          docker run -d \
+            --name ebay-management-web-1 \
+            --restart unless-stopped \
+            --network ebay-management_internal_net \
+            --env-file /opt/ebay-management/current/.env \
+            -p 127.0.0.1:23012:3000 \
+            "ebay-management-app:${APP_VERSION}"
+
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:23012/api/health >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+
+          curl -fsS http://127.0.0.1:23012/api/version
+          curl -fsS http://127.0.0.1:23012/api/health
+
+          # Clean up older releases except active release and v1.2.33-8bc8adf (DB mount)
+          for dir in /opt/ebay-management/releases/*; do
+            base=\$(basename "\$dir")
+            if [ "\$base" != "${RELEASE_DIR}" ] && [ "\$base" != "v1.2.33-8bc8adf" ]; then
+              rm -rf "\$dir"
+            fi
+          done
+          docker image prune -f >/dev/null
+          docker builder prune -f >/dev/null
+          EOF

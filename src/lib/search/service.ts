@@ -521,7 +521,7 @@ export async function executeGlobalSearch(options: SearchOptions): Promise<Searc
           identifierType: "VENDOR_RMA",
           matchedValue: d.vendorRmaNumber,
           title: `Supplier return: ${d.vendorRmaNumber}`,
-          subtitle: `Supplier: ${d.vendorName || "Unknown"} · Items: ${d.quantity} · Next step: ${formatDisplayValue(d.dispositionChannel)}`,
+          subtitle: `Supplier: ${d.vendorName || "Unknown"} · Items: ${d.quantity} · Decision: ${formatDisplayValue(d.dispositionChannel)}`,
           status: "VENDOR_RETURN",
           url: `/disposition/${d.dispositionApprovalId}`,
           createdAt: d.createdAt,

@@ -517,7 +517,7 @@ export async function DELETE(
       const [approval] = await tx.select({ id: dispositionApprovals.id }).from(dispositionApprovals).where(eq(dispositionApprovals.rmaId, id)).limit(1);
       const currentLines = await tx.select({ receivedQuantity: rmaLineItems.receivedQuantity }).from(rmaLineItems).where(eq(rmaLineItems.rmaId, id)).for("update");
       if (receipt || shipment || approval || !canDeleteUnreceivedReturn({ ...current, lineItems: currentLines })) {
-        throw new RmaValidationError("Returns with receiving or processing history cannot be deleted. Archive a completed or cancelled return instead.");
+        throw new RmaValidationError("Returns with check-in or processing history cannot be deleted. Archive a completed or canceled return instead.");
       }
       // 6. Direct RMA Attachments
       const rmaAttConditions = [

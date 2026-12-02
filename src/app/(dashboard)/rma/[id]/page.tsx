@@ -283,7 +283,7 @@ export default function RmaDetailPage() {
     if (!allReceivedItemsDisposed) return;
 
     autoCompletionAttempted.current.add(id);
-    void handleRmaStatusTransition("COMPLETED", "Previously approved next steps were already completed.");
+    void handleRmaStatusTransition("COMPLETED", "Approved processing decisions were already completed.");
   }, [canProcessReturn, handleRmaStatusTransition, id, rma]);
 
   const openEditDialog = () => {

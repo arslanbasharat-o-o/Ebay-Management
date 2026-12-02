@@ -81,7 +81,7 @@ export default function ReceivingWorkstationPage() {
           } else {
             setLegacyRecovery({
               state: "ADMIN_REVIEW_REQUIRED",
-              reason: "Receiving was reopened after inspection and disposition activity was confirmed.",
+              reason: "Check-in was reopened after item check and processing activity was confirmed.",
             });
           }
 
@@ -305,7 +305,7 @@ export default function ReceivingWorkstationPage() {
         <div className="mx-auto flex max-w-xl flex-col gap-4 rounded-lg border border-border p-6 text-center">
           <h1 className="type-state-title">Check-in complete</h1>
           <Button onClick={() => router.replace(canViewNextSteps ? `/disposition/${rma.id}` : `/rma/${rma.id}`)}>
-            {canViewNextSteps ? "View next steps" : "View return"}
+            {canViewNextSteps ? "View processing" : "View return"}
           </Button>
         </div>
       </AppShell>
@@ -321,7 +321,7 @@ export default function ReceivingWorkstationPage() {
           {reopenable && canConfirmReceiving ? (
             <>
               <p className="text-sm text-muted-foreground">
-                No item check or next step is recorded. An authorized staff member can reopen this check-in, confirm the item counts, and save it.
+                No item check or processing decision is recorded. An authorized staff member can reopen this check-in, confirm the item counts, and save it.
               </p>
               <Input
                 aria-label="Why reopen this check-in?"
@@ -529,7 +529,7 @@ export default function ReceivingWorkstationPage() {
         <div className="flex items-start gap-3 rounded-lg border border-primary/20 bg-primary/[0.03] p-4 text-sm">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
           <div>
-            <div className="font-medium">Items are set aside until their next steps are approved.</div>
+            <div className="font-medium">Items are set aside until their processing decision is approved.</div>
           </div>
         </div>
 

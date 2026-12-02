@@ -1,7 +1,7 @@
 /**
  * Split disposition approval and inventory movement.
  *
- * eBay staff finalize a next step (relist, supplier return, or dispose). The
+ * eBay staff finalize a processing decision (relist, supplier return, or dispose). The
  * decision and stock movement are saved in one transaction.
  */
 
@@ -280,7 +280,7 @@ export class InvalidDispositionChannelError extends DispositionError {
 export class MissingChannelMetadataError extends DispositionError {
   constructor(channel: DispositionChannel, missingField: string, message?: string) {
     super(
-      message || "Fill in the details for the next step.",
+      message || "Fill in the processing details.",
       400,
       "MISSING_CHANNEL_METADATA"
     );
@@ -319,7 +319,7 @@ function assertDispositionApprovalTransition(
 export class InvalidRmaStateForDispositionError extends DispositionError {
   constructor(status: string, rmaNumber?: string) {
     super(
-      "You can't choose next steps for this return right now.",
+      "You can't choose processing decisions for this return right now.",
       422,
       "INVALID_RMA_STATE_FOR_DISPOSITION"
     );
@@ -337,7 +337,7 @@ export class SerializedDispositionMismatchError extends DispositionError {
 function assertRmaAccountAccess(
   actor: UserSessionContext,
   ebayAccountId: string,
-  actionDescription = "choose next steps"
+  actionDescription = "choose processing decisions"
 ): void {
   if (hasPermission(actor, PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS)) return;
 
@@ -623,7 +623,7 @@ export async function createDispositionProposal(
       throw new DispositionError(`Couldn't find this return. Reload the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(requester, rma.ebayAccountId, "choose next steps");
+    assertRmaAccountAccess(requester, rma.ebayAccountId, "choose processing decisions");
 
     if (!DISPOSITION_ELIGIBLE_RMA_STATUSES.includes(rma.status)) {
       throw new InvalidRmaStateForDispositionError(rma.status, rma.rmaNumber);
@@ -747,7 +747,7 @@ export async function createDispositionProposal(
         for (const u of units) {
           if (u.currentState !== "QUARANTINE") {
             throw new SerializedDispositionMismatchError(
-              "This item isn't ready for its next step yet."
+              "This item isn't ready for processing yet."
             );
           }
           if (claimedUnitIds.has(u.id)) {
@@ -869,7 +869,7 @@ export async function createDispositionProposal(
       await publishWorkflowNotification({
         category: "APPROVALS",
         type: "DISPOSITION_SUBMITTED",
-        title: "Next steps submitted for review",
+        title: "Processing decision submitted for review",
         message: `${rma.rmaNumber} has ${items.length} item decision(s) waiting for review.`,
         linkUrl: `/disposition/${rma.id}`,
         roles: [ROLES.ADMIN, ROLES.EBAY_STAFF],
@@ -1043,7 +1043,7 @@ export async function approveDisposition(
       throw new DispositionError(`Couldn't find this return. Reload the page and try again.`, 404, "RMA_NOT_FOUND");
     }
 
-    assertRmaAccountAccess(approver, rma.ebayAccountId, "approve next steps");
+    assertRmaAccountAccess(approver, rma.ebayAccountId, "approve processing decisions");
 
     // Separation of duties: an inspector cannot approve their own work.
     const inspectionList = await tx
@@ -1218,7 +1218,7 @@ export async function approveDisposition(
       await publishWorkflowNotification({
         category: "APPROVALS",
         type: "DISPOSITION_REJECTED",
-        title: "Next steps were rejected",
+        title: "Processing decision rejected",
         message: `${rma.rmaNumber} was returned for changes: ${rejectionReason.trim()}`,
         linkUrl: `/disposition/${rma.id}`,
         userIds: [rma.createdBy],
@@ -1547,7 +1547,7 @@ export async function approveDisposition(
     const returnCompleted = executeMovements && allReceivedItemsDisposed;
 
     if (finalDecision && !returnCompleted) {
-      throw new DispositionError("Choose a next step for every checked-in item before finalizing this return.", 422, "INCOMPLETE_FINAL_DECISION");
+      throw new DispositionError("Choose a processing option for every checked-in item before finalizing this return.", 422, "INCOMPLETE_FINAL_DECISION");
     }
 
     if (returnCompleted && canTransitionRmaStatus(rma.status, "COMPLETED")) {
@@ -1646,7 +1646,7 @@ export async function approveDisposition(
     await publishWorkflowNotification({
       category: "APPROVALS",
       type: "DISPOSITION_APPROVED",
-      title: returnCompleted ? "Return decision completed" : "Next steps approved",
+      title: returnCompleted ? "Return completed" : "Processing decision approved",
       message: returnCompleted
         ? `${rma.rmaNumber} is complete.${decisionText ? ` Decision: ${decisionText}.` : " Inventory was updated."}`
         : `${rma.rmaNumber} was approved${decisionText ? ` (${decisionText})` : ""}. Inventory was updated.`,
