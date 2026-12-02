@@ -352,7 +352,7 @@ export default function RmaListPage() {
 
         {/* RMA Data Table */}
         <Card>
-          <Table caption="Returns" className="min-w-[66rem]">
+          <Table caption="Returns" className="min-w-[78rem] w-full">
             <TableHeader>
               <TableRow>
                 <TableHead>eBay order</TableHead>
@@ -394,18 +394,18 @@ export default function RmaListPage() {
               ) : (
                 rmas.map((rma) => (
                   <TableRow key={rma.id}>
-                    <TableCell className="font-medium">
-                      <Link href={`/rma/${rma.id}`} className="hover:underline flex items-center gap-1.5 font-semibold text-foreground hover:text-primary">
+                    <TableCell className="font-medium whitespace-nowrap">
+                      <Link href={`/rma/${rma.id}`} className="hover:underline inline-flex items-center gap-1.5 font-semibold text-foreground hover:text-primary whitespace-nowrap">
                         <span>{rma.orderId ? `Order #${rma.orderId}` : "Return"}</span>
                         {rma.duplicateWarningFlag && (
                           <span title="This tracking number is already linked to an active return.">
-                            <AlertTriangle className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+                            <AlertTriangle className="h-3.5 w-3.5 text-warning shrink-0" aria-hidden="true" />
                           </span>
                         )}
                       </Link>
                     </TableCell>
-                    <TableCell>{rma.ebayAccount?.accountName || "Unknown"}</TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">{rma.ebayAccount?.accountName || "Unknown"}</TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <Badge variant={rma.intakePath === "WAREHOUSE" ? "default" : "secondary"}>
                         {rma.intakePath === "SUPPLIER"
                           ? "Supplier"
@@ -414,24 +414,29 @@ export default function RmaListPage() {
                           : "Warehouse"}
                       </Badge>
                     </TableCell>
-                    <TableCell>
-                      <span className="font-mono text-xs text-muted-foreground">{rma.returnRequestId || "—"}</span>
+                    <TableCell className="whitespace-nowrap">
+                      <span className="font-mono text-xs text-muted-foreground whitespace-nowrap">{rma.returnRequestId || "—"}</span>
                     </TableCell>
-                    <TableCell>{rma.buyerUsername}</TableCell>
-                    <TableCell>
+                    <TableCell className="min-w-[9rem] max-w-[12rem] truncate" title={rma.buyerUsername || undefined}>
+                      {rma.buyerUsername}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <RmaStatusBadge status={rma.status} />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {rma.decisionSummary?.primaryLabel ? (
-                        <div className="flex flex-col items-start gap-1 max-w-[14rem]">
+                        <div className="flex flex-col items-start gap-1">
                           <Badge
                             variant={rma.decisionSummary.status === "APPROVED" ? "secondary" : "outline"}
-                            className="whitespace-normal text-left font-medium"
+                            className="font-medium"
                           >
                             {rma.decisionSummary.primaryLabel}
                           </Badge>
                           {rma.decisionSummary.secondaryText && (
-                            <span className="font-mono text-[11px] text-muted-foreground break-all">
+                            <span
+                              title={rma.decisionSummary.secondaryText}
+                              className="font-mono text-[11px] text-muted-foreground truncate max-w-[13rem]"
+                            >
                               {rma.decisionSummary.secondaryText}
                             </span>
                           )}
@@ -440,17 +445,20 @@ export default function RmaListPage() {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatItemCount(rma.lineItems?.length)}</TableCell>
-                    <TableCell>
+                    <TableCell className="text-right tabular-nums whitespace-nowrap">{formatItemCount(rma.lineItems?.length)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <div className="font-mono text-xs font-semibold text-foreground">{rma.carrier || "—"}</div>
-                      <div className="text-xs text-muted-foreground truncate max-w-[120px] font-mono">
+                      <div
+                        title={rma.trackingNumber || undefined}
+                        className="text-xs text-muted-foreground truncate max-w-[10.5rem] font-mono"
+                      >
                         {rma.trackingNumber || "—"}
                       </div>
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
+                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                       {formatTimestamp(rma.createdAt, "yyyy-MM-dd")}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
