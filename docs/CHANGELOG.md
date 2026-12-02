@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.8 — 2026-12-02
+
+### Fixed
+
+- Override vulnerable transitive `cross-spawn`, `minimatch`, and `ws` versions with patched releases.
+- Keep the Compose recovery tag aligned with the latest versioned app image.
+
 ## 1.12.7 — 2026-12-02
 
 ### Added
