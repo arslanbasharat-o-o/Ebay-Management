@@ -196,7 +196,7 @@ Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_
 
 ### GitHub release flow
 
-GitHub Actions runs on branch pushes and pull requests to `main`. The required checks cover TypeScript, ESLint, unit tests, PostgreSQL/Redis integration tests, adversarial tests, Playwright browser tests, the Next.js production build, Docker image creation, CodeQL, and dependency changes. The `main` policy requires a pull request and these checks:
+GitHub Actions runs on pushes to `main` and pull requests targeting `main`. The required checks cover TypeScript, ESLint, unit tests, PostgreSQL/Redis integration tests, adversarial tests, Playwright browser tests, the Next.js production build, Docker image creation, CodeQL, and dependency changes. The `main` policy requires a pull request and these checks:
 
 - `Typecheck, Lint, Unit Tests & Build`
 - `Integration Tests (PostgreSQL 18 + Redis 7)`

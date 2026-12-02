@@ -398,12 +398,12 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         (lineItem?.holdQuantity ?? 0);
       expect(totalDisposed).toBe(12);
 
-      // Step D: Verify RMA status transitioned to PROCESSING
+      // Step D: Fully disposing every received unit completes the RMA.
       const [rma] = await db
         .select()
         .from(rmaRecords)
         .where(eq(rmaRecords.id, rmaSplit6Id));
-      expect(rma?.status).toBe("PROCESSING");
+      expect(rma?.status).toBe("COMPLETED");
 
       // Step E: Verify destination states in inventory_movements
       const movements = await db
@@ -580,7 +580,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       ).rejects.toThrow(ForbiddenError);
     });
 
-    it("verifies the approval API blocks non-Admin users", async () => {
+    it("blocks users without disposition approval permission", async () => {
       if (!isDbConnected) return;
 
       // Create a fresh test proposal on rmaConcurId (inspected by inspectorAlice)
@@ -598,7 +598,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
         ],
       });
 
-      activeSession = opsManagerBob;
+      activeSession = receivingDave;
 
       const req = new NextRequest(`http://localhost:3000/api/disposition/${proposal.dispositionApprovalId}/approve`, {
         method: "POST",
@@ -612,7 +612,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       const json = await res.json();
 
       expect(res.status).toBe(403);
-      expect(json.error).toMatch(/Only Admins can approve/);
+      expect(json.error).toMatch(/don't have permission/i);
     });
 
     it("rejects proposal requester self-approval bypass attempt (HTTP 409 SoD)", async () => {
@@ -647,8 +647,8 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       });
       const json = await res.json();
 
-      expect(res.status).toBe(403);
-      expect(json.error).toMatch(/Only Admins can approve/);
+      expect(res.status).toBe(409);
+      expect(json.code).toBe("SOD_VIOLATION");
     });
   });
 
@@ -674,7 +674,7 @@ describe("Challenger M4-Fix-2: Empirical Verification & Adversarial Invariant St
       const unauthorizedUsers = [
         receivingDave,
         shippingEve,
-        ebayOpGrace,
+        opsManagerBob,
         invCtrlFrank,
         viewerHeidi,
       ];

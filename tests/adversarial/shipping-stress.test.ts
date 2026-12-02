@@ -274,7 +274,8 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
 
       // Launch 10 concurrent dispatch confirmations with same tracking and idempotency key
       const idempotencyKey = `IDEMP_DISP_${order.id}_${Date.now()}`;
-      const tracking = `1Z${RUN_ID.slice(0, 15)}`;
+      const trackingSuffix = RUN_ID.replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(0, 16);
+      const tracking = `1Z${trackingSuffix}`;
 
       const dispatchPromises = Array.from({ length: 10 }, () =>
         confirmDispatch({
@@ -370,7 +371,8 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       });
 
       const idempotencyKey = `REPEAT_DISP_${order.id}_${Date.now()}`;
-      const tracking = `1Z${RUN_ID.slice(0, 15)}RPT`;
+      const trackingSuffix = RUN_ID.replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(-16);
+      const tracking = `1Z${trackingSuffix}`;
 
       // Dispatch #1 via engine
       const dispatch1 = await confirmDispatch({
