@@ -30,6 +30,7 @@ import {
   assertScrapApprovalAuthorized,
 } from "@/lib/rbac/sod";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
+import { SoDViolationError } from "@/lib/rbac/sod";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import {
   rmaLineItems,
@@ -79,6 +80,17 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     email: "inspector.adv2@txparts.internal",
     assignedAccountIds: [advAccountId],
     assignedLocationIds: [dockLocId],
+  };
+
+  // Use an approver-capable role with the inspector's identity so these tests
+  // reach the separation-of-duties guard instead of failing permission checks.
+  const eBayInspectorUser1: UserSessionContext = {
+    ...inspectorUser1,
+    role: ROLES.EBAY_STAFF,
+  };
+  const eBayInspectorUser2: UserSessionContext = {
+    ...inspectorUser2,
+    role: ROLES.EBAY_STAFF,
   };
 
   const opsManagerUser: UserSessionContext = {
@@ -727,9 +739,9 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: inspectorUser1,
+          approver: eBayInspectorUser1,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
     });
 
     it("rejects case-variant inspector self-approval bypass attempt (uppercase userId)", async () => {
@@ -750,8 +762,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       });
 
       const uppercaseInspector: UserSessionContext = {
-        ...inspectorUser1,
-        userId: inspectorUser1.userId.toUpperCase(),
+        ...eBayInspectorUser1,
+        userId: eBayInspectorUser1.userId.toUpperCase(),
       };
 
       await expect(
@@ -759,7 +771,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: uppercaseInspector,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
     });
 
     it("rejects whitespace-padded inspector self-approval bypass attempt (leading/trailing spaces)", async () => {
@@ -780,8 +792,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       });
 
       const paddedInspector: UserSessionContext = {
-        ...inspectorUser1,
-        userId: `   ${inspectorUser1.userId}   \t`,
+        ...eBayInspectorUser1,
+        userId: `   ${eBayInspectorUser1.userId}   \t`,
       };
 
       await expect(
@@ -789,7 +801,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: paddedInspector,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
     });
 
     it("enforces SoD across multi-line RMA: any inspector who graded any line item is disqualified from approving", async () => {
@@ -814,17 +826,17 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: inspectorUser1,
+          approver: eBayInspectorUser1,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
 
       // Inspector 2 attempts to approve -> Rejected
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: inspectorUser2,
+          approver: eBayInspectorUser2,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
 
       // Distinct Operations Manager approves -> Succeeds
       const result = await approveDisposition({
@@ -858,7 +870,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: opsManagerUser,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
 
       // Case variant of requester ID
       const uppercaseOpsMgr: UserSessionContext = {
@@ -870,7 +882,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: uppercaseOpsMgr,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
 
       // A distinct Admin approves -> Succeeds.
       const result = await approveDisposition({
@@ -903,7 +915,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
         receivingOpUser,
         shippingOpUser,
         inventoryCtrlUser,
-        ebayOpUser,
+        opsManagerUser,
         viewerUser,
       ];
 

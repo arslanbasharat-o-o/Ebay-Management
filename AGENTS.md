@@ -1,5 +1,10 @@
 # Agent Guidelines for eBay RMA System
 
+## Commit Subjects
+
+- Keep each commit subject to 5–10 words and fewer than 60 characters.
+- Make it witty and specific to the change. Avoid generic or recycled jokes.
+
 ## Versioning for Shipped Updates
 
 - Every shipped application update must increment the semantic version in `package.json` and add a dated entry for that version in `docs/CHANGELOG.md`.

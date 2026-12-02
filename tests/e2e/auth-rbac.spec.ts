@@ -10,6 +10,7 @@ import {
   nextE2eClientIp,
   setE2eClientIp,
 } from "./fixtures";
+import { resetTestEnvironment } from "./global-setup";
 
 function authRequestHeaders(): Record<string, string> {
   return {
@@ -657,26 +658,31 @@ test.describe("Tier 2: Boundary & Lifecycle - F06 & F07 Session Timeout & Instan
     const inspectorReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
     const adminReq = await playwright.request.newContext({ baseURL: E2E_BASE_URL });
 
-    const { sessionCookie: inspectorCookie } = await loginViaApi(inspectorReq, TEST_USERS.WAREHOUSE_STAFF);
-    const inspectorSessionBefore = await inspectorReq.get("/api/inspection", {
-      headers: { cookie: inspectorCookie },
-    });
-    expect(inspectorSessionBefore.status()).toBe(200);
+    try {
+      const { sessionCookie: inspectorCookie } = await loginViaApi(inspectorReq, TEST_USERS.WAREHOUSE_STAFF);
+      const inspectorSessionBefore = await inspectorReq.get("/api/inspection", {
+        headers: { cookie: inspectorCookie },
+      });
+      expect(inspectorSessionBefore.status()).toBe(200);
 
-    // Admin resets MFA for the inspector
-    const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.ADMIN);
-    const resetRes = await adminReq.post("/api/admin/users/reset-mfa", {
-      data: { email: TEST_USERS.WAREHOUSE_STAFF.email },
-      headers: { cookie: adminSessionCookie },
-    });
+      // Admin resets MFA for the inspector
+      const { sessionCookie: adminSessionCookie } = await loginViaApi(adminReq, TEST_USERS.ADMIN);
+      const resetRes = await adminReq.post("/api/admin/users/reset-mfa", {
+        data: { email: TEST_USERS.WAREHOUSE_STAFF.email },
+        headers: { cookie: adminSessionCookie },
+      });
 
-    expect([200, 204]).toContain(resetRes.status());
+      expect([200, 204]).toContain(resetRes.status());
 
-    // Subsequent call with old session must be rejected (401)
-    const afterResetRes = await inspectorReq.get("/api/inspection", {
-      headers: { cookie: inspectorCookie },
-    });
-    expect([401, 403]).toContain(afterResetRes.status());
+      // Subsequent call with old session must be rejected (401)
+      const afterResetRes = await inspectorReq.get("/api/inspection", {
+        headers: { cookie: inspectorCookie },
+      });
+      expect([401, 403]).toContain(afterResetRes.status());
+    } finally {
+      await resetTestEnvironment();
+      await Promise.all([inspectorReq.dispose(), adminReq.dispose()]);
+    }
   });
 
   test("F06-T2-03: Tampered or forged session cookie is immediately rejected (HTTP 401)", async ({

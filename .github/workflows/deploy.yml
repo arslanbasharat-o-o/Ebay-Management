@@ -16,24 +16,47 @@ jobs:
     name: Verify production candidate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      ci_run_id: ${{ steps.ci.outputs.run_id }}
+      app_version: ${{ steps.release.outputs.app_version }}
+      commit_sha: ${{ steps.release.outputs.commit_sha }}
     steps:
-      - name: Confirm CI passed for this exact commit
+      - name: Confirm CI and CodeQL passed for this exact commit
+        id: ci
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          PASSED=$(gh run list \
+          CI_RUN_ID=$(gh run list \
             --repo "$GITHUB_REPOSITORY" \
             --workflow ci.yml \
+            --branch main \
+            --event push \
             --commit "$GITHUB_SHA" \
-            --json status,conclusion \
-            --jq 'any(.[]; .status == "completed" and .conclusion == "success")')
-          if [ "$PASSED" != "true" ]; then
-            echo "CI has not passed for $GITHUB_SHA; production deployment is blocked."
+            --limit 20 \
+            --json databaseId,status,conclusion \
+            --jq '[.[] | select(.status == "completed" and .conclusion == "success")][0].databaseId // empty')
+          if [ -z "$CI_RUN_ID" ]; then
+            echo "A successful main CI run with a release image was not found for $GITHUB_SHA."
             exit 1
           fi
 
+          CODEQL_PASSED=$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow codeql.yml \
+            --branch main \
+            --event push \
+            --commit "$GITHUB_SHA" \
+            --limit 20 \
+            --json status,conclusion \
+            --jq 'any(.[]; .status == "completed" and .conclusion == "success")')
+          if [ "$CODEQL_PASSED" != "true" ]; then
+            echo "CodeQL has not passed for $GITHUB_SHA; production deployment is blocked."
+            exit 1
+          fi
+          echo "run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout verified commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
@@ -43,6 +66,27 @@ jobs:
           grep -Fq "ebay-management-app:${APP_VERSION}" docker/docker-compose.kvm4.yml
           grep -Fq "## ${APP_VERSION} — " docs/CHANGELOG.md
 
+      - name: Download the image built by successful main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ steps.ci.outputs.run_id }}
+        run: |
+          mkdir -p .release
+          gh run download "$CI_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "production-image-${GITHUB_SHA}" \
+            --dir .release
+          gzip -t .release/ebay-management-app.tar.gz
+          (cd .release && sha256sum -c ebay-management-app.tar.gz.sha256)
+
+      - name: Export verified candidate details
+        id: release
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          COMMIT_SHA=$(git rev-parse HEAD)
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=${COMMIT_SHA}" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Deploy verified release to KVM4
     needs: verify
@@ -50,27 +94,43 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
+    env:
+      APP_VERSION: ${{ needs.verify.outputs.app_version }}
+      COMMIT_SHA: ${{ needs.verify.outputs.commit_sha }}
     steps:
       - name: Checkout verified commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
-      - name: Read app version from package.json
-        id: version
+      - name: Download the verified production image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ needs.verify.outputs.ci_run_id }}
         run: |
-          APP_VERSION=$(node -p "require('./package.json').version")
-          SHORT_SHA=$(git rev-parse --short HEAD)
-          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "release_dir=v${APP_VERSION}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          mkdir -p .release
+          gh run download "$CI_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "production-image-${GITHUB_SHA}" \
+            --dir .release
+          gzip -t .release/ebay-management-app.tar.gz
+          (cd .release && sha256sum -c ebay-management-app.tar.gz.sha256)
+
+      - name: Check image and source versions
+        run: |
+          test "$APP_VERSION" = "$(node -p "require('./package.json').version")"
+          test -s .release/ebay-management-app.tar.gz
+          test "$COMMIT_SHA" = "$GITHUB_SHA"
+          echo "Release: v${APP_VERSION}-${COMMIT_SHA}"
 
       - name: Configure SSH with pinned host key
         env:
           KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
           KVM4_SSH_KEY: ${{ secrets.KVM4_SSH_KEY }}
           KVM4_KNOWN_HOSTS: ${{ secrets.KVM4_KNOWN_HOSTS }}
         run: |
-          test -n "$KVM4_HOST" && test -n "$KVM4_SSH_KEY" && test -n "$KVM4_KNOWN_HOSTS"
+          test -n "$KVM4_HOST" && test -n "$KVM4_USER" && test -n "$KVM4_SSH_KEY" && test -n "$KVM4_KNOWN_HOSTS"
           mkdir -p ~/.ssh
           printf '%s\n' "$KVM4_SSH_KEY" > ~/.ssh/id_deploy
           printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
@@ -80,8 +140,9 @@ jobs:
         env:
           KVM4_HOST: ${{ secrets.KVM4_HOST }}
           KVM4_USER: ${{ secrets.KVM4_USER }}
-          APP_VERSION: ${{ steps.version.outputs.app_version }}
-          RELEASE_DIR: ${{ steps.version.outputs.release_dir }}
+          APP_VERSION: ${{ env.APP_VERSION }}
+          COMMIT_SHA: ${{ env.COMMIT_SHA }}
+          RELEASE_DIR: v${{ env.APP_VERSION }}-${{ env.COMMIT_SHA }}
         run: |
           test -n "$KVM4_USER"
           TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
@@ -92,8 +153,13 @@ jobs:
             --exclude 'node_modules' \
             --exclude '.next' \
             --exclude '.next-local' \
+            --exclude '.release' \
             --exclude '.env*' \
             ./ "${KVM4_USER}@${KVM4_HOST}:${TARGET}/"
+          scp -i ~/.ssh/id_deploy \
+            .release/ebay-management-app.tar.gz \
+            .release/ebay-management-app.tar.gz.sha256 \
+            "${KVM4_USER}@${KVM4_HOST}:${TARGET}/"
 
           ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF
           set -euo pipefail
@@ -102,13 +168,17 @@ jobs:
           TARGET="${TARGET}"
           RELEASE_DIR="${RELEASE_DIR}"
           APP_VERSION="${APP_VERSION}"
+          COMMIT_SHA="${COMMIT_SHA}"
           PREVIOUS_RELEASE=\$(readlink -f "\${CURRENT}" || true)
           PREVIOUS_IMAGE=\$(docker inspect --format '{{.Config.Image}}' ebay-management-web-1 2>/dev/null || true)
 
           cp -p "\${CURRENT}/.env" "\${TARGET}/.env"
+          IMAGE="ebay-management-app:\${APP_VERSION}-\${COMMIT_SHA}"
           cd "\${TARGET}"
-          IMAGE="ebay-management-app:\${APP_VERSION}"
-          docker build -f docker/Dockerfile --build-arg NEXT_PUBLIC_APP_URL=https://ebay.txparts.io -t "\${IMAGE}" .
+          sha256sum -c ebay-management-app.tar.gz.sha256
+          docker load --input ebay-management-app.tar.gz
+          rm -f ebay-management-app.tar.gz ebay-management-app.tar.gz.sha256
+          docker image inspect "\${IMAGE}" >/dev/null
           docker run --rm --network ebay-management_internal_net --env-file "\${TARGET}/.env" "\${IMAGE}" node scripts/migrate.mjs
 
           ln -sfn "\${TARGET}" "\${CURRENT}"
@@ -151,6 +221,11 @@ jobs:
 
           curl -fsS http://127.0.0.1:23012/api/version
           curl -fsS http://127.0.0.1:23012/api/health
+
+          # Keep the operator-facing Compose tag aligned with the image just
+          # verified above. Only move it after health passes so failures leave
+          # the previous recovery tag intact.
+          docker tag "\${IMAGE}" "ebay-management-app:\${APP_VERSION}"
 
           for dir in "\${APP_ROOT}"/releases/*; do
             [ -d "\${dir}" ] || continue

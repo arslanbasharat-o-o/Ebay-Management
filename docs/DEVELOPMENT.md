@@ -82,13 +82,17 @@ The application will be accessible at [http://localhost:3000](http://localhost:3
 ### GitHub change flow
 
 1. Create a branch from `main` for each change: `git switch -c feature/short-description`.
-2. Push the branch. GitHub Actions runs typecheck, lint, unit tests, PostgreSQL/Redis integration tests, the production build, and a Docker build.
-3. Open a pull request into `main`. GitHub blocks merging until all three required CI checks pass.
+2. Push the branch to GitHub. The pull request checks run after you open a PR into `main`: typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, a production build, and a Docker build. CodeQL scans the source and dependency review checks changed packages.
+3. GitHub blocks merging until the required CI and security checks pass.
 4. Production is not updated when a pull request is merged. Start **Deploy to KVM4** from GitHub Actions and select `main` only when you are ready to release. The workflow verifies that CI passed for that exact commit before it connects to the server.
+
+The main branch CI run saves its exact production Docker image and SHA-256 checksum as a GitHub Actions artifact. The deploy workflow verifies the artifact, confirms both CI and CodeQL passed for that commit, and loads that image on KVM4; the server does not rebuild a different image from the same source. Artifacts are retained for 30 days.
+
+Third-party GitHub Actions are pinned to full commit hashes. Dependabot checks action, Docker, and pnpm dependencies weekly so the pins and runtime images stay updateable.
 
 For an application release, update `package.json`, add the dated version heading to `docs/CHANGELOG.md`, and match the image tag in `docker/docker-compose.kvm4.yml`. CI and the production workflow both check these values.
 
-The test suite spans unit, integration, adversarial stress, and browser-based role and workflow checks:
+The test suite spans unit, integration, adversarial stress, and browser-based role and workflow checks. GitHub runs all four suites on pull requests:
 
 ```bash
 # 1. Typecheck the entire codebase
