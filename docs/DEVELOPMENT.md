@@ -86,6 +86,8 @@ The application will be accessible at [http://localhost:3000](http://localhost:3
 3. Wait for every check on that commit to pass. A push does not deploy to production.
 4. When ready to release, start **Deploy to KVM4** from GitHub Actions on `main`. The workflow verifies CI and CodeQL passed for the exact commit before it connects to the server.
 
+To rerun checks without creating another commit, start **CI** from GitHub Actions on `main`. A successful manual run produces the same commit-specific image artifact and can pass the deployment gate.
+
 The main branch CI run saves its exact production Docker image and SHA-256 checksum as a GitHub Actions artifact. The deploy workflow verifies the artifact, confirms both CI and CodeQL passed for that commit, and loads that image on KVM4; the server does not rebuild a different image from the same source. Artifacts are retained for 30 days.
 
 GitHub Actions are pinned to full commit hashes. Dependabot security alerts remain enabled; automated update pull requests are disabled so `main` stays the repository's only branch. Review and update dependencies directly on `main` when alerts or planned maintenance require it.

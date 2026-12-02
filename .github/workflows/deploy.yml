@@ -30,7 +30,6 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --workflow ci.yml \
             --branch main \
-            --event push \
             --commit "$GITHUB_SHA" \
             --limit 20 \
             --json databaseId,status,conclusion \
