@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.6 — 2026-12-02
+
+### Fixed
+
+- Polish the Returns (`/rma`) table layout so order numbers, return IDs, accounts, statuses, decision pills, item counts, tracking info, dates, and actions remain on crisp, aligned single lines without awkward mid-word or multi-line wrapping.
+
 ## 1.12.5 — 2026-12-02
 
 ### Added
