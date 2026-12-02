@@ -281,7 +281,7 @@ jobs:
           docker tag "\${IMAGE}" "ebay-management-app:\${APP_VERSION}"
           trap - ERR
 
-          printf 'DEPLOYMENT_OK:%s:%s\n' "\${RELEASE_DIR}" "\${IMAGE}"
+          printf '\nDEPLOYMENT_OK:%s:%s\n' "\${RELEASE_DIR}" "\${IMAGE}"
           EOF
           cat "$REMOTE_OUTPUT"
           grep -Fqx "DEPLOYMENT_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"
@@ -402,7 +402,7 @@ jobs:
           docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
           docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "\${EXPECTED_IMAGE}"
           docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "ebay-management-app:${APP_VERSION}"
-          printf 'CLEANUP_OK:%s:%s\n' "\${RELEASE_DIR}" "\${EXPECTED_IMAGE}"
+          printf '\nCLEANUP_OK:%s:%s\n' "\${RELEASE_DIR}" "\${EXPECTED_IMAGE}"
           EOF
           cat "$REMOTE_OUTPUT"
           grep -Fqx "CLEANUP_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"

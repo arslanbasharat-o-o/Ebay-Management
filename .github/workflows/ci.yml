@@ -136,6 +136,8 @@ jobs:
           required_checks = (
               'grep -Fqx "DEPLOYMENT_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}"',
               'grep -Fqx "CLEANUP_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}"',
+              "printf '\\nDEPLOYMENT_OK:",
+              "printf '\\nCLEANUP_OK:",
           )
           for check in required_checks:
               if check not in "\n".join(lines):
