@@ -55,6 +55,22 @@ import {
 } from "@/lib/rbac/roles";
 
 import { isFullAccessRole, resolvePermissions } from "@/lib/rbac/permissions";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const USER_COLUMNS: readonly TableColumnDef[] = [
+  { id: "user", label: "User", required: true },
+  { id: "role", label: "Role" },
+  { id: "status", label: "Status" },
+  { id: "twoFactor", label: "Two-step sign-in" },
+  { id: "added", label: "Added" },
+  { id: "actions", label: "Actions", required: true },
+];
 
 type AccountStatus = "ACTIVE" | "INACTIVE";
 
@@ -619,6 +635,24 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
     }
   };
 
+  const {
+    columns: userColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    visibleCount,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("settings.users.columns.v1", USER_COLUMNS);
+  const {
+    page,
+    setPage,
+    pageSize,
+    total,
+    totalPages,
+    pageItems,
+  } = useClientPagination(filteredUsers, search, 25);
+
   return (
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -650,14 +684,25 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
           </div>
         )}
 
-        <div className="relative max-w-md">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            aria-label="Search user accounts"
-            placeholder="Search by name, email, role, or status"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="h-9 pl-9"
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              aria-label="Search user accounts"
+              placeholder="Search by name, email, role, or status"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="h-9 pl-9"
+            />
+          </div>
+          <ColumnVisibilityMenu
+            columns={userColumns}
+            isVisible={isVisible}
+            onToggle={toggleColumn}
+            onReset={resetColumns}
+            hiddenCount={hiddenCount}
+            isCustomized={isCustomized}
+            className="h-9 self-start sm:self-auto"
           />
         </div>
 
@@ -666,22 +711,22 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
             <TableHeader>
               <TableRow>
                 <TableHead>User</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Two-step sign-in</TableHead>
-                <TableHead>Added</TableHead>
+                {isVisible("role") && <TableHead>Role</TableHead>}
+                {isVisible("status") && <TableHead>Status</TableHead>}
+                {isVisible("twoFactor") && <TableHead>Two-step sign-in</TableHead>}
+                {isVisible("added") && <TableHead>Added</TableHead>}
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loadingUsers ? (
-                <TableSkeletonRows columns={6} label="Loading user accounts" />
+                <TableSkeletonRows columns={visibleCount} label="Loading user accounts" />
               ) : filteredUsers.length === 0 ? (
-                <TableStateRow colSpan={6} className="py-10 text-muted-foreground">
+                <TableStateRow colSpan={visibleCount} className="py-10 text-muted-foreground">
                   {users.length === 0 ? "No user accounts." : "No users match your search."}
                 </TableStateRow>
               ) : (
-                filteredUsers.map((user) => {
+                pageItems.map((user) => {
                   const isCurrentUser = user.id === currentUserId;
                   return (
                     <TableRow key={user.id}>
@@ -694,44 +739,52 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
                           <span className="block text-xs text-muted-foreground">{user.email}</span>
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {normalizeUserRoles(user.role, user.roles).map((assignedRole) => (
-                            <Badge key={assignedRole} variant="secondary" className="whitespace-nowrap font-normal">
-                              {ROLE_LABELS[assignedRole] ?? assignedRole}
-                            </Badge>
-                          ))}
-                          {Object.keys(user.permissionOverrides).length > 0 && !normalizeUserRoles(user.role, user.roles).some(isFullAccessRole) && (
-                            <Badge variant="outline" className="whitespace-nowrap font-normal">Custom permissions</Badge>
-                          )}
-                          {needsAccountAssignment(normalizeUserRoles(user.role, user.roles), user.permissionOverrides) &&
-                            (user.assignedAccountIds?.length ?? 0) === 0 && (
-                              <Badge variant="warning" className="whitespace-nowrap font-normal">No eBay accounts</Badge>
+                      {isVisible("role") && (
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            {normalizeUserRoles(user.role, user.roles).map((assignedRole) => (
+                              <Badge key={assignedRole} variant="secondary" className="whitespace-nowrap font-normal">
+                                {ROLE_LABELS[assignedRole] ?? assignedRole}
+                              </Badge>
+                            ))}
+                            {Object.keys(user.permissionOverrides).length > 0 && !normalizeUserRoles(user.role, user.roles).some(isFullAccessRole) && (
+                              <Badge variant="outline" className="whitespace-nowrap font-normal">Custom permissions</Badge>
                             )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {user.status === "ACTIVE" ? (
-                          <Badge variant="success">Active</Badge>
-                        ) : (
-                          <span className="inline-flex items-center text-xs font-medium text-muted-foreground">
-                            Inactive
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm">
-                          {user.twoFactorEnabled ? (
-                            <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+                            {needsAccountAssignment(normalizeUserRoles(user.role, user.roles), user.permissionOverrides) &&
+                              (user.assignedAccountIds?.length ?? 0) === 0 && (
+                                <Badge variant="warning" className="whitespace-nowrap font-normal">No eBay accounts</Badge>
+                              )}
+                          </div>
+                        </TableCell>
+                      )}
+                      {isVisible("status") && (
+                        <TableCell>
+                          {user.status === "ACTIVE" ? (
+                            <Badge variant="success">Active</Badge>
                           ) : (
-                            <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
+                            <span className="inline-flex items-center text-xs font-medium text-muted-foreground">
+                              Inactive
+                            </span>
                           )}
-                          {user.twoFactorEnabled ? "On" : "Off"}
-                        </span>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-muted-foreground">
-                        {new Date(user.createdAt).toLocaleDateString()}
-                      </TableCell>
+                        </TableCell>
+                      )}
+                      {isVisible("twoFactor") && (
+                        <TableCell>
+                          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm">
+                            {user.twoFactorEnabled ? (
+                              <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+                            ) : (
+                              <ShieldAlert className="h-4 w-4 text-warning" aria-hidden="true" />
+                            )}
+                            {user.twoFactorEnabled ? "On" : "Off"}
+                          </span>
+                        </TableCell>
+                      )}
+                      {isVisible("added") && (
+                        <TableCell className="whitespace-nowrap text-muted-foreground">
+                          {new Date(user.createdAt).toLocaleDateString()}
+                        </TableCell>
+                      )}
                       <TableCell>
                         <div className="flex justify-end gap-1.5">
                           <Button
@@ -762,6 +815,15 @@ export function UserManagement({ currentUserId, canManageAccess = true }: { curr
               )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={pageSize}
+            noun="users"
+            onPageChange={setPage}
+            loading={loadingUsers}
+          />
         </div>
       </CardContent>
 

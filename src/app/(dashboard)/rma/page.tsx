@@ -44,6 +44,26 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
 import { printReturnParcelSlip } from "@/lib/ui/print-label";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const RMA_COLUMNS: readonly TableColumnDef[] = [
+  { id: "order", label: "eBay order", required: true },
+  { id: "account", label: "eBay account" },
+  { id: "destination", label: "Destination" },
+  { id: "returnId", label: "eBay return ID", defaultVisible: false },
+  { id: "buyer", label: "Buyer" },
+  { id: "status", label: "Status" },
+  { id: "decision", label: "Decision" },
+  { id: "items", label: "Items" },
+  { id: "tracking", label: "Tracking" },
+  { id: "createdAt", label: "Date created", defaultVisible: false },
+  { id: "actions", label: "Actions", required: true },
+];
 
 const DESTINATION_VALUES = new Set(["ALL", "WAREHOUSE", "SUPPLIER", "DISPOSED"]);
 const DECISION_VALUES = new Set([
@@ -86,6 +106,15 @@ export default function RmaListPage() {
   const [deletingRma, setDeletingRma] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+  const {
+    columns: rmaColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    visibleCount,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("rma.columns.v1", RMA_COLUMNS);
 
   const effectiveStatus = STATUS_VALUES.has(statusFilter) ? statusFilter : "ALL";
   const effectiveDestination = DESTINATION_VALUES.has(destinationFilter) ? destinationFilter : "ALL";
@@ -345,6 +374,15 @@ export default function RmaListPage() {
                     Clear filters
                   </Button>
                 )}
+                <ColumnVisibilityMenu
+                  columns={rmaColumns}
+                  isVisible={isVisible}
+                  onToggle={toggleColumn}
+                  onReset={resetColumns}
+                  hiddenCount={hiddenCount}
+                  isCustomized={isCustomized}
+                  className="h-9 justify-center"
+                />
               </div>
             </div>
           </CardContent>
@@ -352,34 +390,34 @@ export default function RmaListPage() {
 
         {/* RMA Data Table */}
         <Card>
-          <Table caption="Returns" className="min-w-[78rem] w-full">
+          <Table caption="Returns">
             <TableHeader>
               <TableRow>
                 <TableHead>eBay order</TableHead>
-                <TableHead>eBay account</TableHead>
-                <TableHead>Destination</TableHead>
-                <TableHead>eBay return ID</TableHead>
-                <TableHead>Buyer eBay name</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Decision</TableHead>
-                <TableHead className="text-right">Items</TableHead>
-                <TableHead>Delivery company / tracking</TableHead>
-                <TableHead>Date created</TableHead>
+                {isVisible("account") && <TableHead>eBay account</TableHead>}
+                {isVisible("destination") && <TableHead>Destination</TableHead>}
+                {isVisible("returnId") && <TableHead>eBay return ID</TableHead>}
+                {isVisible("buyer") && <TableHead>Buyer</TableHead>}
+                {isVisible("status") && <TableHead>Status</TableHead>}
+                {isVisible("decision") && <TableHead>Decision</TableHead>}
+                {isVisible("items") && <TableHead className="text-right">Items</TableHead>}
+                {isVisible("tracking") && <TableHead>Tracking</TableHead>}
+                {isVisible("createdAt") && <TableHead>Date created</TableHead>}
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={11} label="Loading returns" />
+                <TableSkeletonRows columns={visibleCount} label="Loading returns" />
               ) : loadError ? (
-                <TableStateRow colSpan={11}>
+                <TableStateRow colSpan={visibleCount}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchRmas}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : rmas.length === 0 ? (
-                <TableStateRow colSpan={11} className="text-sm text-muted-foreground">
+                <TableStateRow colSpan={visibleCount} className="text-sm text-muted-foreground">
                   {hasActiveFilters ? (
                     <div className="flex flex-col items-center gap-2 py-2">
                       <span>No returns match these filters.</span>
@@ -404,60 +442,81 @@ export default function RmaListPage() {
                         )}
                       </Link>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{rma.ebayAccount?.accountName || "Unknown"}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Badge variant={rma.intakePath === "WAREHOUSE" ? "default" : "secondary"}>
-                        {rma.intakePath === "SUPPLIER"
-                          ? "Supplier"
-                          : rma.intakePath === "DISPOSED"
-                          ? "Disposed"
-                          : "Warehouse"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <span className="font-mono text-xs text-muted-foreground whitespace-nowrap">{rma.returnRequestId || "—"}</span>
-                    </TableCell>
-                    <TableCell className="min-w-[9rem] max-w-[12rem] truncate" title={rma.buyerUsername || undefined}>
-                      {rma.buyerUsername}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <RmaStatusBadge status={rma.status} />
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {rma.decisionSummary?.primaryLabel ? (
-                        <div className="flex flex-col items-start gap-1">
-                          <Badge
-                            variant={rma.decisionSummary.status === "APPROVED" ? "secondary" : "outline"}
-                            className="font-medium"
-                          >
-                            {rma.decisionSummary.primaryLabel}
-                          </Badge>
-                          {rma.decisionSummary.secondaryText && (
-                            <span
-                              title={rma.decisionSummary.secondaryText}
-                              className="font-mono text-[11px] text-muted-foreground truncate max-w-[13rem]"
-                            >
-                              {rma.decisionSummary.secondaryText}
+                    {isVisible("account") && (
+                      <TableCell className="whitespace-nowrap">{rma.ebayAccount?.accountName || "Unknown"}</TableCell>
+                    )}
+                    {isVisible("destination") && (
+                      <TableCell className="whitespace-nowrap">
+                        <Badge variant={rma.intakePath === "WAREHOUSE" ? "default" : "secondary"}>
+                          {rma.intakePath === "SUPPLIER"
+                            ? "Supplier"
+                            : rma.intakePath === "DISPOSED"
+                            ? "Disposed"
+                            : "Warehouse"}
+                        </Badge>
+                      </TableCell>
+                    )}
+                    {isVisible("returnId") && (
+                      <TableCell className="whitespace-nowrap">
+                        <span className="font-mono text-xs text-muted-foreground whitespace-nowrap">{rma.returnRequestId || "—"}</span>
+                      </TableCell>
+                    )}
+                    {isVisible("buyer") && (
+                      <TableCell className="max-w-[11rem] truncate" title={rma.buyerUsername || undefined}>
+                        {rma.buyerUsername}
+                      </TableCell>
+                    )}
+                    {isVisible("status") && (
+                      <TableCell className="whitespace-nowrap">
+                        <RmaStatusBadge status={rma.status} />
+                      </TableCell>
+                    )}
+                    {isVisible("decision") && (
+                      <TableCell className="whitespace-nowrap">
+                        {rma.decisionSummary?.primaryLabel ? (
+                          <div className="min-w-0">
+                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-foreground">
+                              <span
+                                aria-hidden="true"
+                                className={`size-1.5 shrink-0 rounded-full ${
+                                  rma.decisionSummary.status === "APPROVED" ? "bg-success" : "bg-warning"
+                                }`}
+                              />
+                              <span>{rma.decisionSummary.primaryLabel}</span>
                             </span>
-                          )}
+                            {rma.decisionSummary.secondaryText && (
+                              <div
+                                title={rma.decisionSummary.secondaryText}
+                                className="pl-3 font-mono text-xs text-muted-foreground truncate max-w-[11rem]"
+                              >
+                                {rma.decisionSummary.secondaryText}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                    )}
+                    {isVisible("items") && (
+                      <TableCell className="text-right tabular-nums whitespace-nowrap">{formatItemCount(rma.lineItems?.length)}</TableCell>
+                    )}
+                    {isVisible("tracking") && (
+                      <TableCell className="whitespace-nowrap">
+                        <div className="font-mono text-xs font-semibold text-foreground">{rma.carrier || "—"}</div>
+                        <div
+                          title={rma.trackingNumber || undefined}
+                          className="text-xs text-muted-foreground truncate max-w-[10.5rem] font-mono"
+                        >
+                          {rma.trackingNumber || "—"}
                         </div>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums whitespace-nowrap">{formatItemCount(rma.lineItems?.length)}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <div className="font-mono text-xs font-semibold text-foreground">{rma.carrier || "—"}</div>
-                      <div
-                        title={rma.trackingNumber || undefined}
-                        className="text-xs text-muted-foreground truncate max-w-[10.5rem] font-mono"
-                      >
-                        {rma.trackingNumber || "—"}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
-                      {formatTimestamp(rma.createdAt, "yyyy-MM-dd")}
-                    </TableCell>
+                      </TableCell>
+                    )}
+                    {isVisible("createdAt") && (
+                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                        {formatTimestamp(rma.createdAt, "yyyy-MM-dd")}
+                      </TableCell>
+                    )}
                     <TableCell className="text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         <DropdownMenu>
@@ -553,38 +612,15 @@ export default function RmaListPage() {
               )}
             </TableBody>
           </Table>
-          {!loading && !loadError && pagination.total > 0 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
-              <span>
-                Showing {(pagination.page - 1) * pagination.limit + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} returns
-              </span>
-              {pagination.totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pagination.page <= 1}
-                    onClick={() => setPage((current) => Math.max(1, current - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <span className="tabular-nums px-1">
-                    Page {pagination.page} of {pagination.totalPages}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={pagination.page >= pagination.totalPages}
-                    onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}
-                  >
-                    Next
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
+          <TablePagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.limit}
+            noun="returns"
+            onPageChange={setPage}
+            loading={loading || Boolean(loadError)}
+          />
         </Card>
       </div>
 

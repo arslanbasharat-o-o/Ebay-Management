@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.12.12 — 2026-12-02
+
+### Changed
+
+- Refined the Returns Decision column layout and copy so pending supplier returns show clean empty states until decided, decision labels match Status dot styling, and default visible columns fit cleanly without horizontal clipping.
+- Added persistent table column visibility controls across operational list tables (`Returns`, `Shipping`, `Inventory`, `Receive & check`, `Processing`, `Supplier returns`, `Incoming stock`, `Suppliers`, `eBay accounts`, and `User accounts`).
+- Added consistent 25-row pagination controls across all table views, including server-side pagination on `Shipping`.
+- Fixed the Reports trend chart (`Spending & returns value over time`) container width scaling, Y-axis headroom, and hover tooltip positioning so the chart fills the card without horizontal side gutters or clipping.
+
 ## 1.12.11 — 2026-12-02
 
 ### Changed

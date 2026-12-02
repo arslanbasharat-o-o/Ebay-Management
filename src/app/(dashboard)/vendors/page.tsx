@@ -23,6 +23,22 @@ import {
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Building2, Mail, MapPin, Pencil, Phone, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const SUPPLIER_COLUMNS: readonly TableColumnDef[] = [
+  { id: "supplier", label: "Supplier", required: true },
+  { id: "contact", label: "Contact" },
+  { id: "address", label: "Address" },
+  { id: "notes", label: "Return notes" },
+  { id: "returns", label: "Approved returns" },
+  { id: "status", label: "Status" },
+];
 
 interface Supplier {
   id: string;
@@ -139,6 +155,22 @@ export default function SuppliersPage() {
     [supplier.vendorName, supplier.vendorCode, supplier.contactPerson, supplier.contactEmail, supplier.contactPhone]
       .some((value) => value.toLocaleLowerCase().includes(searchTerm))
   );
+  const {
+    columns: supplierColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("vendors.columns.v1", SUPPLIER_COLUMNS);
+  const {
+    page,
+    setPage,
+    pageSize,
+    total,
+    totalPages,
+    pageItems,
+  } = useClientPagination(filteredSuppliers, searchTerm, 25);
 
   return (
     <AppShell>
@@ -153,14 +185,25 @@ export default function SuppliersPage() {
           )}
         </div>
 
-        <div className="relative w-full sm:max-w-sm">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            aria-label="Search suppliers"
-            placeholder="Name, code, or contact"
-            className="h-9 pl-9"
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-sm">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label="Search suppliers"
+              placeholder="Name, code, or contact"
+              className="h-9 pl-9"
+            />
+          </div>
+          <ColumnVisibilityMenu
+            columns={supplierColumns}
+            isVisible={isVisible}
+            onToggle={toggleColumn}
+            onReset={resetColumns}
+            hiddenCount={hiddenCount}
+            isCustomized={isCustomized}
+            className="h-9 self-start sm:self-auto"
           />
         </div>
 
@@ -178,20 +221,21 @@ export default function SuppliersPage() {
                 {searchTerm ? "No suppliers match your search." : "No suppliers added."}
               </div>
             ) : (
+              <>
               <Table caption="Supplier directory">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Supplier</TableHead>
-                    <TableHead>Contact</TableHead>
-                    <TableHead>Address</TableHead>
-                    <TableHead>Return notes</TableHead>
-                    <TableHead className="text-right">Approved returns</TableHead>
-                    <TableHead>Status</TableHead>
+                    {isVisible("contact") && <TableHead>Contact</TableHead>}
+                    {isVisible("address") && <TableHead>Address</TableHead>}
+                    {isVisible("notes") && <TableHead>Return notes</TableHead>}
+                    {isVisible("returns") && <TableHead className="text-right">Approved returns</TableHead>}
+                    {isVisible("status") && <TableHead>Status</TableHead>}
                     {canManageSuppliers && <TableHead className="text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredSuppliers.map((supplier) => (
+                  {pageItems.map((supplier) => (
                     <TableRow key={supplier.id}>
                       <TableCell className="min-w-44">
                         <div className="flex items-start gap-2.5">
@@ -202,37 +246,47 @@ export default function SuppliersPage() {
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell className="min-w-52">
-                        <div className="space-y-1 text-sm">
-                          <p className="font-medium">{supplier.contactPerson}</p>
-                          <a className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" href={`mailto:${supplier.contactEmail}`}>
-                            <Mail aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                            <span className="break-all">{supplier.contactEmail}</span>
-                          </a>
-                          <a className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" href={`tel:${supplier.contactPhone}`}>
-                            <Phone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                            {supplier.contactPhone}
-                          </a>
-                        </div>
-                      </TableCell>
-                      <TableCell className="min-w-48 max-w-64">
-                        <span className="flex items-start gap-1.5 text-sm text-muted-foreground">
-                          <MapPin aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span className="whitespace-normal">{supplier.address}</span>
-                        </span>
-                      </TableCell>
-                      <TableCell className="min-w-40 max-w-64 whitespace-normal text-sm text-muted-foreground">
-                        {supplier.rmaPolicyNotes || "—"}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        <span className="font-medium">{supplier.totalReturns}</span>
-                        <span className="block text-xs text-muted-foreground">{supplier.totalUnitsReturned} items</span>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={supplier.isActive ? "success" : "outline"} className="font-normal">
-                          {supplier.isActive ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
+                      {isVisible("contact") && (
+                        <TableCell className="min-w-52">
+                          <div className="space-y-1 text-sm">
+                            <p className="font-medium">{supplier.contactPerson}</p>
+                            <a className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" href={`mailto:${supplier.contactEmail}`}>
+                              <Mail aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                              <span className="break-all">{supplier.contactEmail}</span>
+                            </a>
+                            <a className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground" href={`tel:${supplier.contactPhone}`}>
+                              <Phone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                              {supplier.contactPhone}
+                            </a>
+                          </div>
+                        </TableCell>
+                      )}
+                      {isVisible("address") && (
+                        <TableCell className="min-w-48 max-w-64">
+                          <span className="flex items-start gap-1.5 text-sm text-muted-foreground">
+                            <MapPin aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span className="whitespace-normal">{supplier.address}</span>
+                          </span>
+                        </TableCell>
+                      )}
+                      {isVisible("notes") && (
+                        <TableCell className="min-w-40 max-w-64 whitespace-normal text-sm text-muted-foreground">
+                          {supplier.rmaPolicyNotes || "—"}
+                        </TableCell>
+                      )}
+                      {isVisible("returns") && (
+                        <TableCell className="text-right tabular-nums">
+                          <span className="font-medium">{supplier.totalReturns}</span>
+                          <span className="block text-xs text-muted-foreground">{supplier.totalUnitsReturned} items</span>
+                        </TableCell>
+                      )}
+                      {isVisible("status") && (
+                        <TableCell>
+                          <Badge variant={supplier.isActive ? "success" : "outline"} className="font-normal">
+                            {supplier.isActive ? "Active" : "Inactive"}
+                          </Badge>
+                        </TableCell>
+                      )}
                       {canManageSuppliers && (
                         <TableCell className="text-right">
                           <Button
@@ -251,6 +305,15 @@ export default function SuppliersPage() {
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                pageSize={pageSize}
+                noun="suppliers"
+                onPageChange={setPage}
+              />
+              </>
             )}
           </CardContent>
         </Card>

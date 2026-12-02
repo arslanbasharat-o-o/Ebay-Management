@@ -23,6 +23,24 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Plus, Store, Search, Pencil, Trash2 } from "lucide-react";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const ACCOUNT_COLUMNS: readonly TableColumnDef[] = [
+  { id: "accountName", label: "Account name", required: true },
+  { id: "code", label: "Code" },
+  { id: "username", label: "eBay username" },
+  { id: "status", label: "Status" },
+  { id: "openReturns", label: "Open returns" },
+  { id: "completedReturns", label: "Completed" },
+  { id: "totalReturns", label: "Total returns" },
+  { id: "teamMembers", label: "Team members" },
+];
 
 interface EbayAccount {
   id: string;
@@ -160,6 +178,22 @@ export default function AccountsPage() {
       a.accountCode.toLowerCase().includes(search.toLowerCase()) ||
       a.sellerUsername.toLowerCase().includes(search.toLowerCase())
   );
+  const {
+    columns: accountColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("accounts.columns.v1", ACCOUNT_COLUMNS);
+  const {
+    page,
+    setPage,
+    pageSize,
+    total,
+    totalPages,
+    pageItems,
+  } = useClientPagination(filtered, search, 25);
 
   return (
     <AppShell>
@@ -177,8 +211,8 @@ export default function AccountsPage() {
         </div>
 
         {/* Search Input */}
-        <div className="flex items-center gap-2 max-w-sm">
-          <div className="relative flex-1">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-sm">
             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               value={search}
@@ -188,6 +222,15 @@ export default function AccountsPage() {
               className="pl-9"
             />
           </div>
+          <ColumnVisibilityMenu
+            columns={accountColumns}
+            isVisible={isVisible}
+            onToggle={toggleColumn}
+            onReset={resetColumns}
+            hiddenCount={hiddenCount}
+            isCustomized={isCustomized}
+            className="h-9 self-start sm:self-auto"
+          />
         </div>
 
         {/* Accounts Table */}
@@ -225,22 +268,23 @@ export default function AccountsPage() {
                 <p>{search ? "No eBay accounts match your search." : "No eBay accounts added."}</p>
               </div>
             ) : (
+              <>
               <Table caption="eBay accounts">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Account name</TableHead>
-                      <TableHead>Code</TableHead>
-                      <TableHead>eBay username</TableHead>
-                      <TableHead>Status</TableHead>
-                              <TableHead className="text-right">Open returns</TableHead>
-                      <TableHead className="text-right">Completed</TableHead>
-                      <TableHead className="text-right">Total returns</TableHead>
-                      <TableHead className="text-right">Team members</TableHead>
+                      {isVisible("code") && <TableHead>Code</TableHead>}
+                      {isVisible("username") && <TableHead>eBay username</TableHead>}
+                      {isVisible("status") && <TableHead>Status</TableHead>}
+                      {isVisible("openReturns") && <TableHead className="text-right">Open returns</TableHead>}
+                      {isVisible("completedReturns") && <TableHead className="text-right">Completed</TableHead>}
+                      {isVisible("totalReturns") && <TableHead className="text-right">Total returns</TableHead>}
+                      {isVisible("teamMembers") && <TableHead className="text-right">Team members</TableHead>}
                       {canManageAccounts && <TableHead className="text-right">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filtered.map((acc) => (
+                    {pageItems.map((acc) => (
                       <TableRow key={acc.id}>
                         <TableCell className="text-sm font-medium">
                           <div className="flex items-center gap-2">
@@ -248,39 +292,53 @@ export default function AccountsPage() {
                             <span>{acc.accountName}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
-                          {acc.accountCode}
-                        </TableCell>
-                        <TableCell className="text-sm font-mono text-muted-foreground">
-                          @{acc.sellerUsername}
-                        </TableCell>
-                        <TableCell>
-                          {acc.isActive ? (
-                            <Badge variant="success">Active</Badge>
-                          ) : (
-                            <span className="inline-flex items-center text-xs font-medium text-muted-foreground">
-                              Inactive
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
-                          {acc.activeRmas > 0 ? (
-                            <span className="font-medium tabular-nums">
-                              {acc.activeRmas}
-                            </span>
-                          ) : (
-                            0
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums text-muted-foreground">
-                          {acc.completedRmas}
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
-                          {acc.totalRmas}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <span className="text-sm tabular-nums text-muted-foreground">{acc.operatorCount}</span>
-                        </TableCell>
+                        {isVisible("code") && (
+                          <TableCell className="font-mono text-xs tabular-nums">
+                            {acc.accountCode}
+                          </TableCell>
+                        )}
+                        {isVisible("username") && (
+                          <TableCell className="text-sm font-mono text-muted-foreground">
+                            @{acc.sellerUsername}
+                          </TableCell>
+                        )}
+                        {isVisible("status") && (
+                          <TableCell>
+                            {acc.isActive ? (
+                              <Badge variant="success">Active</Badge>
+                            ) : (
+                              <span className="inline-flex items-center text-xs font-medium text-muted-foreground">
+                                Inactive
+                              </span>
+                            )}
+                          </TableCell>
+                        )}
+                        {isVisible("openReturns") && (
+                          <TableCell className="text-right font-medium tabular-nums">
+                            {acc.activeRmas > 0 ? (
+                              <span className="font-medium tabular-nums">
+                                {acc.activeRmas}
+                              </span>
+                            ) : (
+                              0
+                            )}
+                          </TableCell>
+                        )}
+                        {isVisible("completedReturns") && (
+                          <TableCell className="text-right tabular-nums text-muted-foreground">
+                            {acc.completedRmas}
+                          </TableCell>
+                        )}
+                        {isVisible("totalReturns") && (
+                          <TableCell className="text-right font-medium tabular-nums">
+                            {acc.totalRmas}
+                          </TableCell>
+                        )}
+                        {isVisible("teamMembers") && (
+                          <TableCell className="text-right">
+                            <span className="text-sm tabular-nums text-muted-foreground">{acc.operatorCount}</span>
+                          </TableCell>
+                        )}
                         {canManageAccounts && (
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1.5">
@@ -316,6 +374,15 @@ export default function AccountsPage() {
                     ))}
                   </TableBody>
               </Table>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                pageSize={pageSize}
+                noun="accounts"
+                onPageChange={setPage}
+              />
+              </>
             )}
           </CardContent>
         </Card>

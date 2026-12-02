@@ -15,6 +15,26 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const REFUNDS_COLUMNS: readonly TableColumnDef[] = [
+  { id: "order", label: "eBay order", required: true },
+  { id: "supplier", label: "Supplier" },
+  { id: "part", label: "Part" },
+  { id: "tracking", label: "Tracking" },
+  { id: "decision", label: "Decision" },
+  { id: "expected", label: "Expected" },
+  { id: "refunded", label: "Refunded" },
+  { id: "deduction", label: "Deduction" },
+  { id: "reference", label: "Reference" },
+  { id: "actions", label: "Actions", required: true },
+];
+import {
   Table,
   TableHeader,
   TableRow,
@@ -152,6 +172,22 @@ export default function SupplierRefundsPage() {
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
+  const {
+    columns: refundColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("refunds.columns.v1", REFUNDS_COLUMNS);
+  const {
+    page,
+    setPage,
+    pageSize,
+    total,
+    totalPages,
+    pageItems,
+  } = useClientPagination(refunds, `${search}|${statusFilter}`, 25);
 
   // Decision Modal State
   const [dialogOpen, setDialogOpen] = React.useState(false);
@@ -339,20 +375,31 @@ export default function SupplierRefundsPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="w-full sm:w-60">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger aria-label="Filter by decision">
-                  <SelectValue placeholder="All decisions" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All decisions</SelectItem>
-                  <SelectItem value="PENDING">Pending</SelectItem>
-                  <SelectItem value="APPROVED_FULL">Full refund</SelectItem>
-                  <SelectItem value="APPROVED_PARTIAL">Partial refund</SelectItem>
-                  <SelectItem value="REPLACEMENT">Replacement</SelectItem>
-                  <SelectItem value="REJECTED">Rejected</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="flex w-full sm:w-auto items-center gap-2">
+              <div className="w-full sm:w-56">
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger aria-label="Filter by decision">
+                    <SelectValue placeholder="All decisions" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All decisions</SelectItem>
+                    <SelectItem value="PENDING">Pending</SelectItem>
+                    <SelectItem value="APPROVED_FULL">Full refund</SelectItem>
+                    <SelectItem value="APPROVED_PARTIAL">Partial refund</SelectItem>
+                    <SelectItem value="REPLACEMENT">Replacement</SelectItem>
+                    <SelectItem value="REJECTED">Rejected</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <ColumnVisibilityMenu
+                columns={refundColumns}
+                isVisible={isVisible}
+                onToggle={toggleColumn}
+                onReset={resetColumns}
+                hiddenCount={hiddenCount}
+                isCustomized={isCustomized}
+                className="h-9 shrink-0"
+              />
             </div>
           </CardContent>
         </Card>
@@ -369,24 +416,25 @@ export default function SupplierRefundsPage() {
                 <p>No supplier refunds match your filters.</p>
               </div>
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <Table caption="Supplier refunds">
                   <TableHeader>
                     <TableRow>
                       <TableHead>eBay order</TableHead>
-                      <TableHead>Supplier</TableHead>
-                      <TableHead>Part</TableHead>
-                      <TableHead>Tracking</TableHead>
-                      <TableHead>Decision</TableHead>
-                      <TableHead className="text-right">Expected</TableHead>
-                      <TableHead className="text-right">Refunded</TableHead>
-                      <TableHead className="text-right">Deduction</TableHead>
-                      <TableHead>Reference</TableHead>
+                      {isVisible("supplier") && <TableHead>Supplier</TableHead>}
+                      {isVisible("part") && <TableHead>Part</TableHead>}
+                      {isVisible("tracking") && <TableHead>Tracking</TableHead>}
+                      {isVisible("decision") && <TableHead>Decision</TableHead>}
+                      {isVisible("expected") && <TableHead className="text-right">Expected</TableHead>}
+                      {isVisible("refunded") && <TableHead className="text-right">Refunded</TableHead>}
+                      {isVisible("deduction") && <TableHead className="text-right">Deduction</TableHead>}
+                      {isVisible("reference") && <TableHead>Reference</TableHead>}
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {refunds.map((item) => (
+                    {pageItems.map((item) => (
                       <TableRow key={item.id} className="hover:bg-muted/40 transition-colors">
                         <TableCell className="font-semibold whitespace-nowrap">
                           {item.rmaId ? (
@@ -401,50 +449,66 @@ export default function SupplierRefundsPage() {
                             <span>Order #{item.orderId}</span>
                           )}
                         </TableCell>
-                        <TableCell className="font-medium whitespace-nowrap">
-                          {item.vendorName}
-                        </TableCell>
-                        <TableCell className="max-w-[260px]">
-                          <div className="truncate font-medium text-foreground text-sm">
-                            {item.itemTitle || "—"}
-                          </div>
-                          {item.sku && (
-                            <div className="text-xs text-muted-foreground font-mono">
-                              SKU: {item.sku} {item.quantity > 1 ? `· Qty: ${item.quantity}` : ""}
+                        {isVisible("supplier") && (
+                          <TableCell className="font-medium whitespace-nowrap">
+                            {item.vendorName}
+                          </TableCell>
+                        )}
+                        {isVisible("part") && (
+                          <TableCell className="max-w-[260px]">
+                            <div className="truncate font-medium text-foreground text-sm">
+                              {item.itemTitle || "—"}
                             </div>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {item.trackingNumber ? (
-                            <div className="flex items-center gap-1.5 text-xs font-mono">
-                              <Truck className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                              <span>{item.trackingNumber}</span>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {getDecisionBadge(item.status)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums whitespace-nowrap font-medium">
-                          {formatCents(item.expectedRefundCents)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums whitespace-nowrap font-medium text-foreground">
-                          {formatCents(item.actualRefundCents)}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums whitespace-nowrap">
-                          {item.deductionCents > 0 ? (
-                            <span className="text-foreground font-medium">
-                              {formatCents(item.deductionCents)}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground text-xs">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs font-mono">
-                          {item.refundReference || item.vendorRmaNumber || "—"}
-                        </TableCell>
+                            {item.sku && (
+                              <div className="text-xs text-muted-foreground font-mono">
+                                SKU: {item.sku} {item.quantity > 1 ? `· Qty: ${item.quantity}` : ""}
+                              </div>
+                            )}
+                          </TableCell>
+                        )}
+                        {isVisible("tracking") && (
+                          <TableCell className="whitespace-nowrap">
+                            {item.trackingNumber ? (
+                              <div className="flex items-center gap-1.5 text-xs font-mono">
+                                <Truck className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                <span>{item.trackingNumber}</span>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                        )}
+                        {isVisible("decision") && (
+                          <TableCell className="whitespace-nowrap">
+                            {getDecisionBadge(item.status)}
+                          </TableCell>
+                        )}
+                        {isVisible("expected") && (
+                          <TableCell className="text-right tabular-nums whitespace-nowrap font-medium">
+                            {formatCents(item.expectedRefundCents)}
+                          </TableCell>
+                        )}
+                        {isVisible("refunded") && (
+                          <TableCell className="text-right tabular-nums whitespace-nowrap font-medium text-foreground">
+                            {formatCents(item.actualRefundCents)}
+                          </TableCell>
+                        )}
+                        {isVisible("deduction") && (
+                          <TableCell className="text-right tabular-nums whitespace-nowrap">
+                            {item.deductionCents > 0 ? (
+                              <span className="text-foreground font-medium">
+                                {formatCents(item.deductionCents)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">—</span>
+                            )}
+                          </TableCell>
+                        )}
+                        {isVisible("reference") && (
+                          <TableCell className="whitespace-nowrap text-xs font-mono">
+                            {item.refundReference || item.vendorRmaNumber || "—"}
+                          </TableCell>
+                        )}
                         <TableCell className="text-right whitespace-nowrap">
                           {canUpdate && (
                             <Button
@@ -463,6 +527,15 @@ export default function SupplierRefundsPage() {
                   </TableBody>
                 </Table>
               </div>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                pageSize={pageSize}
+                noun="refunds"
+                onPageChange={setPage}
+              />
+              </>
             )}
           </CardContent>
         </Card>

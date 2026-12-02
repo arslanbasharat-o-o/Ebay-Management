@@ -35,6 +35,23 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { formatTimestamp } from "@/lib/utils";
 import { ArrowLeft, ArrowRight, PackagePlus, Plus, Search, Truck, X } from "lucide-react";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const INCOMING_COLUMNS: readonly TableColumnDef[] = [
+  { id: "shipment", label: "Shipment", required: true },
+  { id: "supplier", label: "Supplier / Reference" },
+  { id: "items", label: "Items" },
+  { id: "tracking", label: "Carrier & tracking" },
+  { id: "status", label: "Status" },
+  { id: "createdAt", label: "Created" },
+  { id: "action", label: "Action", required: true },
+];
 
 type InboundShipmentStatus = "PENDING" | "PARTIALLY_RECEIVED" | "RECEIVED" | "CANCELLED";
 
@@ -110,6 +127,23 @@ export default function IncomingStockPage() {
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
   const requestId = React.useRef(0);
+  const {
+    columns: incomingColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    visibleCount,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("inventory.incoming.columns.v1", INCOMING_COLUMNS);
+  const {
+    page,
+    setPage,
+    pageSize,
+    total,
+    totalPages,
+    pageItems,
+  } = useClientPagination(shipments, `${statusFilter}|${search}`, 25);
 
   const fetchShipments = React.useCallback(async () => {
     const reqId = ++requestId.current;
@@ -328,37 +362,47 @@ export default function IncomingStockPage() {
 
         <Card>
           <CardHeader className="py-4">
-            <CardTitle>Incoming shipments ({shipments.length})</CardTitle>
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+              <span>Incoming shipments ({shipments.length})</span>
+              <ColumnVisibilityMenu
+                columns={incomingColumns}
+                isVisible={isVisible}
+                onToggle={toggleColumn}
+                onReset={resetColumns}
+                hiddenCount={hiddenCount}
+                isCustomized={isCustomized}
+              />
+            </CardTitle>
           </CardHeader>
           <Table caption="Incoming stock shipments">
             <TableHeader>
               <TableRow>
                 <TableHead>Shipment</TableHead>
-                <TableHead>Supplier / Reference</TableHead>
-                <TableHead>Items</TableHead>
-                <TableHead>Carrier &amp; tracking</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Created</TableHead>
+                {isVisible("supplier") && <TableHead>Supplier / Reference</TableHead>}
+                {isVisible("items") && <TableHead>Items</TableHead>}
+                {isVisible("tracking") && <TableHead>Carrier &amp; tracking</TableHead>}
+                {isVisible("status") && <TableHead>Status</TableHead>}
+                {isVisible("createdAt") && <TableHead>Created</TableHead>}
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={7} label="Loading incoming shipments" />
+                <TableSkeletonRows columns={visibleCount} label="Loading incoming shipments" />
               ) : loadError ? (
-                <TableStateRow colSpan={7}>
+                <TableStateRow colSpan={visibleCount}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchShipments}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : shipments.length === 0 ? (
-                <TableStateRow colSpan={7} className="text-muted-foreground">
+                <TableStateRow colSpan={visibleCount} className="text-muted-foreground">
                   <Truck aria-hidden="true" className="mx-auto mb-2 size-6 opacity-50" />
                   {statusFilter === "OPEN" ? "No incoming shipments waiting for check-in." : "No incoming shipments recorded."}
                 </TableStateRow>
               ) : (
-                shipments.map((shipment) => {
+                pageItems.map((shipment) => {
                   const totalExpected = shipment.items.reduce((sum, item) => sum + item.expectedQuantity, 0);
                   const totalReceived = shipment.items.reduce((sum, item) => sum + item.receivedQuantity, 0);
                   const badge = STATUS_BADGE[shipment.status];
@@ -371,34 +415,44 @@ export default function IncomingStockPage() {
                           {shipment.shipmentNumber}
                         </Link>
                       </TableCell>
-                      <TableCell>
-                        <p className="font-medium text-foreground">{shipment.supplierName}</p>
-                        {shipment.referenceNumber && (
-                          <p className="text-xs font-mono text-muted-foreground">{shipment.referenceNumber}</p>
-                        )}
-                      </TableCell>
-                      <TableCell className="tabular-nums text-sm">
-                        <span>{shipment.items.length} SKU{shipment.items.length === 1 ? "" : "s"}</span>
-                        <span className="block text-xs text-muted-foreground">
-                          {totalReceived} / {totalExpected} units
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {shipment.carrier || shipment.trackingNumber ? (
-                          <span>
-                            {shipment.carrier ? <span className="font-semibold">{shipment.carrier}: </span> : null}
-                            <span className="font-mono">{shipment.trackingNumber || "—"}</span>
+                      {isVisible("supplier") && (
+                        <TableCell>
+                          <p className="font-medium text-foreground">{shipment.supplierName}</p>
+                          {shipment.referenceNumber && (
+                            <p className="text-xs font-mono text-muted-foreground">{shipment.referenceNumber}</p>
+                          )}
+                        </TableCell>
+                      )}
+                      {isVisible("items") && (
+                        <TableCell className="tabular-nums text-sm">
+                          <span>{shipment.items.length} SKU{shipment.items.length === 1 ? "" : "s"}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {totalReceived} / {totalExpected} units
                           </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={badge.variant}>{badge.label}</Badge>
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums text-muted-foreground">
-                        {formatTimestamp(shipment.createdAt, "MMM d, yyyy")}
-                      </TableCell>
+                        </TableCell>
+                      )}
+                      {isVisible("tracking") && (
+                        <TableCell className="text-xs">
+                          {shipment.carrier || shipment.trackingNumber ? (
+                            <span>
+                              {shipment.carrier ? <span className="font-semibold">{shipment.carrier}: </span> : null}
+                              <span className="font-mono">{shipment.trackingNumber || "—"}</span>
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      )}
+                      {isVisible("status") && (
+                        <TableCell>
+                          <Badge variant={badge.variant}>{badge.label}</Badge>
+                        </TableCell>
+                      )}
+                      {isVisible("createdAt") && (
+                        <TableCell className="text-xs tabular-nums text-muted-foreground">
+                          {formatTimestamp(shipment.createdAt, "MMM d, yyyy")}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right">
                         <Button asChild size="sm" variant={isOpen && canCheckIn ? "default" : "outline"}>
                           <Link href={`/inventory/incoming/${shipment.id}`}>
@@ -413,6 +467,15 @@ export default function IncomingStockPage() {
               )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={pageSize}
+            noun="shipments"
+            onPageChange={setPage}
+            loading={loading || Boolean(loadError)}
+          />
         </Card>
       </div>
 

@@ -31,6 +31,22 @@ function formatMoney(cents: number) {
 export function ReportsTrendChart({ data, className = "" }: ReportsTrendChartProps) {
   const [mode, setMode] = React.useState<"line" | "bar">("line");
   const [hoverIndex, setHoverIndex] = React.useState<number | null>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const [measuredWidth, setMeasuredWidth] = React.useState(1180);
+
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const syncWidth = () => {
+      const next = Math.round(el.getBoundingClientRect().width);
+      if (next > 0) setMeasuredWidth(Math.max(320, next));
+    };
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const chartData = React.useMemo(() => {
     if (!data || data.length === 0) {
@@ -44,19 +60,20 @@ export function ReportsTrendChart({ data, className = "" }: ReportsTrendChartPro
   }, [chartData]);
 
   const maxVal = React.useMemo(() => {
-    const values = chartData.map((d) => Math.max(d.returnValueCents || 0, d.restockValueCents || 0));
+    const values = chartData.map((d) => d.returnValueCents || 0);
     const highest = Math.max(...values, 0);
-    if (highest === 0) return 10000; // default $100 scale when all 0
-    return Math.ceil(highest / 10000) * 10000;
+    if (highest === 0) return 9000;
+    const withHeadroom = highest * 1.15;
+    const stepUnit = withHeadroom > 150_000 ? 30_000 : withHeadroom > 30_000 ? 15_000 : 3_000;
+    return Math.max(stepUnit, Math.ceil(withHeadroom / stepUnit) * stepUnit);
   }, [chartData]);
 
-  // Dimensions: 1180 x 220 spacious canvas with ample baseline clearance
-  const width = 1180;
+  const width = measuredWidth;
   const height = 220;
-  const padLeft = 70;
-  const padRight = 30;
-  const padTop = 22;
-  const padBottom = 38;
+  const padLeft = 58;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 32;
 
   const chartW = width - padLeft - padRight;
   const chartH = height - padTop - padBottom;
@@ -240,10 +257,12 @@ export function ReportsTrendChart({ data, className = "" }: ReportsTrendChartPro
         </div>
       </div>
 
-      <div className="relative w-full overflow-hidden">
+      <div ref={containerRef} className="relative w-full">
         <svg
+          width={width}
+          height={height}
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-[170px] sm:h-[190px] select-none"
+          className="block w-full h-[220px] select-none overflow-visible"
           onMouseMove={handleSvgMouseMove}
           onMouseLeave={() => setHoverIndex(null)}
         >
@@ -373,9 +392,10 @@ export function ReportsTrendChart({ data, className = "" }: ReportsTrendChartPro
               );
             })}
 
-          {/* X Axis Date Labels with ample 12px clearance below baseline */}
+          {/* X Axis Date Labels with ample clearance below baseline */}
           {pts.map((p, idx) => {
             if (!visibleDateLabels.has(idx)) return null;
+            const anchor = idx === 0 && pts.length > 1 ? "start" : idx === pts.length - 1 && pts.length > 1 ? "end" : "middle";
 
             return (
               <text
@@ -383,8 +403,8 @@ export function ReportsTrendChart({ data, className = "" }: ReportsTrendChartPro
                 x={p.x}
                 y={baseline + 12}
                 dominantBaseline="hanging"
-                textAnchor="middle"
-                className="fill-muted-foreground text-[10px] sm:text-[11px] font-medium"
+                textAnchor={anchor}
+                className="fill-muted-foreground text-[11px] font-medium"
               >
                 {p.data.label}
               </text>
@@ -396,10 +416,13 @@ export function ReportsTrendChart({ data, className = "" }: ReportsTrendChartPro
         {activePoint && (
           <div
             role="tooltip"
-            className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-full rounded-lg border border-border bg-popover/95 px-3 py-1.5 text-xs shadow-md backdrop-blur-xs"
+            className={cn(
+              "pointer-events-none absolute z-30 -translate-x-1/2 rounded-lg border border-border bg-popover/95 px-3 py-1.5 text-xs shadow-md backdrop-blur-xs",
+              activePoint.y < height * 0.4 ? "translate-y-3" : "-translate-y-full -mt-3"
+            )}
             style={{
-              left: `${Math.min(92, Math.max(8, (activePoint.x / width) * 100))}%`,
-              top: `${Math.max(15, (activePoint.y / height) * 100 - 8)}%`,
+              left: `${Math.min(90, Math.max(10, (activePoint.x / width) * 100))}%`,
+              top: `${(activePoint.y / height) * 100}%`,
             }}
           >
             <div className="font-semibold text-foreground text-[11px]">{activePoint.data.label}</div>

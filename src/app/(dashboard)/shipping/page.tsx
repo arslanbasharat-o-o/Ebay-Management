@@ -59,6 +59,24 @@ import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getShippingPendingAction, SHIPPING_ACTION_LABELS } from "@/lib/workflow/actions";
 import { PendingActionDot } from "@/components/ui/pending-action-dot";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const SHIPPING_PAGE_SIZE = 25;
+
+const SHIPPING_COLUMNS: readonly TableColumnDef[] = [
+  { id: "order", label: "eBay order / recipient", required: true },
+  { id: "details", label: "Shipment details" },
+  { id: "items", label: "Items" },
+  { id: "status", label: "Status" },
+  { id: "tracking", label: "Delivery company and tracking" },
+  { id: "createdAt", label: "Date created" },
+  { id: "action", label: "Action", required: true },
+];
 
 interface EbayAccountOption {
   id: string;
@@ -142,13 +160,26 @@ export default function ShippingListPage() {
     viewUrl?: string;
   } | null>(null);
   const [uploadingGiftLabel, setUploadingGiftLabel] = React.useState(false);
+  const [page, setPage] = React.useState(1);
+  const [totalShipments, setTotalShipments] = React.useState(0);
   const requestId = React.useRef(0);
+  const {
+    columns: shippingColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    visibleCount,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("shipping.columns.v1", SHIPPING_COLUMNS);
 
   const fetchShipments = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;
     try {
       setLoadState({ status: "loading" });
       const params = new URLSearchParams();
+      params.set("limit", String(SHIPPING_PAGE_SIZE));
+      params.set("offset", String((page - 1) * SHIPPING_PAGE_SIZE));
       if (statusFilter !== "ALL") params.set("status", statusFilter);
       if (search.trim()) params.set("search", search.trim());
 
@@ -156,7 +187,9 @@ export default function ShippingListPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Couldn't load shipments. Try again.");
       if (currentRequestId !== requestId.current) return;
-      setShipments(json.data || []);
+      const rows = Array.isArray(json.data) ? json.data : [];
+      setShipments(rows);
+      setTotalShipments(Number(json.total ?? rows.length));
       setLoadState({ status: "ready" });
     } catch (e) {
       if (currentRequestId !== requestId.current) return;
@@ -166,7 +199,7 @@ export default function ShippingListPage() {
         message: e instanceof Error ? e.message : "Couldn't load shipments. Try again.",
       });
     }
-  }, [statusFilter, search]);
+  }, [statusFilter, search, page]);
 
   React.useEffect(() => {
     fetchShipments();
@@ -602,7 +635,10 @@ export default function ShippingListPage() {
                 aria-label="Search shipments"
                 placeholder="Search by eBay order, shipment, customer, or tracking"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 className="pl-9"
               />
             </div>
@@ -620,7 +656,10 @@ export default function ShippingListPage() {
                   key={tab.val}
                   variant={statusFilter === tab.val ? "secondary" : "ghost"}
                   size="sm"
-                  onClick={() => setStatusFilter(tab.val)}
+                  onClick={() => {
+                    setStatusFilter(tab.val);
+                    setPage(1);
+                  }}
                   aria-pressed={statusFilter === tab.val}
                   className={statusFilter === tab.val ? "font-semibold" : "text-muted-foreground"}
                 >
@@ -636,8 +675,16 @@ export default function ShippingListPage() {
         {/* Shipments Table */}
         <Card>
           <CardHeader className="py-4">
-            <CardTitle className="flex items-center justify-between">
-              <span>Shipments ({shipments.length})</span>
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+              <span>Shipments ({totalShipments})</span>
+              <ColumnVisibilityMenu
+                columns={shippingColumns}
+                isVisible={isVisible}
+                onToggle={toggleColumn}
+                onReset={resetColumns}
+                hiddenCount={hiddenCount}
+                isCustomized={isCustomized}
+              />
             </CardTitle>
           </CardHeader>
           {loadError ? (
@@ -667,6 +714,7 @@ export default function ShippingListPage() {
                   onClick={() => {
                     setSearch("");
                     setStatusFilter("OPEN");
+                    setPage(1);
                   }}
                 >
                   Clear filters
@@ -679,21 +727,22 @@ export default function ShippingListPage() {
               ) : null}
             </CardContent>
           ) : (
+          <>
           <Table caption="Shipments">
             <TableHeader>
               <TableRow>
                 <TableHead>eBay order / recipient</TableHead>
-                <TableHead>Shipment details</TableHead>
-                <TableHead>Items</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Delivery company and tracking</TableHead>
-                <TableHead>Date created</TableHead>
+                {isVisible("details") && <TableHead>Shipment details</TableHead>}
+                {isVisible("items") && <TableHead>Items</TableHead>}
+                {isVisible("status") && <TableHead>Status</TableHead>}
+                {isVisible("tracking") && <TableHead>Delivery company and tracking</TableHead>}
+                {isVisible("createdAt") && <TableHead>Date created</TableHead>}
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={7} label="Loading shipments" />
+                <TableSkeletonRows columns={visibleCount} label="Loading shipments" />
               ) : (
                 shipments.map((shp) => {
                   const totalReq = shp.items?.reduce((acc: number, i: any) => acc + i.requestedQuantity, 0) || 0;
@@ -708,74 +757,84 @@ export default function ShippingListPage() {
                           {shp.externalOrderId ? `Order #${shp.externalOrderId}` : shp.customerName || "Shipment"}
                         </Link>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col items-start gap-1">
-                          {shp.customerName && shp.externalOrderId && (
-                            <div className="font-medium text-sm text-foreground">
-                              {shp.customerName}
-                            </div>
-                          )}
-                          {shp.purpose === "GIFT" ? (
-                            <Badge variant="secondary">
-                              Gift
-                            </Badge>
-                          ) : shp.purpose === "SUPPLIER_RETURN" ? (
-                            <Badge variant="outline">
-                              Supplier return
-                            </Badge>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">Regular shipment</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {shp.purpose === "GIFT" ? (
-                          <div className="text-xs font-medium text-foreground">
-                            Gift package
-                          </div>
-                        ) : (
-                          <>
-                            <div className="text-xs font-medium">
-                              {shp.items?.length || 0} items • {totalPick}/{totalReq} gathered
-                            </div>
-                            <div className="text-xs text-muted-foreground truncate max-w-[200px]">
-                              {shp.items?.map((i: any) => `${i.sku} (${i.pickedQuantity}/${i.requestedQuantity})`).join(", ")}
-                            </div>
-                          </>
-                        )}
-                      </TableCell>
-                      <TableCell>{getStatusBadge(shp.status)}</TableCell>
-                      <TableCell>
-                        {shp.carrier ? (
-                          <div className="text-xs">
-                            <span className="font-semibold">{shp.carrier}:</span>{" "}
-                            {shp.trackingNumber ? (
-                              <span className="font-mono">{shp.trackingNumber}</span>
+                      {isVisible("details") && (
+                        <TableCell>
+                          <div className="flex flex-col items-start gap-1">
+                            {shp.customerName && shp.externalOrderId && (
+                              <div className="font-medium text-sm text-foreground">
+                                {shp.customerName}
+                              </div>
+                            )}
+                            {shp.purpose === "GIFT" ? (
+                              <Badge variant="secondary">
+                                Gift
+                              </Badge>
+                            ) : shp.purpose === "SUPPLIER_RETURN" ? (
+                              <Badge variant="outline">
+                                Supplier return
+                              </Badge>
                             ) : (
-                              <span className="text-muted-foreground">No tracking number</span>
+                              <span className="text-xs text-muted-foreground">Regular shipment</span>
                             )}
                           </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">No delivery company</span>
-                        )}
-                        {shp.trackingRegistrationError && !["UNKNOWN", "DELIVERED"].includes(shp.trackingStatus || "") ? (
-                          <div className="mt-1 text-xs font-medium text-destructive truncate max-w-[220px]" title={shp.trackingRegistrationError}>
-                            {shp.trackingRegistrationError}
-                          </div>
-                        ) : shp.trackingStatus && shp.trackingStatus !== "UNKNOWN" ? (
-                          <div className="mt-1 text-xs text-muted-foreground truncate max-w-[220px]" title={shp.trackingStatusDetail || undefined}>
-                            17TRACK: <span className="font-medium text-foreground">{formatDisplayValue(shp.trackingStatus)}</span>
-                          </div>
-                        ) : null}
-                        {shp.dimensions && shp.packageWeight && (
-                          <div className="mt-1 text-xs text-muted-foreground tabular-nums">
-                            {shp.dimensions.length}×{shp.dimensions.width}×{shp.dimensions.height} {shp.dimensions.unit || "in"} · {shp.packageWeight} {shp.packageWeightUnit || "lbs"}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums text-muted-foreground">
-                        {new Date(shp.createdAt).toLocaleDateString()}
-                      </TableCell>
+                        </TableCell>
+                      )}
+                      {isVisible("items") && (
+                        <TableCell>
+                          {shp.purpose === "GIFT" ? (
+                            <div className="text-xs font-medium text-foreground">
+                              Gift package
+                            </div>
+                          ) : (
+                            <>
+                              <div className="text-xs font-medium">
+                                {shp.items?.length || 0} items • {totalPick}/{totalReq} gathered
+                              </div>
+                              <div className="text-xs text-muted-foreground truncate max-w-[200px]">
+                                {shp.items?.map((i: any) => `${i.sku} (${i.pickedQuantity}/${i.requestedQuantity})`).join(", ")}
+                              </div>
+                            </>
+                          )}
+                        </TableCell>
+                      )}
+                      {isVisible("status") && (
+                        <TableCell>{getStatusBadge(shp.status)}</TableCell>
+                      )}
+                      {isVisible("tracking") && (
+                        <TableCell>
+                          {shp.carrier ? (
+                            <div className="text-xs">
+                              <span className="font-semibold">{shp.carrier}:</span>{" "}
+                              {shp.trackingNumber ? (
+                                <span className="font-mono">{shp.trackingNumber}</span>
+                              ) : (
+                                <span className="text-muted-foreground">No tracking number</span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">No delivery company</span>
+                          )}
+                          {shp.trackingRegistrationError && !["UNKNOWN", "DELIVERED"].includes(shp.trackingStatus || "") ? (
+                            <div className="mt-1 text-xs font-medium text-destructive truncate max-w-[220px]" title={shp.trackingRegistrationError}>
+                              {shp.trackingRegistrationError}
+                            </div>
+                          ) : shp.trackingStatus && shp.trackingStatus !== "UNKNOWN" ? (
+                            <div className="mt-1 text-xs text-muted-foreground truncate max-w-[220px]" title={shp.trackingStatusDetail || undefined}>
+                              17TRACK: <span className="font-medium text-foreground">{formatDisplayValue(shp.trackingStatus)}</span>
+                            </div>
+                          ) : null}
+                          {shp.dimensions && shp.packageWeight && (
+                            <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+                              {shp.dimensions.length}×{shp.dimensions.width}×{shp.dimensions.height} {shp.dimensions.unit || "in"} · {shp.packageWeight} {shp.packageWeightUnit || "lbs"}
+                            </div>
+                          )}
+                        </TableCell>
+                      )}
+                      {isVisible("createdAt") && (
+                        <TableCell className="text-xs tabular-nums text-muted-foreground">
+                          {new Date(shp.createdAt).toLocaleDateString()}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <DropdownMenu>
@@ -860,6 +919,16 @@ export default function ShippingListPage() {
               )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={Math.max(1, Math.ceil(totalShipments / SHIPPING_PAGE_SIZE))}
+            total={totalShipments}
+            pageSize={SHIPPING_PAGE_SIZE}
+            noun="shipments"
+            onPageChange={setPage}
+            loading={loading || Boolean(loadError)}
+          />
+          </>
           )}
         </Card>
 

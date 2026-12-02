@@ -43,6 +43,10 @@ import type { StaleInventoryItem, StaleInventorySummary } from "@/lib/inventory/
 import type { UserActivityRecord, UserActivitySummary } from "@/lib/reports/user-activity";
 import { ReportsTrendChart } from "@/components/reports/ReportsTrendChart";
 import { ReportsDonutChart } from "@/components/reports/ReportsDonutChart";
+import {
+  TablePagination,
+  useClientPagination,
+} from "@/components/ui/table-controls";
 import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { formatReportValue } from "@/lib/ui/display-labels";
@@ -173,6 +177,21 @@ export default function ReportsPage() {
   const [userRoleFilter, setUserRoleFilter] = React.useState("ALL");
   const [userAccountId, setUserAccountId] = React.useState("ALL");
   const [userSearch, setUserSearch] = React.useState("");
+  const reportPagination = useClientPagination(
+    reportData,
+    `${selectedReportId}|${search}|${startDate}|${endDate}|${accountId}|${destination}|${reportData.length}`,
+    25
+  );
+  const stalePagination = useClientPagination(
+    staleItems,
+    `${staleTier}|${staleAccountId}|${staleSearch}|${staleItems.length}`,
+    25
+  );
+  const userPagination = useClientPagination(
+    userRecords,
+    `${userRoleFilter}|${userAccountId}|${userSearch}|${userRecords.length}`,
+    25
+  );
 
   React.useEffect(() => {
     setPrintTimestamp(new Date().toLocaleString());
@@ -1047,6 +1066,7 @@ export default function ReportsPage() {
                     <p>No results for these filters. Change your date range or report type, then run report again.</p>
                   </div>
                 ) : (
+                  <>
                   <Table caption="Report results">
                     <TableHeader>
                       <TableRow>
@@ -1064,7 +1084,7 @@ export default function ReportsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {reportData.map((row, idx) => (
+                      {reportPagination.pageItems.map((row, idx) => (
                         <TableRow key={idx}>
                           {reportColumns.map((col) => {
                             const val = row[col.key];
@@ -1100,6 +1120,15 @@ export default function ReportsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  <TablePagination
+                    page={reportPagination.page}
+                    totalPages={reportPagination.totalPages}
+                    total={reportPagination.total}
+                    pageSize={reportPagination.pageSize}
+                    noun="rows"
+                    onPageChange={reportPagination.setPage}
+                  />
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -1303,6 +1332,7 @@ export default function ReportsPage() {
                     <p>No unsold items found for these filters.</p>
                   </div>
                 ) : (
+                  <>
                   <Table caption="Unsold items list">
                     <TableHeader>
                       <TableRow>
@@ -1318,7 +1348,7 @@ export default function ReportsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {staleItems.map((item) => (
+                      {stalePagination.pageItems.map((item) => (
                         <TableRow key={`${item.listingId}-${item.sku}`}>
                           <TableCell className="font-mono text-xs font-semibold text-foreground">
                             <Link
@@ -1375,6 +1405,15 @@ export default function ReportsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  <TablePagination
+                    page={stalePagination.page}
+                    totalPages={stalePagination.totalPages}
+                    total={stalePagination.total}
+                    pageSize={stalePagination.pageSize}
+                    noun="items"
+                    onPageChange={stalePagination.setPage}
+                  />
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -1528,6 +1567,7 @@ export default function ReportsPage() {
                     <p>No team members match your search.</p>
                   </div>
                 ) : (
+                  <>
                   <Table caption="Team workload activity">
                     <TableHeader>
                       <TableRow>
@@ -1543,7 +1583,7 @@ export default function ReportsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {userRecords.map((u) => (
+                      {userPagination.pageItems.map((u) => (
                         <TableRow key={u.userId}>
                           <TableCell>
                             <div>
@@ -1596,6 +1636,15 @@ export default function ReportsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  <TablePagination
+                    page={userPagination.page}
+                    totalPages={userPagination.totalPages}
+                    total={userPagination.total}
+                    pageSize={userPagination.pageSize}
+                    noun="team members"
+                    onPageChange={userPagination.setPage}
+                  />
+                  </>
                 )}
               </CardContent>
             </Card>

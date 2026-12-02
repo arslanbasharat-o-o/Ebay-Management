@@ -23,6 +23,22 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const RECEIVING_COLUMNS: readonly TableColumnDef[] = [
+  { id: "order", label: "eBay order", required: true },
+  { id: "account", label: "eBay account" },
+  { id: "tracking", label: "Delivery company / tracking" },
+  { id: "items", label: "Items" },
+  { id: "status", label: "Status" },
+  { id: "action", label: "Action", required: true },
+];
 
 interface QueueRow {
   id: string;
@@ -53,6 +69,15 @@ export default function ReceiveAndCheckQueuePage() {
   const loading = loadState.status === "loading";
   const loadError = getResourceLoadError(loadState);
   const [search, setSearch] = useStickyState("receive-check.search", "");
+  const {
+    columns: receivingColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    visibleCount,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("receiving.columns.v1", RECEIVING_COLUMNS);
 
   const fetchQueue = React.useCallback(async () => {
     try {
@@ -107,6 +132,15 @@ export default function ReceiveAndCheckQueuePage() {
     );
   });
 
+  const {
+    page,
+    setPage,
+    pageSize,
+    total,
+    totalPages,
+    pageItems,
+  } = useClientPagination(filtered, query, 25);
+
   const handleSearch = (event: React.FormEvent) => {
     event.preventDefault();
     const [firstMatch] = filtered;
@@ -121,72 +155,89 @@ export default function ReceiveAndCheckQueuePage() {
         <Card>
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <CardTitle>Returns ({loadError ? "—" : filtered.length})</CardTitle>
-            <form onSubmit={handleSearch} className="flex w-full gap-2 sm:w-auto">
-              <Input
-                aria-label="Search returns to receive or check"
-                placeholder="Search by eBay order, return ID, or tracking"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="w-full sm:w-80"
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+              <form onSubmit={handleSearch} className="flex flex-1 gap-2 sm:flex-initial">
+                <Input
+                  aria-label="Search returns to receive or check"
+                  placeholder="Search by eBay order, return ID, or tracking"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className="w-full sm:w-80"
+                />
+                <Button type="submit" variant="outline" className="shrink-0 gap-2">
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  Find
+                </Button>
+              </form>
+              <ColumnVisibilityMenu
+                columns={receivingColumns}
+                isVisible={isVisible}
+                onToggle={toggleColumn}
+                onReset={resetColumns}
+                hiddenCount={hiddenCount}
+                isCustomized={isCustomized}
+                className="h-9"
               />
-              <Button type="submit" variant="outline" className="shrink-0 gap-2">
-                <Search className="h-4 w-4" aria-hidden="true" />
-                Find
-              </Button>
-            </form>
+            </div>
           </CardHeader>
-          <Table caption="Returns to receive and check" className="min-w-[60rem]">
+          <Table caption="Returns to receive and check">
             <TableHeader>
               <TableRow>
                 <TableHead>eBay order</TableHead>
-                <TableHead>eBay account</TableHead>
-                <TableHead>Delivery company / tracking</TableHead>
-                <TableHead className="text-right">Items</TableHead>
-                <TableHead>Status</TableHead>
+                {isVisible("account") && <TableHead>eBay account</TableHead>}
+                {isVisible("tracking") && <TableHead>Delivery company / tracking</TableHead>}
+                {isVisible("items") && <TableHead className="text-right">Items</TableHead>}
+                {isVisible("status") && <TableHead>Status</TableHead>}
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableSkeletonRows columns={6} label="Loading returns" />
+                <TableSkeletonRows columns={visibleCount} label="Loading returns" />
               ) : loadError ? (
-                <TableStateRow colSpan={6}>
+                <TableStateRow colSpan={visibleCount}>
                   <div className="flex flex-col items-center gap-3">
                     <span role="alert" className="text-sm text-destructive">{loadError}</span>
                     <Button variant="outline" size="sm" onClick={fetchQueue}>Try again</Button>
                   </div>
                 </TableStateRow>
               ) : filtered.length === 0 ? (
-                <TableStateRow colSpan={6} className="text-sm text-muted-foreground">
+                <TableStateRow colSpan={visibleCount} className="text-sm text-muted-foreground">
                   <CheckCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-success" />
                   {query ? "No returns match your search." : "No returns are waiting."}
                 </TableStateRow>
               ) : (
-                filtered.map((row) => {
+                pageItems.map((row) => {
                   return (
                     <TableRow key={row.id}>
                       <TableCell className="font-medium">
                         <div className="font-semibold text-foreground">{row.orderId ? `Order #${row.orderId}` : "Return"}</div>
                       </TableCell>
-                      <TableCell>{row.accountName}</TableCell>
-                      <TableCell>
-                        <div className="text-sm">{row.carrier || "—"}</div>
-                        <div className="font-mono text-xs tabular-nums text-muted-foreground">{row.trackingNumber || "—"}</div>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatItemCount(row.itemCount)}
-                      </TableCell>
-                      <TableCell>
-                        <RmaStatusBadge status={row.status} />
-                        {row.priority && row.priority !== "NORMAL" && (
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {row.priority.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase())}
-                          </div>
-                        )}
-                        {row.legacyNote && (
-                          <div className="mt-1 text-xs text-warning">{row.legacyNote}</div>
-                        )}
-                      </TableCell>
+                      {isVisible("account") && <TableCell>{row.accountName}</TableCell>}
+                      {isVisible("tracking") && (
+                        <TableCell>
+                          <div className="text-sm">{row.carrier || "—"}</div>
+                          <div className="font-mono text-xs tabular-nums text-muted-foreground">{row.trackingNumber || "—"}</div>
+                        </TableCell>
+                      )}
+                      {isVisible("items") && (
+                        <TableCell className="text-right tabular-nums">
+                          {formatItemCount(row.itemCount)}
+                        </TableCell>
+                      )}
+                      {isVisible("status") && (
+                        <TableCell>
+                          <RmaStatusBadge status={row.status} />
+                          {row.priority && row.priority !== "NORMAL" && (
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {row.priority.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase())}
+                            </div>
+                          )}
+                          {row.legacyNote && (
+                            <div className="mt-1 text-xs text-warning">{row.legacyNote}</div>
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right">
                         <Button asChild size="sm" className="gap-2">
                           <Link href={`/receiving/${row.id}`}>
@@ -203,6 +254,15 @@ export default function ReceiveAndCheckQueuePage() {
               )}
             </TableBody>
           </Table>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            pageSize={pageSize}
+            noun="returns"
+            onPageChange={setPage}
+            loading={loading || Boolean(loadError)}
+          />
         </Card>
       </div>
     </AppShell>

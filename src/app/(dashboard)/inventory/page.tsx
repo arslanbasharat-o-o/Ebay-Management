@@ -28,6 +28,21 @@ import {
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { getInventoryStockStatus, hasPendingItemIdMarking, type InventoryStockStatus } from "@/lib/inventory/status";
+import {
+  ColumnVisibilityMenu,
+  TablePagination,
+  useClientPagination,
+  useTableColumns,
+  type TableColumnDef,
+} from "@/components/ui/table-controls";
+
+const INVENTORY_COLUMNS: readonly TableColumnDef[] = [
+  { id: "item", label: "Item", required: true },
+  { id: "stock", label: "Stock" },
+  { id: "price", label: "Price" },
+  { id: "listings", label: "eBay listings" },
+  { id: "status", label: "Status" },
+];
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
 import { formatCurrency } from "@/lib/utils";
@@ -413,9 +428,36 @@ export default function InventoryPage() {
     return matchesSearch && matchesView && matchesAccount;
   });
 
+  const {
+    columns: inventoryColumns,
+    isVisible,
+    toggleColumn,
+    resetColumns,
+    hiddenCount,
+    isCustomized,
+  } = useTableColumns("inventory.columns.v1", INVENTORY_COLUMNS);
+
+  const inventoryColumnCount =
+    1 +
+    (canCreateShipment ? 1 : 0) +
+    (canManage || canCreateShipment ? 1 : 0) +
+    (isVisible("stock") ? 1 : 0) +
+    (isVisible("price") ? 1 : 0) +
+    (isVisible("listings") ? 1 : 0) +
+    (isVisible("status") ? 1 : 0);
+
+  const {
+    page,
+    setPage,
+    pageSize,
+    total: paginatedTotal,
+    totalPages,
+    pageItems,
+  } = useClientPagination(filteredItems, `${viewFilter}|${accountFilter}|${search}`, 25);
+
   const selectableVisibleSkus = React.useMemo(
-    () => filteredItems.filter((item) => item.available > 0).map((item) => item.sku),
-    [filteredItems]
+    () => pageItems.filter((item) => item.available > 0).map((item) => item.sku),
+    [pageItems]
   );
   const allVisibleSelected =
     selectableVisibleSkus.length > 0 &&
@@ -948,26 +990,37 @@ export default function InventoryPage() {
               </div>
             )}
           </div>
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1" aria-label="Filter inventory">
-            {([
-              ["AVAILABLE", `Available (${normalItems.filter((item) => item.available > 0).length})`],
-              ["HELD", `Held (${heldItems})`],
-              ["SUPPLIER_RETURN", `Supplier return (${supplierReturnCount})`],
-              ["DISPOSAL", `Disposal (${disposalCount})`],
-              ["OUT", `Out of stock (${normalItems.filter((item) => item.onHand === 0).length})`],
-            ] as [ViewFilter, string][]).map(([filter, label]) => (
-              <Button
-                key={filter}
-                type="button"
-                size="sm"
-                variant={viewFilter === filter ? "secondary" : "ghost"}
-                aria-pressed={viewFilter === filter}
-                className={viewFilter === filter ? "font-semibold" : "text-muted-foreground"}
-                onClick={() => setViewFilter(filter)}
-              >
-                {label}
-              </Button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border bg-card p-1" aria-label="Filter inventory">
+              {([
+                ["AVAILABLE", `Available (${normalItems.filter((item) => item.available > 0).length})`],
+                ["HELD", `Held (${heldItems})`],
+                ["SUPPLIER_RETURN", `Supplier return (${supplierReturnCount})`],
+                ["DISPOSAL", `Disposal (${disposalCount})`],
+                ["OUT", `Out of stock (${normalItems.filter((item) => item.onHand === 0).length})`],
+              ] as [ViewFilter, string][]).map(([filter, label]) => (
+                <Button
+                  key={filter}
+                  type="button"
+                  size="sm"
+                  variant={viewFilter === filter ? "secondary" : "ghost"}
+                  aria-pressed={viewFilter === filter}
+                  className={viewFilter === filter ? "font-semibold" : "text-muted-foreground"}
+                  onClick={() => setViewFilter(filter)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <ColumnVisibilityMenu
+              columns={inventoryColumns}
+              isVisible={isVisible}
+              onToggle={toggleColumn}
+              onReset={resetColumns}
+              hiddenCount={hiddenCount}
+              isCustomized={isCustomized}
+              className="h-9"
+            />
           </div>
         </div>
 
@@ -988,20 +1041,20 @@ export default function InventoryPage() {
         {loading ? (
           <section aria-label="Inventory items">
             <Card className="overflow-hidden">
-              <Table caption="Inventory items loading" className="min-w-[62rem] table-fixed">
+              <Table caption="Inventory items loading">
                 <TableHeader>
                   <TableRow>
                     {canCreateShipment && <TableHead className="w-[2.75rem]" />}
                     <TableHead>Item</TableHead>
-                    <TableHead className="w-[8rem] text-right">Stock</TableHead>
-                    <TableHead className="w-[7rem]">Price</TableHead>
-                    <TableHead className="w-[13rem]">eBay listings</TableHead>
-                    <TableHead className="w-[10.5rem]">Status</TableHead>
+                    {isVisible("stock") && <TableHead className="w-[8rem] text-right">Stock</TableHead>}
+                    {isVisible("price") && <TableHead className="w-[7rem]">Price</TableHead>}
+                    {isVisible("listings") && <TableHead className="w-[13rem]">eBay listings</TableHead>}
+                    {isVisible("status") && <TableHead className="w-[10.5rem]">Status</TableHead>}
                     {(canManage || canCreateShipment) && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableSkeletonRows columns={5 + (canCreateShipment ? 1 : 0) + (canManage || canCreateShipment ? 1 : 0)} rows={6} label="Loading inventory" />
+                  <TableSkeletonRows columns={inventoryColumnCount} rows={6} label="Loading inventory" />
                 </TableBody>
               </Table>
             </Card>
@@ -1020,7 +1073,7 @@ export default function InventoryPage() {
         ) : (
           <section aria-label="Inventory items">
             <Card className="overflow-hidden">
-              <Table caption="Inventory items" className="min-w-[62rem] table-fixed">
+              <Table caption="Inventory items">
                 <TableHeader>
                   <TableRow>
                     {canCreateShipment && (
@@ -1042,15 +1095,15 @@ export default function InventoryPage() {
                       </TableHead>
                     )}
                     <TableHead>Item</TableHead>
-                    <TableHead className="w-[8rem] text-right">Stock</TableHead>
-                    <TableHead className="w-[7rem]">Price</TableHead>
-                    <TableHead className="w-[13rem]">eBay listings</TableHead>
-                    <TableHead className="w-[10.5rem]">Status</TableHead>
+                    {isVisible("stock") && <TableHead className="w-[8rem] text-right">Stock</TableHead>}
+                    {isVisible("price") && <TableHead className="w-[7rem]">Price</TableHead>}
+                    {isVisible("listings") && <TableHead className="w-[13rem]">eBay listings</TableHead>}
+                    {isVisible("status") && <TableHead className="w-[10.5rem]">Status</TableHead>}
                     {(canManage || canCreateShipment) && <TableHead className="w-[9rem] text-right">Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredItems.map((item) => {
+                  {pageItems.map((item) => {
                     const status = stockStatusDisplay[getItemStatus(item)];
                     const uploading = uploadingSku === item.sku;
                     const isSelected = selectedSkus.includes(item.sku);
@@ -1113,43 +1166,51 @@ export default function InventoryPage() {
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell
-                          className="text-right"
-                          title={`${item.available} available · ${item.onHand} on hand · ${item.allocated} allocated`}
-                        >
-                          <p className="font-medium tabular-nums">{item.available} available</p>
-                          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">of {item.onHand} on hand</p>
-                        </TableCell>
-                        <TableCell className="text-sm tabular-nums">
-                          <p className="font-medium">{item.ebayPriceCents == null ? "—" : formatCurrency(item.ebayPriceCents / 100)}</p>
-                          {canViewCosts && <p className="mt-0.5 text-xs text-muted-foreground">Cost {item.unitCostCents == null ? "—" : formatCurrency(item.unitCostCents / 100)}</p>}
-                        </TableCell>
-                        <TableCell>
-                          {item.listings.length > 0 && (
-                            <ul className="space-y-1 text-sm">
-                              {item.listings.map((listing) => (
-                                <li key={listing.id} className="break-words">
-                                  {listing.accountName}
-                                  {listing.ebayItemId && <span className="ml-1 font-mono text-xs text-muted-foreground">{listing.ebayItemId}</span>}
-                                  {!listing.isActive && <span className="ml-1 text-xs text-muted-foreground">Inactive</span>}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {canManage && canViewAccounts && item.productId ? (
-                            <Button type="button" size="sm" variant="ghost" className="h-auto px-0 py-1 text-primary" onClick={() => void openListingsDialog(item)}>
-                              {item.listings.length ? "Manage listings" : "Add listing"}
-                            </Button>
-                          ) : item.listings.length === 0 ? (
-                            <span className="text-sm text-muted-foreground">—</span>
-                          ) : null}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={status.variant} className="gap-1.5 whitespace-nowrap">
-                            <status.Icon aria-hidden="true" className="size-3.5" />
-                            {status.label}
-                          </Badge>
-                        </TableCell>
+                        {isVisible("stock") && (
+                          <TableCell
+                            className="text-right"
+                            title={`${item.available} available · ${item.onHand} on hand · ${item.allocated} allocated`}
+                          >
+                            <p className="font-medium tabular-nums">{item.available} available</p>
+                            <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">of {item.onHand} on hand</p>
+                          </TableCell>
+                        )}
+                        {isVisible("price") && (
+                          <TableCell className="text-sm tabular-nums">
+                            <p className="font-medium">{item.ebayPriceCents == null ? "—" : formatCurrency(item.ebayPriceCents / 100)}</p>
+                            {canViewCosts && <p className="mt-0.5 text-xs text-muted-foreground">Cost {item.unitCostCents == null ? "—" : formatCurrency(item.unitCostCents / 100)}</p>}
+                          </TableCell>
+                        )}
+                        {isVisible("listings") && (
+                          <TableCell>
+                            {item.listings.length > 0 && (
+                              <ul className="space-y-1 text-sm">
+                                {item.listings.map((listing) => (
+                                  <li key={listing.id} className="break-words">
+                                    {listing.accountName}
+                                    {listing.ebayItemId && <span className="ml-1 font-mono text-xs text-muted-foreground">{listing.ebayItemId}</span>}
+                                    {!listing.isActive && <span className="ml-1 text-xs text-muted-foreground">Inactive</span>}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {canManage && canViewAccounts && item.productId ? (
+                              <Button type="button" size="sm" variant="ghost" className="h-auto px-0 py-1 text-primary" onClick={() => void openListingsDialog(item)}>
+                                {item.listings.length ? "Manage listings" : "Add listing"}
+                              </Button>
+                            ) : item.listings.length === 0 ? (
+                              <span className="text-sm text-muted-foreground">—</span>
+                            ) : null}
+                          </TableCell>
+                        )}
+                        {isVisible("status") && (
+                          <TableCell>
+                            <Badge variant={status.variant} className="gap-1.5 whitespace-nowrap">
+                              <status.Icon aria-hidden="true" className="size-3.5" />
+                              {status.label}
+                            </Badge>
+                          </TableCell>
+                        )}
                         {canManage && (
                           <TableCell className="text-right">
                             {item.productId ? (
@@ -1251,6 +1312,15 @@ export default function InventoryPage() {
                   })}
                 </TableBody>
               </Table>
+              <TablePagination
+                page={page}
+                totalPages={totalPages}
+                total={paginatedTotal}
+                pageSize={pageSize}
+                noun="items"
+                onPageChange={setPage}
+                loading={loading || Boolean(loadError)}
+              />
             </Card>
           </section>
         )}

@@ -106,4 +106,32 @@ describe("summarizeRmaDecision", () => {
       channels: [],
     });
   });
+
+  it("hides intake placeholder text for pending supplier returns and shows Return to supplier when completed", () => {
+    const pendingPlaceholder = summarizeRmaDecision({
+      status: "AWAITING_SUPPLIER_APPROVAL",
+      intakePath: "SUPPLIER",
+      supplierDecision: "Pending supplier inspection",
+      supplierName: "MIKE @ GRPART",
+    });
+    expect(pendingPlaceholder).toMatchObject({
+      status: "PENDING",
+      primaryLabel: null,
+      secondaryText: null,
+      channels: ["RETURN_TO_VENDOR"],
+    });
+
+    const completedSupplier = summarizeRmaDecision({
+      status: "COMPLETED",
+      intakePath: "SUPPLIER",
+      supplierDecision: "Pending supplier inspection",
+      supplierName: "MIKE @ GRPART",
+    });
+    expect(completedSupplier).toMatchObject({
+      status: "APPROVED",
+      primaryLabel: "Return to supplier",
+      secondaryText: "MIKE @ GRPART",
+      channels: ["RETURN_TO_VENDOR"],
+    });
+  });
 });

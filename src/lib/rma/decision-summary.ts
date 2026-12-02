@@ -136,11 +136,28 @@ export function summarizeRmaDecision(rma: DecisionSummaryInput): RmaDecisionSumm
   }
 
   if (rma.intakePath === "SUPPLIER") {
-    const label = rma.supplierDecision?.trim() || "Supplier return";
+    const rawDecision = rma.supplierDecision?.trim();
+    const isPlaceholderPending = !rawDecision || /^pending supplier inspection$/i.test(rawDecision);
+    if (rma.status === "CANCELLED") {
+      return {
+        status: "CANCELLED",
+        primaryLabel: null,
+        secondaryText: null,
+        channels: ["RETURN_TO_VENDOR"],
+        details: [],
+        totalQuantity: 0,
+      };
+    }
+
+    const isCompleted = rma.status === "COMPLETED";
+    const label = isPlaceholderPending
+      ? (isCompleted ? "Return to supplier" : null)
+      : rawDecision;
+
     return {
-      status: rma.status === "COMPLETED" ? "APPROVED" : rma.status === "CANCELLED" ? "CANCELLED" : "PENDING",
+      status: isCompleted ? "APPROVED" : "PENDING",
       primaryLabel: label,
-      secondaryText: rma.supplierName?.trim() || null,
+      secondaryText: label ? rma.supplierName?.trim() || null : null,
       channels: ["RETURN_TO_VENDOR"],
       details: [],
       totalQuantity: 0,
