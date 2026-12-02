@@ -234,6 +234,105 @@ describe("Inventory page bulk order shipment creation", () => {
       ]);
     });
   });
+
+  it("allows creating a bulk shipment without entering a delivery company or tracking number", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === "/api/inventory") {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              data: [
+                {
+                  productId: "p-1",
+                  sku: "SKU-ALPHA",
+                  name: "Alpha Control Board",
+                  description: null,
+                  ebayPriceCents: 4500,
+                  unitCostCents: null,
+                  imageUrl: null,
+                  available: 5,
+                  onHand: 5,
+                  allocated: 0,
+                  hold: 0,
+                  repair: 0,
+                  vendorReturn: 0,
+                  scrap: 0,
+                  locations: [],
+                  listings: [
+                    {
+                      id: "l-1",
+                      ebayAccountId: "acc-1",
+                      accountName: "TX Parts Main",
+                      accountCode: "TXP",
+                      ebayItemId: "111222",
+                      listedPriceCents: 4500,
+                      isActive: true,
+                    },
+                  ],
+                },
+              ],
+            }),
+        });
+      }
+      if (url === "/api/accounts") {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              accounts: [{ id: "acc-1", accountName: "TX Parts Main", accountCode: "TXP", isActive: true }],
+            }),
+        });
+      }
+      if (url === "/api/shipping" && init?.method === "POST") {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              success: true,
+              data: { id: "shp-2", shipmentNumber: "SHIP-2026-000011" },
+            }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    });
+    global.fetch = fetchMock;
+
+    render(
+      <RoleProvider
+        role={ROLES.EBAY_STAFF}
+        roles={[ROLES.EBAY_STAFF]}
+        permissions={[PERMISSIONS.INVENTORY_VIEW, PERMISSIONS.INVENTORY_VIEW_STOCK, PERMISSIONS.SHIPPING_CREATE_ORDER, PERMISSIONS.EBAY_ACCOUNT_VIEW]}
+      >
+        <SidebarProvider>
+          <InventoryPage />
+        </SidebarProvider>
+      </RoleProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alpha Control Board")).toBeDefined();
+    });
+
+    fireEvent.click(screen.getByLabelText("Select Alpha Control Board for bulk shipment"));
+    fireEvent.click(screen.getByRole("button", { name: /Create bulk shipment \(1\)/i }));
+
+    fireEvent.change(await screen.findByLabelText(/Customer name/i), { target: { value: "Bulk Buyer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create shipment" }));
+
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(
+        ([url, init]) => url === "/api/shipping" && (init as RequestInit)?.method === "POST"
+      );
+      expect(postCall).toBeDefined();
+      const body = JSON.parse((postCall![1] as RequestInit).body as string);
+      expect(body.purpose).toBe("ORDER");
+      expect(body.customerName).toBe("Bulk Buyer");
+      expect(body.carrier).toBeUndefined();
+      expect(body.trackingNumber).toBeUndefined();
+      expect(body.items).toEqual([{ sku: "SKU-ALPHA", quantity: 1 }]);
+    });
+  });
 });
 
 describe("Shipping detail dimensions -> Label Creator handoff", () => {

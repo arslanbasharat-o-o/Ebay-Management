@@ -18,6 +18,7 @@ import { z } from "zod";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { recordAuditLog } from "@/lib/audit/logger";
 import {
+  detectCarrier,
   get17TrackApiKey,
   refreshOutboundShipmentTracking,
   TrackingError,
@@ -179,11 +180,20 @@ export async function POST(
 
     const cleanCarrier = data.carrier ?? undefined;
     const candidateTracking = data.trackingNumber?.trim() || shipment.trackingNumber?.trim() || "";
+    const shouldMarkPacked = isAwaitingLabel && data.completeLabelRequest !== false;
+    const isDraftLabelStaging = isAwaitingLabel && data.completeLabelRequest === false;
+    if (!isDraftLabelStaging && !candidateTracking) {
+      return NextResponse.json(
+        { error: "Enter a tracking number before saving this shipping label." },
+        { status: 400 }
+      );
+    }
+
     let cleanTracking: string | undefined;
-    if (data.trackingNumber?.trim()) {
+    if (candidateTracking && (data.trackingNumber?.trim() || !isDraftLabelStaging)) {
       try {
         cleanTracking = validateCarrierTrackingNumber(
-          data.trackingNumber,
+          candidateTracking,
           cleanCarrier ?? shipment.carrier
         );
       } catch (err) {
@@ -193,13 +203,11 @@ export async function POST(
         );
       }
     }
-    const shouldMarkPacked = isAwaitingLabel && data.completeLabelRequest !== false;
-    if (shouldMarkPacked && !candidateTracking) {
-      return NextResponse.json(
-        { error: "Enter a tracking number before saving this shipping label." },
-        { status: 400 }
-      );
-    }
+
+    const resolvedCarrier =
+      cleanCarrier ??
+      shipment.carrier ??
+      (cleanTracking ? detectCarrier(cleanTracking) : undefined);
     const nextStatus = isSupplierLabelSubmission
       ? ("PENDING" as const)
       : shouldMarkPacked
@@ -211,7 +219,14 @@ export async function POST(
       if (!current || current.status === "CANCELLED" || current.status === "DISPATCHED" || current.status === "DELIVERED") {
         throw new ShippingError("This shipment can no longer receive a label.", 409);
       }
-      if (current.shippingLabelAttachmentId === attachment.id && (!nextStatus || current.status === nextStatus)) return;
+      if (
+        current.shippingLabelAttachmentId === attachment.id &&
+        (!nextStatus || current.status === nextStatus) &&
+        (!resolvedCarrier || current.carrier === resolvedCarrier) &&
+        (!cleanTracking || current.trackingNumber === cleanTracking)
+      ) {
+        return;
+      }
 
       await tx
         .update(outboundShipments)
@@ -219,7 +234,7 @@ export async function POST(
           shippingLabelAttachmentId: attachment.id,
           labelUploadedBy: session.userId,
           labelUploadedAt: new Date(),
-          ...(cleanCarrier ? { carrier: cleanCarrier } : {}),
+          ...(resolvedCarrier ? { carrier: resolvedCarrier } : {}),
           ...(cleanTracking ? { trackingNumber: cleanTracking } : {}),
           ...(nextStatus ? { status: nextStatus } : {}),
           ...(isSupplierLabelSubmission
@@ -239,7 +254,7 @@ export async function POST(
             newValues: {
               status: "PACKED",
               shippingLabelAttachmentId: attachment.id,
-              carrier: cleanCarrier ?? shipment.carrier,
+              carrier: resolvedCarrier ?? shipment.carrier,
               trackingNumber: cleanTracking ?? shipment.trackingNumber,
             },
           },

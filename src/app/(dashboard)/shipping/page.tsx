@@ -297,21 +297,33 @@ export default function ShippingListPage() {
     if (creating || inventoryState.status !== "ready") return;
     setCreateError(null);
 
-    if (!regularCarrier) {
+    const hasLabel = Boolean(labelAttachment);
+    const trimmedTracking = regularTrackingNumber.trim();
+
+    if (hasLabel && !trimmedTracking) {
+      const msg = "Enter a tracking number when attaching a shipping label.";
+      setCreateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if ((hasLabel || trimmedTracking) && !regularCarrier) {
       const msg = "Select a delivery company.";
       setCreateError(msg);
       toast.error(msg);
       return;
     }
 
-    let validatedTracking: string;
-    try {
-      validatedTracking = validateCarrierTrackingNumber(regularTrackingNumber, regularCarrier);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Enter a valid tracking number.";
-      setCreateError(msg);
-      toast.error(msg);
-      return;
+    let validatedTracking: string | undefined;
+    if (trimmedTracking) {
+      try {
+        validatedTracking = validateCarrierTrackingNumber(trimmedTracking, regularCarrier || undefined);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Enter a valid tracking number.";
+        setCreateError(msg);
+        toast.error(msg);
+        return;
+      }
     }
 
     // Validate line items
@@ -337,7 +349,7 @@ export default function ShippingListPage() {
             name: resolvedCustomerName,
             phone: customerPhone,
           }),
-          carrier: regularCarrier,
+          carrier: regularCarrier || undefined,
           trackingNumber: validatedTracking,
           labelAttachment: labelAttachment || undefined,
           items: lines.map((l) => ({
@@ -1302,9 +1314,19 @@ export default function ShippingListPage() {
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div>
                         <label htmlFor="regularCarrier" className="mb-1 block text-sm font-medium">
-                          Delivery company *
+                          {labelAttachment || regularTrackingNumber.trim() ? (
+                            "Delivery company *"
+                          ) : (
+                            <>
+                              Delivery company <span className="font-normal text-muted-foreground">(optional)</span>
+                            </>
+                          )}
                         </label>
-                        <Select value={regularCarrier} onValueChange={(val) => setRegularCarrier(val)} required>
+                        <Select
+                          value={regularCarrier}
+                          onValueChange={(val) => setRegularCarrier(val)}
+                          required={Boolean(labelAttachment || regularTrackingNumber.trim())}
+                        >
                           <SelectTrigger id="regularCarrier">
                             <SelectValue placeholder="Choose delivery company" />
                           </SelectTrigger>
@@ -1320,14 +1342,20 @@ export default function ShippingListPage() {
 
                       <div>
                         <label htmlFor="regularTrackingNumber" className="mb-1 block text-sm font-medium">
-                          Tracking number *
+                          {labelAttachment ? (
+                            "Tracking number *"
+                          ) : (
+                            <>
+                              Tracking number <span className="font-normal text-muted-foreground">(optional)</span>
+                            </>
+                          )}
                         </label>
                         <Input
                           id="regularTrackingNumber"
-                          placeholder="Enter tracking number"
+                          placeholder={labelAttachment ? "Enter tracking number" : "Optional tracking number"}
                           value={regularTrackingNumber}
                           onChange={(e) => setRegularTrackingNumber(e.target.value)}
-                          required
+                          required={Boolean(labelAttachment)}
                           className="font-mono"
                         />
                       </div>

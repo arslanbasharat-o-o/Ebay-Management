@@ -340,6 +340,12 @@ export async function createShipmentOrder(
     if (!params.ebayAccountId?.trim()) {
       throw new ShippingError("Choose an eBay account for the gift shipment.", 400, "EBAY_ACCOUNT_REQUIRED");
     }
+    if (!params.carrier) {
+      throw new ShippingError("Select a delivery company for the gift shipment.", 400, "CARRIER_REQUIRED");
+    }
+    if (!params.trackingNumber?.trim()) {
+      throw new ShippingError("Enter a tracking number for the gift shipment.", 400, "TRACKING_NUMBER_REQUIRED");
+    }
   } else {
     if (!params.items || !Array.isArray(params.items) || params.items.length === 0) {
       throw new ShippingError("Add at least one item to the shipment.", 400, "EMPTY_LINE_ITEMS");
@@ -546,7 +552,7 @@ export async function createShipmentOrder(
         customerName: resolvedCustomerName,
         shippingAddress: params.shippingAddress || {},
         carrier: params.carrier || null,
-        trackingNumber: params.trackingNumber?.trim() || null,
+        trackingNumber: normalizedInputTracking,
         status: "PENDING",
         packageCount: params.packageCount ?? 1,
         notes: params.notes?.trim() || null,

@@ -78,23 +78,47 @@ describe("Mandatory inventory photo, mandatory tracking & mobile print", () => {
     expect(json.error).toMatch(/photo/i);
   });
 
-  it("rejects creating a shipment order without tracking number or delivery company", async () => {
+  it("rejects creating a gift shipment without tracking number or a labeled shipment without tracking", async () => {
     const { POST } = await import("@/app/api/shipping/route");
-    const response = await POST(
+    const giftResponse = await POST(
       new NextRequest("http://localhost/api/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          purpose: "GIFT",
+          ebayAccountId: "11111111-1111-4111-8111-111111111111",
+          externalOrderId: "12-34567-89012",
+          carrier: "USPS",
+        }),
+      })
+    );
+
+    expect(giftResponse.status).toBe(400);
+    const giftJson = await giftResponse.json();
+    expect(giftJson.error).toMatch(/tracking/i);
+
+    const labeledOrderResponse = await POST(
+      new NextRequest("http://localhost/api/shipping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          purpose: "ORDER",
           customerName: "Jane Buyer",
           carrier: "USPS",
+          labelAttachment: {
+            fileName: "label.pdf",
+            fileKey: "shipping/label.pdf",
+            mimeType: "application/pdf",
+            fileSizeBytes: 1024,
+          },
           items: [{ sku: "SKU-1", quantity: 1 }],
         }),
       })
     );
 
-    expect(response.status).toBe(400);
-    const json = await response.json();
-    expect(json.error).toMatch(/tracking/i);
+    expect(labeledOrderResponse.status).toBe(400);
+    const labeledJson = await labeledOrderResponse.json();
+    expect(labeledJson.error).toMatch(/tracking/i);
   });
 
   it("rejects incoming stock shipments without tracking number", async () => {

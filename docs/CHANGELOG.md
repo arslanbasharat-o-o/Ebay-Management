@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.11 — 2026-12-02
+
+### Changed
+
+- Require tracking numbers only for gift shipments, labeled shipments, label creation, and shipping label uploads while making delivery company and tracking number optional for regular and bulk shipment orders.
+- Show and require tracking entry directly inside all shipment label upload panels on the shipment detail page.
+
 ## 1.12.10 — 2026-12-02
 
 ### Fixed

@@ -279,16 +279,19 @@ export default function InventoryPage() {
         return;
       }
     }
-    if (!bulkCarrier) {
+    const trimmedBulkTracking = bulkTrackingNumber.trim();
+    if (trimmedBulkTracking && !bulkCarrier) {
       setBulkError("Select a delivery company.");
       return;
     }
-    let validatedBulkTracking: string;
-    try {
-      validatedBulkTracking = validateCarrierTrackingNumber(bulkTrackingNumber, bulkCarrier);
-    } catch (err) {
-      setBulkError(err instanceof Error ? err.message : "Enter a valid tracking number.");
-      return;
+    let validatedBulkTracking: string | undefined;
+    if (trimmedBulkTracking) {
+      try {
+        validatedBulkTracking = validateCarrierTrackingNumber(trimmedBulkTracking, bulkCarrier || undefined);
+      } catch (err) {
+        setBulkError(err instanceof Error ? err.message : "Enter a valid tracking number.");
+        return;
+      }
     }
 
     const hasAddress = Boolean(
@@ -307,7 +310,7 @@ export default function InventoryPage() {
           customerName:
             bulkCustomerName.trim() ||
             (bulkOrderId.trim() ? `Order ${bulkOrderId.trim()}` : "Shipment"),
-          carrier: bulkCarrier,
+          carrier: bulkCarrier || undefined,
           trackingNumber: validatedBulkTracking,
           ...(hasAddress
             ? {
@@ -1733,13 +1736,21 @@ export default function InventoryPage() {
                 />
               </div>
               <div className="grid gap-1.5">
-                <label htmlFor="bulk-carrier" className="text-sm font-medium">Delivery company *</label>
+                <label htmlFor="bulk-carrier" className="text-sm font-medium">
+                  {bulkTrackingNumber.trim() ? (
+                    "Delivery company *"
+                  ) : (
+                    <>
+                      Delivery company <span className="font-normal text-muted-foreground">(optional)</span>
+                    </>
+                  )}
+                </label>
                 <SearchableSelect
                   id="bulk-carrier"
                   aria-label="Delivery company"
                   value={bulkCarrier}
                   onChange={(value) => setBulkCarrier(value)}
-                  required
+                  required={Boolean(bulkTrackingNumber.trim())}
                   placeholder="Select delivery company"
                   options={[
                     { value: "USPS", label: "USPS" },
@@ -1751,13 +1762,14 @@ export default function InventoryPage() {
                 />
               </div>
               <div className="grid gap-1.5">
-                <label htmlFor="bulk-tracking-number" className="text-sm font-medium">Tracking number *</label>
+                <label htmlFor="bulk-tracking-number" className="text-sm font-medium">
+                  Tracking number <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
                 <Input
                   id="bulk-tracking-number"
                   value={bulkTrackingNumber}
                   onChange={(event) => setBulkTrackingNumber(event.target.value)}
-                  placeholder="Enter tracking number"
-                  required
+                  placeholder="Optional tracking number"
                   className="font-mono"
                 />
               </div>

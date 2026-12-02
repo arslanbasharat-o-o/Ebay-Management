@@ -240,6 +240,13 @@ export default function ShippingWorkstationDetailPage() {
   const handleCarrierLabelUpload = async (file: File) => {
     if (!file) return;
 
+    const isAwaiting = shipment?.status === "AWAITING_LABEL";
+    const effectiveTracking = labelTracking.trim() || shipment?.trackingNumber?.trim() || "";
+    if (!isAwaiting && !effectiveTracking) {
+      setLabelUploadError("Enter a tracking number before uploading a shipping label.");
+      return;
+    }
+
     setLabelUploading(true);
     setLabelUploadError(null);
     try {
@@ -274,13 +281,9 @@ export default function ShippingWorkstationDetailPage() {
           fileKey: presignData.data.fileKey,
           mimeType,
           fileSizeBytes: file.size,
-          ...(shipment?.status === "AWAITING_LABEL"
-            ? {
-                carrier: labelCarrier || undefined,
-                trackingNumber: labelTracking.trim() || undefined,
-                completeLabelRequest: false,
-              }
-            : {}),
+          carrier: labelCarrier || undefined,
+          trackingNumber: effectiveTracking || undefined,
+          ...(isAwaiting ? { completeLabelRequest: false } : {}),
         }),
       });
       const registerData = await registerRes.json();
@@ -320,6 +323,11 @@ export default function ShippingWorkstationDetailPage() {
       setLabelUploadError("Upload a shipping label file first.");
       return;
     }
+    const effectiveTracking = labelTracking.trim() || shipment?.trackingNumber?.trim() || "";
+    if (!effectiveTracking) {
+      setLabelUploadError("Enter a tracking number before sending the label to warehouse.");
+      return;
+    }
     setLabelSubmitting(true);
     setLabelUploadError(null);
     try {
@@ -329,7 +337,7 @@ export default function ShippingWorkstationDetailPage() {
         body: JSON.stringify({
           attachmentId,
           carrier: labelCarrier || undefined,
-          trackingNumber: labelTracking.trim() || undefined,
+          trackingNumber: effectiveTracking,
           completeLabelRequest: true,
         }),
       });
@@ -593,6 +601,43 @@ export default function ShippingWorkstationDetailPage() {
     },
   ];
 
+  const renderLabelCarrierAndTrackingFields = (trackingInputId: string) => (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div>
+        <label className="mb-1 block text-sm font-medium">Delivery company</label>
+        <SearchableSelect
+          aria-label="Label delivery company"
+          value={labelCarrier}
+          onChange={(val) => setLabelCarrier(val)}
+          disabled={labelUploading || labelSubmitting}
+          placeholder="Select delivery company"
+          searchPlaceholder="Search carriers..."
+          options={[
+            { value: "USPS", label: "USPS" },
+            { value: "UPS", label: "UPS" },
+            { value: "FEDEX", label: "FedEx" },
+            { value: "DHL", label: "DHL" },
+            { value: "OTHER", label: "Other" },
+          ]}
+        />
+      </div>
+      <div>
+        <label htmlFor={trackingInputId} className="mb-1 block text-sm font-medium">
+          Tracking number *
+        </label>
+        <Input
+          id={trackingInputId}
+          value={labelTracking}
+          onChange={(e) => setLabelTracking(e.target.value)}
+          disabled={labelUploading || labelSubmitting}
+          placeholder="Enter tracking number"
+          required
+          className="font-mono"
+        />
+      </div>
+    </div>
+  );
+
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 pb-6">
@@ -721,38 +766,41 @@ export default function ShippingWorkstationDetailPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               {canSubmitDisposition ? (
-                <FileUploadDropzone
-                  title="Attach supplier return label"
-                  hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
-                  uploading={labelUploading}
-                  uploadingText="Uploading label…"
-                  error={labelUploadError}
-                  disabled={labelUploading}
-                  file={
-                    shipment.shippingLabelAttachment?.viewUrl
-                      ? {
+                <div className="space-y-4">
+                  {renderLabelCarrierAndTrackingFields("supplier-label-tracking-number")}
+                  <FileUploadDropzone
+                    title="Attach supplier return label *"
+                    hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
+                    uploading={labelUploading}
+                    uploadingText="Uploading label…"
+                    error={labelUploadError}
+                    disabled={labelUploading}
+                    file={
+                      shipment.shippingLabelAttachment?.viewUrl
+                        ? {
+                            url: shipment.shippingLabelAttachment.viewUrl,
+                            fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
+                            mimeType: shipment.shippingLabelAttachment.mimeType,
+                            fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
+                            category: "CARRIER_LABEL",
+                          }
+                        : null
+                    }
+                    onFileSelect={handleCarrierLabelUpload}
+                    onPreview={() => {
+                      if (shipment.shippingLabelAttachment?.viewUrl) {
+                        setPreviewFile({
                           url: shipment.shippingLabelAttachment.viewUrl,
                           fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
                           mimeType: shipment.shippingLabelAttachment.mimeType,
                           fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
                           category: "CARRIER_LABEL",
-                        }
-                      : null
-                  }
-                  onFileSelect={handleCarrierLabelUpload}
-                  onPreview={() => {
-                    if (shipment.shippingLabelAttachment?.viewUrl) {
-                      setPreviewFile({
-                        url: shipment.shippingLabelAttachment.viewUrl,
-                        fileName: shipment.shippingLabelAttachment.fileName || "Supplier return label",
-                        mimeType: shipment.shippingLabelAttachment.mimeType,
-                        fileSizeBytes: shipment.shippingLabelAttachment.fileSizeBytes,
-                        category: "CARRIER_LABEL",
-                      });
-                    }
-                  }}
-                  onRemove={handleRemoveLabel}
-                />
+                        });
+                      }
+                    }}
+                    onRemove={handleRemoveLabel}
+                  />
+                </div>
               ) : shipment.shippingLabelAttachment?.viewUrl ? (
                 <FilePreviewCard
                   file={{
@@ -1386,42 +1434,10 @@ export default function ShippingWorkstationDetailPage() {
 
               {(isAwaitingLabel && canCreateLabel) || (!isDispatched && shipmentCanUploadLabel && (canCreateLabel || canPack) && !isAwaitingLabel) ? (
                 <div className="space-y-4">
-                  {isAwaitingLabel && (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-sm font-medium">Delivery company</label>
-                        <SearchableSelect
-                          aria-label="Label delivery company"
-                          value={labelCarrier}
-                          onChange={(val) => setLabelCarrier(val)}
-                          disabled={labelUploading}
-                          placeholder="Select delivery company"
-                          searchPlaceholder="Search carriers..."
-                          options={[
-                            { value: "USPS", label: "USPS" },
-                            { value: "UPS", label: "UPS" },
-                            { value: "FEDEX", label: "FedEx" },
-                            { value: "DHL", label: "DHL" },
-                            { value: "OTHER", label: "Other" },
-                          ]}
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor="label-tracking-number" className="mb-1 block text-sm font-medium">Tracking number</label>
-                        <Input
-                          id="label-tracking-number"
-                          value={labelTracking}
-                          onChange={(e) => setLabelTracking(e.target.value)}
-                          disabled={labelUploading}
-                          placeholder="Optional tracking number"
-                          className="font-mono"
-                        />
-                      </div>
-                    </div>
-                  )}
+                  {renderLabelCarrierAndTrackingFields("label-tracking-number")}
 
                   <FileUploadDropzone
-                    title={isAwaitingLabel ? "Upload shipping label" : "Attach shipping label (optional)"}
+                    title={isAwaitingLabel ? "Upload shipping label *" : "Attach shipping label (optional)"}
                     hint="Drag and drop or browse · PDF, PNG, JPEG, or WebP up to 10 MB"
                     uploading={labelUploading}
                     uploadingText="Uploading shipping label…"
@@ -1457,7 +1473,12 @@ export default function ShippingWorkstationDetailPage() {
                       <Button
                         type="button"
                         onClick={handleCompleteLabelRequest}
-                        disabled={labelUploading || labelSubmitting || !shipment.shippingLabelAttachment?.id}
+                        disabled={
+                          labelUploading ||
+                          labelSubmitting ||
+                          !shipment.shippingLabelAttachment?.id ||
+                          !(labelTracking.trim() || shipment.trackingNumber?.trim())
+                        }
                         isPending={labelSubmitting}
                         loadingText="Sending label to warehouse…"
                       >

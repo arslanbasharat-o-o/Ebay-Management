@@ -37,14 +37,8 @@ const createShipmentSchema = z
       })
       .optional()
       .nullable(),
-    carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"], {
-      message: "Select a delivery company.",
-    }),
-    trackingNumber: z
-      .string({ message: "Enter a tracking number." })
-      .trim()
-      .min(1, "Enter a tracking number.")
-      .max(120),
+    carrier: z.enum(["USPS", "UPS", "FEDEX", "DHL", "OTHER"]).optional().nullable(),
+    trackingNumber: z.string().trim().max(120).optional().nullable(),
     packageCount: z.number().int().positive().default(1),
     notes: z.string().optional().nullable(),
     idempotencyKey: z.string().optional().nullable(),
@@ -69,20 +63,64 @@ const createShipmentSchema = z
       )
       .optional(),
   })
-  .refine(
-    (data) => {
-      if (data.purpose === "GIFT") {
-        return (
-          Boolean(data.ebayAccountId) &&
-          Boolean(data.externalOrderId?.trim())
-        );
+  .superRefine((data, ctx) => {
+    const trimmedTracking = data.trackingNumber?.trim() || "";
+    const hasLabel = Boolean(data.labelAttachment);
+
+    if (data.purpose === "GIFT") {
+      if (!data.ebayAccountId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["ebayAccountId"],
+          message: "Choose an eBay account for the gift shipment.",
+        });
       }
-      return Array.isArray(data.items) && data.items.length > 0;
-    },
-    {
-      message: "Check all required shipment details and try again.",
+      if (!data.externalOrderId?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["externalOrderId"],
+          message: "Enter the eBay order number for the gift shipment.",
+        });
+      }
+      if (!data.carrier) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["carrier"],
+          message: "Select a delivery company.",
+        });
+      }
+      if (!trimmedTracking) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["trackingNumber"],
+          message: "Enter a tracking number for the gift shipment.",
+        });
+      }
+      return;
     }
-  );
+
+    if (!Array.isArray(data.items) || data.items.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "Add at least one item to the shipment.",
+      });
+    }
+    if (hasLabel && !trimmedTracking) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["trackingNumber"],
+        message: "Enter a tracking number when attaching a shipping label.",
+      });
+    }
+    if ((hasLabel || Boolean(trimmedTracking)) && !data.carrier) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["carrier"],
+        message: "Select a delivery company.",
+      });
+    }
+  });
 
 const listShipmentsQuerySchema = z.object({
   status: z.enum([...SHIPMENT_STATUSES, "OPEN"]).optional(),
