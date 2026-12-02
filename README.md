@@ -1,4 +1,4 @@
-# eBay RMA & Warehouse Management System
+# Ebay Management
 
 An operations web application for multi-account eBay sellers and warehouse electronics teams handling returns, inspections, inventory, and shipping.
 

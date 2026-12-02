@@ -194,7 +194,26 @@ Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_
 
 ## 7. Updates & Rollbacks
 
-The repository does not currently contain a CI/CD workflow. Run the local verification commands before preparing a release; select and configure a CI provider and its protected secrets before enabling automated releases. No automatic production push is configured.
+### GitHub release flow
+
+GitHub Actions runs on every branch push and pull request to `main`. CI performs TypeScript checks, ESLint, unit tests, PostgreSQL/Redis integration tests, the Next.js production build, and a Docker build. Protect `main` so changes merge through pull requests and require these three checks:
+
+- `Typecheck, Lint, Unit Tests & Build`
+- `Integration Tests (PostgreSQL 18 + Redis 7)`
+- `Docker Image Build Verification`
+
+Merging to `main` does not deploy to production. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It checks CI for that exact commit, checks the release version metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. If the health check fails, it attempts to restore the previous container and release link.
+
+Create a GitHub Actions environment named `production` and restrict deployments to the protected `main` branch. Add these environment secrets:
+
+| Secret | Value |
+| --- | --- |
+| `KVM4_HOST` | KVM4 hostname or IP address |
+| `KVM4_USER` | SSH deploy user with access to the Docker socket and `/opt/ebay-management` |
+| `KVM4_SSH_KEY` | Private key for a dedicated deploy key installed for that server user |
+| `KVM4_KNOWN_HOSTS` | Pinned SSH host key line(s) for KVM4 |
+
+The server must already have `/opt/ebay-management/current/.env` and the `ebay-management_internal_net` Docker network. Keep production credentials in the server `.env`; GitHub only receives the SSH deployment credentials. Do not add either set of credentials to the repository.
 
 ### Versioning for Every Deployment
 
@@ -202,7 +221,7 @@ For every shipped application update, increment the semantic version in `package
 
 ### Updating to a New Version
 
-Stage the verified release source and select the existing Compose project and environment as above. Review migration compatibility with the running app before applying migrations. If a migration requires exclusive use of the database, plan a maintenance window.
+For KVM4, use the GitHub Actions deployment above. The Compose procedure below is for standalone deployments or recovery when Actions is unavailable. Review migration compatibility with the running app before applying migrations. If a migration requires exclusive use of the database, plan a maintenance window.
 
 ```bash
 rma_compose build web &&
@@ -214,7 +233,7 @@ Verify public health, sign-in and affected workflows, and the application versio
 
 ### Rollback Procedure
 
-Keep the previous release image, Compose files, and working configuration available until the new release passes verification. Switch to the previous release's source and image tag while retaining the same Compose project and persistent volumes.
+Keep the previous release image, source directory, and working configuration available until the new release passes verification. The deployment workflow retains the previous release directory and image for rollback.
 
 If the web service uses an unversioned image tag, save the running image under a separate tag before building. During rollback, restore that saved image to the configured tag before restarting the web service.
 
