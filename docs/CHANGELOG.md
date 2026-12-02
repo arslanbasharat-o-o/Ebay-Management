@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.9 — 2026-12-02
+
+### Fixed
+
+- Deliver remote deployment scripts through SSH standard input and require explicit success markers, so releases cannot be tagged or cleaned up after a no-op.
+- Preserve production data volumes while removing stale application releases only after the new version passes health and version checks.
+
 ## 1.12.8 — 2026-12-02
 
 ### Fixed

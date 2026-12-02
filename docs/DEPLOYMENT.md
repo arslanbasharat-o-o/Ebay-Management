@@ -209,7 +209,7 @@ GitHub Actions runs on pushes to `main` and pull requests targeting `main`. Push
 
 Each push to `main` starts **Deploy to KVM4** automatically. It waits for both CI and CodeQL to pass for the exact commit, downloads the Docker image CI built, and verifies its checksum and release metadata. Before migrations, it creates encrypted PostgreSQL and RustFS backups in `/opt/ebay-management/backups`; GitHub supplies the encryption key, and the workflow retains backups for 90 days. The server never rebuilds the image. `workflow_dispatch` remains available on `main` to retry a verified deployment.
 
-After migration and deployment, the workflow verifies `/api/health` and `/api/version`, then moves the Compose-compatible `ebay-management-app:<version>` tag. A failed health check attempts to restore the previous container and release link; the previous release and image remain available until the successful deployment is tagged. On success, GitHub creates an immutable `vX.Y.Z` tag and release notes from the changelog. A final cleanup job removes older application release directories and `ebay-management-app` images. It never prunes Docker volumes: PostgreSQL, Redis, and RustFS data stay in their named volumes. Application rollback does not reverse database migrations, so migrations must remain compatible with the previous application version.
+Before changing the running container, the workflow runs database migrations after the encrypted backup succeeds. It then verifies `/api/health` and the exact `/api/version`, updates the Compose-compatible `ebay-management-app:<version>` tag, and requires an explicit remote completion marker. A failed deployment attempts to restore the previous container and release link. Only after the healthy release is tagged does cleanup verify the active release, image, API version, health endpoint, and named data volumes; it then removes stale application release directories and app images. A separate CI guard prevents SSH from discarding remote script input. Cleanup never prunes Docker volumes: PostgreSQL, Redis, and RustFS data stay in their named volumes. Application rollback does not reverse database migrations, so migrations must remain compatible with the previous application version.
 
 Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 
@@ -241,7 +241,7 @@ Verify public health, sign-in and affected workflows, and the application versio
 
 ### Rollback Procedure
 
-Keep the previous release image, source directory, and working configuration available until the new release passes verification. The deployment workflow retains the previous release directory and immutable image for rollback. It keeps the Compose-compatible `ebay-management-app:<version>` tag aligned with the last health-verified image.
+During deployment, the workflow keeps the previous release directory and image available until the new version passes verification. Final cleanup removes stale application files after the immutable GitHub release is created. To roll back after cleanup, redeploy the previous source through the verified GitHub workflow; migrations are not reversed. The Compose-compatible `ebay-management-app:<version>` tag tracks the last health-verified image.
 
 If the web service uses an unversioned image tag, save the running image under a separate tag before building. During rollback, restore that saved image to the configured tag before restarting the web service.
 

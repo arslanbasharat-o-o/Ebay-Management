@@ -200,7 +200,9 @@ jobs:
             .release/ebay-management-app.tar.gz.sha256 \
             "${KVM4_USER}@${KVM4_HOST}:${TARGET}/"
 
-          ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF
+          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
+          REMOTE_OUTPUT=$(mktemp)
+          ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"
           set -euo pipefail
           APP_ROOT=/opt/ebay-management
           CURRENT="\${APP_ROOT}/current"
@@ -221,6 +223,27 @@ jobs:
           docker run --rm --network ebay-management_internal_net --env-file "\${TARGET}/.env" "\${IMAGE}" node scripts/migrate.mjs
 
           ln -sfn "\${TARGET}" "\${CURRENT}"
+
+          rollback_deployment() {
+            local status="\${1:-1}"
+            trap - ERR
+            docker stop ebay-management-web-1 || true
+            docker rm ebay-management-web-1 || true
+            if [ -n "\${PREVIOUS_RELEASE}" ] && [ -n "\${PREVIOUS_IMAGE}" ]; then
+              ln -sfn "\${PREVIOUS_RELEASE}" "\${CURRENT}"
+              docker run -d \
+                --name ebay-management-web-1 \
+                --restart unless-stopped \
+                --network ebay-management_internal_net \
+                --env-file "\${CURRENT}/.env" \
+                -p 127.0.0.1:23012:3000 \
+                "\${PREVIOUS_IMAGE}" || echo "Previous container restart failed; inspect KVM4 logs."
+            fi
+            echo "Deployment failed; previous release restore attempted."
+            exit "\${status}"
+          }
+          trap 'rollback_deployment $?' ERR
+
           docker stop ebay-management-web-1 || true
           docker rm ebay-management-web-1 || true
           docker run -d \
@@ -232,41 +255,36 @@ jobs:
             "\${IMAGE}"
 
           HEALTHY=false
+          VERSION_RESPONSE=""
           for i in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS http://127.0.0.1:23012/api/health >/dev/null; then
-              HEALTHY=true
-              break
+              VERSION_RESPONSE=\$(curl -fsS http://127.0.0.1:23012/api/version 2>/dev/null || true)
+              if printf '%s\n' "\${VERSION_RESPONSE}" | grep -Fq '"version":"${APP_VERSION}"'; then
+                HEALTHY=true
+                break
+              fi
             fi
             sleep 2
           done
 
           if [ "\${HEALTHY}" != true ]; then
             docker logs --tail 100 ebay-management-web-1 || true
-            docker stop ebay-management-web-1 || true
-            docker rm ebay-management-web-1 || true
-            if [ -n "\${PREVIOUS_RELEASE}" ] && [ -n "\${PREVIOUS_IMAGE}" ]; then
-              ln -sfn "\${PREVIOUS_RELEASE}" "\${CURRENT}"
-              docker run -d \
-                --name ebay-management-web-1 \
-                --restart unless-stopped \
-                --network ebay-management_internal_net \
-                --env-file "\${CURRENT}/.env" \
-                -p 127.0.0.1:23012:3000 \
-                "\${PREVIOUS_IMAGE}"
-            fi
-            echo "Deployment health check failed; previous release restore attempted."
-            exit 1
+            rollback_deployment 1
           fi
 
-          curl -fsS http://127.0.0.1:23012/api/version
+          printf '%s\n' "\${VERSION_RESPONSE}"
           curl -fsS http://127.0.0.1:23012/api/health
 
           # Keep the operator-facing Compose tag aligned with the image just
           # verified above. Only move it after health passes so failures leave
           # the previous recovery tag intact.
           docker tag "\${IMAGE}" "ebay-management-app:\${APP_VERSION}"
+          trap - ERR
 
+          printf 'DEPLOYMENT_OK:%s:%s\n' "\${RELEASE_DIR}" "\${IMAGE}"
           EOF
+          cat "$REMOTE_OUTPUT"
+          grep -Fqx "DEPLOYMENT_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"
 
   release:
     name: Tag the healthy production release
@@ -349,7 +367,9 @@ jobs:
           KVM4_USER: ${{ secrets.KVM4_USER }}
         run: |
           RELEASE_DIR="v${APP_VERSION}-${COMMIT_SHA}"
-          ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF
+          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
+          REMOTE_OUTPUT=$(mktemp)
+          ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"
           set -euo pipefail
           APP_ROOT=/opt/ebay-management
           CURRENT="\$(readlink -f "\${APP_ROOT}/current")"
@@ -382,4 +402,7 @@ jobs:
           docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
           docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "\${EXPECTED_IMAGE}"
           docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "ebay-management-app:${APP_VERSION}"
+          printf 'CLEANUP_OK:%s:%s\n' "\${RELEASE_DIR}" "\${EXPECTED_IMAGE}"
           EOF
+          cat "$REMOTE_OUTPUT"
+          grep -Fqx "CLEANUP_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"

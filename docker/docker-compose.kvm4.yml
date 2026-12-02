@@ -3,7 +3,7 @@
 # private on the Compose network.
 services:
   web:
-    image: &app-image ebay-management-app:1.12.8
+    image: &app-image ebay-management-app:1.12.9
     ports:
       - "127.0.0.1:23012:3000"
 

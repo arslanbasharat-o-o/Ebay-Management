@@ -117,6 +117,35 @@ jobs:
           grep -Fq "ebay-management-app:${APP_VERSION}" docker/docker-compose.kvm4.yml
           grep -Fq "## ${APP_VERSION} — " docs/CHANGELOG.md
 
+      - name: Guard remote deployment script delivery
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          lines = Path(".github/workflows/deploy.yml").read_text().splitlines()
+          ssh_scripts = [line for line in lines if '"bash -s" << EOF' in line]
+          errors = []
+          if len(ssh_scripts) != 2:
+              errors.append(f"expected two SSH script streams, found {len(ssh_scripts)}")
+          for line in ssh_scripts:
+              if "ssh -n" in line:
+                  errors.append("ssh -n discards the script sent to bash -s")
+              if "ssh -T" not in line:
+                  errors.append("SSH scripts must keep stdin open without a pseudo-terminal")
+          required_checks = (
+              'grep -Fqx "DEPLOYMENT_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}"',
+              'grep -Fqx "CLEANUP_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}"',
+          )
+          for check in required_checks:
+              if check not in "\n".join(lines):
+                  errors.append(f"missing required remote completion check: {check}")
+          if errors:
+              print("::error::Deployment script delivery check failed: " + "; ".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print("Both remote SSH scripts stream input and report completion.")
+          PY
+
       - name: TypeScript strict check
         run: ./node_modules/.bin/tsc --noEmit --noUnusedLocals
 
