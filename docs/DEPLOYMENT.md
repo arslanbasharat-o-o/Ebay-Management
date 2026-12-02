@@ -209,7 +209,7 @@ The `main` branch enforces pull requests, all six checks, linear history, and re
 
 Merging to `main` does not deploy to production. The successful main CI run stores its Docker image and checksum as a commit-specific artifact for 30 days. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It verifies CI and CodeQL for that exact commit, downloads and checks the image CI built, checks release metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. The server does not rebuild the image.
 
-If the health check fails, the workflow attempts to restore the previous container and release link. This restores the application image; it does not reverse database migrations. Keep migrations backward-compatible with the previous application version and verify a recent, restorable production backup before deployment.
+After the health and version endpoints respond successfully, the workflow moves the Compose-compatible `ebay-management-app:<version>` tag to the verified image. A failed health check triggers an attempt to restore the previous container and release link; the Compose tag stays on the previous verified image. Application rollback does not reverse database migrations. Keep migrations backward-compatible with the previous application version and verify a recent, restorable production backup before deployment.
 
 Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 
@@ -240,7 +240,7 @@ Verify public health, sign-in and affected workflows, and the application versio
 
 ### Rollback Procedure
 
-Keep the previous release image, source directory, and working configuration available until the new release passes verification. The deployment workflow retains the previous release directory and image for rollback.
+Keep the previous release image, source directory, and working configuration available until the new release passes verification. The deployment workflow retains the previous release directory and immutable image for rollback. It keeps the Compose-compatible `ebay-management-app:<version>` tag aligned with the last health-verified image.
 
 If the web service uses an unversioned image tag, save the running image under a separate tag before building. During rollback, restore that saved image to the configured tag before restarting the web service.
 

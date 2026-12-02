@@ -222,6 +222,11 @@ jobs:
           curl -fsS http://127.0.0.1:23012/api/version
           curl -fsS http://127.0.0.1:23012/api/health
 
+          # Keep the operator-facing Compose tag aligned with the image just
+          # verified above. Only move it after health passes so failures leave
+          # the previous recovery tag intact.
+          docker tag "\${IMAGE}" "ebay-management-app:\${APP_VERSION}"
+
           for dir in "\${APP_ROOT}"/releases/*; do
             [ -d "\${dir}" ] || continue
             base=\$(basename "\${dir}")
