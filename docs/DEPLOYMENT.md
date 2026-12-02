@@ -196,15 +196,20 @@ Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_
 
 ### GitHub release flow
 
-GitHub Actions runs on every branch push and pull request to `main`. CI performs TypeScript checks, ESLint, unit tests, PostgreSQL/Redis integration tests, the Next.js production build, and a Docker build. The intended `main` policy is pull requests with these three checks required:
+GitHub Actions runs on branch pushes and pull requests to `main`. The required checks cover TypeScript, ESLint, unit tests, PostgreSQL/Redis integration tests, adversarial tests, Playwright browser tests, the Next.js production build, Docker image creation, CodeQL, and dependency changes. The `main` policy requires a pull request and these checks:
 
 - `Typecheck, Lint, Unit Tests & Build`
 - `Integration Tests (PostgreSQL 18 + Redis 7)`
+- `End-to-End Tests (Playwright Chromium)`
 - `Docker Image Build Verification`
+- `Review dependency changes`
+- `CodeQL Analysis`
 
-The `main` branch now enforces pull requests, all three checks, linear history, and resolved conversations. Admin bypass and force pushes are disabled. No approving review is required, so the repository owner can merge after CI passes.
+The `main` branch enforces pull requests, all six checks, linear history, and resolved conversations. Admin bypass, force pushes, and branch deletion are disabled. No approving review is required, so the repository owner can merge after checks pass.
 
-Merging to `main` does not deploy to production. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It checks CI for that exact commit, checks the release version metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. If the health check fails, it attempts to restore the previous container and release link.
+Merging to `main` does not deploy to production. The successful main CI run stores its Docker image and checksum as a commit-specific artifact for 30 days. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It verifies CI and CodeQL for that exact commit, downloads and checks the image CI built, checks release metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. The server does not rebuild the image.
+
+If the health check fails, the workflow attempts to restore the previous container and release link. This restores the application image; it does not reverse database migrations. Keep migrations backward-compatible with the previous application version and verify a recent, restorable production backup before deployment.
 
 Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 

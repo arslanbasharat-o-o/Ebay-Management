@@ -1,5 +1,8 @@
 # Ebay Management
 
+[![CI](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/codeql.yml)
+
 An operations web application for multi-account eBay sellers and warehouse electronics teams handling returns, inspections, inventory, and shipping.
 
 ---
