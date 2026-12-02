@@ -46,6 +46,12 @@ export const auth = betterAuth({
     },
   },
 
+  // Keep credential brute-force protection active in CI and non-production
+  // deployments as well as production.
+  rateLimit: {
+    enabled: true,
+  },
+
   plugins: [
     twoFactor({
       issuer: "eBay Management",
