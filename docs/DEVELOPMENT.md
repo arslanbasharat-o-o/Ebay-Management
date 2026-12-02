@@ -81,12 +81,12 @@ The application will be accessible at [http://localhost:3000](http://localhost:3
 
 ### GitHub change flow
 
-1. Pull the latest `main` before editing: `git switch main && git pull --ff-only`.
-2. Commit the change on `main` and push it to GitHub. The push starts typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, a production build, a Docker build, and CodeQL.
-3. Wait for every check on that commit to pass. A push does not deploy to production.
-4. When ready to release, start **Deploy to KVM4** from GitHub Actions on `main`. The workflow verifies CI and CodeQL passed for the exact commit before it connects to the server.
+1. Update the local `main` branch before editing: `git switch main && git pull --ff-only`.
+2. Commit reviewed changes on `main` and push them to GitHub. CI and CodeQL start for the pushed commit.
+3. For application changes, **Deploy to KVM4** waits for both workflows to pass on that exact commit. It then deploys automatically; documentation-only and workflow-only pushes skip production deployment.
+4. After deployment health checks and release cleanup succeed, the workflow publishes the matching version tag and GitHub release notes.
 
-To rerun checks without creating another commit, start **CI** from GitHub Actions on `main`. A successful manual run produces the same commit-specific image artifact and can pass the deployment gate.
+To retry a failed check, rerun the original push-triggered workflow run for that commit. A separate manually dispatched CI run is not accepted by the production gate. To retry a deployment after CI and CodeQL have passed, start **Deploy to KVM4** manually on `main`.
 
 The main branch CI run saves its exact production Docker image and SHA-256 checksum as a GitHub Actions artifact. The deploy workflow verifies the artifact, confirms both CI and CodeQL passed for that commit, and loads that image on KVM4; the server does not rebuild a different image from the same source. Artifacts are retained for 30 days.
 

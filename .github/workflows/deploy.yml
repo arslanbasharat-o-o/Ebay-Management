@@ -3,11 +3,14 @@ name: Deploy to KVM4
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 concurrency:
   group: deploy-kvm4
@@ -119,6 +122,9 @@ jobs:
     needs: verify
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
     environment:
       name: production
     env:
@@ -286,6 +292,53 @@ jobs:
           cat "$REMOTE_OUTPUT"
           grep -Fqx "DEPLOYMENT_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"
 
+      - name: Keep only the verified app release
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+        run: |
+          RELEASE_DIR="v${APP_VERSION}-${COMMIT_SHA}"
+          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
+          REMOTE_OUTPUT=$(mktemp)
+          ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"
+          set -euo pipefail
+          APP_ROOT=/opt/ebay-management
+          RELEASE_DIR="${RELEASE_DIR}"
+          CURRENT="\$(readlink -f "\${APP_ROOT}/current")"
+          TARGET="\${APP_ROOT}/releases/${RELEASE_DIR}"
+          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
+          ACTIVE_IMAGE=\$(docker inspect --format '{{.Config.Image}}' ebay-management-web-1)
+
+          test "\${CURRENT}" = "\${TARGET}"
+          test "\${ACTIVE_IMAGE}" = "\${EXPECTED_IMAGE}"
+          curl -fsS http://127.0.0.1:23012/api/health >/dev/null
+          curl -fsS http://127.0.0.1:23012/api/version | grep -Fq '"version":"${APP_VERSION}"'
+          docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
+
+          for dir in "\${APP_ROOT}"/releases/*; do
+            [ -e "\${dir}" ] || [ -L "\${dir}" ] || continue
+            [ "\${dir}" = "\${TARGET}" ] && continue
+            rm -rf -- "\${dir}"
+          done
+
+          while IFS= read -r image_ref; do
+            [ -n "\${image_ref}" ] || continue
+            case "\${image_ref}" in
+              "\${EXPECTED_IMAGE}"|"ebay-management-app:${APP_VERSION}") ;;
+              *) docker image rm "\${image_ref}" >/dev/null ;;
+            esac
+          done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app)
+
+          # App cleanup is scoped to releases and images; production volumes are never pruned.
+          test "\$(find "\${APP_ROOT}/releases" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
+          docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "\${EXPECTED_IMAGE}"
+          docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "ebay-management-app:${APP_VERSION}"
+          printf '\nCLEANUP_OK:%s:%s\n' "\${RELEASE_DIR}" "\${EXPECTED_IMAGE}"
+          EOF
+          cat "$REMOTE_OUTPUT"
+          grep -Fqx "CLEANUP_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"
+
   release:
     name: Tag the healthy production release
     needs: [verify, deploy]
@@ -336,74 +389,3 @@ jobs:
               --title "Ebay Management ${TAG}" \
               --notes-file .release-notes.md
           fi
-
-  cleanup:
-    name: Remove stale application releases
-    needs: [verify, deploy, release]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment:
-      name: production
-    env:
-      APP_VERSION: ${{ needs.verify.outputs.app_version }}
-      COMMIT_SHA: ${{ needs.verify.outputs.commit_sha }}
-    steps:
-      - name: Configure SSH with pinned host key
-        env:
-          KVM4_HOST: ${{ secrets.KVM4_HOST }}
-          KVM4_USER: ${{ secrets.KVM4_USER }}
-          KVM4_SSH_KEY: ${{ secrets.KVM4_SSH_KEY }}
-          KVM4_KNOWN_HOSTS: ${{ secrets.KVM4_KNOWN_HOSTS }}
-        run: |
-          test -n "$KVM4_HOST" && test -n "$KVM4_USER" && test -n "$KVM4_SSH_KEY" && test -n "$KVM4_KNOWN_HOSTS"
-          mkdir -p ~/.ssh
-          printf '%s\n' "$KVM4_SSH_KEY" > ~/.ssh/id_deploy
-          printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
-
-      - name: Keep only the verified app release
-        env:
-          KVM4_HOST: ${{ secrets.KVM4_HOST }}
-          KVM4_USER: ${{ secrets.KVM4_USER }}
-        run: |
-          RELEASE_DIR="v${APP_VERSION}-${COMMIT_SHA}"
-          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
-          REMOTE_OUTPUT=$(mktemp)
-          ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"
-          set -euo pipefail
-          APP_ROOT=/opt/ebay-management
-          RELEASE_DIR="${RELEASE_DIR}"
-          CURRENT="\$(readlink -f "\${APP_ROOT}/current")"
-          TARGET="\${APP_ROOT}/releases/${RELEASE_DIR}"
-          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
-          ACTIVE_IMAGE=\$(docker inspect --format '{{.Config.Image}}' ebay-management-web-1)
-
-          test "\${CURRENT}" = "\${TARGET}"
-          test "\${ACTIVE_IMAGE}" = "\${EXPECTED_IMAGE}"
-          curl -fsS http://127.0.0.1:23012/api/health >/dev/null
-          curl -fsS http://127.0.0.1:23012/api/version | grep -Fq '"version":"${APP_VERSION}"'
-          docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
-
-          for dir in "\${APP_ROOT}"/releases/*; do
-            [ -e "\${dir}" ] || [ -L "\${dir}" ] || continue
-            [ "\${dir}" = "\${TARGET}" ] && continue
-            rm -rf -- "\${dir}"
-          done
-
-          while IFS= read -r image_ref; do
-            [ -n "\${image_ref}" ] || continue
-            case "\${image_ref}" in
-              "\${EXPECTED_IMAGE}"|"ebay-management-app:${APP_VERSION}") ;;
-              *) docker image rm "\${image_ref}" >/dev/null ;;
-            esac
-          done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app)
-
-          # App cleanup is scoped to releases and images; production volumes are never pruned.
-          test "\$(find "\${APP_ROOT}/releases" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
-          docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
-          docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "\${EXPECTED_IMAGE}"
-          docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "ebay-management-app:${APP_VERSION}"
-          printf '\nCLEANUP_OK:%s:%s\n' "\${RELEASE_DIR}" "\${EXPECTED_IMAGE}"
-          EOF
-          cat "$REMOTE_OUTPUT"
-          grep -Fqx "CLEANUP_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"

@@ -1,95 +1,78 @@
-# Ebay Management
+# eBay Management
 
 [![CI](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/arslanbasharat-o-o/Ebay-Management/actions/workflows/codeql.yml)
 
-An operations web application for multi-account eBay sellers and warehouse electronics teams handling returns, inspections, inventory, and shipping.
+Returns and warehouse operations for multi-account eBay sellers.
 
----
+**Live application:** [ebay.txparts.io](https://ebay.txparts.io/)
 
-## Operations & Capabilities
+## What it does
 
-- **RMA Lifecycle Management**: Monotonic sequential numbering (`RMA-YYYY-NNNNNN`), SHA-256 duplicate return fingerprinting, and strict 12-state finite state machine.
-- **Physical Dock Receiving**: Package condition grading, carrier tracking capture, line-level quantity discrepancy categorization (`NONE`, `SHORT`, `OVER`), and serial number intake.
-- **Item Inspection & Grading**: Technical inspection station checklists, cosmetic grading, functional diagnostics, and private S3 defect photo tracking (`DEFECT_PHOTO`).
-- **Split Disposition**: Allocate received quantities to restock, relist, repair, scrap, or hold. Existing supplier returns remain in history.
-- **Separation of Duties (SoD)**: Enforces inspector self-approval rejection, proposal requester self-approval blocking, and dedicated manager sign-off for scrap write-offs.
-- **Double-Entry Inventory Ledger**: 13 transactional movement types maintaining balanced inventory across 9 immutable states with row-level locks and idempotency keys.
-- **Outbound Shipping & Fulfillment**: 4-phase fulfillment pipeline (`SHIP-YYYY-NNNNNN`) with bin-level picking, packing dimensions/weight capture, and carrier dispatch.
-- **Role-Based Access Control (RBAC)**: Five simple roles with centrally enforced, per-user permission grants and restrictions, Argon2id password hashing, and RFC 6238 TOTP two-factor authentication.
-- **Multi-Tenant Account & Location Scoping**: Strict boundary enforcement isolating operators to assigned eBay seller accounts and warehouse facilities.
-- **Operational Reporting & Exports**: 19 discrete warehouse reports with date range and account filters, with streaming exports to CSV and Excel (XLSX).
-- **Tamper-Proof Audit Logging**: Immutable PostgreSQL engine triggers preventing updates or deletions of audit trail rows.
+- Tracks eBay returns from intake and parcel arrival through inspection and final decisions.
+- Records received items, serial numbers, condition, photos, and quantity differences.
+- Manages inventory, locations, suppliers, relisting, repairs, holds, and disposal approvals.
+- Supports outbound picking, packing, shipping, and operational reports.
+- Applies role and account access controls and keeps an audit trail of key actions.
 
----
+## Technology
 
-## Technology Stack
+| Area | Stack |
+| --- | --- |
+| Web application | Next.js 15, React 19, TypeScript |
+| Data | PostgreSQL 18, Drizzle ORM, Redis 7 |
+| Authentication | Better Auth, Argon2, TOTP |
+| File storage | S3-compatible storage, including RustFS and AWS S3 |
+| UI | Tailwind CSS 4 |
+| Quality checks | Vitest, Playwright, ESLint, TypeScript, CodeQL |
+| Delivery | Docker Compose, GitHub Actions, KVM4 |
 
-- **Frontend & Server Framework**: Next.js 15 (App Router), React 19, TypeScript
-- **Database**: PostgreSQL 18 with Drizzle ORM (`drizzle-orm`, `drizzle-kit`)
-- **Caching & Locking**: Redis 7 (`ioredis`)
-- **Object Storage**: S3-compatible private storage (RustFS / AWS S3 via `@aws-sdk/client-s3`)
-- **Authentication & Security**: Better Auth, Argon2id, RFC 6238 TOTP (`otplib`, `qrcode`)
-- **Reverse Proxy & TLS**: Caddy 2 with automated Let's Encrypt SSL/TLS certificates
-- **Testing**: Vitest 4, Playwright, Testing Library
+## Run locally
 
----
+You need Node.js 22 or later, pnpm 12.18 or later, PostgreSQL 16 or later, Redis 7 or later, and an S3-compatible object store.
 
-## Quick Start (Local Development)
-
-### Prerequisites
-- Node.js `v22.0.0+` (verified with `v24.x`)
-- `pnpm` `v12.18.x`
-- PostgreSQL `v16+` (or Docker)
-- Redis `v7+` (or Docker)
-- RustFS or AWS S3
-
-### Installation & Initialization
 ```bash
-# 1. Clone repository & install dependencies
+git clone https://github.com/arslanbasharat-o-o/Ebay-Management.git
+cd Ebay-Management
 pnpm install
-
-# 2. Copy and configure local environment
 cp .env.example .env
+```
 
-# 3. Apply database migrations
+Set the local database, Redis, authentication, and object-storage values in `.env`. The [environment reference](docs/ENVIRONMENT.md) explains each setting. Then initialize the local database and start the app:
+
+```bash
 pnpm db:migrate
-
-# 4. Bootstrap the Admin account
 pnpm db:bootstrap-admin
-
-# 5. Start development server
 pnpm dev
 ```
-Open [http://localhost:3000](http://localhost:3000) to access the application.
 
-### Local demo data
+Open [http://localhost:3000](http://localhost:3000). Demo-data commands are available for local development; never run them against production data.
+
+Useful checks:
 
 ```bash
-pnpm db:seed-clean      # one clean return
-pnpm db:seed-scenarios  # one return for each Receive & check step
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm test:e2e
 ```
 
-`db:seed-scenarios` adds six returns covering inbound check-in, partial and full check-in, item checks, and the legacy check-in review. It can be run repeatedly.
+## GitHub checks and production delivery
 
----
+The maintained branch is `main`. Push reviewed changes to GitHub to start CI and CodeQL. CI checks types, lint, tests, the production build, and the Docker image. The production workflow waits for both CI and CodeQL to pass on the exact commit before deployment.
 
-## Production Deployment
+After the checks pass, GitHub Actions backs up production data, deploys the verified image to KVM4, checks application health and version, and removes superseded application releases and images. Database, Redis, and object-storage volumes are preserved. The workflow creates one GitHub production deployment record, then publishes the matching version tag and release notes.
 
-The Docker Compose stack can run behind its included Caddy proxy or KVM4's host Nginx. Follow the [deployment guide](docs/DEPLOYMENT.md) to build the image, migrate the database, and verify the release.
+Documentation-only changes do not trigger a production deployment. For each application release, update the version in `package.json`, add a dated section to `docs/CHANGELOG.md`, and keep the Docker image version aligned. The workflow validates these values.
 
----
+## Documentation
 
-## Complete Project Documentation
-
-For deep technical details, architecture specifications, API references, and database schemas:
-
-- [User guide](docs/USER-GUIDE.md) — Staff workflow for intake, check-in, item checks, processing, and outbound shipping.
-- [Architecture](docs/ARCHITECTURE.md) — Application modules and state contracts.
-- [Development](docs/DEVELOPMENT.md) — Local workflows, scripts, testing, and UI standards.
-- [Deployment](docs/DEPLOYMENT.md) — Docker Compose, TLS, health checks, and backup/restore.
-- [Environment](docs/ENVIRONMENT.md) — Environment variable reference.
-- [API](docs/API.md) — API endpoints and request/response formats.
-- [Database](docs/DATABASE.md) — Schema groups and migration workflow.
-- [Tracking](docs/tracking.md) — 17TRACK configuration and warehouse workflow.
-- [Changelog](docs/CHANGELOG.md) — Version history and release notes.
+- [Staff user guide](docs/USER-GUIDE.md)
+- [Developer setup and scripts](docs/DEVELOPMENT.md)
+- [Deployment, backup, and restore](docs/DEPLOYMENT.md)
+- [Environment variables](docs/ENVIRONMENT.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [API reference](docs/API.md)
+- [Database and migrations](docs/DATABASE.md)
+- [Release history](docs/CHANGELOG.md)
+- [Security policy](SECURITY.md)

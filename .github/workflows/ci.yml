@@ -126,6 +126,11 @@ jobs:
           lines = Path(".github/workflows/deploy.yml").read_text().splitlines()
           ssh_scripts = [line for line in lines if '"bash -s" << EOF' in line]
           errors = []
+          production_environments = sum(line.strip() == "environment:" for line in lines)
+          if production_environments != 1:
+              errors.append(
+                  f"expected one production environment and deployment record, found {production_environments}"
+              )
           if len(ssh_scripts) != 2:
               errors.append(f"expected two SSH script streams, found {len(ssh_scripts)}")
           release_dir_assignments = sum(
