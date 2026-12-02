@@ -16,6 +16,20 @@ jobs:
   quality:
     name: Typecheck, Lint, Unit Tests & Build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: ebay_management_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d ebay_management_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -44,7 +58,20 @@ jobs:
       - name: ESLint
         run: pnpm lint
 
+      - name: Prepare isolated database for unit tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/ebay_management_test
+        run: node scripts/migrate.mjs
+
       - name: Unit tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/ebay_management_test
+          REDIS_URL: redis://127.0.0.1:6379/0
+          TEST_DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/ebay_management_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379/1
+          TEST_BETTER_AUTH_SECRET: ci-unit-secret-value-32chars-minimum
+          TEST_BETTER_AUTH_URL: http://localhost:3000
         run: pnpm test:unit
 
       - name: Next.js production build
@@ -93,9 +120,13 @@ jobs:
       NODE_ENV: test
       DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/ebay_management_test
       REDIS_URL: redis://127.0.0.1:6379
+      TEST_DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/ebay_management_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379/1
       BETTER_AUTH_URL: http://localhost:3000
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       BETTER_AUTH_SECRET: ci-integration-secret-value-32chars-minimum
+      TEST_BETTER_AUTH_SECRET: ci-integration-secret-value-32chars-minimum
+      TEST_BETTER_AUTH_URL: http://localhost:3000
       S3_ENDPOINT: http://127.0.0.1:9000
       S3_ACCESS_KEY: ci-access
       S3_SECRET_KEY: ci-secret

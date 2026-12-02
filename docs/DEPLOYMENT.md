@@ -196,15 +196,17 @@ Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_
 
 ### GitHub release flow
 
-GitHub Actions runs on every branch push and pull request to `main`. CI performs TypeScript checks, ESLint, unit tests, PostgreSQL/Redis integration tests, the Next.js production build, and a Docker build. Protect `main` so changes merge through pull requests and require these three checks:
+GitHub Actions runs on every branch push and pull request to `main`. CI performs TypeScript checks, ESLint, unit tests, PostgreSQL/Redis integration tests, the Next.js production build, and a Docker build. The intended `main` policy is pull requests with these three checks required:
 
 - `Typecheck, Lint, Unit Tests & Build`
 - `Integration Tests (PostgreSQL 18 + Redis 7)`
 - `Docker Image Build Verification`
 
+The `main` branch now enforces pull requests, all three checks, linear history, and resolved conversations. Admin bypass and force pushes are disabled. No approving review is required, so the repository owner can merge after CI passes.
+
 Merging to `main` does not deploy to production. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It checks CI for that exact commit, checks the release version metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. If the health check fails, it attempts to restore the previous container and release link.
 
-Create a GitHub Actions environment named `production` and restrict deployments to the protected `main` branch. Add these environment secrets:
+Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 
 | Secret | Value |
 | --- | --- |

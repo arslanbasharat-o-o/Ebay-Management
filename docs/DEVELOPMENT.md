@@ -83,7 +83,7 @@ The application will be accessible at [http://localhost:3000](http://localhost:3
 
 1. Create a branch from `main` for each change: `git switch -c feature/short-description`.
 2. Push the branch. GitHub Actions runs typecheck, lint, unit tests, PostgreSQL/Redis integration tests, the production build, and a Docker build.
-3. Open a pull request into `main`. Merge only after the required CI checks pass.
+3. Open a pull request into `main`. GitHub blocks merging until all three required CI checks pass.
 4. Production is not updated when a pull request is merged. Start **Deploy to KVM4** from GitHub Actions and select `main` only when you are ready to release. The workflow verifies that CI passed for that exact commit before it connects to the server.
 
 For an application release, update `package.json`, add the dated version heading to `docs/CHANGELOG.md`, and match the image tag in `docker/docker-compose.kvm4.yml`. CI and the production workflow both check these values.
