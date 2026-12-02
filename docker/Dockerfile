@@ -1,5 +1,5 @@
 # Stage 1: Base Alpine runtime with Node 22
-FROM node:22-alpine AS base
+FROM node:25-alpine AS base
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
 RUN npm install -g pnpm@12.18.0
@@ -36,7 +36,7 @@ ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build \
 RUN pnpm build
 
 # Stage 4: Production runner with unprivileged user
-FROM node:22-alpine AS runner
+FROM node:25-alpine AS runner
 WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
 ENV NODE_ENV=production
