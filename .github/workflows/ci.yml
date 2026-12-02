@@ -48,24 +48,56 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
-      - name: Check commit subject format
-        if: github.event_name != 'pull_request'
+      - name: Check every commit subject
         shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          subject="$(git log -1 --format=%s "$GITHUB_SHA")"
-          word_count="$(printf '%s\n' "$subject" | awk '{print NF}')"
-          character_count="${#subject}"
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
 
-          if (( word_count < 5 || word_count > 10 )); then
-            echo "::error::Commit subject must contain 5–10 words: ${subject}"
-            exit 1
-          fi
+          head = os.environ["HEAD_SHA"]
+          base = os.environ.get("PR_BASE_SHA", "")
+          revision = f"{base}..{head}" if base else head
+          commits = subprocess.check_output(
+              ["git", "rev-list", "--reverse", revision], text=True
+          ).splitlines()
+          subjects = set()
+          failures = []
 
-          if (( character_count >= 60 )); then
-            echo "::error::Commit subject must be fewer than 60 characters: ${subject}"
-            exit 1
-          fi
+          for commit in commits:
+              subject = subprocess.check_output(
+                  ["git", "show", "-s", "--format=%s", commit], text=True
+              ).rstrip("\n")
+              words = subject.split()
+              reasons = []
+              if not 5 <= len(words) <= 10:
+                  reasons.append(f"{len(words)} words; expected 5–10")
+              if len(subject) >= 60:
+                  reasons.append(f"{len(subject)} characters; expected fewer than 60")
+              if not subject[:1].isupper():
+                  reasons.append("sentence case must start with a capital letter")
+              if re.match(r"^(feat|fix|chore|refactor|docs|test|ci|build|perf|style)(\([^)]*\))?:", subject, re.I):
+                  reasons.append("conventional prefixes are not allowed")
+              if subject in subjects:
+                  reasons.append("subject repeats another commit in this history")
+              subjects.add(subject)
+              if reasons:
+                  failures.append(f"{commit[:7]} {subject}: {'; '.join(reasons)}")
+
+          if failures:
+              print("::error::Commit subject policy failed:", file=sys.stderr)
+              print("\n".join(failures), file=sys.stderr)
+              sys.exit(1)
+          print(f"Checked {len(commits)} unique commit subjects.")
+          PY
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

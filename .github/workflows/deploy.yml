@@ -1,11 +1,13 @@
 name: Deploy to KVM4
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 concurrency:
   group: deploy-kvm4
@@ -16,40 +18,66 @@ jobs:
     name: Verify production candidate
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     outputs:
       ci_run_id: ${{ steps.ci.outputs.run_id }}
       app_version: ${{ steps.release.outputs.app_version }}
       commit_sha: ${{ steps.release.outputs.commit_sha }}
     steps:
-      - name: Confirm CI and CodeQL passed for this exact commit
+      - name: Wait for CI and CodeQL on this exact commit
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          CI_RUN_ID=$(gh run list \
-            --repo "$GITHUB_REPOSITORY" \
-            --workflow ci.yml \
-            --branch main \
-            --commit "$GITHUB_SHA" \
-            --limit 20 \
-            --json databaseId,status,conclusion \
-            --jq '[.[] | select(.status == "completed" and .conclusion == "success")][0].databaseId // empty')
-          if [ -z "$CI_RUN_ID" ]; then
-            echo "A successful main CI run with a release image was not found for $GITHUB_SHA."
-            exit 1
-          fi
+          MAX_ATTEMPTS=120
+          POLL_SECONDS=15
+          CI_RUN_ID=""
 
-          CODEQL_PASSED=$(gh run list \
-            --repo "$GITHUB_REPOSITORY" \
-            --workflow codeql.yml \
-            --branch main \
-            --event push \
-            --commit "$GITHUB_SHA" \
-            --limit 20 \
-            --json status,conclusion \
-            --jq 'any(.[]; .status == "completed" and .conclusion == "success")')
-          if [ "$CODEQL_PASSED" != "true" ]; then
-            echo "CodeQL has not passed for $GITHUB_SHA; production deployment is blocked."
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            CI_RUN=$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow ci.yml \
+              --branch main \
+              --event push \
+              --commit "$GITHUB_SHA" \
+              --limit 20 \
+              --json databaseId,status,conclusion \
+              --jq '.[0] // empty')
+            CODEQL_RUN=$(gh run list \
+              --repo "$GITHUB_REPOSITORY" \
+              --workflow codeql.yml \
+              --branch main \
+              --event push \
+              --commit "$GITHUB_SHA" \
+              --limit 20 \
+              --json status,conclusion \
+              --jq '.[0] // empty')
+
+            CI_STATUS=$(jq -r '.status // empty' <<< "$CI_RUN")
+            CI_CONCLUSION=$(jq -r '.conclusion // empty' <<< "$CI_RUN")
+            CODEQL_STATUS=$(jq -r '.status // empty' <<< "$CODEQL_RUN")
+            CODEQL_CONCLUSION=$(jq -r '.conclusion // empty' <<< "$CODEQL_RUN")
+
+            if [ "$CI_STATUS" = completed ] && [ "$CI_CONCLUSION" != success ]; then
+              echo "CI concluded ${CI_CONCLUSION:-without success}; deployment is blocked."
+              exit 1
+            fi
+            if [ "$CODEQL_STATUS" = completed ] && [ "$CODEQL_CONCLUSION" != success ]; then
+              echo "CodeQL concluded ${CODEQL_CONCLUSION:-without success}; deployment is blocked."
+              exit 1
+            fi
+            if [ "$CI_STATUS" = completed ] && [ "$CI_CONCLUSION" = success ] \
+              && [ "$CODEQL_STATUS" = completed ] && [ "$CODEQL_CONCLUSION" = success ]; then
+              CI_RUN_ID=$(jq -r '.databaseId' <<< "$CI_RUN")
+              break
+            fi
+
+            echo "Waiting for CI and CodeQL ($attempt/$MAX_ATTEMPTS) on $GITHUB_SHA."
+            sleep "$POLL_SECONDS"
+          done
+
+          if [ -z "$CI_RUN_ID" ]; then
+            echo "CI and CodeQL did not both pass within 30 minutes."
             exit 1
           fi
           echo "run_id=${CI_RUN_ID}" >> "$GITHUB_OUTPUT"
@@ -134,6 +162,18 @@ jobs:
           printf '%s\n' "$KVM4_SSH_KEY" > ~/.ssh/id_deploy
           printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+
+      - name: Back up production database and objects
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+          KVM4_BACKUP_ENCRYPTION_KEY: ${{ secrets.KVM4_BACKUP_ENCRYPTION_KEY }}
+        run: |
+          test -n "$KVM4_BACKUP_ENCRYPTION_KEY"
+          printf '%s\n' "$KVM4_BACKUP_ENCRYPTION_KEY" | ssh -T \
+            -i ~/.ssh/id_deploy \
+            "${KVM4_USER}@${KVM4_HOST}" \
+            "bash -c 'IFS= read -r BACKUP_ENCRYPTION_KEY; export BACKUP_ENCRYPTION_KEY; export BACKUP_DIR=/opt/ebay-management/backups; export BACKUP_RETENTION_DAYS=90; export COMPOSE_OVERRIDE_FILE=/opt/ebay-management/current/docker/docker-compose.kvm4.yml; exec /bin/bash /opt/ebay-management/current/docker/scripts/backup.sh'"
 
       - name: Sync release and deploy on KVM4
         env:
@@ -226,15 +266,120 @@ jobs:
           # the previous recovery tag intact.
           docker tag "\${IMAGE}" "ebay-management-app:\${APP_VERSION}"
 
-          for dir in "\${APP_ROOT}"/releases/*; do
-            [ -d "\${dir}" ] || continue
-            base=\$(basename "\${dir}")
-            if [ "\${base}" != "\${RELEASE_DIR}" ] \
-              && [ "\${dir}" != "\${PREVIOUS_RELEASE}" ] \
-              && [ "\${base}" != "v1.2.33-8bc8adf" ]; then
-              rm -rf "\${dir}"
+          EOF
+
+  release:
+    name: Tag the healthy production release
+    needs: [verify, deploy]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APP_VERSION: ${{ needs.verify.outputs.app_version }}
+      COMMIT_SHA: ${{ needs.verify.outputs.commit_sha }}
+    steps:
+      - name: Checkout the deployed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.commit_sha }}
+          fetch-depth: 0
+
+      - name: Create immutable version tag and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${APP_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            TAG_SHA=$(git rev-list -n 1 "$TAG")
+            if [ "$TAG_SHA" != "$COMMIT_SHA" ]; then
+              echo "Tag ${TAG} already points to a different commit; refusing to move it."
+              exit 1
             fi
+          else
+            git tag -a "$TAG" "$COMMIT_SHA" -m "Ebay Management ${TAG}"
+            git push origin "$TAG"
+          fi
+
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            awk -v version="$APP_VERSION" '
+              index($0, "## " version " — ") == 1 { in_release = 1; next }
+              in_release && /^## / { exit }
+              in_release { print }
+            ' docs/CHANGELOG.md > .release-notes.md
+            test -s .release-notes.md
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$COMMIT_SHA" \
+              --title "Ebay Management ${TAG}" \
+              --notes-file .release-notes.md
+          fi
+
+  cleanup:
+    name: Remove stale application releases
+    needs: [verify, deploy, release]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      APP_VERSION: ${{ needs.verify.outputs.app_version }}
+      COMMIT_SHA: ${{ needs.verify.outputs.commit_sha }}
+    steps:
+      - name: Configure SSH with pinned host key
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+          KVM4_SSH_KEY: ${{ secrets.KVM4_SSH_KEY }}
+          KVM4_KNOWN_HOSTS: ${{ secrets.KVM4_KNOWN_HOSTS }}
+        run: |
+          test -n "$KVM4_HOST" && test -n "$KVM4_USER" && test -n "$KVM4_SSH_KEY" && test -n "$KVM4_KNOWN_HOSTS"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KVM4_SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
+
+      - name: Keep only the verified app release
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+        run: |
+          RELEASE_DIR="v${APP_VERSION}-${COMMIT_SHA}"
+          ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF
+          set -euo pipefail
+          APP_ROOT=/opt/ebay-management
+          CURRENT="\$(readlink -f "\${APP_ROOT}/current")"
+          TARGET="\${APP_ROOT}/releases/${RELEASE_DIR}"
+          EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
+          ACTIVE_IMAGE=\$(docker inspect --format '{{.Config.Image}}' ebay-management-web-1)
+
+          test "\${CURRENT}" = "\${TARGET}"
+          test "\${ACTIVE_IMAGE}" = "\${EXPECTED_IMAGE}"
+          curl -fsS http://127.0.0.1:23012/api/health >/dev/null
+          curl -fsS http://127.0.0.1:23012/api/version | grep -Fq '"version":"${APP_VERSION}"'
+          docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
+
+          for dir in "\${APP_ROOT}"/releases/*; do
+            [ -e "\${dir}" ] || [ -L "\${dir}" ] || continue
+            [ "\${dir}" = "\${TARGET}" ] && continue
+            rm -rf -- "\${dir}"
           done
-          docker image prune -f >/dev/null
-          docker builder prune -f >/dev/null
+
+          while IFS= read -r image_ref; do
+            [ -n "\${image_ref}" ] || continue
+            case "\${image_ref}" in
+              "\${EXPECTED_IMAGE}"|"ebay-management-app:${APP_VERSION}") ;;
+              *) docker image rm "\${image_ref}" >/dev/null ;;
+            esac
+          done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app)
+
+          # App cleanup is scoped to releases and images; production volumes are never pruned.
+          test "\$(find "\${APP_ROOT}/releases" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
+          docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
+          docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "\${EXPECTED_IMAGE}"
+          docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "ebay-management-app:${APP_VERSION}"
           EOF

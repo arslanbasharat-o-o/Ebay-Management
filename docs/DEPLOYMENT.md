@@ -205,11 +205,11 @@ GitHub Actions runs on pushes to `main` and pull requests targeting `main`. Push
 - `Review dependency changes`
 - `CodeQL Analysis`
 
-`main` is the only maintained branch. Branch protection enforces linear history and blocks force pushes and branch deletion. CI runs after each push; the production workflow blocks deployment unless CI and CodeQL passed for that exact commit.
+`main` is the only maintained branch. Branch protection enforces linear history and blocks force pushes and branch deletion. CI checks every commit subject in the pushed history, then runs typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, the production build, and Docker image verification. CodeQL runs independently on the same push.
 
-Pushing to `main` does not deploy to production. A successful push or manual CI run stores its Docker image and checksum as a commit-specific artifact for 30 days. If a run needs a clean retry, start **Actions → CI → Run workflow** on `main`. To release, start **Actions → Deploy to KVM4 → Run workflow** on `main`. It verifies CI and CodeQL for that exact commit, downloads and checks the image CI built, checks release metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. The server does not rebuild the image.
+Each push to `main` starts **Deploy to KVM4** automatically. It waits for both CI and CodeQL to pass for the exact commit, downloads the Docker image CI built, and verifies its checksum and release metadata. Before migrations, it creates encrypted PostgreSQL and RustFS backups in `/opt/ebay-management/backups`; GitHub supplies the encryption key, and the workflow retains backups for 90 days. The server never rebuilds the image. `workflow_dispatch` remains available on `main` to retry a verified deployment.
 
-After the health and version endpoints respond successfully, the workflow moves the Compose-compatible `ebay-management-app:<version>` tag to the verified image. A failed health check triggers an attempt to restore the previous container and release link; the Compose tag stays on the previous verified image. Application rollback does not reverse database migrations. Keep migrations backward-compatible with the previous application version and verify a recent, restorable production backup before deployment.
+After migration and deployment, the workflow verifies `/api/health` and `/api/version`, then moves the Compose-compatible `ebay-management-app:<version>` tag. A failed health check attempts to restore the previous container and release link; the previous release and image remain available until the successful deployment is tagged. On success, GitHub creates an immutable `vX.Y.Z` tag and release notes from the changelog. A final cleanup job removes older application release directories and `ebay-management-app` images. It never prunes Docker volumes: PostgreSQL, Redis, and RustFS data stay in their named volumes. Application rollback does not reverse database migrations, so migrations must remain compatible with the previous application version.
 
 Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 
@@ -219,6 +219,7 @@ Create a GitHub Actions environment named `production` and restrict deployments 
 | `KVM4_USER` | SSH deploy user with access to the Docker socket and `/opt/ebay-management` |
 | `KVM4_SSH_KEY` | Private key for a dedicated deploy key installed for that server user |
 | `KVM4_KNOWN_HOSTS` | Pinned SSH host key line(s) for KVM4 |
+| `KVM4_BACKUP_ENCRYPTION_KEY` | Secret used to encrypt production database and RustFS backups |
 
 The server must already have `/opt/ebay-management/current/.env` and the `ebay-management_internal_net` Docker network. Keep production credentials in the server `.env`; GitHub only receives the SSH deployment credentials. Do not add either set of credentials to the repository.
 

@@ -8,7 +8,7 @@
 - Give it a light, witty turn like the examples below; keep the meaning clear and never force a joke.
 - Use a fresh phrase for each commit. Avoid generic subjects, conventional prefixes, ticket-only titles, and recycled wording.
 - Before committing, count the words and check the character limit.
-- CI checks the word and character limits on pushes to `main` and manual runs; agents must still check that the wording is specific, witty, and unique.
+- CI checks every pushed commit and pull request for word count, character limit, sentence case, forbidden prefixes, and unique subjects. Agents must still keep the wording specific and lightly witty.
 
 Good examples:
 
