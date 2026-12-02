@@ -205,7 +205,7 @@ GitHub Actions runs on pushes to `main` and pull requests targeting `main`. Push
 - `Review dependency changes`
 - `CodeQL Analysis`
 
-`main` is the only maintained branch. Its status checks, linear history, and conversation-resolution rules remain configured. Pushes start CI; the production workflow separately blocks deployment unless CI and CodeQL passed for the exact commit.
+`main` is the only maintained branch. Branch protection enforces linear history and blocks force pushes and branch deletion. CI runs after each push; the production workflow blocks deployment unless CI and CodeQL passed for that exact commit.
 
 Pushing to `main` does not deploy to production. A successful push or manual CI run stores its Docker image and checksum as a commit-specific artifact for 30 days. If a run needs a clean retry, start **Actions → CI → Run workflow** on `main`. To release, start **Actions → Deploy to KVM4 → Run workflow** on `main`. It verifies CI and CodeQL for that exact commit, downloads and checks the image CI built, checks release metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. The server does not rebuild the image.
 
