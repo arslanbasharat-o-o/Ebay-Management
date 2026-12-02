@@ -128,6 +128,11 @@ jobs:
           errors = []
           if len(ssh_scripts) != 2:
               errors.append(f"expected two SSH script streams, found {len(ssh_scripts)}")
+          release_dir_assignments = sum(
+              line.strip() == 'RELEASE_DIR="${RELEASE_DIR}"' for line in lines
+          )
+          if release_dir_assignments != 2:
+              errors.append("both remote scripts must receive the verified release directory")
           for line in ssh_scripts:
               if "ssh -n" in line:
                   errors.append("ssh -n discards the script sent to bash -s")

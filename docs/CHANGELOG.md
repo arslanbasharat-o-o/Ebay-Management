@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.10 — 2026-12-02
+
+### Fixed
+
+- Pass the verified release directory into strict-mode cleanup so stale app files can be removed after deployment checks pass.
+- Keep SSH completion markers on their own lines and reject remote deployment or cleanup no-ops.
+
 ## 1.12.9 — 2026-12-02
 
 ### Fixed

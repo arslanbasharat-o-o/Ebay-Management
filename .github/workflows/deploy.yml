@@ -372,6 +372,7 @@ jobs:
           ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"
           set -euo pipefail
           APP_ROOT=/opt/ebay-management
+          RELEASE_DIR="${RELEASE_DIR}"
           CURRENT="\$(readlink -f "\${APP_ROOT}/current")"
           TARGET="\${APP_ROOT}/releases/${RELEASE_DIR}"
           EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
