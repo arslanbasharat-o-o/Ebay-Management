@@ -202,7 +202,7 @@ GitHub Actions runs on every branch push and pull request to `main`. CI performs
 - `Integration Tests (PostgreSQL 18 + Redis 7)`
 - `Docker Image Build Verification`
 
-This repository is private, and GitHub currently blocks branch protection on it until the account is upgraded to Pro. Until then, use pull requests and merge only after all three checks pass; GitHub cannot enforce that rule on direct pushes. [GitHub plan availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule#who-can-use-this-feature).
+The `main` branch now enforces pull requests, all three checks, linear history, and resolved conversations. Admin bypass and force pushes are disabled. No approving review is required, so the repository owner can merge after CI passes.
 
 Merging to `main` does not deploy to production. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It checks CI for that exact commit, checks the release version metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. If the health check fails, it attempts to restore the previous container and release link.
 
