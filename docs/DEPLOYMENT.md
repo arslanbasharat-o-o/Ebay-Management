@@ -196,15 +196,17 @@ Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_
 
 ### GitHub release flow
 
-GitHub Actions runs on every branch push and pull request to `main`. CI performs TypeScript checks, ESLint, unit tests, PostgreSQL/Redis integration tests, the Next.js production build, and a Docker build. Protect `main` so changes merge through pull requests and require these three checks:
+GitHub Actions runs on every branch push and pull request to `main`. CI performs TypeScript checks, ESLint, unit tests, PostgreSQL/Redis integration tests, the Next.js production build, and a Docker build. The intended `main` policy is pull requests with these three checks required:
 
 - `Typecheck, Lint, Unit Tests & Build`
 - `Integration Tests (PostgreSQL 18 + Redis 7)`
 - `Docker Image Build Verification`
 
+This repository is private, and GitHub currently blocks branch protection on it until the account is upgraded to Pro. Until then, use pull requests and merge only after all three checks pass; GitHub cannot enforce that rule on direct pushes. [GitHub plan availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule#who-can-use-this-feature).
+
 Merging to `main` does not deploy to production. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It checks CI for that exact commit, checks the release version metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. If the health check fails, it attempts to restore the previous container and release link.
 
-Create a GitHub Actions environment named `production` and restrict deployments to the protected `main` branch. Add these environment secrets:
+Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 
 | Secret | Value |
 | --- | --- |
