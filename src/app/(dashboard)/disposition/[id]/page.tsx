@@ -226,7 +226,7 @@ export default function SplitDispositionReviewPage() {
           } else {
             setLoadState({
               status: "unavailable",
-              message: "Couldn't load this return. Reload the page or return to Next steps.",
+              message: "Couldn't load this return. Reload the page or return to Processing.",
             });
           }
         }
@@ -235,7 +235,7 @@ export default function SplitDispositionReviewPage() {
         console.error("Load error:", e);
         setLoadState({
           status: "unavailable",
-          message: "Couldn't load this return. Reload the page or return to Next steps.",
+          message: "Couldn't load this return. Reload the page or return to Processing.",
         });
       }
     }
@@ -388,7 +388,7 @@ export default function SplitDispositionReviewPage() {
       }
 
       if (items.length === 0) {
-        throw new Error("Choose at least one next step before finalizing the decision.");
+        throw new Error("Choose at least one processing option before finalizing the decision.");
       }
 
       const propRes = await workflowFetch("/api/disposition", {
@@ -503,11 +503,11 @@ export default function SplitDispositionReviewPage() {
         <PageErrorState
           className="my-6"
           title="Return unavailable"
-          description={loadError || "Couldn't load this return. Try again or return to Next steps."}
+          description={loadError || "Couldn't load this return. Try again or return to Processing."}
           actions={
             <>
               <Button onClick={() => setLoadRetry((attempt) => attempt + 1)}>Try again</Button>
-              <PageBackLink href="/disposition" label="Back to next steps" className="mt-0 w-full justify-center sm:w-auto" />
+              <PageBackLink href="/disposition" label="Back to processing" className="mt-0 w-full justify-center sm:w-auto" />
             </>
           }
         />
@@ -519,7 +519,7 @@ export default function SplitDispositionReviewPage() {
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
         <div className="flex min-w-0 flex-col items-start gap-3">
-          <PageBackLink href="/disposition" label="Back to next steps" />
+          <PageBackLink href="/disposition" label="Back to processing" />
           <div className="min-w-0">
             <h1 className="type-page-title">{pageTitle}</h1>
             <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -571,7 +571,7 @@ export default function SplitDispositionReviewPage() {
             <Layers className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div>
               <p className="font-medium">Waiting for an eBay decision</p>
-              <p className="mt-1 text-muted-foreground">An eBay account manager will choose the next step.</p>
+              <p className="mt-1 text-muted-foreground">An eBay account manager will choose the processing decision.</p>
             </div>
           </div>
         )}
@@ -593,7 +593,7 @@ export default function SplitDispositionReviewPage() {
             <div>
               <div className="font-semibold text-sm">Another decision maker required</div>
               <div className="mt-1 text-sm">
-                You checked this return, so you can&apos;t finalize its next steps. Another eBay staff member must decide.
+                You checked this return, so you can&apos;t finalize its processing decision. Another eBay staff member must decide.
               </div>
             </div>
           </div>
@@ -605,7 +605,7 @@ export default function SplitDispositionReviewPage() {
             <div>
               <div className="font-semibold text-sm">Another approver is needed</div>
               <div className="mt-1 text-sm">
-                You suggested these next steps, so another eBay staff member must decide.
+                You suggested this processing decision, so another eBay staff member must decide.
               </div>
             </div>
           </div>
@@ -960,7 +960,7 @@ export default function SplitDispositionReviewPage() {
                       </div>
                       {inspection.inspectorNotes && <p className="mt-3 border-t border-border/60 pt-3 text-sm text-muted-foreground">{inspection.inspectorNotes}</p>}
                       <div className="mt-3 border-t border-border/60 pt-3">
-                        <p className="mb-2 text-xs font-medium text-muted-foreground">Inspection photos</p>
+                        <p className="mb-2 text-xs font-medium text-muted-foreground">Item check photos</p>
                         {inspectionPhotos.length > 0 ? (
                           <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3">
                             {inspectionPhotos.map((photo: any) => (
@@ -996,7 +996,7 @@ export default function SplitDispositionReviewPage() {
                             ))}
                           </div>
                         ) : (
-                          <p className="text-sm text-muted-foreground">No inspection photos uploaded.</p>
+                          <p className="text-sm text-muted-foreground">No item check photos uploaded.</p>
                         )}
                       </div>
                     </div>
@@ -1004,21 +1004,21 @@ export default function SplitDispositionReviewPage() {
 
                   {!canPropose && !existingApproval ? (
                     <p className="rounded-md bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-                      Next-step choices will appear here after eBay staff submit them.
+                      Processing choices will appear here after eBay staff submit them.
                     </p>
                   ) : line.isSerialized ? (
                     <div className="space-y-2">
-                      <p className="text-xs font-medium text-muted-foreground">Choose a next step for each received item</p>
+                      <p className="text-xs font-medium text-muted-foreground">Choose processing for each received item</p>
                       {availableUnits.length > 0 ? availableUnits.map((unit: any) => (
                         <div key={unit.id} className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
                           <span className="truncate font-mono text-xs">{unit.serialNumber || "No serial number"}</span>
                           <SearchableSelect
-                            aria-label={`Next step for ${unit.serialNumber || "this item"}`}
+                            aria-label={`Processing option for ${unit.serialNumber || "this item"}`}
                             value={serializedUnitChannels[line.id]?.[unit.id] || ""}
                             onChange={(val) => updateSerializedChannel(line.id, unit.id, val)}
                             disabled={!canEditProposal || submitting}
-                            placeholder="Choose a next step"
-                            searchPlaceholder="Search processing outcomes..."
+                            placeholder="Choose processing option"
+                            searchPlaceholder="Search processing options..."
                             triggerClassName="h-9 text-xs"
                             options={SELECTABLE_CHANNELS.map((channel) => ({
                               value: channel,
@@ -1028,14 +1028,14 @@ export default function SplitDispositionReviewPage() {
                         </div>
                       )) : (
                         <p role="alert" className="rounded-md bg-warning/10 p-3 text-sm text-warning">
-                          Add serial numbers during check-in before choosing a processing outcome.
+                          Add serial numbers during check-in before choosing a processing option.
                         </p>
                       )}
                     </div>
                   ) : received === 1 ? (
                     <div className="space-y-2">
                       <p className="text-xs font-medium text-muted-foreground">
-                        Next step
+                        Processing option
                       </p>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         {channelsToDisplay.map((channel) => {
@@ -1311,7 +1311,7 @@ export default function SplitDispositionReviewPage() {
                 <div>
                   <p className="font-semibold text-xs sm:text-sm">Too many items assigned</p>
                   <p className="text-xs text-destructive/90">
-                    Checked in: {receivedQty} {receivedQty === 1 ? "item" : "items"}. Assigned across next steps: {totalAllocated}. Reduce the numbers to continue.
+                    Checked in: {receivedQty} {receivedQty === 1 ? "item" : "items"}. Assigned for processing: {totalAllocated}. Reduce the numbers to continue.
                   </p>
                 </div>
               </div>
@@ -1319,7 +1319,7 @@ export default function SplitDispositionReviewPage() {
           ) : canEditProposal && !isAllocationComplete && lineItems.length > 0 ? (
             <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-xs text-muted-foreground">
               <AlertCircle className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span>Choose a next step for every checked-in item.</span>
+              <span>Choose a processing option for every checked-in item.</span>
             </div>
           ) : null}
 
@@ -1331,14 +1331,14 @@ export default function SplitDispositionReviewPage() {
               className="w-full sm:w-auto gap-2 text-xs"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back to next steps
+              Back to processing
             </Button>
 
             <div className="flex w-full sm:w-auto items-center justify-end gap-3">
               {existingApproval?.status === "APPROVED" ? (
                 <div className="flex items-center gap-2 text-xs font-medium text-success">
                   <CheckCircle2 className="h-4 w-4 text-success" />
-                  <span>Next steps approved</span>
+                  <span>Processing decision approved</span>
                 </div>
               ) : existingApproval?.status === "PENDING" && canApprove ? (
                 <>

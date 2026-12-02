@@ -71,7 +71,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   VENDOR_RETURNS: "Supplier returns",
   SHIPPING_DISPATCH: "Shipping",
   RMA_RECEIVING: "Return check-in",
-  DISPOSITION: "Next step",
+  DISPOSITION: "Processing",
   SHIPMENT: "Shipment",
   VENDOR_RETURN: "Supplier return",
   MANUAL_STOCK_RECEIPT: "Manual stock receipt",
@@ -149,7 +149,7 @@ export function formatActivityReason(reason: string): string {
   if (reason.startsWith("Split disposition proposal submitted")) return "Processing decision submitted for review.";
   if (reason.startsWith("Split disposition approved by")) return "Processing decision approved.";
   if (reason.startsWith("Final eBay decision approved")) return "Final eBay decision approved. Return completed.";
-  if (reason.startsWith("Approved item decisions were executed")) return "Approved next steps applied. Return completed.";
+  if (reason.startsWith("Approved item decisions were executed")) return "Approved processing decision applied. Return completed.";
   if (reason.startsWith("All ") && (reason.includes("Inspection recommendations submitted") || reason.includes("inspected by"))) {
     const checkedCount = reason.match(/^All (\d+) received line item/);
     const count = checkedCount ? Number(checkedCount[1]) : undefined;
@@ -157,7 +157,7 @@ export function formatActivityReason(reason: string): string {
   }
   if (reason.startsWith("Supplier refund decision:")) return reason;
   if (reason.startsWith("Supplier rejected")) return "Supplier rejected the return claim.";
-  if (reason.startsWith("Disposition [")) return "Approved next steps applied to stock.";
+  if (reason.startsWith("Disposition [")) return "Approved processing decision applied to stock.";
   if (reason === "Inventory ledger stock movements executed for split disposition") {
     return "Stock updated for the processing decision.";
   }

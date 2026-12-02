@@ -51,7 +51,7 @@ export function assertInspectorCannotApprove(params: {
 
   if (!cleanInspector || !cleanApprover || cleanInspector === cleanApprover) {
     throw new SoDViolationError(
-      "You can't finalize next steps for a return you checked. Ask another eBay staff member to decide."
+      "You can't finalize processing decisions for a return you checked. Ask another eBay staff member to decide."
     );
   }
 }

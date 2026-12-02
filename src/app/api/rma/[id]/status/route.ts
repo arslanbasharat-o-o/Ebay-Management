@@ -112,7 +112,7 @@ export async function POST(
     if (toStatus === "AWAITING_DISPOSITION_APPROVAL") {
       return NextResponse.json(
         {
-          error: "Check the items before asking for approval on the next steps.",
+          error: "Check the items before asking for approval on the processing decision.",
           code: "INSPECTION_SUBMISSION_REQUIRED",
         },
         { status: 400 }
@@ -121,7 +121,7 @@ export async function POST(
     if (toStatus === "APPROVED_FOR_PROCESSING") {
       return NextResponse.json(
         {
-          error: "Get approval for the next steps before moving this return forward.",
+          error: "Get approval for the processing decision before moving this return forward.",
           code: "DISPOSITION_APPROVAL_REQUIRED",
         },
         { status: 400 }
@@ -130,7 +130,7 @@ export async function POST(
     if (toStatus === "PROCESSING") {
       return NextResponse.json(
         {
-          error: "Approve and finish the next steps before moving this return forward.",
+          error: "Approve and finish processing before moving this return forward.",
           code: "INVENTORY_EXECUTION_REQUIRED",
         },
         { status: 400 }

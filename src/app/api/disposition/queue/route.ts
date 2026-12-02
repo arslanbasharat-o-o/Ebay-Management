@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: "Couldn't load the next steps list. Try again." },
+      { error: "Couldn't load the processing list. Try again." },
       { status: error.statusCode || 500 }
     );
   }

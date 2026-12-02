@@ -113,7 +113,7 @@ export async function POST(
     }
 
     return NextResponse.json(
-      { error: error.message || "Couldn't approve this disposition. Try again." },
+      { error: error.message || "Couldn't approve this processing decision. Try again." },
       { status: 500 }
     );
   }

@@ -35,14 +35,14 @@ export default function DispositionQueuePage() {
       setLoadState({ status: "loading" });
       const res = await fetch("/api/disposition/queue");
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error || "Couldn't load the next steps list. Try again.");
+      if (!res.ok) throw new Error(json?.error || "Couldn't load the processing list. Try again.");
       setQueue(Array.isArray(json?.data) ? json.data : []);
       setLoadState({ status: "ready" });
     } catch (e) {
       console.error("Failed to load disposition queue:", e);
       setLoadState({
         status: "unavailable",
-        message: e instanceof Error ? e.message : "Couldn't load the next steps list. Try again.",
+        message: e instanceof Error ? e.message : "Couldn't load the processing list. Try again.",
       });
     }
   };

@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "codex/**"]
+  pull_request:
+    branches: ["main"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Typecheck, Lint, Unit Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript strict check
+        run: ./node_modules/.bin/tsc --noEmit --noUnusedLocals
+
+      - name: ESLint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      - name: Next.js production build
+        env:
+          DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build
+          REDIS_URL: redis://127.0.0.1:6379
+          BETTER_AUTH_URL: https://ebay.txparts.io
+          NEXT_PUBLIC_APP_URL: https://ebay.txparts.io
+          BETTER_AUTH_SECRET: ci-build-only-secret-value-not-used-at-runtime
+          S3_ENDPOINT: http://127.0.0.1:9000
+          S3_ACCESS_KEY: build
+          S3_SECRET_KEY: build
+          S3_BUCKET: build
+          S3_REGION: us-east-1
+        run: pnpm build
+
+  integration:
+    name: Integration Tests (PostgreSQL 18 + Redis 7)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: ebay_management_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d ebay_management_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/ebay_management_test
+      REDIS_URL: redis://127.0.0.1:6379
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      BETTER_AUTH_SECRET: ci-integration-secret-value-32chars-minimum
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_ACCESS_KEY: ci-access
+      S3_SECRET_KEY: ci-secret
+      S3_BUCKET: ci-bucket
+      S3_REGION: us-east-1
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply database schema migrations
+        run: node scripts/migrate.mjs
+
+      - name: Integration tests
+        run: pnpm exec vitest run tests/integration --maxWorkers=1
+
+  docker:
+    name: Docker Image Build Verification
+    runs-on: ubuntu-latest
+    needs: [quality]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: docker build -f docker/Dockerfile --build-arg NEXT_PUBLIC_APP_URL=https://ebay.txparts.io -t ebay-management-app:ci .

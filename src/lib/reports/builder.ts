@@ -471,7 +471,7 @@ export const REPORT_DEFINITIONS: Record<string, ReportDefinition> = {
     description: "See what happens to returned items: back to stock, listed again, sent to suppliers, repaired, discarded, or held.",
     category: "DISPOSITION",
     columns: [
-      { key: "dispositionChannel", label: "Next step" },
+      { key: "dispositionChannel", label: "Processing decision" },
       { key: "totalDecisions", label: "Decisions" },
       { key: "totalQuantity", label: "Total items" },
       { key: "executedQuantity", label: "Items completed" },

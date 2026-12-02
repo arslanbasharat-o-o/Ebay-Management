@@ -794,7 +794,7 @@ export async function submitInspectionChecklist(
         rmaId: rma.id,
         toStatus: "AWAITING_DISPOSITION_APPROVAL",
         actorId: actor.userId,
-        reason: `All ${receivedItems.length} received line item(s) inspected by ${actor.name || actor.email}. Ready for eBay staff to choose the next step.`,
+        reason: `All ${receivedItems.length} received line item(s) inspected by ${actor.name || actor.email}. Ready for eBay staff to choose processing.`,
         // The inspection action was authorized above. This automatic status
         // handoff is part of that completed check; warehouse staff do not
         // gain permission to manually approve or propose dispositions.

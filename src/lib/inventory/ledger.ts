@@ -198,7 +198,7 @@ export class SerializedStateMismatchError extends LedgerError {
 export class InvalidSerializedTransitionError extends LedgerError {
   constructor(fromState: string, toState: string) {
     super(
-      `This item can't move to its next step right now.`,
+      `This item can't change status right now.`,
       409,
       "INVALID_SERIALIZED_TRANSITION"
     );
@@ -574,7 +574,7 @@ export async function executeInventoryMovement(
 
     if (rawDestLoc && !rawDestState) {
       throw new MissingLocationOrStateError(
-        "Choose an item status for the next step."
+        "Choose a destination item status."
       );
     }
 

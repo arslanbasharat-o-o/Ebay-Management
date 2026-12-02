@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: error.message || "Couldn't reopen receiving. Try again." },
+      { error: error.message || "Couldn't reopen check-in. Try again." },
       { status: error.statusCode || 500 }
     );
   }

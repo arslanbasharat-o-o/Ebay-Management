@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.12.7 — 2026-12-02
+
+### Added
+
+- Add GitHub Actions CI/CD workflows (`.github/workflows/ci.yml` and `.github/workflows/deploy.yml`) so all updates pass TypeScript, ESLint, unit tests, PostgreSQL/Redis integration tests, Next.js build, and Docker build verification before deploying to KVM4.
+
+### Changed
+
+- Standardize terminology across UI pages, API responses, validation messages, notifications, reports, activity logs, search results, and loading skeletons (replacing legacy `Next steps` / `Disposition` / `Receiving` / `Inspection` / `pull` user strings with unified **Processing**, **Check-in**, **Item checks**, **Returns**, **Item ID**, and **Pick** wording).
+
+### Fixed
+
+- Fix decision filters and search on Returns (`/rma`) by removing invalid correlations against Drizzle's aliased relation query, and return a concise error instead of exposing raw SQL when the request fails.
+
 ## 1.12.6 — 2026-12-02
 
 ### Fixed
