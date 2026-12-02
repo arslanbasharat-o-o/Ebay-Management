@@ -1,28 +1,60 @@
 name: Deploy to KVM4
 
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: ["main"]
   workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
 
 concurrency:
   group: deploy-kvm4
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy to KVM4 Production
+  verify:
+    name: Verify production candidate
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Confirm CI passed for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PASSED=$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow ci.yml \
+            --commit "$GITHUB_SHA" \
+            --json status,conclusion \
+            --jq 'any(.[]; .status == "completed" and .conclusion == "success")')
+          if [ "$PASSED" != "true" ]; then
+            echo "CI has not passed for $GITHUB_SHA; production deployment is blocked."
+            exit 1
+          fi
+
+      - name: Checkout verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Check release metadata
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          grep -Fq "ebay-management-app:${APP_VERSION}" docker/docker-compose.kvm4.yml
+          grep -Fq "## ${APP_VERSION} — " docs/CHANGELOG.md
+
+  deploy:
+    name: Deploy verified release to KVM4
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
     steps:
       - name: Checkout verified commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Read app version from package.json
         id: version
@@ -32,15 +64,17 @@ jobs:
           echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "release_dir=v${APP_VERSION}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Configure SSH key
+      - name: Configure SSH with pinned host key
         env:
-          KVM4_SSH_KEY: ${{ secrets.KVM4_SSH_KEY }}
           KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_SSH_KEY: ${{ secrets.KVM4_SSH_KEY }}
+          KVM4_KNOWN_HOSTS: ${{ secrets.KVM4_KNOWN_HOSTS }}
         run: |
+          test -n "$KVM4_HOST" && test -n "$KVM4_SSH_KEY" && test -n "$KVM4_KNOWN_HOSTS"
           mkdir -p ~/.ssh
           printf '%s\n' "$KVM4_SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$KVM4_HOST" >> ~/.ssh/known_hosts
+          printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
 
       - name: Sync release and deploy on KVM4
         env:
@@ -49,6 +83,7 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.app_version }}
           RELEASE_DIR: ${{ steps.version.outputs.release_dir }}
         run: |
+          test -n "$KVM4_USER"
           TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
           ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "mkdir -p '${TARGET}'"
           rsync -az --delete \
@@ -62,36 +97,68 @@ jobs:
 
           ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF
           set -euo pipefail
-          cp -p /opt/ebay-management/current/.env "${TARGET}/.env"
-          cd "${TARGET}"
-          docker build -f docker/Dockerfile --build-arg NEXT_PUBLIC_APP_URL=https://ebay.txparts.io -t "ebay-management-app:${APP_VERSION}" .
-          ln -sfn "${TARGET}" /opt/ebay-management/current
+          APP_ROOT=/opt/ebay-management
+          CURRENT="\${APP_ROOT}/current"
+          TARGET="${TARGET}"
+          RELEASE_DIR="${RELEASE_DIR}"
+          APP_VERSION="${APP_VERSION}"
+          PREVIOUS_RELEASE=\$(readlink -f "\${CURRENT}" || true)
+          PREVIOUS_IMAGE=\$(docker inspect --format '{{.Config.Image}}' ebay-management-web-1 2>/dev/null || true)
 
+          cp -p "\${CURRENT}/.env" "\${TARGET}/.env"
+          cd "\${TARGET}"
+          IMAGE="ebay-management-app:\${APP_VERSION}"
+          docker build -f docker/Dockerfile --build-arg NEXT_PUBLIC_APP_URL=https://ebay.txparts.io -t "\${IMAGE}" .
+          docker run --rm --network ebay-management_internal_net --env-file "\${TARGET}/.env" "\${IMAGE}" node scripts/migrate.mjs
+
+          ln -sfn "\${TARGET}" "\${CURRENT}"
           docker stop ebay-management-web-1 || true
           docker rm ebay-management-web-1 || true
           docker run -d \
             --name ebay-management-web-1 \
             --restart unless-stopped \
             --network ebay-management_internal_net \
-            --env-file /opt/ebay-management/current/.env \
+            --env-file "\${CURRENT}/.env" \
             -p 127.0.0.1:23012:3000 \
-            "ebay-management-app:${APP_VERSION}"
+            "\${IMAGE}"
 
+          HEALTHY=false
           for i in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS http://127.0.0.1:23012/api/health >/dev/null; then
+              HEALTHY=true
               break
             fi
             sleep 2
           done
 
+          if [ "\${HEALTHY}" != true ]; then
+            docker logs --tail 100 ebay-management-web-1 || true
+            docker stop ebay-management-web-1 || true
+            docker rm ebay-management-web-1 || true
+            if [ -n "\${PREVIOUS_RELEASE}" ] && [ -n "\${PREVIOUS_IMAGE}" ]; then
+              ln -sfn "\${PREVIOUS_RELEASE}" "\${CURRENT}"
+              docker run -d \
+                --name ebay-management-web-1 \
+                --restart unless-stopped \
+                --network ebay-management_internal_net \
+                --env-file "\${CURRENT}/.env" \
+                -p 127.0.0.1:23012:3000 \
+                "\${PREVIOUS_IMAGE}"
+            fi
+            echo "Deployment health check failed; previous release restore attempted."
+            exit 1
+          fi
+
           curl -fsS http://127.0.0.1:23012/api/version
           curl -fsS http://127.0.0.1:23012/api/health
 
-          # Clean up older releases except active release and v1.2.33-8bc8adf (DB mount)
-          for dir in /opt/ebay-management/releases/*; do
-            base=\$(basename "\$dir")
-            if [ "\$base" != "${RELEASE_DIR}" ] && [ "\$base" != "v1.2.33-8bc8adf" ]; then
-              rm -rf "\$dir"
+          for dir in "\${APP_ROOT}"/releases/*; do
+            [ -d "\${dir}" ] || continue
+            base=\$(basename "\${dir}")
+            if [ "\${base}" != "\${RELEASE_DIR}" ] \
+              && [ "\${dir}" != "\${PREVIOUS_RELEASE}" ] \
+              && [ "\${base}" != "v1.2.33-8bc8adf" ]; then
+              rm -rf "\${dir}"
             fi
           done
           docker image prune -f >/dev/null
