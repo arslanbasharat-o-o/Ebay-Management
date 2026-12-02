@@ -70,7 +70,7 @@
     "@playwright/test": "^1.50.1",
     "@tailwindcss/postcss": "^4.0.0",
     "@testing-library/react": "^16.2.0",
-    "@types/node": "^22.13.1",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.11.11",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.0.8",
