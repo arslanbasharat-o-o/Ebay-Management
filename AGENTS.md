@@ -1,4 +1,4 @@
-# Agent Guidelines for eBay RMA System
+# Agent Guidelines for eBay Management
 
 ## Commit Subjects
 

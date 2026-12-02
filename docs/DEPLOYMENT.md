@@ -196,7 +196,7 @@ Set `BACKUP_DIR`, `BACKUP_ENCRYPTION_KEY`, and a new, lowercase test-only `TEST_
 
 ### GitHub release flow
 
-GitHub Actions runs on pushes to `main` and pull requests targeting `main`. The required checks cover TypeScript, ESLint, unit tests, PostgreSQL/Redis integration tests, adversarial tests, Playwright browser tests, the Next.js production build, Docker image creation, CodeQL, and dependency changes. The `main` policy requires a pull request and these checks:
+GitHub Actions runs on pushes to `main` and pull requests targeting `main`. Push changes directly to `main`; CI runs typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, the production build, Docker image verification, and CodeQL. Dependency review runs for pull requests.
 
 - `Typecheck, Lint, Unit Tests & Build`
 - `Integration Tests (PostgreSQL 18 + Redis 7)`
@@ -205,9 +205,9 @@ GitHub Actions runs on pushes to `main` and pull requests targeting `main`. The 
 - `Review dependency changes`
 - `CodeQL Analysis`
 
-The `main` branch enforces pull requests, all six checks, linear history, and resolved conversations. Admin bypass, force pushes, and branch deletion are disabled. No approving review is required, so the repository owner can merge after checks pass.
+`main` is the only maintained branch. Its status checks, linear history, and conversation-resolution rules remain configured. Pushes start CI; the production workflow separately blocks deployment unless CI and CodeQL passed for the exact commit.
 
-Merging to `main` does not deploy to production. The successful main CI run stores its Docker image and checksum as a commit-specific artifact for 30 days. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It verifies CI and CodeQL for that exact commit, downloads and checks the image CI built, checks release metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. The server does not rebuild the image.
+Pushing to `main` does not deploy to production. The successful main CI run stores its Docker image and checksum as a commit-specific artifact for 30 days. To release, open **Actions → Deploy to KVM4 → Run workflow**, select `main`, and start the workflow. It verifies CI and CodeQL for that exact commit, downloads and checks the image CI built, checks release metadata, applies database migrations, deploys the versioned image, and verifies health and version endpoints. The server does not rebuild the image.
 
 After the health and version endpoints respond successfully, the workflow moves the Compose-compatible `ebay-management-app:<version>` tag to the verified image. A failed health check triggers an attempt to restore the previous container and release link; the Compose tag stays on the previous verified image. Application rollback does not reverse database migrations. Keep migrations backward-compatible with the previous application version and verify a recent, restorable production backup before deployment.
 

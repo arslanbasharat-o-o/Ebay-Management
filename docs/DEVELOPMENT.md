@@ -81,18 +81,18 @@ The application will be accessible at [http://localhost:3000](http://localhost:3
 
 ### GitHub change flow
 
-1. Create a branch from `main` for each change: `git switch -c feature/short-description`.
-2. Push the branch to GitHub. The pull request checks run after you open a PR into `main`: typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, a production build, and a Docker build. CodeQL scans the source and dependency review checks changed packages.
-3. GitHub blocks merging until the required CI and security checks pass.
-4. Production is not updated when a pull request is merged. Start **Deploy to KVM4** from GitHub Actions and select `main` only when you are ready to release. The workflow verifies that CI passed for that exact commit before it connects to the server.
+1. Pull the latest `main` before editing: `git switch main && git pull --ff-only`.
+2. Commit the change on `main` and push it to GitHub. The push starts typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, a production build, a Docker build, and CodeQL.
+3. Wait for every check on that commit to pass. A push does not deploy to production.
+4. When ready to release, start **Deploy to KVM4** from GitHub Actions on `main`. The workflow verifies CI and CodeQL passed for the exact commit before it connects to the server.
 
 The main branch CI run saves its exact production Docker image and SHA-256 checksum as a GitHub Actions artifact. The deploy workflow verifies the artifact, confirms both CI and CodeQL passed for that commit, and loads that image on KVM4; the server does not rebuild a different image from the same source. Artifacts are retained for 30 days.
 
-Third-party GitHub Actions are pinned to full commit hashes. Dependabot checks action, Docker, and pnpm dependencies weekly so the pins and runtime images stay updateable.
+GitHub Actions are pinned to full commit hashes. Dependabot security alerts remain enabled; automated update pull requests are disabled so `main` stays the repository's only branch. Review and update dependencies directly on `main` when alerts or planned maintenance require it.
 
 For an application release, update `package.json`, add the dated version heading to `docs/CHANGELOG.md`, and match the image tag in `docker/docker-compose.kvm4.yml`. CI and the production workflow both check these values.
 
-The test suite spans unit, integration, adversarial stress, and browser-based role and workflow checks. GitHub runs all four suites on pull requests:
+The test suite spans unit, integration, adversarial stress, and browser-based role and workflow checks. GitHub runs the suites on each push to `main`:
 
 ```bash
 # 1. Typecheck the entire codebase
@@ -152,14 +152,3 @@ Interface copy stays short and operational. These rules apply to everyone:
 - **Deadlock Avoidance**: When locking multiple items or balances, always sort identifiers lexicographically before acquiring locks.
 
 ---
-
-## 6. Agent Tooling
-
-Project-local OpenCode configuration lives in this repository:
-
-- `opencode.json` enables the `@dietrichgebert/ponytail` plugin.
-- `.opencode/skills/` holds project skills such as `gsd-ui-phase` and `gsd-ui-review`.
-- `.opencode/commands/` holds project slash commands.
-- `.opencode/plugins/` holds local plugins.
-
-Run `pnpm install` to refresh tooling dependencies. OpenCode reloads agents, commands, skills, and plugins automatically after configuration changes.
