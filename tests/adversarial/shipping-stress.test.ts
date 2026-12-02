@@ -371,8 +371,7 @@ describe("Milestone 5 Adversarial Stress & Concurrency Hardening (F33–F38)", (
       });
 
       const idempotencyKey = `REPEAT_DISP_${order.id}_${Date.now()}`;
-      const trackingSuffix = RUN_ID.replace(/[^A-Z0-9]/gi, "").toUpperCase().slice(-16);
-      const tracking = `1Z${trackingSuffix}`;
+      const tracking = RUN_ID.replace(/\D/g, "").padStart(15, "0").slice(-15);
 
       // Dispatch #1 via engine
       const dispatch1 = await confirmDispatch({

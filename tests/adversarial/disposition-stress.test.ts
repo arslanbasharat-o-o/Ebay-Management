@@ -82,6 +82,17 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
     assignedLocationIds: [dockLocId],
   };
 
+  // Use an approver-capable role with the inspector's identity so these tests
+  // reach the separation-of-duties guard instead of failing permission checks.
+  const eBayInspectorUser1: UserSessionContext = {
+    ...inspectorUser1,
+    role: ROLES.EBAY_STAFF,
+  };
+  const eBayInspectorUser2: UserSessionContext = {
+    ...inspectorUser2,
+    role: ROLES.EBAY_STAFF,
+  };
+
   const opsManagerUser: UserSessionContext = {
     userId: "u000000a-0000-0000-0000-000000000003",
     role: ROLES.EBAY_STAFF,
@@ -728,7 +739,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: inspectorUser1,
+          approver: eBayInspectorUser1,
         })
       ).rejects.toThrow(SoDViolationError);
     });
@@ -751,8 +762,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       });
 
       const uppercaseInspector: UserSessionContext = {
-        ...inspectorUser1,
-        userId: inspectorUser1.userId.toUpperCase(),
+        ...eBayInspectorUser1,
+        userId: eBayInspectorUser1.userId.toUpperCase(),
       };
 
       await expect(
@@ -781,8 +792,8 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       });
 
       const paddedInspector: UserSessionContext = {
-        ...inspectorUser1,
-        userId: `   ${inspectorUser1.userId}   \t`,
+        ...eBayInspectorUser1,
+        userId: `   ${eBayInspectorUser1.userId}   \t`,
       };
 
       await expect(
@@ -790,7 +801,7 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
           dispositionApprovalId: proposal.dispositionApprovalId,
           approver: paddedInspector,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
     });
 
     it("enforces SoD across multi-line RMA: any inspector who graded any line item is disqualified from approving", async () => {
@@ -815,17 +826,17 @@ describe("Adversarial Challenger M4-2: Disposition Services & Invariant Stress T
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: inspectorUser1,
+          approver: eBayInspectorUser1,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
 
       // Inspector 2 attempts to approve -> Rejected
       await expect(
         approveDisposition({
           dispositionApprovalId: proposal.dispositionApprovalId,
-          approver: inspectorUser2,
+          approver: eBayInspectorUser2,
         })
-      ).rejects.toThrow(ForbiddenError);
+      ).rejects.toThrow(SoDViolationError);
 
       // Distinct Operations Manager approves -> Succeeds
       const result = await approveDisposition({
