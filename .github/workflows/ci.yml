@@ -49,6 +49,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check commit subject format
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          subject="$(git log -1 --format=%s "$GITHUB_SHA")"
+          word_count="$(printf '%s\n' "$subject" | awk '{print NF}')"
+          character_count="${#subject}"
+
+          if (( word_count < 5 || word_count > 10 )); then
+            echo "::error::Commit subject must contain 5–10 words: ${subject}"
+            exit 1
+          fi
+
+          if (( character_count >= 60 )); then
+            echo "::error::Commit subject must be fewer than 60 characters: ${subject}"
+            exit 1
+          fi
+
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 

@@ -2,8 +2,21 @@
 
 ## Commit Subjects
 
-- Keep each commit subject to 5–10 words and fewer than 60 characters.
-- Make it witty and specific to the change. Avoid generic or recycled jokes.
+- This rule applies to every agent and every commit, including documentation and cleanup.
+- Write each subject in sentence case, with 5–10 words and fewer than 60 characters.
+- Lead with a concrete action and name the actual change or outcome.
+- Give it a light, witty turn like the examples below; keep the meaning clear and never force a joke.
+- Use a fresh phrase for each commit. Avoid generic subjects, conventional prefixes, ticket-only titles, and recycled wording.
+- Before committing, count the words and check the character limit.
+- CI checks the word and character limits on pushes to `main` and manual runs; agents must still check that the wording is specific, witty, and unique.
+
+Good examples:
+
+- `Keep stale branch builds off the runway`
+- `Let inbound cartons find the right dock`
+- `Give inventory moves a cleaner audit trail`
+- `Let verified images take the final mile`
+- `Give empty states one clear voice`
 
 ## Versioning for Shipped Updates
 
