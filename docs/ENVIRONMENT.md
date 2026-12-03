@@ -116,14 +116,15 @@ Used exclusively inside `docker/docker-compose.yml` to configure internal contai
 
 ## 8. Backup & Disaster Recovery Variables
 
-Used by `docker/scripts/backup.sh` and `docker/scripts/restore-test.sh`:
+Used by `docker/scripts/backup.sh`, `docker/scripts/prepare-deployment-backup.sh`, and `docker/scripts/restore-test.sh`:
 
 | Variable | Description | Required |
 | :--- | :--- | :--- |
-| `BACKUP_DIR` | Directory on host where encrypted database dumps are saved | Yes |
+| `BACKUP_DIR` | Directory on host where the encrypted PostgreSQL and RustFS backup set is saved | Yes |
 | `BACKUP_ENCRYPTION_KEY` | AES-256-CBC master encryption pass-phrase | Yes |
-| `BACKUP_RETENTION_DAYS` | Number of days before aged backup archives are pruned | Yes (default: 30) |
-| `TEST_DB` | New, lowercase, isolated database name for restore verification; must include `test`, differ from production, and not already exist | Required by `restore-test.sh` |
+| `TEST_DB` | New, lowercase, isolated database name for restore verification; must include `test`, differ from production, and not already exist | Required by `prepare-deployment-backup.sh` and `restore-test.sh` |
+
+Production deployments read `BACKUP_ENCRYPTION_KEY` from `/opt/ebay-management/backup.env`, stored outside app releases with mode `600`. The key is loaded only for backup and restore verification, not into the web or migration containers. One restore-verified backup set remains after older eBay Management backups are pruned.
 
 ---
 

@@ -132,8 +132,37 @@ jobs:
                   f"expected one production environment and deployment record, found {production_environments}"
               )
           workflow_text = "\n".join(lines)
-          if "KVM4_BACKUP_ENCRYPTION_KEY" in workflow_text or "docker/scripts/backup.sh" in workflow_text:
-              errors.append("production workflow must not create server backup files")
+          stage_step = next(
+              (index for index, line in enumerate(lines) if "- name: Stage verified release on KVM4" in line),
+              None,
+          )
+          backup_step = next(
+              (index for index, line in enumerate(lines) if "- name: Create and verify one production backup" in line),
+              None,
+          )
+          deploy_step = next(
+              (index for index, line in enumerate(lines) if "- name: Deploy staged release on KVM4" in line),
+              None,
+          )
+          if stage_step is None or backup_step is None or deploy_step is None or not stage_step < backup_step < deploy_step:
+              errors.append("stage the candidate, verify its backup, then deploy it in order")
+          else:
+              backup_block = "\n".join(lines[backup_step:deploy_step])
+              for required in (
+                  "BACKUP_DIR=/opt/ebay-management/backups",
+                  "source /opt/ebay-management/backup.env",
+                  "prepare-deployment-backup.sh",
+                  "ssh -T",
+              ):
+                  if required not in backup_block:
+                      errors.append(f"production backup step is missing {required}")
+          backup_script = Path("docker/scripts/prepare-deployment-backup.sh").read_text()
+          restore_check = backup_script.find("restore-test.sh")
+          rotation = backup_script.find('for artifact in "${BACKUP_DIR}"/db_backup_*')
+          if restore_check < 0 or rotation < 0 or restore_check >= rotation:
+              errors.append("backup rotation must follow successful restore verification")
+          if "BACKUP_SET_ROTATION_OK:" not in backup_script:
+              errors.append("backup rotation must report an explicit completion marker")
           if len(ssh_scripts) != 2:
               errors.append(f"expected two SSH script streams, found {len(ssh_scripts)}")
           release_dir_assignments = sum(

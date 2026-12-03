@@ -61,7 +61,7 @@ pnpm test:e2e
 
 The maintained branch is `main`. Push reviewed changes to GitHub to start CI and CodeQL. CI checks types, lint, tests, the production build, and the Docker image. The production workflow waits for both CI and CodeQL to pass on the exact commit before deployment.
 
-After the checks pass, GitHub Actions deploys the verified image to KVM4, checks application health and version, and removes superseded application releases and images. Database, Redis, and object-storage volumes are preserved. The workflow creates one GitHub production deployment record, then publishes the matching version tag and release notes.
+After the checks pass, GitHub Actions creates and restore-verifies one encrypted PostgreSQL-and-RustFS backup set, removes older eBay Management backup sets, then deploys the verified image to KVM4. It checks application health and version and removes superseded application releases and images. Database, Redis, and object-storage volumes are preserved; the single verified backup remains on the server.
 
 Documentation-only changes do not trigger a production deployment. For each application release, update the version in `package.json`, add a dated section to `docs/CHANGELOG.md`, and keep the Docker image version aligned. The workflow validates these values.
 

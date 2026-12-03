@@ -169,13 +169,13 @@ jobs:
           printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
 
-      - name: Sync release and deploy on KVM4
+      - name: Stage verified release on KVM4
         env:
           KVM4_HOST: ${{ secrets.KVM4_HOST }}
           KVM4_USER: ${{ secrets.KVM4_USER }}
           APP_VERSION: ${{ env.APP_VERSION }}
           COMMIT_SHA: ${{ env.COMMIT_SHA }}
-          RELEASE_DIR: v${{ env.APP_VERSION }}-${{ env.COMMIT_SHA }}
+          RELEASE_DIR: v${{ env.APP_VERSION }}-${{ env.COMMIT_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           test -n "$KVM4_USER"
           TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
@@ -193,7 +193,35 @@ jobs:
             .release/ebay-management-app.tar.gz \
             .release/ebay-management-app.tar.gz.sha256 \
             "${KVM4_USER}@${KVM4_HOST}:${TARGET}/"
+          ssh -n -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "cp -p /opt/ebay-management/current/.env '${TARGET}/.env'"
 
+      - name: Create and verify one production backup
+        timeout-minutes: 60
+        id: backup
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+          APP_VERSION: ${{ env.APP_VERSION }}
+          COMMIT_SHA: ${{ env.COMMIT_SHA }}
+          RELEASE_DIR: v${{ env.APP_VERSION }}-${{ env.COMMIT_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          test -n "$KVM4_USER"
+          TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
+          ssh -T \
+            -i ~/.ssh/id_deploy \
+            "${KVM4_USER}@${KVM4_HOST}" \
+            "bash -c 'set -euo pipefail; set -a; source /opt/ebay-management/backup.env; set +a; export BACKUP_DIR=/opt/ebay-management/backups; export COMPOSE_OVERRIDE_FILE=${TARGET}/docker/docker-compose.kvm4.yml; export TEST_DB=ebay_backup_test_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}; cd ${TARGET}; exec /bin/bash docker/scripts/prepare-deployment-backup.sh'"
+
+      - name: Deploy staged release on KVM4
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+          APP_VERSION: ${{ env.APP_VERSION }}
+          COMMIT_SHA: ${{ env.COMMIT_SHA }}
+          RELEASE_DIR: v${{ env.APP_VERSION }}-${{ env.COMMIT_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          test -n "$KVM4_USER"
+          TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
           EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
           REMOTE_OUTPUT=$(mktemp)
           ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"
@@ -207,7 +235,6 @@ jobs:
           PREVIOUS_RELEASE=\$(readlink -f "\${CURRENT}" || true)
           PREVIOUS_IMAGE=\$(docker inspect --format '{{.Config.Image}}' ebay-management-web-1 2>/dev/null || true)
 
-          cp -p "\${CURRENT}/.env" "\${TARGET}/.env"
           IMAGE="ebay-management-app:\${APP_VERSION}-\${COMMIT_SHA}"
           cd "\${TARGET}"
           sha256sum -c ebay-management-app.tar.gz.sha256
@@ -280,12 +307,23 @@ jobs:
           cat "$REMOTE_OUTPUT"
           grep -Fqx "DEPLOYMENT_OK:${RELEASE_DIR}:${EXPECTED_IMAGE}" "$REMOTE_OUTPUT"
 
+      - name: Remove inactive release after a failed deployment
+        if: failure()
+        env:
+          KVM4_HOST: ${{ secrets.KVM4_HOST }}
+          KVM4_USER: ${{ secrets.KVM4_USER }}
+          RELEASE_DIR: v${{ env.APP_VERSION }}-${{ env.COMMIT_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          TARGET="/opt/ebay-management/releases/${RELEASE_DIR}"
+          ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" \
+            "bash -c 'set -euo pipefail; APP_ROOT=/opt/ebay-management; TARGET=\"${TARGET}\"; CURRENT=\$(readlink -f \"\${APP_ROOT}/current\" || true); case \"\${TARGET}\" in \"\${APP_ROOT}\"/releases/v*) ;; *) exit 1 ;; esac; if [ \"\${TARGET}\" != \"\${CURRENT}\" ] && [ -d \"\${TARGET}\" ]; then rm -rf -- \"\${TARGET}\"; fi'"
+
       - name: Keep only the verified app release
         env:
           KVM4_HOST: ${{ secrets.KVM4_HOST }}
           KVM4_USER: ${{ secrets.KVM4_USER }}
         run: |
-          RELEASE_DIR="v${APP_VERSION}-${COMMIT_SHA}"
+          RELEASE_DIR="v${APP_VERSION}-${COMMIT_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           EXPECTED_IMAGE="ebay-management-app:${APP_VERSION}-${COMMIT_SHA}"
           REMOTE_OUTPUT=$(mktemp)
           ssh -T -i ~/.ssh/id_deploy "${KVM4_USER}@${KVM4_HOST}" "bash -s" << EOF > "$REMOTE_OUTPUT"

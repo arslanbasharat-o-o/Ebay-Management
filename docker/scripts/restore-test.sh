@@ -6,10 +6,15 @@
 # verifies RustFS archive integrity, and cleanly tears down.
 # ==============================================================================
 set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE_BASE_FILE="${PROJECT_ROOT}/docker/docker-compose.yml"
+BACKUP_DIR_OVERRIDE="${BACKUP_DIR:-}"
+BACKUP_ENCRYPTION_KEY_OVERRIDE="${BACKUP_ENCRYPTION_KEY:-}"
+COMPOSE_OVERRIDE_FILE_OVERRIDE="${COMPOSE_OVERRIDE_FILE:-}"
+TEST_DB_OVERRIDE="${TEST_DB:-}"
 
 if [[ -f "${PROJECT_ROOT}/.env" ]]; then
     set -a
@@ -17,6 +22,11 @@ if [[ -f "${PROJECT_ROOT}/.env" ]]; then
     source "${PROJECT_ROOT}/.env"
     set +a
 fi
+
+BACKUP_DIR="${BACKUP_DIR_OVERRIDE:-${BACKUP_DIR:-}}"
+BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY_OVERRIDE:-${BACKUP_ENCRYPTION_KEY:-}}"
+COMPOSE_OVERRIDE_FILE="${COMPOSE_OVERRIDE_FILE_OVERRIDE:-${COMPOSE_OVERRIDE_FILE:-}}"
+TEST_DB="${TEST_DB_OVERRIDE:-${TEST_DB:-}}"
 
 COMPOSE_FILE_ARGS=(-f "${COMPOSE_BASE_FILE}")
 if [[ -n "${COMPOSE_OVERRIDE_FILE:-}" ]]; then
@@ -80,11 +90,24 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# 1. Locate Latest Encrypted Backup
+# 1. Locate a complete, timestamp-matched backup set
 LATEST_BACKUP=$(ls -t "${BACKUP_DIR}"/db_backup_*.dump.enc 2>/dev/null | head -n 1 || true)
 
 if [[ -z "${LATEST_BACKUP}" ]]; then
     echo "ERROR: No encrypted backup found in ${BACKUP_DIR} to validate." >&2
+    exit 1
+fi
+
+LATEST_DB_NAME="$(basename "${LATEST_BACKUP}")"
+LATEST_TIMESTAMP="${LATEST_DB_NAME#db_backup_}"
+LATEST_TIMESTAMP="${LATEST_TIMESTAMP%.dump.enc}"
+if [[ ! "${LATEST_TIMESTAMP}" =~ ^[0-9]{8}_[0-9]{6}$ ]]; then
+    echo "ERROR: Latest database backup has an invalid timestamp: ${LATEST_DB_NAME}" >&2
+    exit 1
+fi
+LATEST_RUSTFS_BACKUP="${BACKUP_DIR}/rustfs_backup_${LATEST_TIMESTAMP}.tar.gz.enc"
+if [[ ! -s "${LATEST_RUSTFS_BACKUP}" || ! -s "${LATEST_RUSTFS_BACKUP}.sha256" ]]; then
+    echo "ERROR: Matching encrypted RustFS archive or checksum is missing for ${LATEST_TIMESTAMP}." >&2
     exit 1
 fi
 
@@ -168,22 +191,22 @@ if [[ "${TRIGGER_COUNT}" -lt 2 ]]; then
     log "Notice: Audit immutability triggers not yet installed on restored database (found ${TRIGGER_COUNT}/2)."
 fi
 
-# 9. RustFS backup decryption and archive verification (if present)
-LATEST_RUSTFS_BACKUP=$(ls -t "${BACKUP_DIR}"/rustfs_backup_*.tar.gz.enc 2>/dev/null | head -n 1 || true)
-if [[ -n "${LATEST_RUSTFS_BACKUP}" ]]; then
-    log "Validating RustFS archive: ${LATEST_RUSTFS_BACKUP}..."
-    if [[ -f "${LATEST_RUSTFS_BACKUP}.sha256" ]]; then
-        sha256_verify_cmd "${BACKUP_DIR}" "$(basename "${LATEST_RUSTFS_BACKUP}.sha256")"
-    fi
-    openssl enc -d -aes-256-cbc -pbkdf2 \
-        -in "${LATEST_RUSTFS_BACKUP}" \
-        -out "${TEMP_RESTORE_RUSTFS}" \
-        -pass env:BACKUP_ENCRYPTION_KEY
+# 9. RustFS backup decryption and archive verification
+log "Verifying the matching RustFS checksum and archive..."
+sha256_verify_cmd "${BACKUP_DIR}" "$(basename "${LATEST_RUSTFS_BACKUP}.sha256")"
+openssl enc -d -aes-256-cbc -pbkdf2 \
+    -in "${LATEST_RUSTFS_BACKUP}" \
+    -out "${TEMP_RESTORE_RUSTFS}" \
+    -pass env:BACKUP_ENCRYPTION_KEY
 
-    tar -tzf "${TEMP_RESTORE_RUSTFS}" >/dev/null
-    log "RustFS storage archive decryption and tar structure validated successfully."
+if [[ ! -s "${TEMP_RESTORE_RUSTFS}" ]]; then
+    echo "ERROR: Decrypted RustFS archive is empty." >&2
+    exit 1
 fi
+tar -tzf "${TEMP_RESTORE_RUSTFS}" >/dev/null
+log "RustFS storage archive decryption and tar structure validated successfully."
 
 log "================================================================================"
 log "RESTORE VALIDATION PASSED: Database recovered with 100% integrity."
 log "================================================================================"
+echo "RESTORE_VALIDATION_OK:${LATEST_TIMESTAMP}"
