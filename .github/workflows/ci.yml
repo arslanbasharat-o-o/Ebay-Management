@@ -131,6 +131,9 @@ jobs:
               errors.append(
                   f"expected one production environment and deployment record, found {production_environments}"
               )
+          workflow_text = "\n".join(lines)
+          if "KVM4_BACKUP_ENCRYPTION_KEY" in workflow_text or "docker/scripts/backup.sh" in workflow_text:
+              errors.append("production workflow must not create server backup files")
           if len(ssh_scripts) != 2:
               errors.append(f"expected two SSH script streams, found {len(ssh_scripts)}")
           release_dir_assignments = sum(
@@ -150,7 +153,7 @@ jobs:
               "printf '\\nCLEANUP_OK:",
           )
           for check in required_checks:
-              if check not in "\n".join(lines):
+          if check not in workflow_text:
                   errors.append(f"missing required remote completion check: {check}")
           if errors:
               print("::error::Deployment script delivery check failed: " + "; ".join(errors), file=sys.stderr)

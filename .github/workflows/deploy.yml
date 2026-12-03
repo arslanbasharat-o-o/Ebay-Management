@@ -169,18 +169,6 @@ jobs:
           printf '%s\n' "$KVM4_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_deploy ~/.ssh/known_hosts
 
-      - name: Back up production database and objects
-        env:
-          KVM4_HOST: ${{ secrets.KVM4_HOST }}
-          KVM4_USER: ${{ secrets.KVM4_USER }}
-          KVM4_BACKUP_ENCRYPTION_KEY: ${{ secrets.KVM4_BACKUP_ENCRYPTION_KEY }}
-        run: |
-          test -n "$KVM4_BACKUP_ENCRYPTION_KEY"
-          printf '%s\n' "$KVM4_BACKUP_ENCRYPTION_KEY" | ssh -T \
-            -i ~/.ssh/id_deploy \
-            "${KVM4_USER}@${KVM4_HOST}" \
-            "bash -c 'IFS= read -r BACKUP_ENCRYPTION_KEY; export BACKUP_ENCRYPTION_KEY; export BACKUP_DIR=/opt/ebay-management/backups; export BACKUP_RETENTION_DAYS=90; export COMPOSE_OVERRIDE_FILE=/opt/ebay-management/current/docker/docker-compose.kvm4.yml; exec /bin/bash /opt/ebay-management/current/docker/scripts/backup.sh'"
-
       - name: Sync release and deploy on KVM4
         env:
           KVM4_HOST: ${{ secrets.KVM4_HOST }}

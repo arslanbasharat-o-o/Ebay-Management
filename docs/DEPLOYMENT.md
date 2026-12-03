@@ -168,19 +168,12 @@ healthcheck:
 
 ## 6. Backup & Disaster Recovery
 
-### Automated Encrypted Backups
-The backup script (`docker/scripts/backup.sh`) archives the PostgreSQL database and RustFS object data, encrypts both archives with OpenSSL AES-256-CBC, and writes SHA-256 checksums. Set `COMPOSE_OVERRIDE_FILE` in `.env` when using the KVM4 Compose override so backup and restore commands target the same stack:
+### Manual Encrypted Backups
+Automatic production backups are disabled under the current server storage policy. Do not schedule the backup script until backup storage and retention are approved. For a one-off backup, the script (`docker/scripts/backup.sh`) archives PostgreSQL and RustFS data, encrypts both archives with OpenSSL AES-256-CBC, and writes SHA-256 checksums. Set `COMPOSE_OVERRIDE_FILE` in `.env` when using the KVM4 Compose override so backup and restore commands target the same stack:
 
 ```bash
 # Execute manual backup
 ./docker/scripts/backup.sh
-```
-
-### Automated Backup Schedule (Cron)
-Add the backup job to the host's crontab (`crontab -e`):
-```cron
-# Run daily encrypted database and object-store backups at 02:00 UTC
-0 2 * * * /path/to/docker/scripts/backup.sh >> /var/log/rma-backup.log 2>&1
 ```
 
 ### Disaster Recovery & Restoration Verification
@@ -207,9 +200,9 @@ GitHub Actions runs on pushes to `main` and pull requests targeting `main`. Push
 
 `main` is the only maintained branch. Branch protection enforces linear history and blocks force pushes and branch deletion. CI checks every commit subject in the pushed history, then runs typecheck, lint, unit and integration tests, adversarial tests, Playwright browser tests, the production build, and Docker image verification. CodeQL runs independently on the same push.
 
-Each push to `main` starts **Deploy to KVM4** automatically. It waits for both CI and CodeQL to pass for the exact commit, downloads the Docker image CI built, and verifies its checksum and release metadata. Before migrations, it creates encrypted PostgreSQL and RustFS backups in `/opt/ebay-management/backups`; GitHub supplies the encryption key, and the workflow retains backups for 90 days. The server never rebuilds the image. `workflow_dispatch` remains available on `main` to retry a verified deployment.
+Each push to `main` starts **Deploy to KVM4** automatically. It waits for both CI and CodeQL to pass for the exact commit, downloads the Docker image CI built, and verifies its checksum and release metadata. Per the current server storage policy, deployments do not create or retain backup files. The server never rebuilds the image. `workflow_dispatch` remains available on `main` to retry a verified deployment.
 
-Before changing the running container, the workflow runs database migrations after the encrypted backup succeeds. It then verifies `/api/health` and the exact `/api/version`, updates the Compose-compatible `ebay-management-app:<version>` tag, and requires an explicit remote completion marker. A failed deployment attempts to restore the previous container and release link. Only after the healthy release is tagged does cleanup verify the active release, image, API version, health endpoint, and named data volumes; it then removes stale application release directories and app images. A separate CI guard prevents SSH from discarding remote script input. Cleanup never prunes Docker volumes: PostgreSQL, Redis, and RustFS data stay in their named volumes. Application rollback does not reverse database migrations, so migrations must remain compatible with the previous application version.
+Before changing the running container, the workflow applies database migrations, then verifies `/api/health` and the exact `/api/version`, updates the Compose-compatible `ebay-management-app:<version>` tag, and requires an explicit remote completion marker. A failed deployment attempts to restore the previous container and release link. Only after the healthy release is tagged does cleanup verify the active release, image, API version, health endpoint, and named data volumes; it then removes stale application release directories and app images. A separate CI guard prevents SSH from discarding remote script input or adding automatic backup creation. Cleanup never prunes Docker volumes: PostgreSQL, Redis, and RustFS data stay in their named volumes. Application rollback does not reverse database migrations, so migrations must remain compatible with the previous application version.
 
 Create a GitHub Actions environment named `production` and restrict deployments to the `main` branch. Add these environment secrets:
 
@@ -219,7 +212,6 @@ Create a GitHub Actions environment named `production` and restrict deployments 
 | `KVM4_USER` | SSH deploy user with access to the Docker socket and `/opt/ebay-management` |
 | `KVM4_SSH_KEY` | Private key for a dedicated deploy key installed for that server user |
 | `KVM4_KNOWN_HOSTS` | Pinned SSH host key line(s) for KVM4 |
-| `KVM4_BACKUP_ENCRYPTION_KEY` | Secret used to encrypt production database and RustFS backups |
 
 The server must already have `/opt/ebay-management/current/.env` and the `ebay-management_internal_net` Docker network. Keep production credentials in the server `.env`; GitHub only receives the SSH deployment credentials. Do not add either set of credentials to the repository.
 
