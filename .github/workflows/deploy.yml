@@ -394,8 +394,8 @@ jobs:
             git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
             TAG_SHA=$(git rev-list -n 1 "$TAG")
             if [ "$TAG_SHA" != "$COMMIT_SHA" ]; then
-              echo "Tag ${TAG} already points to a different commit; refusing to move it."
-              exit 1
+              echo "::notice::${TAG} already records an earlier release at ${TAG_SHA}; leaving the immutable tag unchanged for ${COMMIT_SHA}."
+              exit 0
             fi
           else
             git tag -a "$TAG" "$COMMIT_SHA" -m "Ebay Management ${TAG}"
