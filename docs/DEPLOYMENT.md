@@ -38,7 +38,7 @@ The optional Caddy `edge` profile binds to public host ports (`80` and `443`) fo
 
 > **KVM4 shared-host safety:** use `docker/docker-compose.kvm4.yml` with a unique `COMPOSE_PROJECT_NAME`. It publishes only the web and S3 listeners on `127.0.0.1:23012` and `127.0.0.1:23013`, leaving public ports `80` and `443` to the existing host Nginx. PostgreSQL and Redis have no host port bindings. Do not use the Caddy `edge` profile on KVM4.
 
-> **Storage durability:** RustFS is pinned to `1.0.5` and uses the app's S3 SigV4 path-style client. This KVM4 topology is a single-host, single-disk storage deployment; it has no disk or host failover. Keep encrypted backups and maintain a separate off-host copy for disaster recovery.
+> **Storage durability:** RustFS is pinned to `1.0.5` and uses the app's S3 SigV4 path-style client. This KVM4 topology is a single-host, single-disk storage deployment with no failover. No production backup copies are currently retained; approve encrypted off-host storage and retention before enabling backups.
 
 ---
 
