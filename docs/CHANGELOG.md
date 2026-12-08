@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.1 — 2026-12-08
+
+### Fixed
+
+- Replaced the dropdown hidden file input click on Inventory with a dedicated **Update item photo** dialog (accessible from **Manage → Change photo / Add photo**, clicking an empty item thumbnail, and inside the photo preview modal) supporting drag-and-drop, live preview, validation, and `.jpg`/`.jpeg`/`.png`/`.webp` MIME normalization.
+- Fixed item photo recognition and zoom/rotate controls in `DocumentPreviewModal` for inventory photos, fixed optional photo labeling and error handling when editing existing inventory items, and defaulted initial stock to `0` when adding catalog details for items that already hold stock.
+- Updated **Deploy to KVM4** cleanup to skip `<none>` tags cleanly during targeted release removal and prune stopped `ebay-management` containers and dangling Docker images after verifying active release health and production data volumes.
+
 ## 1.13.0 — 2026-12-08
 
 ### Added

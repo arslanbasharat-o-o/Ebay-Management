@@ -45,6 +45,7 @@ const INVENTORY_COLUMNS: readonly TableColumnDef[] = [
 ];
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
+import { resolvePhotoMimeType, type AllowedPhotoMimeType } from "@/lib/storage/mime";
 import { formatCurrency } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -52,7 +53,6 @@ import {
   Boxes,
   CheckCircle2,
   ImagePlus,
-  LoaderCircle,
   MoreHorizontal,
   Package,
   PackageMinus,
@@ -67,7 +67,7 @@ import {
   X,
   Eye,
 } from "lucide-react";
-import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
+import { DocumentPreviewModal } from "@/components/ui/document-preview-modal";
 
 type StockLocation = {
   locationId: string;
@@ -98,6 +98,9 @@ type InventoryItem = {
   ebayPriceCents: number | null;
   unitCostCents: number | null;
   imageUrl: string | null;
+  imageMimeType?: string | null;
+  imageFileName?: string | null;
+  imageSizeBytes?: number | null;
   onHand: number;
   allocated: number;
   available: number;
@@ -126,14 +129,243 @@ const stockStatusDisplay: Record<
   OUT_OF_STOCK: { label: "Out of stock", variant: "outline", Icon: PackageX },
 };
 
-const allowedPhotoTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const maxPhotoSize = 25 * 1024 * 1024;
+
+type UploadedPhotoPayload = {
+  fileName: string;
+  fileKey: string;
+  mimeType: AllowedPhotoMimeType;
+  fileSizeBytes: number;
+};
+
+function validateInventoryPhoto(file: File): { mimeType: AllowedPhotoMimeType } | { error: string } {
+  const mimeType = resolvePhotoMimeType(file.name, file.type);
+  if (!mimeType) {
+    return { error: "Choose a JPG, PNG, or WebP image." };
+  }
+  if (file.size > maxPhotoSize) {
+    return { error: "Choose an image smaller than 25 MB." };
+  }
+  return { mimeType };
+}
+
+async function uploadInventoryPhoto(file: File, productId?: string): Promise<UploadedPhotoPayload> {
+  const validation = validateInventoryPhoto(file);
+  if ("error" in validation) {
+    throw new Error(validation.error);
+  }
+  const { mimeType } = validation;
+  const presignResponse = await workflowFetch("/api/storage/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fileName: file.name,
+      mimeType,
+      fileSizeBytes: file.size,
+      category: "OTHER",
+      entityType: "INVENTORY_ITEM",
+      ...(productId ? { entityId: productId } : {}),
+    }),
+  });
+  const presign = await presignResponse.json().catch(() => null);
+  if (!presignResponse.ok) throw new Error(presign?.error || "Couldn't prepare the photo upload.");
+
+  const uploadResponse = await workflowFetch(presign.data.uploadUrl, {
+    method: "PUT",
+    headers: presign.data.uploadHeaders || { "Content-Type": mimeType },
+    body: file,
+  });
+  if (!uploadResponse.ok) {
+    throw new Error(`The photo couldn't be uploaded (storage returned ${uploadResponse.status}). Try again.`);
+  }
+  return {
+    fileName: file.name,
+    fileKey: presign.data.fileKey,
+    mimeType,
+    fileSizeBytes: file.size,
+  };
+}
+
+async function commitInventoryItemPhoto(productId: string, payload: UploadedPhotoPayload): Promise<void> {
+  const saveResponse = await workflowFetch(`/api/inventory/items/${productId}/image`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const saved = await saveResponse.json().catch(() => null);
+  if (!saveResponse.ok) throw new Error(saved?.error || "Couldn't save this photo.");
+}
 
 async function fetchActiveAccounts(signal?: AbortSignal): Promise<AccountOption[]> {
   const response = await workflowFetch("/api/accounts", { signal });
   if (!response.ok) throw new Error("Couldn't load eBay accounts.");
   const { accounts } = await response.json() as { accounts: AccountOption[] };
   return accounts.filter((account) => account.isActive);
+}
+
+function safeDisplayImageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Shared click-and-drop image picker used for both item details and photo updates. */
+function InventoryPhotoDropzone({
+  file,
+  currentImageUrl,
+  inputAriaLabel,
+  removeAriaLabel,
+  placeholderText,
+  previewAlt,
+  previewBoxClass = "size-14",
+  previewPx = 56,
+  disabled = false,
+  onSelect,
+  onRemove,
+}: {
+  file: File | null;
+  currentImageUrl?: string | null;
+  inputAriaLabel: string;
+  removeAriaLabel: string;
+  placeholderText: string;
+  previewAlt: string;
+  previewBoxClass?: string;
+  previewPx?: number;
+  disabled?: boolean;
+  onSelect: (file?: File) => void;
+  onRemove: () => void;
+}) {
+  const [dragging, setDragging] = React.useState(false);
+  const [bitmapReady, setBitmapReady] = React.useState(false);
+  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
+  const safeCurrentImageUrl = React.useMemo(
+    () => safeDisplayImageUrl(currentImageUrl),
+    [currentImageUrl]
+  );
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setBitmapReady(false);
+    if (!file || typeof createImageBitmap !== "function") {
+      return () => {
+        cancelled = true;
+      };
+    }
+    createImageBitmap(file)
+      .then((bitmap) => {
+        try {
+          if (cancelled) return;
+          const canvas = canvasRef.current;
+          const context = canvas?.getContext("2d");
+          if (!canvas || !context || bitmap.width <= 0 || bitmap.height <= 0) return;
+          canvas.width = previewPx;
+          canvas.height = previewPx;
+          const scale = Math.max(previewPx / bitmap.width, previewPx / bitmap.height);
+          const drawWidth = bitmap.width * scale;
+          const drawHeight = bitmap.height * scale;
+          const offsetX = (previewPx - drawWidth) / 2;
+          const offsetY = (previewPx - drawHeight) / 2;
+          context.clearRect(0, 0, previewPx, previewPx);
+          context.drawImage(bitmap, offsetX, offsetY, drawWidth, drawHeight);
+          setBitmapReady(true);
+        } finally {
+          bitmap.close?.();
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBitmapReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [file, previewPx]);
+
+  return (
+    <div className="flex items-center gap-3">
+      <label
+        onDragOver={(event) => {
+          event.preventDefault();
+          if (!disabled) setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          event.preventDefault();
+          setDragging(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          if (!disabled) onSelect(event.dataTransfer.files?.[0]);
+        }}
+        className={`flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border border-dashed p-3 transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 ${
+          dragging ? "border-primary bg-primary/10" : "border-input bg-muted/20 hover:bg-accent/30"
+        }`}
+      >
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          aria-label={inputAriaLabel}
+          className="sr-only"
+          disabled={disabled}
+          onChange={(event) => {
+            onSelect(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <div className={`flex ${previewBoxClass} shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-background`}>
+          {file ? (
+            <>
+              <canvas
+                ref={canvasRef}
+                width={previewPx}
+                height={previewPx}
+                role="img"
+                aria-label={previewAlt}
+                className={bitmapReady ? "h-full w-full" : "sr-only"}
+              />
+              {!bitmapReady && <ImagePlus aria-hidden="true" className="size-5 text-muted-foreground" />}
+            </>
+          ) : safeCurrentImageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={safeCurrentImageUrl}
+              alt={previewAlt}
+              width={previewPx}
+              height={previewPx}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <ImagePlus aria-hidden="true" className="size-5 text-muted-foreground" />
+          )}
+        </div>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">
+            {file?.name || placeholderText}
+          </span>
+          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+            JPG, PNG, or WebP · up to 25 MB
+          </span>
+        </span>
+      </label>
+      {file && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={removeAriaLabel}
+          disabled={disabled}
+          onClick={onRemove}
+        >
+          <X aria-hidden="true" className="size-4" />
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export default function InventoryPage() {
@@ -179,10 +411,12 @@ export default function InventoryPage() {
   const [createAccountsStatus, setCreateAccountsStatus] = React.useState<"loading" | "ready" | "error">("loading");
   const [priceForm, setPriceForm] = React.useState({ ebayPrice: "", unitCost: "" });
   const [photoFile, setPhotoFile] = React.useState<File | null>(null);
-  const [photoPreviewUrl, setPhotoPreviewUrl] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
-  const [uploadingSku, setUploadingSku] = React.useState<string | null>(null);
+  const [photoItem, setPhotoItem] = React.useState<InventoryItem | null>(null);
+  const [updatePhotoFile, setUpdatePhotoFile] = React.useState<File | null>(null);
+  const [updatePhotoError, setUpdatePhotoError] = React.useState<string | null>(null);
+  const [updatingPhoto, setUpdatingPhoto] = React.useState(false);
   const [receiptItem, setReceiptItem] = React.useState<InventoryItem | null>(null);
   const [receiptForm, setReceiptForm] = React.useState({ quantity: "1", reason: "New warehouse stock intake", notes: "" });
   const [receiptSaving, setReceiptSaving] = React.useState(false);
@@ -202,8 +436,7 @@ export default function InventoryPage() {
   const listingOperationRef = React.useRef(false);
   const listingRequestId = React.useRef(0);
   const [listingError, setListingError] = React.useState<string | null>(null);
-  const fileInputRefs = React.useRef<Record<string, HTMLInputElement | null>>({});
-  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
+  const [previewItem, setPreviewItem] = React.useState<InventoryItem | null>(null);
   const loadError = getResourceLoadError(loadState);
   const loading = loadState.status === "loading";
 
@@ -226,16 +459,6 @@ export default function InventoryPage() {
   React.useEffect(() => {
     void loadInventory();
   }, [loadInventory]);
-
-  React.useEffect(() => {
-    if (!photoFile) {
-      setPhotoPreviewUrl(null);
-      return;
-    }
-    const previewUrl = URL.createObjectURL(photoFile);
-    setPhotoPreviewUrl(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [photoFile]);
 
   const getItemStatus = React.useCallback((item: InventoryItem) => {
     return getInventoryStockStatus({
@@ -483,7 +706,7 @@ export default function InventoryPage() {
       ebayItemId: existingListing?.ebayItemId || "",
     });
     setForm({ sku: item?.sku || "", name: item?.name || "", description: item?.description || "" });
-    setInitialQuantity("1");
+    setInitialQuantity(item && !item.productId && item.onHand > 0 ? "0" : "1");
     setPriceForm({
       ebayPrice: item?.ebayPriceCents == null ? "" : (item.ebayPriceCents / 100).toFixed(2),
       unitCost: item?.unitCostCents == null ? "" : (item.unitCostCents / 100).toFixed(2),
@@ -492,6 +715,17 @@ export default function InventoryPage() {
     setFormError(null);
     setPageMessage(null);
     setDialogOpen(true);
+  };
+
+  const openPhotoDialog = (item: InventoryItem) => {
+    if (!item.productId) {
+      openCreateDialog(item);
+      return;
+    }
+    setPhotoItem(item);
+    setUpdatePhotoFile(null);
+    setUpdatePhotoError(null);
+    setPageMessage(null);
   };
 
   React.useEffect(() => {
@@ -704,17 +938,28 @@ export default function InventoryPage() {
       setPhotoFile(null);
       return;
     }
-    if (!allowedPhotoTypes.has(file.type)) {
-      setFormError("Choose a JPG, PNG, or WebP image.");
-      setPhotoFile(null);
-      return;
-    }
-    if (file.size > maxPhotoSize) {
-      setFormError("Choose an image smaller than 25 MB.");
+    const validation = validateInventoryPhoto(file);
+    if ("error" in validation) {
+      setFormError(validation.error);
       setPhotoFile(null);
       return;
     }
     setPhotoFile(file);
+  };
+
+  const handleUpdatePhotoSelection = (file?: File) => {
+    setUpdatePhotoError(null);
+    if (!file) {
+      setUpdatePhotoFile(null);
+      return;
+    }
+    const validation = validateInventoryPhoto(file);
+    if ("error" in validation) {
+      setUpdatePhotoError(validation.error);
+      setUpdatePhotoFile(null);
+      return;
+    }
+    setUpdatePhotoFile(file);
   };
 
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -731,43 +976,9 @@ export default function InventoryPage() {
         return;
       }
 
-      let uploadedImagePayload:
-        | { fileName: string; fileKey: string; mimeType: string; fileSizeBytes: number }
-        | undefined;
-      if (!isExistingProduct && selectedPhoto) {
-        const mimeType = (allowedPhotoTypes.has(selectedPhoto.type) ? selectedPhoto.type : "").toLowerCase();
-        if (!allowedPhotoTypes.has(mimeType)) {
-          throw new Error("Choose a JPG, PNG, or WebP image.");
-        }
-        const presignResponse = await workflowFetch("/api/storage/presign", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fileName: selectedPhoto.name,
-            mimeType,
-            fileSizeBytes: selectedPhoto.size,
-            category: "OTHER",
-            entityType: "INVENTORY_ITEM",
-          }),
-        });
-        const presign = await presignResponse.json().catch(() => null);
-        if (!presignResponse.ok) throw new Error(presign?.error || "Couldn't prepare the photo upload.");
-
-        const uploadResponse = await workflowFetch(presign.data.uploadUrl, {
-          method: "PUT",
-          headers: presign.data.uploadHeaders || { "Content-Type": mimeType },
-          body: selectedPhoto,
-        });
-        if (!uploadResponse.ok) {
-          throw new Error(`The photo couldn't be uploaded (storage returned ${uploadResponse.status}). Try again.`);
-        }
-        uploadedImagePayload = {
-          fileName: selectedPhoto.name,
-          fileKey: presign.data.fileKey,
-          mimeType,
-          fileSizeBytes: selectedPhoto.size,
-        };
-      }
+      const uploadedImagePayload = selectedPhoto
+        ? await uploadInventoryPhoto(selectedPhoto, editing?.productId ?? undefined)
+        : undefined;
 
       const moneyToCents = (value: string) => value.trim() === "" ? null : Math.round(Number(value) * 100);
       const prices = canManagePrices ? {
@@ -801,23 +1012,28 @@ export default function InventoryPage() {
           }),
         });
       }
-      const savedProductId = editing?.productId || json?.data?.id || null;
-      const savedItem = {
-        productId: savedProductId,
-        sku: json?.data?.sku || form.sku.trim(),
-        name: json?.data?.name || form.name.trim(),
-      };
+
+      if (isExistingProduct && uploadedImagePayload && editing?.productId) {
+        try {
+          await commitInventoryItemPhoto(editing.productId, uploadedImagePayload);
+        } catch (photoErr) {
+          void loadInventory();
+          throw photoErr;
+        }
+      }
+
       setDialogOpen(false);
       setPhotoFile(null);
       setPageMessage({
         type: "success",
-        text: isExistingProduct ? "Item details saved." : "Item added to the catalog.",
+        text: isExistingProduct
+          ? uploadedImagePayload
+            ? "Item details and photo saved."
+            : "Item details saved."
+          : "Item added to the catalog.",
       });
       await loadInventory();
       window.dispatchEvent(new Event("sidebar:alerts-updated"));
-      if (isExistingProduct && selectedPhoto && savedItem.productId) {
-        await handleImage(savedItem, selectedPhoto);
-      }
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Couldn't save this item. Try again.");
     } finally {
@@ -825,57 +1041,28 @@ export default function InventoryPage() {
     }
   };
 
-  const handleImage = async (item: Pick<InventoryItem, "sku" | "name" | "productId">, file?: File) => {
-    if (!file || !item.productId) return;
+  const handlePhotoUpdateSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!photoItem?.productId || updatingPhoto) return;
+    if (!updatePhotoFile) {
+      setUpdatePhotoError("Choose a JPG, PNG, or WebP image.");
+      return;
+    }
+    setUpdatingPhoto(true);
+    setUpdatePhotoError(null);
     setPageMessage(null);
-    if (!allowedPhotoTypes.has(file.type)) {
-      setPageMessage({ type: "error", text: "Choose a JPG, PNG, or WebP image." });
-      return;
-    }
-    if (file.size > maxPhotoSize) {
-      setPageMessage({ type: "error", text: "Choose an image smaller than 25 MB." });
-      return;
-    }
-    setUploadingSku(item.sku);
     try {
-      const mimeType = file.type;
-      const presignResponse = await workflowFetch("/api/storage/presign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileName: file.name,
-          mimeType,
-          fileSizeBytes: file.size,
-          category: "OTHER",
-          entityType: "INVENTORY_ITEM",
-          entityId: item.productId,
-        }),
-      });
-      const presign = await presignResponse.json().catch(() => null);
-      if (!presignResponse.ok) throw new Error(presign?.error || "Couldn't prepare the photo upload.");
-
-      const uploadResponse = await workflowFetch(presign.data.uploadUrl, {
-        method: "PUT",
-        headers: presign.data.uploadHeaders || { "Content-Type": mimeType },
-        body: file,
-      });
-      if (!uploadResponse.ok) throw new Error(`The photo couldn't be uploaded (storage returned ${uploadResponse.status}). Try again.`);
-
-      const saveResponse = await workflowFetch(`/api/inventory/items/${item.productId}/image`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: file.name, fileKey: presign.data.fileKey, mimeType, fileSizeBytes: file.size }),
-      });
-      const saved = await saveResponse.json().catch(() => null);
-      if (!saveResponse.ok) throw new Error(saved?.error || "Couldn't save this photo.");
-      setPageMessage({ type: "success", text: `Photo saved for ${item.name}.` });
+      const uploaded = await uploadInventoryPhoto(updatePhotoFile, photoItem.productId);
+      await commitInventoryItemPhoto(photoItem.productId, uploaded);
+      const updatedItemName = photoItem.name;
+      setPhotoItem(null);
+      setUpdatePhotoFile(null);
+      setPageMessage({ type: "success", text: `Photo saved for ${updatedItemName}.` });
       await loadInventory();
     } catch (error) {
-      setPageMessage({ type: "error", text: error instanceof Error ? error.message : "Couldn't save this photo. Try again." });
+      setUpdatePhotoError(error instanceof Error ? error.message : "Couldn't save this photo. Try again.");
     } finally {
-      setUploadingSku(null);
-      const input = fileInputRefs.current[item.sku];
-      if (input) input.value = "";
+      setUpdatingPhoto(false);
     }
   };
 
@@ -1105,7 +1292,6 @@ export default function InventoryPage() {
                 <TableBody>
                   {pageItems.map((item) => {
                     const status = stockStatusDisplay[getItemStatus(item)];
-                    const uploading = uploadingSku === item.sku;
                     const isSelected = selectedSkus.includes(item.sku);
 
                     return (
@@ -1132,13 +1318,7 @@ export default function InventoryPage() {
                               {item.imageUrl ? (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setPreviewFile({
-                                      url: item.imageUrl!,
-                                      fileName: `${item.name} (${item.sku})`,
-                                      category: "INVENTORY_ITEM",
-                                    })
-                                  }
+                                  onClick={() => setPreviewItem(item)}
                                   title={`Preview photo of ${item.name}`}
                                   className="group relative flex size-full items-center justify-center overflow-hidden focus:outline-none focus:ring-2 focus:ring-primary"
                                 >
@@ -1155,6 +1335,16 @@ export default function InventoryPage() {
                                   <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
                                     <Eye className="size-3.5 text-white" aria-hidden="true" />
                                   </div>
+                                </button>
+                              ) : canManage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openPhotoDialog(item)}
+                                  title={item.productId ? `Add photo for ${item.name}` : `Add details and photo for ${item.name}`}
+                                  aria-label={item.productId ? `Add photo for ${item.name}` : `Add details and photo for ${item.name}`}
+                                  className="flex size-full items-center justify-center text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                                >
+                                  <Package aria-hidden="true" className="size-4" />
                                 </button>
                               ) : (
                                 <Package aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -1216,11 +1406,9 @@ export default function InventoryPage() {
                             {item.productId ? (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                  <Button size="sm" variant="outline" className="gap-1.5" disabled={uploading}>
-                                    {uploading
-                                      ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" />
-                                      : <MoreHorizontal aria-hidden="true" className="size-4" />}
-                                    {uploading ? "Uploading…" : "Manage"}
+                                  <Button size="sm" variant="outline" className="gap-1.5">
+                                    <MoreHorizontal aria-hidden="true" className="size-4" />
+                                    Manage
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-56">
@@ -1247,7 +1435,7 @@ export default function InventoryPage() {
                                     </DropdownMenuItem>
                                   )}
                                   <DropdownMenuSeparator />
-                                  <DropdownMenuItem onSelect={() => fileInputRefs.current[item.sku]?.click()}>
+                                  <DropdownMenuItem onSelect={() => openPhotoDialog(item)}>
                                     {item.imageUrl
                                       ? <Upload aria-hidden="true" className="size-4 text-muted-foreground" />
                                       : <ImagePlus aria-hidden="true" className="size-4 text-muted-foreground" />}
@@ -1276,18 +1464,6 @@ export default function InventoryPage() {
                                 Add details
                               </Button>
                             )}
-                            <input
-                              ref={(element) => { fileInputRefs.current[item.sku] = element; }}
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp"
-                              aria-label={`${item.imageUrl ? "Change" : "Add"} photo for ${item.name}`}
-                              className="sr-only"
-                              disabled={uploading}
-                              onChange={(event) => {
-                                void handleImage(item, event.target.files?.[0]);
-                                event.target.value = "";
-                              }}
-                            />
                           </TableCell>
                         )}
                         {!canManage && canCreateShipment && (
@@ -1327,8 +1503,8 @@ export default function InventoryPage() {
 
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent aria-describedby={undefined}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!saving) setDialogOpen(open); }}>
+        <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto">
           <form onSubmit={handleSave}>
             <DialogHeader>
               <DialogTitle>{editing?.productId ? "Edit inventory item" : editing ? "Add item details" : "Add inventory item"}</DialogTitle>
@@ -1407,50 +1583,28 @@ export default function InventoryPage() {
               <div className="space-y-1.5">
                 <span className="block text-sm font-medium">
                   Item photo{" "}
-                  {editing?.productId && editing?.imageUrl ? (
+                  {editing?.productId ? (
                     <span className="font-normal text-muted-foreground">(optional)</span>
                   ) : (
                     "*"
                   )}
                 </span>
-                <div className="flex items-center gap-3">
-                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border border-dashed border-input bg-muted/20 p-3 transition-colors hover:bg-accent/30 focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2">
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      aria-label="Choose item photo"
-                      className="sr-only"
-                      onChange={(event) => {
-                        handlePhotoSelection(event.target.files?.[0]);
-                        event.target.value = "";
-                      }}
-                    />
-                    <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-background">
-                      {photoPreviewUrl || editing?.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={photoPreviewUrl || editing?.imageUrl || ""} alt="Preview of the selected item photo" width={56} height={56} className="h-full w-full object-cover" />
-                      ) : (
-                        <ImagePlus aria-hidden="true" className="size-5 text-muted-foreground" />
-                      )}
-                    </div>
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">
-                        {photoFile?.name || (editing?.imageUrl ? "Choose a replacement photo" : "Choose an item photo")}
-                      </span>
-                      <span className="mt-0.5 block text-xs font-normal text-muted-foreground">JPG, PNG, or WebP · up to 25 MB</span>
-                    </span>
-                  </label>
-                  {photoFile && (
-                    <Button type="button" variant="ghost" size="icon" aria-label="Remove selected photo" onClick={() => setPhotoFile(null)}>
-                      <X aria-hidden="true" className="size-4" />
-                    </Button>
-                  )}
-                </div>
+                <InventoryPhotoDropzone
+                  file={photoFile}
+                  currentImageUrl={editing?.imageUrl}
+                  inputAriaLabel="Choose item photo"
+                  removeAriaLabel="Remove selected photo"
+                  placeholderText={editing?.imageUrl ? "Choose a replacement photo" : "Choose an item photo"}
+                  previewAlt={photoFile ? "Preview of the selected item photo" : `Current photo of ${editing?.name || "item"}`}
+                  disabled={saving}
+                  onSelect={handlePhotoSelection}
+                  onRemove={() => setPhotoFile(null)}
+                />
               </div>
               {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button>
               <Button type="submit" isPending={saving}>{editing?.productId ? "Save changes" : editing ? "Save item details" : "Add item"}</Button>
             </DialogFooter>
           </form>
@@ -1912,10 +2066,85 @@ export default function InventoryPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={Boolean(photoItem)} onOpenChange={(open) => {
+        if (!open && !updatingPhoto) {
+          setPhotoItem(null);
+          setUpdatePhotoFile(null);
+          setUpdatePhotoError(null);
+        }
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={handlePhotoUpdateSubmit}>
+            <DialogHeader>
+              <DialogTitle>{photoItem?.imageUrl ? "Update item photo" : "Add item photo"}</DialogTitle>
+              <DialogDescription>{photoItem ? `${photoItem.sku} · ${photoItem.name}` : ""}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <InventoryPhotoDropzone
+                file={updatePhotoFile}
+                currentImageUrl={photoItem?.imageUrl}
+                inputAriaLabel="Choose replacement item photo"
+                removeAriaLabel="Remove selected replacement photo"
+                placeholderText={photoItem?.imageUrl ? "Choose a replacement photo" : "Choose an item photo"}
+                previewAlt={updatePhotoFile ? "Preview of the new item photo" : `Current photo of ${photoItem?.name || "item"}`}
+                previewBoxClass="size-16"
+                previewPx={64}
+                disabled={updatingPhoto}
+                onSelect={handleUpdatePhotoSelection}
+                onRemove={() => setUpdatePhotoFile(null)}
+              />
+              {updatePhotoError && <p role="alert" className="text-sm text-destructive">{updatePhotoError}</p>}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={updatingPhoto}
+                onClick={() => {
+                  setPhotoItem(null);
+                  setUpdatePhotoFile(null);
+                  setUpdatePhotoError(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={!updatePhotoFile || updatingPhoto}
+                isPending={updatingPhoto}
+                loadingText="Saving…"
+              >
+                Save photo
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <DocumentPreviewModal
-        file={previewFile}
-        isOpen={!!previewFile}
-        onClose={() => setPreviewFile(null)}
+        file={
+          previewItem?.imageUrl
+            ? {
+                url: previewItem.imageUrl,
+                fileName: previewItem.imageFileName || `${previewItem.name} (${previewItem.sku})`,
+                mimeType: previewItem.imageMimeType ?? undefined,
+                fileSizeBytes: previewItem.imageSizeBytes ?? undefined,
+                category: "INVENTORY_ITEM",
+              }
+            : null
+        }
+        isOpen={Boolean(previewItem?.imageUrl)}
+        onClose={() => setPreviewItem(null)}
+        onUpdatePhoto={
+          canManage && previewItem?.productId
+            ? () => {
+                const target = previewItem;
+                setPreviewItem(null);
+                openPhotoDialog(target);
+              }
+            : undefined
+        }
+        updatePhotoLabel={previewItem?.imageUrl ? "Change photo" : "Add photo"}
       />
     </AppShell>
   );

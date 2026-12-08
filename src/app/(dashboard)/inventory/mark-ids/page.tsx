@@ -53,6 +53,9 @@ type InventoryItem = {
   name: string;
   description: string | null;
   imageUrl: string | null;
+  imageMimeType?: string | null;
+  imageFileName?: string | null;
+  imageSizeBytes?: number | null;
   onHand: number;
   allocated: number;
   available: number;
@@ -271,7 +274,9 @@ export default function MarkItemIdsPage() {
                                 onClick={() =>
                                   setPreviewFile({
                                     url: item.imageUrl!,
-                                    fileName: `${item.name} (${item.sku})`,
+                                    fileName: item.imageFileName || `${item.name} (${item.sku})`,
+                                    mimeType: item.imageMimeType ?? undefined,
+                                    fileSizeBytes: item.imageSizeBytes ?? undefined,
                                     category: "INVENTORY_ITEM",
                                   })
                                 }

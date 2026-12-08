@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { resolveLabelMimeType, ALLOWED_LABEL_MIME_TYPES } from "@/lib/storage/mime";
+import {
+  resolveLabelMimeType,
+  resolvePhotoMimeType,
+  ALLOWED_LABEL_MIME_TYPES,
+  ALLOWED_PHOTO_MIME_TYPES,
+} from "@/lib/storage/mime";
 
 describe("Shipping label MIME type resolution", () => {
   it("resolves application/pdf correctly", () => {
@@ -46,5 +51,26 @@ describe("Shipping label MIME type resolution", () => {
       const resolved = resolveLabelMimeType(name, mime);
       expect(ALLOWED_LABEL_MIME_TYPES).toContain(resolved);
     }
+  });
+});
+
+describe("Item & workflow photo MIME type resolution", () => {
+  it("normalizes JPG, PNG, and WebP MIME types and fallback extensions", () => {
+    expect(resolvePhotoMimeType("item.jpg", "image/jpeg")).toBe("image/jpeg");
+    expect(resolvePhotoMimeType("item.jpeg", "image/jpg")).toBe("image/jpeg");
+    expect(resolvePhotoMimeType("item.jpg", "image/pjpeg")).toBe("image/jpeg");
+    expect(resolvePhotoMimeType("ITEM.JPG", "")).toBe("image/jpeg");
+    expect(resolvePhotoMimeType("item.png", "image/png")).toBe("image/png");
+    expect(resolvePhotoMimeType("ITEM.PNG", "application/octet-stream")).toBe("image/png");
+    expect(resolvePhotoMimeType("item.webp", "image/webp")).toBe("image/webp");
+    expect(resolvePhotoMimeType("item.webp", null)).toBe("image/webp");
+    expect(ALLOWED_PHOTO_MIME_TYPES).toContain("image/jpeg");
+  });
+
+  it("rejects non-supported image and document types", () => {
+    expect(resolvePhotoMimeType("animated.gif", "image/gif")).toBeNull();
+    expect(resolvePhotoMimeType("vector.svg", "image/svg+xml")).toBeNull();
+    expect(resolvePhotoMimeType("label.pdf", "application/pdf")).toBeNull();
+    expect(resolvePhotoMimeType("unknown.txt", "")).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   Download,
   FileText,
   Image as ImageIcon,
+  ImagePlus,
   RotateCcw,
   AlertTriangle,
   Loader2,
@@ -35,6 +36,8 @@ interface DocumentPreviewModalProps {
   file: DocumentPreviewFile | null;
   isOpen: boolean;
   onClose: () => void;
+  onUpdatePhoto?: () => void;
+  updatePhotoLabel?: string;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -51,6 +54,8 @@ export function DocumentPreviewModal({
   file,
   isOpen,
   onClose,
+  onUpdatePhoto,
+  updatePhotoLabel = "Change photo",
 }: DocumentPreviewModalProps) {
   const [zoom, setZoom] = React.useState(1);
   const [rotation, setRotation] = React.useState(0);
@@ -101,6 +106,14 @@ export function DocumentPreviewModal({
     if (!file) return false;
     if (/\.(jpe?g|png|webp|gif|svg|bmp)$/i.test(file.fileName)) return true;
     if (file.mimeType?.startsWith("image/")) return true;
+    if (
+      file.category === "INVENTORY_ITEM" ||
+      file.category === "RECEIVING_PHOTO" ||
+      file.category === "DEFECT_PHOTO" ||
+      file.category === "PACKING_PHOTO"
+    ) {
+      return true;
+    }
     return false;
   }, [file]);
 
@@ -249,6 +262,18 @@ export function DocumentPreviewModal({
 
             {/* Action Buttons */}
             <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+              {onUpdatePhoto && (
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  onClick={onUpdatePhoto}
+                  className="h-8 gap-1.5 px-2.5 text-xs font-medium"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{updatePhotoLabel}</span>
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
