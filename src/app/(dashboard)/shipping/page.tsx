@@ -54,6 +54,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
+import { PackingDocumentsButton } from "@/components/shipping/PackingDocumentsButton";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { validateCarrierTrackingNumber } from "@/lib/tracking/validation";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -99,6 +100,7 @@ export default function ShippingListPage() {
   const authorization = useUserAuthorization();
   const { counts: pendingCounts } = useWorkflowAlerts();
   const canCreateShipment = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
+  const canPack = useUserPermission(PERMISSIONS.SHIPPING_PACK);
   const canViewAccounts = useUserPermission(PERMISSIONS.EBAY_ACCOUNT_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
   const requiresAccount = canViewAccounts && !canViewAllAccounts;
@@ -611,19 +613,22 @@ export default function ShippingListPage() {
               Shipping
             </h1>
           </div>
-          {canCreateShipment && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setCreateModalMode("select");
-                setCreateError(null);
-                setShowCreateModal(true);
-              }}
-            >
-              <Plus className="h-4 w-4 mr-1" aria-hidden="true" />
-              New shipment
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {canPack && <PackingDocumentsButton status={statusFilter} search={search} />}
+            {canCreateShipment && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setCreateModalMode("select");
+                  setCreateError(null);
+                  setShowCreateModal(true);
+                }}
+              >
+                <Plus className="h-4 w-4 mr-1" aria-hidden="true" />
+                New shipment
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Filters & Search */}

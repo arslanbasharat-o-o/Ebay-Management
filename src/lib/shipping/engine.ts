@@ -42,6 +42,7 @@ import {
   canTransitionShipment,
   getShipmentStatusAfterPicking,
   OPEN_SHIPMENT_STATUSES,
+  PACKING_DOCUMENT_STATUSES,
   SHIPMENT_RESERVATION_STATUSES,
   type ShipmentAction,
   type ShipmentStatus,
@@ -1795,6 +1796,7 @@ export async function listShipments(
     search?: string;
     limit?: number;
     offset?: number;
+    packingOnly?: boolean;
     userContext?: UserSessionContext;
   } = {}
 ): Promise<{ shipments: ShipmentWithItems[]; total: number }> {
@@ -1804,6 +1806,10 @@ export async function listShipments(
     conditions.push(inArray(outboundShipments.status, [...OPEN_SHIPMENT_STATUSES]));
   } else if (filters.status) {
     conditions.push(eq(outboundShipments.status, filters.status));
+  }
+
+  if (filters.packingOnly) {
+    conditions.push(inArray(outboundShipments.status, [...PACKING_DOCUMENT_STATUSES]));
   }
 
   if (filters.ebayAccountId) {
@@ -1830,7 +1836,7 @@ export async function listShipments(
       .select({ id: outboundShipments.id })
       .from(outboundShipments)
       .where(whereClause)
-      .orderBy(desc(outboundShipments.createdAt))
+      .orderBy(desc(outboundShipments.createdAt), desc(outboundShipments.id))
       .limit(filters.limit ?? 50)
       .offset(filters.offset ?? 0),
   ]);
@@ -1843,7 +1849,7 @@ export async function listShipments(
       ? []
       : await db.query.outboundShipments.findMany({
           where: inArray(outboundShipments.id, matchedIds),
-          orderBy: [desc(outboundShipments.createdAt)],
+          orderBy: [desc(outboundShipments.createdAt), desc(outboundShipments.id)],
           with: {
             items: {
               with: {

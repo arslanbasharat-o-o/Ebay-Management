@@ -100,7 +100,8 @@ Outbound shipping is its own workflow. It does not happen automatically when an 
 3. Create the shipment. The requested stock is set aside so another shipment cannot use the same units.
 4. Open the shipment and gather each item with **Gather item**. Gather all requested units before packing.
 5. Record the package count, add a label if needed, and confirm packing.
-6. Enter the delivery company and tracking number, then mark the shipment as shipped.
+6. To print in bulk, open **Shipping**, choose your filters, and select **Print packing documents**. The PDF includes parcel slips and available carrier labels across all pages. Choose **All** to include both open and packed shipments. Check the missing label list, then choose **Print all**.
+7. Enter the delivery company and tracking number, then mark the shipment as shipped.
 
 The shipment record keeps its picking, packing, and dispatch history. A cancellable shipment releases eligible reserved stock; a dispatched shipment cannot be cancelled from this workflow.
 

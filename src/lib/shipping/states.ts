@@ -27,6 +27,14 @@ export const OPEN_SHIPMENT_STATUSES = [
   "AWAITING_LABEL",
 ] as const satisfies readonly ShipmentStatus[];
 
+export const PACKING_DOCUMENT_STATUSES: readonly ShipmentStatus[] = [
+  "PENDING",
+  "PARTIALLY_PICKED",
+  "PICKING",
+  "AWAITING_LABEL",
+  "PACKED",
+];
+
 export type ShipmentAction = "PICK" | "PACK" | "DISPATCH" | "CANCEL" | "UPLOAD_LABEL";
 
 export const VALID_SHIPMENT_TRANSITIONS: Record<

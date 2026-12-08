@@ -128,6 +128,7 @@ const listShipmentsQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  packingOnly: z.literal("true").optional().transform((value) => value === "true"),
 });
 
 async function getSession(req: NextRequest) {
@@ -178,6 +179,7 @@ export async function GET(req: NextRequest) {
       search: searchParams.get("search") || undefined,
       limit: searchParams.get("limit") ?? undefined,
       offset: searchParams.get("offset") ?? undefined,
+      packingOnly: searchParams.get("packingOnly") ?? undefined,
     });
 
     if (!parsedQuery.success) {
@@ -186,6 +188,8 @@ export async function GET(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    if (parsedQuery.data.packingOnly) assertPermission(session, PERMISSIONS.SHIPPING_PACK);
 
     const result = await listShipments({
       ...parsedQuery.data,

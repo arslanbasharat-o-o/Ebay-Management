@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0 — 2026-12-08
+
+### Added
+
+- Warehouse staff can print the parcel slips and attached carrier labels for all matching packing shipments as one PDF from Shipping. The batch lists shipments that still need a label.
+
 ## 1.12.12 — 2026-12-02
 
 ### Changed
