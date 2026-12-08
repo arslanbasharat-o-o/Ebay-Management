@@ -13,6 +13,7 @@ export type RmaStatus =
   | "RECEIVED"
   | "INSPECTION_IN_PROGRESS"
   | "AWAITING_SUPPLIER_APPROVAL"
+  | "REQUIRE_NEW_CHECKIN_IMAGES"
   | "AWAITING_DISPOSITION_APPROVAL"
   | "APPROVED_FOR_PROCESSING"
   | "PROCESSING"
@@ -56,6 +57,11 @@ const STATUS_CONFIG: Record<
   INSPECTION_IN_PROGRESS: {
     label: "Being checked",
     dot: "bg-info",
+    text: "text-foreground",
+  },
+  REQUIRE_NEW_CHECKIN_IMAGES: {
+    label: "Require New Check-in Images",
+    dot: "bg-warning",
     text: "text-foreground",
   },
   AWAITING_DISPOSITION_APPROVAL: {

@@ -44,6 +44,7 @@ export async function getPendingActionCounts(user: UserSessionContext): Promise<
   if (hasPermission(user, P.RECEIVING_VIEW) && hasPermission(user, P.RECEIVING_CONFIRM)) {
     countRmas("receiving:checkIn", and(warehouseReturn, canUseArea("RECEIVING"), or(
       inArray(rmaRecords.status, [...PHYSICAL_RECEIPT_SOURCE_STATUSES]),
+      and(eq(rmaRecords.status, "REQUIRE_NEW_CHECKIN_IMAGES"), receiptScope),
       and(eq(rmaRecords.status, "RECEIVED"), notExists(db.select({ id: rmaStatusHistory.id }).from(rmaStatusHistory).where(and(
         eq(rmaStatusHistory.rmaId, rmaRecords.id), eq(rmaStatusHistory.oldStatus, "RECEIVED"), sql`${rmaStatusHistory.metadata}->>'receivingClosed' = 'true'`
       ))), receiptScope)

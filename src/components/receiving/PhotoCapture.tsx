@@ -7,6 +7,7 @@ import { Camera, Trash2, Eye, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { UploadAnimation } from "@/components/ui/upload-animation";
+import { resolvePhotoMimeType } from "@/lib/storage/mime";
 import { cn } from "@/lib/utils";
 
 export interface CapturedPhoto {
@@ -21,6 +22,7 @@ interface PhotoCaptureProps {
   photos: CapturedPhoto[];
   onChange: (photos: CapturedPhoto[]) => void;
   entityType?: "RECEIVING_SESSION" | "INSPECTION_SESSION";
+  entityId?: string;
   disabled?: boolean;
 }
 
@@ -28,6 +30,7 @@ export function PhotoCapture({
   photos,
   onChange,
   entityType = "RECEIVING_SESSION",
+  entityId,
   disabled = false,
 }: PhotoCaptureProps) {
   const [uploading, setUploading] = React.useState(false);
@@ -48,6 +51,8 @@ export function PhotoCapture({
         const file = files[i];
         if (!file) continue;
         const category = entityType === "INSPECTION_SESSION" ? "DEFECT_PHOTO" : "RECEIVING_PHOTO";
+        const normalizedMime =
+          resolvePhotoMimeType(file.name, file.type) ?? (file.type || "image/jpeg");
 
         // 1. Request presigned URL
         const presignRes = await workflowFetch("/api/storage/presign", {
@@ -55,10 +60,11 @@ export function PhotoCapture({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             fileName: file.name,
-            mimeType: file.type || "image/jpeg",
+            mimeType: normalizedMime,
             fileSizeBytes: file.size,
             category,
             entityType,
+            ...(entityId ? { entityId } : {}),
           }),
         });
 
@@ -72,7 +78,7 @@ export function PhotoCapture({
         // 2. Upload file directly to S3/MinIO/RustFS
         const uploadRes = await workflowFetch(presignData.uploadUrl, {
           method: "PUT",
-          headers: presignData.uploadHeaders || { "Content-Type": file.type || "image/jpeg" },
+          headers: presignData.uploadHeaders || { "Content-Type": normalizedMime },
           body: file,
         });
 

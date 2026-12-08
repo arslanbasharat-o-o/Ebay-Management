@@ -109,6 +109,15 @@ export async function POST(
         { status: 400 }
       );
     }
+    if (toStatus === "REQUIRE_NEW_CHECKIN_IMAGES") {
+      return NextResponse.json(
+        {
+          error: "Use Request new images to return check-in photos to the warehouse.",
+          code: "CHECKIN_IMAGE_REQUEST_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
     if (toStatus === "AWAITING_DISPOSITION_APPROVAL") {
       return NextResponse.json(
         {

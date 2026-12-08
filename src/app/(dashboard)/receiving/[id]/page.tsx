@@ -11,8 +11,12 @@ import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-
 import { isReceivingClosureEvent } from "@/lib/receiving/states";
 import { PackageConditionPicker } from "@/components/receiving/PackageConditionPicker";
 import { PhotoCapture, type CapturedPhoto } from "@/components/receiving/PhotoCapture";
+import { CheckinImageRequestBanner } from "@/components/rma/RequestCheckinImagesDialog";
+import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -23,7 +27,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { type PackageCondition } from "@/lib/receiving/session";
-import { Check, ShieldAlert } from "lucide-react";
+import { Check, Eye, RotateCcw, ShieldAlert, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
@@ -39,6 +43,7 @@ export default function ReceivingWorkstationPage() {
   const router = useRouter();
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
   const canViewNextSteps = useUserPermission(PERMISSIONS.DISPOSITION_VIEW);
+  const canViewRma = useUserPermission(PERMISSIONS.RMA_VIEW);
 
   const [rma, setRma] = React.useState<any>(null);
   const [legacyRecovery, setLegacyRecovery] = React.useState<any>(null);
@@ -62,6 +67,11 @@ export default function ReceivingWorkstationPage() {
 
   // Photos
   const [photos, setPhotos] = React.useState<CapturedPhoto[]>([]);
+  const [newCheckinPhotos, setNewCheckinPhotos] = React.useState<CapturedPhoto[]>([]);
+  const [stagedRemovedPhotoIds, setStagedRemovedPhotoIds] = React.useState<string[]>([]);
+  const [photoUpdateNote, setPhotoUpdateNote] = React.useState("");
+  const [submittingNewPhotos, setSubmittingNewPhotos] = React.useState(false);
+  const [previewExistingPhoto, setPreviewExistingPhoto] = React.useState<DocumentPreviewFile | null>(null);
 
   React.useEffect(() => {
     const currentRequestId = ++requestId.current;
@@ -96,6 +106,9 @@ export default function ReceivingWorkstationPage() {
 
           setReceivedQtys(initQtys);
           setSerialsMap(initSerials);
+          setNewCheckinPhotos([]);
+          setStagedRemovedPhotoIds([]);
+          setPhotoUpdateNote("");
           setLoadState({ status: "ready" });
         } else {
           if (currentRequestId !== requestId.current) return;
@@ -270,6 +283,45 @@ export default function ReceivingWorkstationPage() {
     }
   };
 
+  const handleSubmitNewCheckinPhotos = async () => {
+    if (!rma || submittingNewPhotos) return;
+    if (newCheckinPhotos.length === 0) {
+      toast.error("Upload at least one new check-in photo before submitting.");
+      return;
+    }
+
+    try {
+      setSubmittingNewPhotos(true);
+      const res = await workflowFetch(`/api/receiving/${rma.id}/checkin-images`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addedPhotos: newCheckinPhotos.map((photo) => ({
+            fileName: photo.fileName,
+            fileKey: photo.fileKey,
+            mimeType: photo.mimeType,
+            fileSizeBytes: photo.fileSizeBytes,
+          })),
+          removedAttachmentIds: stagedRemovedPhotoIds,
+          notes: photoUpdateNote.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(json?.error || "Couldn't save the new check-in photos. Try again.");
+      }
+
+      toast.success("New check-in photos submitted for review.");
+      router.replace(canViewRma ? `/rma/${rma.id}` : "/receiving");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Couldn't save the new check-in photos. Try again."
+      );
+    } finally {
+      setSubmittingNewPhotos(false);
+    }
+  };
+
   if (loading) {
     return (
       <AppShell>
@@ -291,6 +343,198 @@ export default function ReceivingWorkstationPage() {
               <PageBackLink href="/receiving" label="Back to receive & check" className="mt-0 w-full justify-center sm:w-auto" />
             </>
           }
+        />
+      </AppShell>
+    );
+  }
+
+  if (rma.status === "REQUIRE_NEW_CHECKIN_IMAGES") {
+    const existingCheckinPhotos = (rma.attachments || []).filter(
+      (att: any) => att.category === "RECEIVING_PHOTO"
+    );
+    const latestSessionId = [...(rma.receivingSessions || [])].sort(
+      (left: any, right: any) =>
+        new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()
+    )[0]?.id as string | undefined;
+
+    return (
+      <AppShell>
+        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
+          <div className="flex min-w-0 flex-col items-start gap-3">
+            <PageBackLink href="/receiving" label="Back to receive & check" />
+            <div className="min-w-0">
+              <h1 className="type-page-title">
+                Upload new check-in photos — {rma.orderId ? `Order #${rma.orderId}` : "Return"}
+              </h1>
+            </div>
+          </div>
+
+          <CheckinImageRequestBanner
+            rmaId={rma.id}
+            statusHistory={rma.statusHistory}
+          />
+
+          {!canConfirmReceiving && (
+            <p className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+              You can view this check-in, but you can&apos;t upload or replace check-in photos.
+            </p>
+          )}
+
+          {existingCheckinPhotos.length > 0 && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+                <CardTitle>Existing check-in photos</CardTitle>
+                <Badge variant="secondary" className="font-mono text-xs">
+                  {existingCheckinPhotos.length - stagedRemovedPhotoIds.length} kept
+                  {stagedRemovedPhotoIds.length > 0
+                    ? ` · ${stagedRemovedPhotoIds.length} marked to remove`
+                    : ""}
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {existingCheckinPhotos.map((att: any) => {
+                    const markedForRemoval = stagedRemovedPhotoIds.includes(att.id);
+                    const fileUrl = att.viewUrl || `/api/storage/attachment/${att.id}`;
+                    return (
+                      <div
+                        key={att.id}
+                        className={`flex flex-col overflow-hidden rounded-xl border bg-card transition-opacity ${
+                          markedForRemoval ? "border-destructive/40 opacity-55" : "border-border"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewExistingPhoto({
+                              url: fileUrl,
+                              fileName: att.fileName,
+                              mimeType: att.mimeType,
+                              fileSizeBytes: att.fileSizeBytes,
+                              category: att.category,
+                            })
+                          }
+                          aria-label={`Preview ${att.fileName}`}
+                          className="group relative aspect-[4/3] w-full overflow-hidden bg-muted/20 text-left focus:outline-none focus:ring-2 focus:ring-ring"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={fileUrl}
+                            alt={att.fileName}
+                            loading="lazy"
+                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                          />
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-black/80 px-2.5 py-1 text-xs font-medium text-white">
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              Enlarge
+                            </span>
+                          </span>
+                        </button>
+                        <div className="flex items-center justify-between gap-2 p-2.5">
+                          <span className="min-w-0 truncate text-xs font-medium" title={att.fileName}>
+                            {att.fileName}
+                          </span>
+                          {canConfirmReceiving && (
+                            <Button
+                              type="button"
+                              variant={markedForRemoval ? "secondary" : "ghost"}
+                              size="sm"
+                              disabled={submittingNewPhotos}
+                              onClick={() =>
+                                setStagedRemovedPhotoIds((current) =>
+                                  current.includes(att.id)
+                                    ? current.filter((item) => item !== att.id)
+                                    : [...current, att.id]
+                                )
+                              }
+                              aria-label={
+                                markedForRemoval
+                                  ? `Keep ${att.fileName}`
+                                  : `Remove ${att.fileName}`
+                              }
+                              className="h-7 shrink-0 gap-1 px-2 text-xs"
+                            >
+                              {markedForRemoval ? (
+                                <>
+                                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Keep
+                                </>
+                              ) : (
+                                <>
+                                  <Trash2 className="h-3.5 w-3.5 text-destructive" aria-hidden="true" />
+                                  Remove
+                                </>
+                              )}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>New check-in photos</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <PhotoCapture
+                photos={newCheckinPhotos}
+                onChange={setNewCheckinPhotos}
+                entityType="RECEIVING_SESSION"
+                entityId={latestSessionId}
+                disabled={!canConfirmReceiving || submittingNewPhotos}
+              />
+
+              <label className="block space-y-1.5 text-sm font-medium">
+                <span>
+                  Note for reviewer <span className="font-normal text-muted-foreground">(optional)</span>
+                </span>
+                <Textarea
+                  value={photoUpdateNote}
+                  onChange={(event) => setPhotoUpdateNote(event.target.value)}
+                  placeholder="Optional details about the updated photos"
+                  rows={2}
+                  maxLength={1000}
+                  disabled={!canConfirmReceiving || submittingNewPhotos}
+                />
+              </label>
+            </CardContent>
+          </Card>
+
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => router.back()}
+              disabled={submittingNewPhotos}
+              className="sm:w-auto"
+            >
+              Cancel
+            </Button>
+            {canConfirmReceiving && (
+              <Button
+                type="button"
+                onClick={handleSubmitNewCheckinPhotos}
+                disabled={submittingNewPhotos || newCheckinPhotos.length === 0}
+                isPending={submittingNewPhotos}
+                loadingText="Submitting photos…"
+                className="gap-2 px-6 sm:w-auto"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                Submit new check-in photos
+              </Button>
+            )}
+          </div>
+        </div>
+        <DocumentPreviewModal
+          file={previewExistingPhoto}
+          isOpen={Boolean(previewExistingPhoto)}
+          onClose={() => setPreviewExistingPhoto(null)}
         />
       </AppShell>
     );

@@ -241,9 +241,11 @@ export default function ReceiveAndCheckQueuePage() {
                       <TableCell className="text-right">
                         <Button asChild size="sm" className="gap-2">
                           <Link href={`/receiving/${row.id}`}>
-                            {row.legacyNote
-                              ? canConfirmReceiving ? "Review check-in" : "View check-in"
-                              : canConfirmReceiving ? "Check in" : "View check-in"}
+                            {row.status === "REQUIRE_NEW_CHECKIN_IMAGES"
+                              ? canConfirmReceiving ? "Upload new photos" : "View check-in"
+                              : row.legacyNote
+                                ? canConfirmReceiving ? "Review check-in" : "View check-in"
+                                : canConfirmReceiving ? "Check in" : "View check-in"}
                             <ArrowRight className="h-3 w-3" aria-hidden="true" />
                           </Link>
                         </Button>

@@ -61,6 +61,7 @@ const RMA_STATUS_LABELS: Record<RmaStatus, string> = {
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: "ready to check in",
   RECEIVED: "checked in",
   INSPECTION_IN_PROGRESS: "being checked",
+  REQUIRE_NEW_CHECKIN_IMAGES: "require new check-in images",
   AWAITING_DISPOSITION_APPROVAL: "decision needed",
   AWAITING_SUPPLIER_APPROVAL: "waiting for admin approval",
   APPROVED_FOR_PROCESSING: "decision approved",
@@ -81,6 +82,11 @@ export const TRANSITION_PERMISSION_RULES: Partial<Record<RmaStatus, Permission[]
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: [PERMISSIONS.RMA_TRANSITION, PERMISSIONS.RECEIVING_VIEW],
   RECEIVED: [PERMISSIONS.RECEIVING_CONFIRM],
   INSPECTION_IN_PROGRESS: [PERMISSIONS.INSPECTION_EXECUTE],
+  REQUIRE_NEW_CHECKIN_IMAGES: [
+    PERMISSIONS.DISPOSITION_PROPOSE,
+    PERMISSIONS.DISPOSITION_APPROVE,
+    PERMISSIONS.RMA_TRANSITION,
+  ],
   AWAITING_DISPOSITION_APPROVAL: [PERMISSIONS.DISPOSITION_PROPOSE],
   APPROVED_FOR_PROCESSING: [PERMISSIONS.DISPOSITION_APPROVE],
   PROCESSING: [PERMISSIONS.RMA_PROCESS],
@@ -161,6 +167,16 @@ export function assertTransitionPermissionAuthorization(
 
   if (targetStatus === "DELIVERED_AWAITING_PHYSICAL_RECEIPT") {
     throw new ForbiddenError("Carrier tracking advances this return to check-in automatically.");
+  }
+
+  if (
+    currentStatus === "REQUIRE_NEW_CHECKIN_IMAGES" &&
+    (targetStatus === "RECEIVED" ||
+      targetStatus === "INSPECTION_IN_PROGRESS" ||
+      targetStatus === "AWAITING_DISPOSITION_APPROVAL")
+  ) {
+    assertPermission(user, PERMISSIONS.RECEIVING_CONFIRM);
+    return;
   }
 
   const requiredPermissions = TRANSITION_PERMISSION_RULES[targetStatus];

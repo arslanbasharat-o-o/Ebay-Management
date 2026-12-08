@@ -6,6 +6,7 @@ const DISPLAY_LABELS: Record<string, string> = {
   DELIVERED_AWAITING_PHYSICAL_RECEIPT: "Ready to check in",
   RECEIVED: "Checked in",
   INSPECTION_IN_PROGRESS: "Being checked",
+  REQUIRE_NEW_CHECKIN_IMAGES: "Require New Check-in Images",
   AWAITING_DISPOSITION_APPROVAL: "Decision needed",
   AWAITING_SUPPLIER_APPROVAL: "Waiting for admin approval",
   APPROVED_FOR_PROCESSING: "Decision approved",
@@ -174,6 +175,12 @@ export function formatActivityReason(reason: string): string {
   if (reason.startsWith("Locked for eBay relisting on account")) return "Items set aside to list again on eBay.";
   if (reason === "Delisted from eBay: stock returned to available inventory") {
     return "Removed from eBay and returned to stock.";
+  }
+  if (reason === "New check-in images requested") {
+    return "Requested new check-in images.";
+  }
+  if (reason === "New check-in images submitted") {
+    return "Submitted new check-in images.";
   }
 
   return reason;

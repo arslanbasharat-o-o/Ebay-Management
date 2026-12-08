@@ -590,6 +590,7 @@ export async function handleCarrierDeliveryUpdate(
       rma.status === "DELIVERED_AWAITING_PHYSICAL_RECEIPT" ||
       rma.status === "RECEIVED" ||
       rma.status === "INSPECTION_IN_PROGRESS" ||
+      rma.status === "REQUIRE_NEW_CHECKIN_IMAGES" ||
       rma.status === "AWAITING_DISPOSITION_APPROVAL" ||
       rma.status === "APPROVED_FOR_PROCESSING" ||
       rma.status === "PROCESSING" ||

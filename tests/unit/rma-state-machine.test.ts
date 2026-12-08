@@ -7,6 +7,7 @@ import {
   assertTransitionPermissionAuthorization,
   InvalidRmaTransitionError,
 } from "@/lib/rma/lifecycle";
+import { DISPOSITION_ELIGIBLE_RMA_STATUSES } from "@/lib/disposition/states";
 import { type RmaStatus } from "@/lib/rma/intake";
 import { ROLES } from "@/lib/rbac/roles";
 import { ForbiddenError, resolvePermissions, type UserSessionContext } from "@/lib/rbac/permissions";
@@ -22,6 +23,7 @@ describe("F20: RMA Finite State Machine Unit Suite", () => {
     "RECEIVED",
     "INSPECTION_IN_PROGRESS",
     "AWAITING_SUPPLIER_APPROVAL",
+    "REQUIRE_NEW_CHECKIN_IMAGES",
     "AWAITING_DISPOSITION_APPROVAL",
     "APPROVED_FOR_PROCESSING",
     "PROCESSING",
@@ -241,6 +243,43 @@ describe("F20: RMA Finite State Machine Unit Suite", () => {
       ).toThrow(ForbiddenError);
       expect(() =>
         assertTransitionPermissionAuthorization("RECEIVED", "CANCELLED", opsManagerUser)
+      ).not.toThrow();
+    });
+
+    it("supports requesting new check-in images only from pre-approval review states and pauses disposition", () => {
+      const ebayStaff: UserSessionContext = {
+        userId: "u-ebay-images",
+        role: ROLES.EBAY_STAFF,
+        email: "ebay@txparts.internal",
+        assignedAccountIds: [],
+        assignedLocationIds: [],
+      };
+
+      expect(DISPOSITION_ELIGIBLE_RMA_STATUSES).not.toContain("REQUIRE_NEW_CHECKIN_IMAGES");
+
+      expect(canTransitionRmaStatus("RECEIVED", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(true);
+      expect(canTransitionRmaStatus("INSPECTION_IN_PROGRESS", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(true);
+      expect(canTransitionRmaStatus("AWAITING_DISPOSITION_APPROVAL", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(true);
+
+      expect(canTransitionRmaStatus("DRAFT", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(false);
+      expect(canTransitionRmaStatus("APPROVED_FOR_PROCESSING", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(false);
+      expect(canTransitionRmaStatus("PROCESSING", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(false);
+      expect(canTransitionRmaStatus("COMPLETED", "REQUIRE_NEW_CHECKIN_IMAGES")).toBe(false);
+
+      expect(canTransitionRmaStatus("REQUIRE_NEW_CHECKIN_IMAGES", "RECEIVED")).toBe(true);
+      expect(canTransitionRmaStatus("REQUIRE_NEW_CHECKIN_IMAGES", "INSPECTION_IN_PROGRESS")).toBe(true);
+      expect(canTransitionRmaStatus("REQUIRE_NEW_CHECKIN_IMAGES", "AWAITING_DISPOSITION_APPROVAL")).toBe(true);
+      expect(canTransitionRmaStatus("REQUIRE_NEW_CHECKIN_IMAGES", "APPROVED_FOR_PROCESSING")).toBe(false);
+      expect(canTransitionRmaStatus("REQUIRE_NEW_CHECKIN_IMAGES", "COMPLETED")).toBe(false);
+
+      expect(() =>
+        assertTransitionPermissionAuthorization("AWAITING_DISPOSITION_APPROVAL", "REQUIRE_NEW_CHECKIN_IMAGES", receivingUser)
+      ).toThrow(ForbiddenError);
+      expect(() =>
+        assertTransitionPermissionAuthorization("AWAITING_DISPOSITION_APPROVAL", "REQUIRE_NEW_CHECKIN_IMAGES", ebayStaff)
+      ).not.toThrow();
+      expect(() =>
+        assertTransitionPermissionAuthorization("REQUIRE_NEW_CHECKIN_IMAGES", "AWAITING_DISPOSITION_APPROVAL", receivingUser)
       ).not.toThrow();
     });
   });
