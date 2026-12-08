@@ -25,6 +25,23 @@ export interface DecisionBreakdown {
   vendorRmaNumbers: string[];
 }
 
+export interface ItemIdMarkingSummary {
+  status: "MARKED" | "PENDING";
+  markedCount: number;
+  totalCount: number;
+  markedItemIds: string[];
+  pendingItemIds: string[];
+}
+
+export interface ListingMarkingRecord {
+  inventoryProductId?: string | null;
+  sku?: string | null;
+  ebayAccountId?: string | null;
+  ebayItemId?: string | null;
+  itemIdMarkingPending?: boolean | null;
+  itemIdMarkedAt?: string | Date | null;
+}
+
 export interface RmaDecisionSummary {
   status: "APPROVED" | "PENDING" | "CANCELLED" | "NONE";
   primaryLabel: string | null;
@@ -32,15 +49,23 @@ export interface RmaDecisionSummary {
   channels: DecisionChannel[];
   details: DecisionBreakdown[];
   totalQuantity: number;
+  itemIdMarking?: ItemIdMarkingSummary | null;
 }
 
 interface DispositionItemLike {
+  rmaLineItemId?: string | null;
   dispositionChannel?: string | null;
   quantity?: number | null;
+  relistEbayAccountId?: string | null;
   relistNewItemId?: string | null;
   vendorRmaNumber?: string | null;
   relistEbayAccount?: { accountName?: string | null } | null;
   vendor?: { vendorName?: string | null } | null;
+  rmaLineItem?: {
+    id?: string | null;
+    inventoryProductId?: string | null;
+    sku?: string | null;
+  } | null;
 }
 
 interface DispositionApprovalLike {
@@ -55,7 +80,83 @@ export interface DecisionSummaryInput {
   intakePath?: string | null;
   supplierName?: string | null;
   supplierDecision?: string | null;
+  lineItems?: Array<{
+    id?: string | null;
+    inventoryProductId?: string | null;
+    sku?: string | null;
+  }> | null;
+  listings?: ListingMarkingRecord[] | null;
   dispositionApprovals?: DispositionApprovalLike[] | null;
+}
+
+function summarizeRelistItemIdMarking(
+  approvedApprovals: DispositionApprovalLike[],
+  lineItems: DecisionSummaryInput["lineItems"],
+  listings: DecisionSummaryInput["listings"]
+): ItemIdMarkingSummary | null {
+  if (approvedApprovals.length === 0 || !Array.isArray(listings) || listings.length === 0) {
+    return null;
+  }
+
+  const lineMap = new Map<string, { inventoryProductId?: string | null; sku?: string | null }>();
+  for (const line of lineItems ?? []) {
+    if (line.id) {
+      lineMap.set(line.id, {
+        inventoryProductId: line.inventoryProductId,
+        sku: line.sku,
+      });
+    }
+  }
+
+  const markedItemIds: string[] = [];
+  const pendingItemIds: string[] = [];
+  const seenTargets = new Set<string>();
+
+  for (const approval of approvedApprovals) {
+    for (const item of approval.items ?? []) {
+      if (item.dispositionChannel !== "RELIST") continue;
+      const itemId = item.relistNewItemId?.trim();
+      if (!itemId) continue;
+
+      const line = item.rmaLineItem ?? (item.rmaLineItemId ? lineMap.get(item.rmaLineItemId) : undefined);
+      const productId = line?.inventoryProductId ?? null;
+      const sku = line?.sku ?? null;
+      const accountId = item.relistEbayAccountId ?? null;
+      if (!productId && !sku) continue;
+
+      const targetKey = `${productId ?? sku}:${accountId ?? ""}:${itemId}`;
+      if (seenTargets.has(targetKey)) continue;
+      seenTargets.add(targetKey);
+
+      const matchedListing = listings.find((listing) => {
+        const productMatch = productId
+          ? listing.inventoryProductId === productId
+          : Boolean(sku && listing.sku === sku);
+        if (!productMatch) return false;
+        if (accountId && listing.ebayAccountId !== accountId) return false;
+        return listing.ebayItemId?.trim() === itemId;
+      });
+      if (!matchedListing) continue;
+
+      if (!matchedListing.itemIdMarkingPending && matchedListing.itemIdMarkedAt != null) {
+        addUnique(markedItemIds, itemId);
+      } else if (matchedListing.itemIdMarkingPending) {
+        addUnique(pendingItemIds, itemId);
+      }
+    }
+  }
+
+  if (markedItemIds.length === 0 && pendingItemIds.length === 0) {
+    return null;
+  }
+
+  return {
+    status: pendingItemIds.length === 0 ? "MARKED" : "PENDING",
+    markedCount: markedItemIds.length,
+    totalCount: markedItemIds.length + pendingItemIds.length,
+    markedItemIds,
+    pendingItemIds,
+  };
 }
 
 function addUnique(target: string[], value: string | null | undefined) {
@@ -125,6 +226,12 @@ export function summarizeRmaDecision(rma: DecisionSummaryInput): RmaDecisionSumm
     if (allVendorNames.length > 0) secondaryParts.push(allVendorNames.join(", "));
     if (allVendorRmas.length > 0) secondaryParts.push(`RMA: ${allVendorRmas.join(", ")}`);
 
+    const itemIdMarking = summarizeRelistItemIdMarking(
+      approvedApprovals,
+      rma.lineItems,
+      rma.listings
+    );
+
     return {
       status: approvedApprovals.length > 0 ? "APPROVED" : "PENDING",
       primaryLabel,
@@ -132,6 +239,7 @@ export function summarizeRmaDecision(rma: DecisionSummaryInput): RmaDecisionSumm
       channels,
       details,
       totalQuantity,
+      itemIdMarking,
     };
   }
 

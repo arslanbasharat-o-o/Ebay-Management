@@ -12,22 +12,23 @@ import { validateAndTouchSession, getSessionTokenFromCookies } from "@/lib/auth/
 import { db } from "@/lib/db";
 import {
   attachments,
+  inventoryBalances,
   outboundShipments,
   physicalReceivingSessions,
   rmaLineItems,
   rmaRecords,
   inspectionSessions,
   inventoryProducts,
+  warehouseLocations,
 } from "@/lib/db/schema";
-import { eq, or } from "drizzle-orm";
+import { and, eq, gt, inArray, or } from "drizzle-orm";
 import { getStorageObject, resolveBucketName, generatePresignedViewUrl } from "@/lib/storage/s3";
 import { resolveLabelMimeType } from "@/lib/storage/mime";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess } from "@/lib/shipping/engine";
 import { z } from "zod";
-import { assertRmaReadAccess } from "@/lib/rbac/scoping";
 
 async function getSession(req: NextRequest) {
   const testUserId = req.headers.get("x-user-id");
@@ -118,13 +119,55 @@ export async function GET(
       assertRmaReadAccess(session, scope.ebayAccountId, "view this inspection photo");
     } else if (attachment.entityType === "RECEIVING_SESSION") {
       const [scope] = await db
-        .select({ ebayAccountId: rmaRecords.ebayAccountId })
+        .select({
+          rmaId: rmaRecords.id,
+          ebayAccountId: rmaRecords.ebayAccountId,
+        })
         .from(physicalReceivingSessions)
         .innerJoin(rmaRecords, eq(physicalReceivingSessions.rmaId, rmaRecords.id))
         .where(eq(physicalReceivingSessions.id, attachment.entityId))
         .limit(1);
       if (!scope) return NextResponse.json({ error: "File not found." }, { status: 404 });
-      assertRmaReadAccess(session, scope.ebayAccountId, "view this check-in photo");
+
+      if (hasPermission(session, PERMISSIONS.RMA_VIEW)) {
+        assertRmaReadAccess(session, scope.ebayAccountId, "view this check-in photo");
+      } else {
+        assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
+        assertPermission(session, PERMISSIONS.INVENTORY_MARK_ITEM_ID);
+        if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
+          assertAccountAccess(session, scope.ebayAccountId, "view this check-in photo");
+        }
+        if (!hasPermission(session, PERMISSIONS.LOCATION_MANAGE)) {
+          const lineSkus = await db
+            .select({ sku: rmaLineItems.sku })
+            .from(rmaLineItems)
+            .where(eq(rmaLineItems.rmaId, scope.rmaId));
+          const skus = lineSkus.map((row) => row.sku).filter(Boolean);
+          const balances = skus.length
+            ? await db
+                .select({
+                  locationId: inventoryBalances.locationId,
+                  locationType: warehouseLocations.locationType,
+                })
+                .from(inventoryBalances)
+                .innerJoin(warehouseLocations, eq(inventoryBalances.locationId, warehouseLocations.id))
+                .where(and(inArray(inventoryBalances.sku, skus), gt(inventoryBalances.quantityOnHand, 0)))
+            : [];
+          let hasAccessibleStock = false;
+          for (const balance of balances) {
+            try {
+              assertLocationAccess(session, balance.locationId, balance.locationType);
+              hasAccessibleStock = true;
+              break;
+            } catch (error) {
+              if (!(error instanceof ForbiddenError)) throw error;
+            }
+          }
+          if (!hasAccessibleStock) {
+            throw new ForbiddenError("You don't have access to view this item's check-in photo.");
+          }
+        }
+      }
     } else if (attachment.entityType === "INVENTORY_ITEM") {
       assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
       const product = await db.query.inventoryProducts.findFirst({ where: eq(inventoryProducts.id, attachment.entityId), columns: { id: true } });

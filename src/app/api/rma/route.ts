@@ -27,6 +27,7 @@ import { eq, and, sql, desc, or, ilike, inArray, notInArray } from "drizzle-orm"
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
+import { loadListingMarkingRecordsForRmas } from "@/lib/rma/listing-marking";
 import { refreshRmaTracking, validateCarrierTrackingNumber, TrackingError } from "@/lib/tracking/carrier-tracker";
 
 const RMA_LIST_STATUSES = ["ALL", ...RMA_STATUSES] as const;
@@ -325,10 +326,12 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const listingMarkingRecords = await loadListingMarkingRecordsForRmas(rows);
+
     const data = rows.map((r) => ({
       ...r,
       labelAttachment: r.labelAttachmentId ? labelAttachmentMap[r.labelAttachmentId] || null : null,
-      decisionSummary: summarizeRmaDecision(r),
+      decisionSummary: summarizeRmaDecision({ ...r, listings: listingMarkingRecords }),
     }));
 
     return NextResponse.json({

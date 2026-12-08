@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Eye, Package, Search, Tag, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Eye, Package, Search, Tag, AlertTriangle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useUserPermission } from "@/components/layout/RoleContext";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +47,15 @@ type InventoryListing = {
   itemIdMarkedAt: string | Date | null;
 };
 
+type CheckinFallbackPhoto = {
+  id: string;
+  url: string;
+  fileName: string;
+  mimeType?: string | null;
+  fileSizeBytes?: number | null;
+  category?: string | null;
+};
+
 type InventoryItem = {
   sku: string;
   productId: string | null;
@@ -56,6 +65,7 @@ type InventoryItem = {
   imageMimeType?: string | null;
   imageFileName?: string | null;
   imageSizeBytes?: number | null;
+  checkinPhotos?: CheckinFallbackPhoto[];
   onHand: number;
   allocated: number;
   available: number;
@@ -71,7 +81,10 @@ export default function MarkItemIdsPage() {
   const [search, setSearch] = useStickyState<string>("inventory.markIds.search", "");
   const [markingListingId, setMarkingListingId] = React.useState<string | null>(null);
   const [pageMessage, setPageMessage] = React.useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
+  const [previewGallery, setPreviewGallery] = React.useState<{
+    files: DocumentPreviewFile[];
+    index: number;
+  } | null>(null);
 
   const loadPendingItems = React.useCallback(async () => {
     try {
@@ -263,30 +276,53 @@ export default function MarkItemIdsPage() {
                       }, new Map<string, number>())
                       .entries()
                   ).map(([name, quantity]) => ({ name, quantity }));
+                  const checkinPhotos = !item.imageUrl ? (item.checkinPhotos ?? []) : [];
+                  const primaryFallback = checkinPhotos[0] ?? null;
+                  const thumbnailUrl = item.imageUrl || primaryFallback?.url || null;
+                  const previewFiles: DocumentPreviewFile[] = item.imageUrl
+                    ? [
+                        {
+                          url: item.imageUrl,
+                          fileName: item.imageFileName || `${item.name} (${item.sku})`,
+                          mimeType: item.imageMimeType ?? undefined,
+                          fileSizeBytes: item.imageSizeBytes ?? undefined,
+                          category: "INVENTORY_ITEM",
+                        },
+                      ]
+                    : checkinPhotos.map((photo) => ({
+                        url: photo.url,
+                        fileName: photo.fileName || `${item.name} (${item.sku})`,
+                        mimeType: photo.mimeType ?? undefined,
+                        fileSizeBytes: photo.fileSizeBytes ?? undefined,
+                        category: photo.category ?? "RECEIVING_PHOTO",
+                      }));
+                  const openItemPreview = () => {
+                    if (previewFiles.length > 0) {
+                      setPreviewGallery({ files: previewFiles, index: 0 });
+                    }
+                  };
+
                   return (
                     <TableRow key={item.sku}>
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
-                            {item.imageUrl ? (
+                            {thumbnailUrl ? (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setPreviewFile({
-                                    url: item.imageUrl!,
-                                    fileName: item.imageFileName || `${item.name} (${item.sku})`,
-                                    mimeType: item.imageMimeType ?? undefined,
-                                    fileSizeBytes: item.imageSizeBytes ?? undefined,
-                                    category: "INVENTORY_ITEM",
-                                  })
+                                onClick={openItemPreview}
+                                aria-label={
+                                  item.imageUrl
+                                    ? `Inspect photo for ${item.name}`
+                                    : `Inspect check-in photo for ${item.name}`
                                 }
-                                aria-label={`Inspect photo for ${item.name}`}
+                                title={item.imageUrl ? undefined : "Check-in photo"}
                                 className="group relative size-full cursor-zoom-in"
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={item.imageUrl}
-                                  alt={item.name}
+                                  src={thumbnailUrl}
+                                  alt={item.imageUrl ? item.name : `Check-in photo for ${item.name}`}
                                   width={40}
                                   height={40}
                                   loading="lazy"
@@ -308,6 +344,16 @@ export default function MarkItemIdsPage() {
                             <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                               {item.sku}
                             </p>
+                            {primaryFallback && (
+                              <button
+                                type="button"
+                                onClick={openItemPreview}
+                                className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                              >
+                                <Camera className="size-3 shrink-0" aria-hidden="true" />
+                                Check-in photo{checkinPhotos.length > 1 ? `s (${checkinPhotos.length})` : ""}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </TableCell>
@@ -374,9 +420,30 @@ export default function MarkItemIdsPage() {
       </div>
 
       <DocumentPreviewModal
-        file={previewFile}
-        isOpen={!!previewFile}
-        onClose={() => setPreviewFile(null)}
+        file={previewGallery ? (previewGallery.files[previewGallery.index] ?? null) : null}
+        isOpen={Boolean(previewGallery)}
+        onClose={() => setPreviewGallery(null)}
+        positionLabel={
+          previewGallery && previewGallery.files.length > 1
+            ? `${previewGallery.index + 1} / ${previewGallery.files.length}`
+            : undefined
+        }
+        onPrevious={
+          previewGallery && previewGallery.index > 0
+            ? () =>
+                setPreviewGallery((current) =>
+                  current ? { ...current, index: current.index - 1 } : null
+                )
+            : undefined
+        }
+        onNext={
+          previewGallery && previewGallery.index < previewGallery.files.length - 1
+            ? () =>
+                setPreviewGallery((current) =>
+                  current ? { ...current, index: current.index + 1 } : null
+                )
+            : undefined
+        }
       />
     </AppShell>
   );

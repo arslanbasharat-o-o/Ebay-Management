@@ -194,4 +194,63 @@ describe("Inventory & Mark item IDs workflow split", () => {
       expectedEbayItemId: "335995751619",
     });
   });
+
+  it("uses check-in photos as fallback preview on /inventory/mark-ids and lets operators flip through multiple shots", async () => {
+    const payloadWithCheckinFallback = buildInventoryPayload(true).map((entry) =>
+      entry.productId === "prod-mark-1"
+        ? {
+            ...entry,
+            imageUrl: null,
+            checkinPhotos: [
+              {
+                id: "att-chk-1",
+                url: "/api/storage/attachment/att-chk-1",
+                fileName: "package-front.jpg",
+                mimeType: "image/jpeg",
+                fileSizeBytes: 18432,
+                category: "RECEIVING_PHOTO",
+              },
+              {
+                id: "att-chk-2",
+                url: "/api/storage/attachment/att-chk-2",
+                fileName: "unit-closeup.jpg",
+                mimeType: "image/jpeg",
+                fileSizeBytes: 24576,
+                category: "RECEIVING_PHOTO",
+              },
+            ],
+          }
+        : entry
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((url: string) => {
+        if (url === "/api/inventory") {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({ data: payloadWithCheckinFallback }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({}) });
+      })
+    );
+
+    render(<MarkItemIdsPage />);
+
+    await screen.findByText("Banpresto Shanks Figure");
+    const thumbImg = screen.getByAltText("Check-in photo for Banpresto Shanks Figure");
+    expect(thumbImg.getAttribute("src")).toBe("/api/storage/attachment/att-chk-1");
+    expect(screen.getByRole("button", { name: "Check-in photos (2)" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inspect check-in photo for Banpresto Shanks Figure" }));
+
+    expect(await screen.findByText("package-front.jpg")).toBeDefined();
+    expect(screen.getByText("1 / 2")).toBeDefined();
+    expect(screen.getByText("Check-in photo")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next photo" }));
+    expect(await screen.findByText("unit-closeup.jpg")).toBeDefined();
+    expect(screen.getByText("2 / 2")).toBeDefined();
+  });
 });

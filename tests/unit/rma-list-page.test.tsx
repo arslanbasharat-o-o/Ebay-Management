@@ -56,6 +56,13 @@ const sampleRmas = [
       channels: ["RELIST"],
       details: [],
       totalQuantity: 2,
+      itemIdMarking: {
+        status: "MARKED",
+        markedCount: 1,
+        totalCount: 1,
+        markedItemIds: ["257879046924"],
+        pendingItemIds: [],
+      },
     },
   },
 ];
@@ -99,6 +106,7 @@ describe("Returns page decision display & filters", () => {
     render(<RmaListPage />);
 
     await screen.findByText("ID: 257879046924");
+    expect(screen.getByText("Marked")).toBeDefined();
     expect(screen.getAllByText("Relist on eBay").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Showing 1–25 of 30 returns")).toBeDefined();
 

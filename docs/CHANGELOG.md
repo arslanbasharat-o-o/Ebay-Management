@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.1 — 2026-12-09
+
+### Added
+- **RMA**: Show item ID marking status (`Marked`, `X/Y marked`, or `Item ID marked` / `Needs ID marking`) in the RMA list Decision column and RMA detail Processing decision section based on `inventoryListings.itemIdMarkingPending`.
+- **Mark Item IDs**: Display check-in photos (`RECEIVING_PHOTO` attachments) as a visual verification fallback on `/inventory/mark-ids` when an item lacks a catalog image, with gallery cycling in the preview modal and scoped attachment access for inventory item-ID markers.
+
 ## 1.14.0 — 2026-12-08
 
 ### Added

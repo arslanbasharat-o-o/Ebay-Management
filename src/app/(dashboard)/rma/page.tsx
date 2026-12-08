@@ -21,7 +21,7 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag, X } from "lucide-react";
+import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag, X, Check } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -484,13 +484,41 @@ export default function RmaListPage() {
                                 }`}
                               />
                               <span>{rma.decisionSummary.primaryLabel}</span>
+                              {rma.decisionSummary.itemIdMarking?.status === "MARKED" && !rma.decisionSummary.secondaryText && (
+                                <span
+                                  title="Item ID marked"
+                                  className="inline-flex items-center gap-0.5 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success"
+                                >
+                                  <Check className="size-3 shrink-0" aria-hidden="true" />
+                                  Marked
+                                </span>
+                              )}
                             </span>
-                            {rma.decisionSummary.secondaryText && (
-                              <div
-                                title={rma.decisionSummary.secondaryText}
-                                className="pl-3 font-mono text-xs text-muted-foreground truncate max-w-[11rem]"
-                              >
-                                {rma.decisionSummary.secondaryText}
+                            {(rma.decisionSummary.secondaryText || (rma.decisionSummary.itemIdMarking?.status === "PENDING" && rma.decisionSummary.itemIdMarking.markedCount > 0)) && (
+                              <div className="flex items-center gap-1.5 pl-3">
+                                {rma.decisionSummary.secondaryText && (
+                                  <span
+                                    title={rma.decisionSummary.secondaryText}
+                                    className="font-mono text-xs text-muted-foreground truncate max-w-[11rem]"
+                                  >
+                                    {rma.decisionSummary.secondaryText}
+                                  </span>
+                                )}
+                                {rma.decisionSummary.itemIdMarking?.status === "MARKED" ? (
+                                  <span
+                                    title="Item ID marked"
+                                    className="inline-flex shrink-0 items-center gap-0.5 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success"
+                                  >
+                                    <Check className="size-3 shrink-0" aria-hidden="true" />
+                                    Marked
+                                  </span>
+                                ) : rma.decisionSummary.itemIdMarking?.status === "PENDING" &&
+                                  rma.decisionSummary.itemIdMarking.markedCount > 0 ? (
+                                  <span className="shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
+                                    {rma.decisionSummary.itemIdMarking.markedCount}/
+                                    {rma.decisionSummary.itemIdMarking.totalCount} marked
+                                  </span>
+                                ) : null}
                               </div>
                             )}
                           </div>
