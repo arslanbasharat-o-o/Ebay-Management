@@ -49,7 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       eq(attachments.entityId, id),
       eq(attachments.category, "OTHER"),
     ));
-    await db.transaction(async (tx) => {
+    const savedAttachment = await db.transaction(async (tx) => {
       await tx.delete(attachments).where(and(
         eq(attachments.entityType, "INVENTORY_ITEM"),
         eq(attachments.entityId, id),
@@ -87,6 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         },
         metadata: { sku: product.sku, name: product.name },
       }, tx);
+      return saved;
     });
 
     if (previous.length > 0) {
@@ -101,7 +102,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      data: savedAttachment
+        ? {
+            attachmentId: savedAttachment.id,
+            imageUrl: `/api/storage/attachment/${savedAttachment.id}`,
+            imageMimeType: image.mimeType,
+            imageFileName: image.fileName,
+            imageSizeBytes: image.fileSizeBytes,
+          }
+        : undefined,
+    });
   } catch (error) {
     if (error instanceof ForbiddenError) return NextResponse.json({ error: error.message }, { status: 403 });
     console.error("Inventory image update error:", error);

@@ -27,6 +27,7 @@ import {
   type AllowedLabelMimeType,
   type AllowedPhotoMimeType,
   resolveLabelMimeType,
+  resolvePhotoMimeType,
 } from "./mime";
 
 export {
@@ -37,6 +38,7 @@ export {
   type AllowedLabelMimeType,
   type AllowedPhotoMimeType,
   resolveLabelMimeType,
+  resolvePhotoMimeType,
 };
 
 export type StorageBucketType = "labels" | "photos";

@@ -173,6 +173,9 @@ export async function GET(req: NextRequest) {
       name: string;
       description: string | null;
       imageUrl: string | null;
+      imageMimeType: string | null;
+      imageFileName: string | null;
+      imageSizeBytes: number | null;
       onHand: number;
       allocated: number;
       available: number;
@@ -182,41 +185,47 @@ export async function GET(req: NextRequest) {
       unitCostCents: number | null;
       listings: typeof listingRows;
     };
+    const createEmptyAggregate = (
+      sku: string,
+      name: string,
+      overrides: Partial<ItemAggregate> = {}
+    ): ItemAggregate => ({
+      sku,
+      productId: null,
+      name,
+      description: null,
+      ebayPriceCents: null,
+      unitCostCents: null,
+      listings: [],
+      imageUrl: null,
+      imageMimeType: null,
+      imageFileName: null,
+      imageSizeBytes: null,
+      onHand: 0,
+      allocated: 0,
+      available: 0,
+      stateTotals: {},
+      locations: new Map(),
+      ...overrides,
+    });
     const bySku = new Map<string, ItemAggregate>();
     for (const product of products) {
-      bySku.set(product.sku, {
-        sku: product.sku,
-        productId: product.id,
-        name: product.name,
-        description: product.description,
-        ebayPriceCents: product.ebayPriceCents,
-        unitCostCents: hasPermission(session, PERMISSIONS.INVENTORY_COST_VIEW) ? product.unitCostCents : null,
-        listings: listingsByProduct.get(product.id) ?? [],
-        imageUrl: null,
-        onHand: 0,
-        allocated: 0,
-        available: 0,
-        stateTotals: {},
-        locations: new Map(),
-      });
+      bySku.set(
+        product.sku,
+        createEmptyAggregate(product.sku, product.name, {
+          productId: product.id,
+          description: product.description,
+          ebayPriceCents: product.ebayPriceCents,
+          unitCostCents: hasPermission(session, PERMISSIONS.INVENTORY_COST_VIEW) ? product.unitCostCents : null,
+          listings: listingsByProduct.get(product.id) ?? [],
+        })
+      );
     }
 
     for (const balance of visibleBalances) {
-      const item: ItemAggregate = bySku.get(balance.sku) ?? {
-        sku: balance.sku,
-        productId: null,
-        name: nameBySku.get(balance.sku) || balance.sku,
-        description: null,
-        ebayPriceCents: null,
-        unitCostCents: null,
-        listings: [],
-        imageUrl: null,
-        onHand: 0,
-        allocated: 0,
-        available: 0,
-        stateTotals: {},
-        locations: new Map(),
-      };
+      const item: ItemAggregate =
+        bySku.get(balance.sku) ??
+        createEmptyAggregate(balance.sku, nameBySku.get(balance.sku) || balance.sku);
       if (balance.state !== "SHIPPED" && balance.state !== "SCRAPPED") {
         item.onHand += balance.onHand;
       }
@@ -243,21 +252,10 @@ export async function GET(req: NextRequest) {
       const returned = Number(disp.returned) || 0;
       const scrapped = Number(disp.scrapped) || 0;
       if ((returned > 0 || scrapped > 0) && !bySku.has(disp.sku)) {
-        bySku.set(disp.sku, {
-          sku: disp.sku,
-          productId: null,
-          name: nameBySku.get(disp.sku) || disp.sku,
-          description: null,
-          ebayPriceCents: null,
-          unitCostCents: null,
-          listings: [],
-          imageUrl: null,
-          onHand: 0,
-          allocated: 0,
-          available: 0,
-          stateTotals: {},
-          locations: new Map(),
-        });
+        bySku.set(
+          disp.sku,
+          createEmptyAggregate(disp.sku, nameBySku.get(disp.sku) || disp.sku)
+        );
       }
     }
 
@@ -265,6 +263,9 @@ export async function GET(req: NextRequest) {
       const image = item.productId ? imagesByProduct.get(item.productId) : undefined;
       if (image) {
         item.imageUrl = `/api/storage/attachment/${image.id}`;
+        item.imageMimeType = image.mimeType;
+        item.imageFileName = image.fileName;
+        item.imageSizeBytes = image.fileSizeBytes;
       }
       const disposition = dispositionBySku.get(item.sku);
       const hasActiveListings = item.listings.length > 0 && item.listings.some((l) => l.isActive);

@@ -11,6 +11,7 @@ import {
   ALLOWED_LABEL_MIME_TYPES,
   ALLOWED_PHOTO_MIME_TYPES,
   resolveLabelMimeType,
+  resolvePhotoMimeType,
   type StorageBucketType,
 } from "@/lib/storage/s3";
 import { assertPermission, ForbiddenError, hasAnyPermission, hasPermission } from "@/lib/rbac/permissions";
@@ -200,18 +201,25 @@ export async function POST(req: NextRequest) {
     // Normalize and validate MIME types
     const effectiveMimeType = isLabel
       ? resolveLabelMimeType(fileName, mimeType)
-      : mimeType.trim().toLowerCase();
+      : resolvePhotoMimeType(fileName, mimeType);
 
-    if (isLabel && !(ALLOWED_LABEL_MIME_TYPES as readonly string[]).includes(effectiveMimeType)) {
+    if (isLabel && (!effectiveMimeType || !(ALLOWED_LABEL_MIME_TYPES as readonly string[]).includes(effectiveMimeType))) {
       return NextResponse.json(
         { error: "Use a PDF, JPG, PNG, or WebP file for the shipping label." },
         { status: 400 }
       );
     }
 
-    if (!isLabel && !(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(effectiveMimeType)) {
+    if (!isLabel && (!effectiveMimeType || !(ALLOWED_PHOTO_MIME_TYPES as readonly string[]).includes(effectiveMimeType))) {
       return NextResponse.json(
         { error: "Use a JPG, PNG, or WebP file for the photo." },
+        { status: 400 }
+      );
+    }
+
+    if (!effectiveMimeType) {
+      return NextResponse.json(
+        { error: "Use a supported file type." },
         { status: 400 }
       );
     }

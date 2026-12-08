@@ -53,3 +53,26 @@ export function resolveLabelMimeType(
   if (mime.startsWith("image/")) return "image/jpeg";
   return "application/pdf";
 }
+
+/**
+ * Resolves and canonicalizes MIME types for photo uploads (JPG, PNG, WebP).
+ * Returns null when the file type or extension is not a supported image format.
+ */
+export function resolvePhotoMimeType(
+  fileName: string,
+  rawMime?: string | null
+): AllowedPhotoMimeType | null {
+  const mime = (rawMime || "").toLowerCase().trim();
+  if (mime === "image/png") return "image/png";
+  if (mime === "image/jpeg" || mime === "image/jpg" || mime === "image/pjpeg") return "image/jpeg";
+  if (mime === "image/webp") return "image/webp";
+
+  if (!mime || mime === "application/octet-stream") {
+    const ext = (fileName.split(".").pop() || "").toLowerCase();
+    if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+    if (ext === "png") return "image/png";
+    if (ext === "webp") return "image/webp";
+  }
+
+  return null;
+}

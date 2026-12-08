@@ -350,16 +350,26 @@ jobs:
           while IFS= read -r image_ref; do
             [ -n "\${image_ref}" ] || continue
             case "\${image_ref}" in
-              "\${EXPECTED_IMAGE}"|"ebay-management-app:${APP_VERSION}") ;;
+              "\${EXPECTED_IMAGE}"|"ebay-management-app:${APP_VERSION}"|*':<none>') ;;
               *) docker image rm "\${image_ref}" >/dev/null ;;
             esac
           done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app)
 
-          # App cleanup is scoped to releases and images; production volumes are never pruned.
+          # App cleanup is scoped strictly to this Compose project, exited ebay-management containers, and dangling images; production volumes and sibling stacks are never pruned.
+          rm -f "\${TARGET}/ebay-management-app.tar.gz" "\${TARGET}/ebay-management-app.tar.gz.sha256"
+          docker container prune -f --filter "label=com.docker.compose.project=ebay-management" >/dev/null || true
+          docker ps -aq --filter "status=exited" --filter "name=^/ebay-management-" | xargs -r docker rm >/dev/null || true
+          docker ps -aq --filter "status=exited" --filter "name=^/ebay_backup_test_" | xargs -r docker rm >/dev/null || true
+          docker image ls --filter "reference=ebay-management-app" --filter "dangling=true" -q | xargs -r docker image rm >/dev/null || true
+          docker image prune -f >/dev/null || true
+
           test "\$(find "\${APP_ROOT}/releases" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1
           docker volume inspect ebay-management_postgres_data ebay-management_rustfs_data ebay-management_redis_data >/dev/null
           docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "\${EXPECTED_IMAGE}"
           docker image ls --format '{{.Repository}}:{{.Tag}}' ebay-management-app | grep -Fx "ebay-management-app:${APP_VERSION}"
+          curl -fsS http://127.0.0.1:23012/api/health >/dev/null
+          df -h "\${APP_ROOT}"
+          docker system df
           printf '\nCLEANUP_OK:%s:%s\n' "\${RELEASE_DIR}" "\${EXPECTED_IMAGE}"
           EOF
           cat "$REMOTE_OUTPUT"
