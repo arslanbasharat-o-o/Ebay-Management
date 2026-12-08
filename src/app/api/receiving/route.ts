@@ -35,6 +35,7 @@ import { verifyUploadedObject } from "@/lib/storage/s3";
 import { getDefaultLocationId } from "@/lib/warehouse/default-location";
 import { z } from "zod";
 import {
+  CHECKIN_REUPLOAD_RMA_STATUS,
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
   RECEIVING_CLOSED_RMA_STATUSES,
@@ -131,7 +132,10 @@ export async function GET(req: NextRequest) {
         receivingStatusFilter = or(
           inArray(rmaRecords.status, PHYSICAL_RECEIPT_SOURCE_STATUSES as any),
           and(
-            inArray(rmaRecords.status, RECEIVING_CLOSED_RMA_STATUSES as any),
+            inArray(
+              rmaRecords.status,
+              [...RECEIVING_CLOSED_RMA_STATUSES, CHECKIN_REUPLOAD_RMA_STATUS] as any
+            ),
             inArray(rmaRecords.id, assignedReceivingRmaIds)
           )
         )!;
@@ -152,6 +156,7 @@ export async function GET(req: NextRequest) {
     });
     const receivingQueueEntries = await Promise.all(incomingRmas.map(async (rma) => {
       const receivingClosed = rma.statusHistory.some(isReceivingClosureEvent);
+      const needsNewCheckinImages = rma.status === CHECKIN_REUPLOAD_RMA_STATUS;
       const openReceipt =
         PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status as (typeof PHYSICAL_RECEIPT_SOURCE_STATUSES)[number]) ||
         (rma.status === "RECEIVED" && !receivingClosed);
@@ -160,8 +165,8 @@ export async function GET(req: NextRequest) {
         rma.status === "INSPECTION_IN_PROGRESS" && !receivingClosed
           ? await getLegacyReceivingRecoveryStatus(rma.id)
           : undefined;
-      return openReceipt || closedAndReady || legacyRecovery
-        ? { ...rma, receivingClosed, legacyRecovery }
+      return openReceipt || closedAndReady || legacyRecovery || needsNewCheckinImages
+        ? { ...rma, receivingClosed, legacyRecovery, needsNewCheckinImages }
         : null;
     }));
     const receivingQueue = receivingQueueEntries.filter((entry) => entry !== null);

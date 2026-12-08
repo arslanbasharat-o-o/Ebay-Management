@@ -227,6 +227,12 @@ export async function GET(
         rmaRecord: {
           with: {
             ebayAccount: true,
+            receivingSessions: true,
+            statusHistory: {
+              with: {
+                actor: { columns: { id: true, name: true, email: true } },
+              },
+            },
             lineItems: {
               with: {
                 inspectionSessions: {
@@ -252,6 +258,12 @@ export async function GET(
           rmaRecord: {
             with: {
               ebayAccount: true,
+              receivingSessions: true,
+              statusHistory: {
+                with: {
+                  actor: { columns: { id: true, name: true, email: true } },
+                },
+              },
               lineItems: {
                 with: {
                   inspectionSessions: {
@@ -277,6 +289,12 @@ export async function GET(
         where: eq(rmaRecords.id, id),
         with: {
           ebayAccount: true,
+          receivingSessions: true,
+          statusHistory: {
+            with: {
+              actor: { columns: { id: true, name: true, email: true } },
+            },
+          },
           lineItems: {
             with: {
               inspectionSessions: {
@@ -285,7 +303,6 @@ export async function GET(
               serializedUnits: true,
             },
           },
-          receivingSessions: true,
         },
       });
 

@@ -331,6 +331,7 @@ export default function RmaListPage() {
                       { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
                       { value: "RECEIVED", label: "Checked in" },
                       { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
+                      { value: "REQUIRE_NEW_CHECKIN_IMAGES", label: "Require New Check-in Images" },
                       { value: "AWAITING_DISPOSITION_APPROVAL", label: "Decision needed" },
                       { value: "AWAITING_SUPPLIER_APPROVAL", label: "Waiting for admin approval" },
                       { value: "APPROVED_FOR_PROCESSING", label: "Decision approved" },

@@ -45,7 +45,13 @@ import {
   Trash2,
   Eye,
   Tag,
+  Camera,
 } from "lucide-react";
+import {
+  CheckinImageRequestBanner,
+  RequestCheckinImagesDialog,
+} from "@/components/rma/RequestCheckinImagesDialog";
+import { canRequestNewCheckinImages } from "@/lib/receiving/checkin-image-request";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -160,6 +166,7 @@ export default function RmaDetailPage() {
   const [availableAccounts, setAvailableAccounts] = React.useState<Array<{ id: string; accountName: string; accountCode: string }>>([]);
   const [refreshingTracking, setRefreshingTracking] = React.useState(false);
   const [trackingRefreshMessage, setTrackingRefreshMessage] = React.useState<string | null>(null);
+  const [requestImagesOpen, setRequestImagesOpen] = React.useState(false);
   const requestId = React.useRef(0);
   const autoCompletionAttempted = React.useRef(new Set<string>());
 
@@ -438,6 +445,15 @@ export default function RmaDetailPage() {
     (line: any) => (line.receivedQuantity ?? 0) < line.expectedQuantity
   );
   const receivingClosed = (rma.statusHistory || []).some(isReceivingClosureEvent);
+  const canRequestCheckinImages = Boolean(
+    authorization &&
+      hasAnyPermission(authorization, [
+        PERMISSIONS.DISPOSITION_PROPOSE,
+        PERMISSIONS.DISPOSITION_APPROVE,
+        PERMISSIONS.RMA_TRANSITION,
+      ]) &&
+      canRequestNewCheckinImages(rma)
+  );
   const isReceivable =
     rma.intakePath === "WAREHOUSE" &&
     (PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status) ||
@@ -578,9 +594,28 @@ export default function RmaDetailPage() {
                   </Link>
                 </Button>
               )}
-              {canViewNextSteps && (["AWAITING_DISPOSITION_APPROVAL", "APPROVED_FOR_PROCESSING", "PROCESSING"].includes(rma.status) || (rma.dispositionApprovals?.length ?? 0) > 0) && (
+              {canViewNextSteps && (["REQUIRE_NEW_CHECKIN_IMAGES", "AWAITING_DISPOSITION_APPROVAL", "APPROVED_FOR_PROCESSING", "PROCESSING"].includes(rma.status) || (rma.dispositionApprovals?.length ?? 0) > 0) && (
                 <Button asChild variant={rma.status === "COMPLETED" ? "outline" : "default"}>
                   <Link href={`/disposition/${rma.id}`}>View processing decision</Link>
+                </Button>
+              )}
+              {canRequestCheckinImages && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-2"
+                  onClick={() => setRequestImagesOpen(true)}
+                >
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                  Request new images
+                </Button>
+              )}
+              {rma.status === "REQUIRE_NEW_CHECKIN_IMAGES" && canConfirmReceiving && (
+                <Button asChild className="gap-2">
+                  <Link href={`/receiving/${rma.id}`}>
+                    <Camera className="h-4 w-4" aria-hidden="true" />
+                    Upload new photos
+                  </Link>
                 </Button>
               )}
               {isReceivable && canConfirmReceiving && (
@@ -594,6 +629,14 @@ export default function RmaDetailPage() {
             </div>
           </div>
         </div>
+
+        {rma.status === "REQUIRE_NEW_CHECKIN_IMAGES" && (
+          <CheckinImageRequestBanner
+            rmaId={rma.id}
+            statusHistory={rma.statusHistory}
+            canUploadPhotos={canConfirmReceiving}
+          />
+        )}
 
         {progressActions.length > 0 && (
           <Card className="border border-border/80">
@@ -794,16 +837,30 @@ export default function RmaDetailPage() {
 
             {/* Inbound Shipping Labels & Document Attachments */}
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+              <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
                 <CardTitle className="flex items-center gap-2">
                   <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   Labels and files
                 </CardTitle>
-                {rma.attachments && rma.attachments.length > 0 && (
-                  <Badge variant="secondary" className="font-mono text-xs">
-                    {rma.attachments.length} {rma.attachments.length === 1 ? "file" : "files"}
-                  </Badge>
-                )}
+                <div className="flex items-center gap-2">
+                  {canRequestCheckinImages && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => setRequestImagesOpen(true)}
+                    >
+                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                      Request new images
+                    </Button>
+                  )}
+                  {rma.attachments && rma.attachments.length > 0 && (
+                    <Badge variant="secondary" className="font-mono text-xs">
+                      {rma.attachments.length} {rma.attachments.length === 1 ? "file" : "files"}
+                    </Badge>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="space-y-6">
                 {!rma.attachments || rma.attachments.length === 0 ? (
@@ -1451,6 +1508,14 @@ export default function RmaDetailPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <RequestCheckinImagesDialog
+        open={requestImagesOpen}
+        onOpenChange={setRequestImagesOpen}
+        rmaId={rma.id}
+        orderLabel={rma.orderId ? `Order #${rma.orderId}` : rma.rmaNumber}
+        onRequested={fetchRma}
+      />
 
       <DocumentPreviewModal
         file={previewFile}

@@ -28,12 +28,22 @@ import {
   Check,
   Eye,
   FileText,
+  Camera,
 } from "lucide-react";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { cn } from "@/lib/utils";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
+import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
+import {
+  CheckinImageRequestBanner,
+  RequestCheckinImagesDialog,
+} from "@/components/rma/RequestCheckinImagesDialog";
+import { canRequestNewCheckinImages } from "@/lib/receiving/checkin-image-request";
+import { useUserAuthorization } from "@/components/layout/RoleContext";
+import { hasAnyPermission } from "@/lib/rbac/permissions";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 
 type DispositionChannel =
   | "RESTOCK"
@@ -87,6 +97,7 @@ export default function SplitDispositionReviewPage() {
   const params = useParams();
   const id = params?.id as string;
   const router = useRouter();
+  const authorization = useUserAuthorization();
 
   const [rma, setRma] = React.useState<any>(null);
   const [existingApproval, setExistingApproval] = React.useState<any>(null);
@@ -102,6 +113,7 @@ export default function SplitDispositionReviewPage() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const loadError = getResourceLoadError(loadState);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+  const [requestImagesOpen, setRequestImagesOpen] = React.useState(false);
   const requestId = React.useRef(0);
   const [loadRetry, setLoadRetry] = React.useState(0);
 
@@ -308,8 +320,23 @@ export default function SplitDispositionReviewPage() {
       return { ...current, [lineId]: lineChannels };
     });
   };
+  const isAwaitingNewCheckinImages = rma?.status === "REQUIRE_NEW_CHECKIN_IMAGES";
+  const canRequestImages = Boolean(
+    authorization &&
+      hasAnyPermission(authorization, [
+        PERMISSIONS.DISPOSITION_PROPOSE,
+        PERMISSIONS.DISPOSITION_APPROVE,
+        PERMISSIONS.RMA_TRANSITION,
+      ]) &&
+      canRequestNewCheckinImages(rma)
+  );
+  const canUploadCheckinImages = Boolean(
+    authorization && hasAnyPermission(authorization, [PERMISSIONS.RECEIVING_CONFIRM])
+  );
   const isProposalLocked =
-    existingApproval?.status === "PENDING" || existingApproval?.status === "APPROVED";
+    existingApproval?.status === "PENDING" ||
+    existingApproval?.status === "APPROVED" ||
+    isAwaitingNewCheckinImages;
   const canEditProposal = canPropose && !isProposalLocked;
   const hasSupplierReturn = Array.isArray(existingApproval?.items) && existingApproval.items.some(
     (item: any) => item.dispositionChannel === "RETURN_TO_VENDOR" || item.dispositionChannel === "VENDOR_RETURN"
@@ -325,7 +352,7 @@ export default function SplitDispositionReviewPage() {
           : "Return details";
 
   const handleSubmitProposal = async () => {
-    if (isOverAllocated || totalAllocated === 0 || lineItems.length === 0) return;
+    if (isAwaitingNewCheckinImages || isOverAllocated || totalAllocated === 0 || lineItems.length === 0) return;
     if (totalAllocated !== receivedQty) {
       setErrorMessage("Choose a processing outcome for every checked-in item.");
       return;
@@ -419,6 +446,7 @@ export default function SplitDispositionReviewPage() {
     if (
       !existingApproval?.id ||
       !canApprove ||
+      isAwaitingNewCheckinImages ||
       isOverAllocated ||
       ((isViewerInspector || isViewerRequester) && !canAdminSelfApprove)
     ) return;
@@ -451,7 +479,7 @@ export default function SplitDispositionReviewPage() {
   };
 
   const handleReject = async () => {
-    if (!existingApproval?.id || !canApprove || isViewerInspector || isViewerRequester) return;
+    if (!existingApproval?.id || !canApprove || isAwaitingNewCheckinImages || isViewerInspector || isViewerRequester) return;
     if (!rejectionReason.trim()) {
       const errText = "Add a reason before rejecting these choices.";
       setErrorMessage(errText);
@@ -518,19 +546,43 @@ export default function SplitDispositionReviewPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
-        <div className="flex min-w-0 flex-col items-start gap-3">
-          <PageBackLink href="/disposition" label="Back to processing" />
-          <div className="min-w-0">
-            <h1 className="type-page-title">{pageTitle}</h1>
-            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <span className="font-semibold text-foreground">{rma.orderId ? `Order #${rma.orderId}` : "Return"}</span>
-              <span aria-hidden="true" className="text-border">·</span>
-              <span className="break-words">{rma.ebayAccount?.accountName || "eBay account"}</span>
-              <span aria-hidden="true" className="text-border">·</span>
-              <span>{receivedQty} {receivedQty === 1 ? "item" : "items"} received</span>
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex min-w-0 flex-col items-start gap-3">
+            <PageBackLink href="/disposition" label="Back to processing" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="type-page-title">{pageTitle}</h1>
+                <RmaStatusBadge status={rma.status} />
+              </div>
+              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                <span className="font-semibold text-foreground">{rma.orderId ? `Order #${rma.orderId}` : "Return"}</span>
+                <span aria-hidden="true" className="text-border">·</span>
+                <span className="break-words">{rma.ebayAccount?.accountName || "eBay account"}</span>
+                <span aria-hidden="true" className="text-border">·</span>
+                <span>{receivedQty} {receivedQty === 1 ? "item" : "items"} received</span>
+              </div>
             </div>
           </div>
+          {canRequestImages && (
+            <Button
+              type="button"
+              variant="outline"
+              className="gap-2 self-start sm:self-end"
+              onClick={() => setRequestImagesOpen(true)}
+            >
+              <Camera className="h-4 w-4" aria-hidden="true" />
+              Request new images
+            </Button>
+          )}
         </div>
+
+        {isAwaitingNewCheckinImages && (
+          <CheckinImageRequestBanner
+            rmaId={rma.id}
+            statusHistory={rma.statusHistory}
+            canUploadPhotos={canUploadCheckinImages}
+          />
+        )}
 
         {successMessage && (
           <div className="flex items-center gap-2 rounded-md border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
@@ -552,7 +604,7 @@ export default function SplitDispositionReviewPage() {
           </div>
         )}
 
-        {existingApproval?.status === "PENDING" && (
+        {existingApproval?.status === "PENDING" && !isAwaitingNewCheckinImages && (
           <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-4 text-warning">
             <Layers className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
@@ -566,7 +618,7 @@ export default function SplitDispositionReviewPage() {
           </div>
         )}
 
-        {!canPropose && !existingApproval && (
+        {!canPropose && !existingApproval && !isAwaitingNewCheckinImages && (
           <div role="status" className="flex items-start gap-3 rounded-md border border-border bg-card/70 p-4 text-sm text-foreground">
             <Layers className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <div>
@@ -626,14 +678,28 @@ export default function SplitDispositionReviewPage() {
         {/* Return Labels & Check-In Verification Card */}
         {rma.attachments && rma.attachments.length > 0 && (
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+            <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
               <CardTitle className="flex items-center gap-2 text-base font-semibold">
                 <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 <span>Return labels and check-in verification</span>
               </CardTitle>
-              <Badge variant="secondary" className="font-mono text-xs">
-                {rma.attachments.length} {rma.attachments.length === 1 ? "file" : "files"}
-              </Badge>
+              <div className="flex items-center gap-2">
+                {canRequestImages && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    onClick={() => setRequestImagesOpen(true)}
+                  >
+                    <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                    Request new images
+                  </Button>
+                )}
+                <Badge variant="secondary" className="font-mono text-xs">
+                  {rma.attachments.length} {rma.attachments.length === 1 ? "file" : "files"}
+                </Badge>
+              </div>
             </CardHeader>
             <CardContent className="space-y-6">
               {(() => {
@@ -1282,7 +1348,7 @@ export default function SplitDispositionReviewPage() {
           </Card>
         )}
 
-        {existingApproval?.status === "PENDING" && canApprove && !isViewerInspector && !isViewerRequester && (
+        {existingApproval?.status === "PENDING" && canApprove && !isAwaitingNewCheckinImages && !isViewerInspector && !isViewerRequester && (
           <label className="space-y-2 text-sm font-medium">
             Why reject this suggestion?
             <Textarea
@@ -1335,7 +1401,12 @@ export default function SplitDispositionReviewPage() {
             </Button>
 
             <div className="flex w-full sm:w-auto items-center justify-end gap-3">
-              {existingApproval?.status === "APPROVED" ? (
+              {isAwaitingNewCheckinImages ? (
+                <div className="flex items-center gap-2 text-xs font-medium text-warning">
+                  <Camera className="h-4 w-4 text-warning" aria-hidden="true" />
+                  <span>Waiting for new check-in images</span>
+                </div>
+              ) : existingApproval?.status === "APPROVED" ? (
                 <div className="flex items-center gap-2 text-xs font-medium text-success">
                   <CheckCircle2 className="h-4 w-4 text-success" />
                   <span>Processing decision approved</span>
@@ -1384,6 +1455,13 @@ export default function SplitDispositionReviewPage() {
           </div>
         </div>
       </div>
+      <RequestCheckinImagesDialog
+        open={requestImagesOpen}
+        onOpenChange={setRequestImagesOpen}
+        rmaId={rma.id}
+        orderLabel={rma.orderId ? `Order #${rma.orderId}` : rma.rmaNumber}
+        onRequested={() => setLoadRetry((attempt) => attempt + 1)}
+      />
       <DocumentPreviewModal
         file={previewPhoto}
         isOpen={Boolean(previewPhoto)}

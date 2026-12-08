@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0 — 2026-12-08
+
+### Added
+
+- Added a **Require New Check-in Images** workflow (`REQUIRE_NEW_CHECKIN_IMAGES`) so eBay Staff, Managers, and Admins reviewing pre-approval returns on RMA detail or Processing can trigger **Request new images** with optional presets (`Serial tag`, `Packaging`, `Defect close-up`, `All angles`) and notes while pausing disposition approval.
+- Added a photo-only resubmission view on Receiving (`/receiving/[id]`) that keeps existing inventory counts untouched, lets uploaders stage removal of unclear check-in photos, uploads replacement photos via S3 presigned URLs, restores the return to its prior review state, and notifies both warehouse staff and reviewers.
+
 ## 1.13.1 — 2026-12-08
 
 ### Fixed

@@ -319,7 +319,9 @@ function assertDispositionApprovalTransition(
 export class InvalidRmaStateForDispositionError extends DispositionError {
   constructor(status: string, rmaNumber?: string) {
     super(
-      "You can't choose processing decisions for this return right now.",
+      status === "REQUIRE_NEW_CHECKIN_IMAGES"
+        ? "New check-in images were requested. Wait for the updated photos before deciding."
+        : "You can't choose processing decisions for this return right now.",
       422,
       "INVALID_RMA_STATE_FOR_DISPOSITION"
     );
@@ -1044,6 +1046,13 @@ export async function approveDisposition(
     }
 
     assertRmaAccountAccess(approver, rma.ebayAccountId, "approve processing decisions");
+
+    if (
+      rma.status === "REQUIRE_NEW_CHECKIN_IMAGES" ||
+      (approval.status === "PENDING" && !DISPOSITION_ELIGIBLE_RMA_STATUSES.includes(rma.status))
+    ) {
+      throw new InvalidRmaStateForDispositionError(rma.status, rma.rmaNumber);
+    }
 
     // Separation of duties: an inspector cannot approve their own work.
     const inspectionList = await tx
