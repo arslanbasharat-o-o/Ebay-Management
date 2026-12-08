@@ -46,6 +46,7 @@ import {
   Eye,
   Tag,
   Camera,
+  Check,
 } from "lucide-react";
 import {
   CheckinImageRequestBanner,
@@ -744,6 +745,20 @@ export default function RmaDetailPage() {
                         <span className="font-mono text-xs text-muted-foreground">
                           {rma.decisionSummary.secondaryText}
                         </span>
+                      )}
+                      {rma.decisionSummary.itemIdMarking?.status === "MARKED" && (
+                        <Badge variant="secondary" className="gap-1 text-success">
+                          <Check className="size-3 shrink-0" aria-hidden="true" />
+                          Item ID marked
+                        </Badge>
+                      )}
+                      {rma.decisionSummary.itemIdMarking?.status === "PENDING" && (
+                        <Badge variant="outline">
+                          Needs ID marking
+                          {rma.decisionSummary.itemIdMarking.totalCount > 1
+                            ? ` (${rma.decisionSummary.itemIdMarking.markedCount}/${rma.decisionSummary.itemIdMarking.totalCount})`
+                            : ""}
+                        </Badge>
                       )}
                     </div>
                   </div>

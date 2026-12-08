@@ -134,4 +134,126 @@ describe("summarizeRmaDecision", () => {
       channels: ["RETURN_TO_VENDOR"],
     });
   });
+
+  it("computes itemIdMarking status for approved RELIST items when matched against inventory listings", () => {
+    const marked = summarizeRmaDecision({
+      status: "COMPLETED",
+      intakePath: "WAREHOUSE",
+      lineItems: [{ id: "line-1", inventoryProductId: "prod-1", sku: "SKU-1" }],
+      listings: [
+        {
+          inventoryProductId: "prod-1",
+          sku: "SKU-1",
+          ebayAccountId: "acct-1",
+          ebayItemId: "257879046924",
+          itemIdMarkingPending: false,
+          itemIdMarkedAt: "2026-12-08T10:00:00.000Z",
+        },
+      ],
+      dispositionApprovals: [
+        {
+          status: "APPROVED",
+          items: [
+            {
+              rmaLineItemId: "line-1",
+              dispositionChannel: "RELIST",
+              quantity: 1,
+              relistEbayAccountId: "acct-1",
+              relistNewItemId: "257879046924",
+            },
+          ],
+        },
+      ],
+    });
+    expect(marked.itemIdMarking).toEqual({
+      status: "MARKED",
+      markedCount: 1,
+      totalCount: 1,
+      markedItemIds: ["257879046924"],
+      pendingItemIds: [],
+    });
+
+    const partial = summarizeRmaDecision({
+      status: "COMPLETED",
+      intakePath: "WAREHOUSE",
+      lineItems: [
+        { id: "line-1", inventoryProductId: "prod-1", sku: "SKU-1" },
+        { id: "line-2", inventoryProductId: "prod-2", sku: "SKU-2" },
+      ],
+      listings: [
+        {
+          inventoryProductId: "prod-1",
+          ebayAccountId: "acct-1",
+          ebayItemId: "111",
+          itemIdMarkingPending: false,
+          itemIdMarkedAt: "2026-12-08T10:00:00.000Z",
+        },
+        {
+          inventoryProductId: "prod-2",
+          ebayAccountId: "acct-1",
+          ebayItemId: "222",
+          itemIdMarkingPending: true,
+          itemIdMarkedAt: null,
+        },
+      ],
+      dispositionApprovals: [
+        {
+          status: "APPROVED",
+          items: [
+            {
+              rmaLineItemId: "line-1",
+              dispositionChannel: "RELIST",
+              quantity: 1,
+              relistEbayAccountId: "acct-1",
+              relistNewItemId: "111",
+            },
+            {
+              rmaLineItemId: "line-2",
+              dispositionChannel: "RELIST",
+              quantity: 1,
+              relistEbayAccountId: "acct-1",
+              relistNewItemId: "222",
+            },
+          ],
+        },
+      ],
+    });
+    expect(partial.itemIdMarking).toEqual({
+      status: "PENDING",
+      markedCount: 1,
+      totalCount: 2,
+      markedItemIds: ["111"],
+      pendingItemIds: ["222"],
+    });
+
+    const superseded = summarizeRmaDecision({
+      status: "COMPLETED",
+      intakePath: "WAREHOUSE",
+      lineItems: [{ id: "line-1", inventoryProductId: "prod-1", sku: "SKU-1" }],
+      listings: [
+        {
+          inventoryProductId: "prod-1",
+          ebayAccountId: "acct-1",
+          ebayItemId: "999999999",
+          itemIdMarkingPending: true,
+          itemIdMarkedAt: null,
+        },
+      ],
+      dispositionApprovals: [
+        {
+          status: "APPROVED",
+          items: [
+            {
+              rmaLineItemId: "line-1",
+              dispositionChannel: "RELIST",
+              quantity: 1,
+              relistEbayAccountId: "acct-1",
+              relistNewItemId: "257879046924",
+            },
+          ],
+        },
+      ],
+    });
+    expect(superseded.itemIdMarking).toBeNull();
+  });
 });

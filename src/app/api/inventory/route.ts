@@ -9,6 +9,7 @@ import {
   inventoryBalances,
   inventoryListings,
   inventoryProducts,
+  physicalReceivingSessions,
   rmaLineItems,
   rmaRecords,
   warehouseLocations,
@@ -184,6 +185,14 @@ export async function GET(req: NextRequest) {
       ebayPriceCents: number | null;
       unitCostCents: number | null;
       listings: typeof listingRows;
+      checkinPhotos: Array<{
+        id: string;
+        url: string;
+        fileName: string;
+        mimeType: string;
+        fileSizeBytes: number;
+        category: string;
+      }>;
     };
     const createEmptyAggregate = (
       sku: string,
@@ -197,6 +206,7 @@ export async function GET(req: NextRequest) {
       ebayPriceCents: null,
       unitCostCents: null,
       listings: [],
+      checkinPhotos: [],
       imageUrl: null,
       imageMimeType: null,
       imageFileName: null,
@@ -259,6 +269,61 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const fallbackSkus = Array.from(bySku.values())
+      .filter((item) => !(item.productId && imagesByProduct.has(item.productId)))
+      .map((item) => item.sku);
+    const fallbackPhotoRows = fallbackSkus.length
+      ? await db
+          .select({
+            sku: rmaLineItems.sku,
+            id: attachments.id,
+            fileName: attachments.fileName,
+            mimeType: attachments.mimeType,
+            fileSizeBytes: attachments.fileSizeBytes,
+            category: attachments.category,
+          })
+          .from(rmaLineItems)
+          .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
+          .innerJoin(physicalReceivingSessions, eq(physicalReceivingSessions.rmaId, rmaRecords.id))
+          .innerJoin(
+            attachments,
+            and(
+              eq(attachments.entityType, "RECEIVING_SESSION"),
+              eq(attachments.entityId, physicalReceivingSessions.id),
+              eq(attachments.category, "RECEIVING_PHOTO")
+            )
+          )
+          .where(
+            and(
+              inArray(rmaLineItems.sku, fallbackSkus),
+              gt(rmaLineItems.receivedQuantity, 0),
+              eq(rmaRecords.isArchived, false),
+              buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId)
+            )
+          )
+          .orderBy(desc(rmaRecords.updatedAt), desc(attachments.createdAt))
+      : [];
+
+    const checkinPhotosBySku = new Map<string, ItemAggregate["checkinPhotos"]>();
+    const seenFallbackIdsBySku = new Map<string, Set<string>>();
+    for (const row of fallbackPhotoRows) {
+      const seenIds = seenFallbackIdsBySku.get(row.sku) ?? new Set<string>();
+      if (seenIds.has(row.id) || seenIds.size >= 10) continue;
+      seenIds.add(row.id);
+      seenFallbackIdsBySku.set(row.sku, seenIds);
+
+      const list = checkinPhotosBySku.get(row.sku) ?? [];
+      list.push({
+        id: row.id,
+        url: `/api/storage/attachment/${row.id}`,
+        fileName: row.fileName,
+        mimeType: row.mimeType,
+        fileSizeBytes: row.fileSizeBytes,
+        category: row.category,
+      });
+      checkinPhotosBySku.set(row.sku, list);
+    }
+
     const inventory = Array.from(bySku.values()).map((item) => {
       const image = item.productId ? imagesByProduct.get(item.productId) : undefined;
       if (image) {
@@ -266,6 +331,8 @@ export async function GET(req: NextRequest) {
         item.imageMimeType = image.mimeType;
         item.imageFileName = image.fileName;
         item.imageSizeBytes = image.fileSizeBytes;
+      } else {
+        item.checkinPhotos = checkinPhotosBySku.get(item.sku) ?? [];
       }
       const disposition = dispositionBySku.get(item.sku);
       const hasActiveListings = item.listings.length > 0 && item.listings.some((l) => l.isActive);

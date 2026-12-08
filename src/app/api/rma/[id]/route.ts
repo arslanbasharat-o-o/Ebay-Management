@@ -30,6 +30,7 @@ import { refreshRmaTracking } from "@/lib/tracking/carrier-tracker";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
 import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
+import { loadListingMarkingRecordsForRmas } from "@/lib/rma/listing-marking";
 
 const lineItemUpdateSchema = z.object({
   id: z.string().uuid(),
@@ -241,9 +242,11 @@ export async function GET(
       new Date(right.approvedAt ?? right.createdAt).getTime() -
       new Date(left.approvedAt ?? left.createdAt).getTime()
     );
+    const listingMarkingRecords = await loadListingMarkingRecordsForRmas([rma]);
     const decisionSummary = summarizeRmaDecision({
       ...rma,
       dispositionApprovals: dispositionApprovalsSorted,
+      listings: listingMarkingRecords,
     });
 
     return NextResponse.json({

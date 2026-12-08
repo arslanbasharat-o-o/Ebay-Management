@@ -18,6 +18,8 @@ import {
   RefreshCw,
   ExternalLink,
   Maximize2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -38,6 +40,9 @@ interface DocumentPreviewModalProps {
   onClose: () => void;
   onUpdatePhoto?: () => void;
   updatePhotoLabel?: string;
+  positionLabel?: string;
+  onPrevious?: () => void;
+  onNext?: () => void;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -56,6 +61,9 @@ export function DocumentPreviewModal({
   onClose,
   onUpdatePhoto,
   updatePhotoLabel = "Change photo",
+  positionLabel,
+  onPrevious,
+  onNext,
 }: DocumentPreviewModalProps) {
   const [zoom, setZoom] = React.useState(1);
   const [rotation, setRotation] = React.useState(0);
@@ -211,6 +219,12 @@ export function DocumentPreviewModal({
       } else if (isImage && e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setRotation((r) => (r + 90) % 360);
+      } else if (isImage && e.key === "ArrowLeft" && onPrevious) {
+        e.preventDefault();
+        onPrevious();
+      } else if (isImage && e.key === "ArrowRight" && onNext) {
+        e.preventDefault();
+        onNext();
       } else if (e.key.toLowerCase() === "p" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         handlePrint();
@@ -219,7 +233,7 @@ export function DocumentPreviewModal({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, isImage, onClose, handlePrint]);
+  }, [isOpen, isImage, onClose, handlePrint, onPrevious, onNext]);
 
   if (!isOpen || !file) return null;
 
@@ -380,6 +394,37 @@ export function DocumentPreviewModal({
                 >
                   <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
+                {(onPrevious || onNext || positionLabel) && (
+                  <div className="ml-2 flex items-center gap-1 border-l border-border pl-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={onPrevious}
+                      disabled={!onPrevious}
+                      aria-label="Previous photo"
+                      className="h-8 w-8"
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                    {positionLabel && (
+                      <span className="px-1 font-mono text-xs tabular-nums text-muted-foreground">
+                        {positionLabel}
+                      </span>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={onNext}
+                      disabled={!onNext}
+                      aria-label="Next photo"
+                      className="h-8 w-8"
+                    >
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
