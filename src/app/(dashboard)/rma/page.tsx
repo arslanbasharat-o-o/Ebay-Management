@@ -1,6 +1,7 @@
 "use client";
 
 import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
+import type { ItemIdMarkingSummary } from "@/lib/rma/decision-summary";
 
 import * as React from "react";
 import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
@@ -81,6 +82,37 @@ const STATUS_VALUES = new Set<string>(["ALL", ...RMA_STATUSES]);
 function formatItemCount(count: number | undefined, noun = "item") {
   const quantity = count || 1;
   return `${quantity} ${noun}${quantity === 1 ? "" : "s"}`;
+}
+
+function renderItemIdMarkingTag(marking?: ItemIdMarkingSummary) {
+  if (!marking) return null;
+  if (marking.status === "MARKED") {
+    return (
+      <span
+        title="Item ID marked"
+        className="inline-flex shrink-0 items-center gap-0.5 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success"
+      >
+        <Check className="size-3 shrink-0" aria-hidden="true" />
+        Marked
+      </span>
+    );
+  }
+
+  const label =
+    marking.markedCount > 0
+      ? `${marking.markedCount}/${marking.totalCount} marked`
+      : marking.totalCount > 1
+        ? `0/${marking.totalCount} marked`
+        : "Needs ID marking";
+
+  return (
+    <span
+      title="Item ID needs marking"
+      className="inline-flex shrink-0 items-center rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+    >
+      {label}
+    </span>
+  );
 }
 
 export default function RmaListPage() {
@@ -484,41 +516,18 @@ export default function RmaListPage() {
                                 }`}
                               />
                               <span>{rma.decisionSummary.primaryLabel}</span>
-                              {rma.decisionSummary.itemIdMarking?.status === "MARKED" && !rma.decisionSummary.secondaryText && (
-                                <span
-                                  title="Item ID marked"
-                                  className="inline-flex items-center gap-0.5 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success"
-                                >
-                                  <Check className="size-3 shrink-0" aria-hidden="true" />
-                                  Marked
-                                </span>
-                              )}
+                              {!rma.decisionSummary.secondaryText &&
+                                renderItemIdMarkingTag(rma.decisionSummary.itemIdMarking)}
                             </span>
-                            {(rma.decisionSummary.secondaryText || (rma.decisionSummary.itemIdMarking?.status === "PENDING" && rma.decisionSummary.itemIdMarking.markedCount > 0)) && (
+                            {rma.decisionSummary.secondaryText && (
                               <div className="flex items-center gap-1.5 pl-3">
-                                {rma.decisionSummary.secondaryText && (
-                                  <span
-                                    title={rma.decisionSummary.secondaryText}
-                                    className="font-mono text-xs text-muted-foreground truncate max-w-[11rem]"
-                                  >
-                                    {rma.decisionSummary.secondaryText}
-                                  </span>
-                                )}
-                                {rma.decisionSummary.itemIdMarking?.status === "MARKED" ? (
-                                  <span
-                                    title="Item ID marked"
-                                    className="inline-flex shrink-0 items-center gap-0.5 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-medium text-success"
-                                  >
-                                    <Check className="size-3 shrink-0" aria-hidden="true" />
-                                    Marked
-                                  </span>
-                                ) : rma.decisionSummary.itemIdMarking?.status === "PENDING" &&
-                                  rma.decisionSummary.itemIdMarking.markedCount > 0 ? (
-                                  <span className="shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
-                                    {rma.decisionSummary.itemIdMarking.markedCount}/
-                                    {rma.decisionSummary.itemIdMarking.totalCount} marked
-                                  </span>
-                                ) : null}
+                                <span
+                                  title={rma.decisionSummary.secondaryText}
+                                  className="font-mono text-xs text-muted-foreground truncate max-w-[11rem]"
+                                >
+                                  {rma.decisionSummary.secondaryText}
+                                </span>
+                                {renderItemIdMarkingTag(rma.decisionSummary.itemIdMarking)}
                               </div>
                             )}
                           </div>

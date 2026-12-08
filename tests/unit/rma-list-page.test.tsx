@@ -65,6 +65,35 @@ const sampleRmas = [
       },
     },
   },
+  {
+    id: "rma-2",
+    rmaNumber: "RMA-2026-000004",
+    orderId: "24-15367-37869",
+    returnRequestId: "5334912305",
+    buyerUsername: "unmarked_buyer",
+    status: "COMPLETED",
+    intakePath: "WAREHOUSE",
+    carrier: "USPS",
+    trackingNumber: "9400100200300400500602",
+    createdAt: "2026-11-30T14:00:00.000Z",
+    ebayAccount: { accountName: "sissa-enterprise" },
+    lineItems: [{ id: "line-2", sku: "CUSTOM-2", title: "Alternator", expectedQuantity: 1 }],
+    decisionSummary: {
+      status: "APPROVED",
+      primaryLabel: "Relist on eBay",
+      secondaryText: "ID: 257879046925",
+      channels: ["RELIST"],
+      details: [],
+      totalQuantity: 1,
+      itemIdMarking: {
+        status: "PENDING",
+        markedCount: 0,
+        totalCount: 1,
+        markedItemIds: [],
+        pendingItemIds: ["257879046925"],
+      },
+    },
+  },
 ];
 
 describe("Returns page decision display & filters", () => {
@@ -107,7 +136,8 @@ describe("Returns page decision display & filters", () => {
 
     await screen.findByText("ID: 257879046924");
     expect(screen.getByText("Marked")).toBeDefined();
-    expect(screen.getAllByText("Relist on eBay").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Needs ID marking")).toBeDefined();
+    expect(screen.getAllByText("Relist on eBay").length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText("Showing 1–25 of 30 returns")).toBeDefined();
 
     const statusSelect = screen.getByLabelText("Filter returns by status") as HTMLSelectElement;
