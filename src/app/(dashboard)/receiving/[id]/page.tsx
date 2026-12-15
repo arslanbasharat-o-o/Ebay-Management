@@ -4,6 +4,7 @@ import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
 
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageBackLink } from "@/components/ui/page-back-link";
 import { PageErrorState } from "@/components/ui/page-error-state";
@@ -607,13 +608,20 @@ export default function ReceivingWorkstationPage() {
   return (
     <AppShell>
       <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 pb-12">
-        <div className="flex min-w-0 flex-col items-start gap-3">
-          <PageBackLink href="/receiving" label="Back to receive & check" />
-          <div className="min-w-0">
-            <h1 className="type-page-title">
-              Check in return — {rma.orderId ? `Order #${rma.orderId}` : "Return"}
-            </h1>
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex min-w-0 flex-col items-start gap-3">
+            <PageBackLink href="/receiving" label="Back to receive & check" />
+            <div className="min-w-0">
+              <h1 className="type-page-title">
+                Check in return — {rma.orderId ? `Order #${rma.orderId}` : "Return"}
+              </h1>
+            </div>
           </div>
+          {canViewRma && (
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/rma/${rma.id}`}>View return &amp; tracking</Link>
+            </Button>
+          )}
         </div>
 
         {!canConfirmReceiving && (

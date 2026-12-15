@@ -4,7 +4,7 @@ import { workflowFetch } from "@/lib/ui/use-workflow-alerts";
 import type { ItemIdMarkingSummary } from "@/lib/rma/decision-summary";
 
 import * as React from "react";
-import { canDeleteUnreceivedReturn, RMA_STATUSES } from "@/lib/rma/states";
+import { canDeleteUnreceivedReturn } from "@/lib/rma/states";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useHasFullAccessRole, useUserPermission } from "@/components/layout/RoleContext";
@@ -71,13 +71,41 @@ const DECISION_VALUES = new Set([
   "ALL",
   "RELIST",
   "RETURN_TO_VENDOR",
-  "RESTOCK",
-  "REPAIR",
   "SCRAP",
-  "HOLD",
   "UNDECIDED",
 ]);
-const STATUS_VALUES = new Set<string>(["ALL", ...RMA_STATUSES]);
+const TRACKING_STATUS_OPTIONS = [
+  { value: "ALL", label: "All tracking" },
+  { value: "LABEL_CREATED", label: "Label created" },
+  { value: "ACCEPTED", label: "Carrier received" },
+  { value: "IN_TRANSIT", label: "In transit" },
+  { value: "OUT_FOR_DELIVERY", label: "Out for delivery" },
+  { value: "DELIVERED", label: "Delivered" },
+  { value: "EXCEPTION", label: "Exception" },
+  { value: "NONE", label: "No tracking scans" },
+] as const;
+const TRACKING_VALUES = new Set<string>(TRACKING_STATUS_OPTIONS.map((opt) => opt.value));
+const STATUS_FILTER_OPTIONS = [
+  { value: "ALL", label: "All statuses" },
+  { value: "ACCEPTED", label: "Accepted" },
+  { value: "IN_TRANSIT", label: "On the way" },
+  { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
+  { value: "RECEIVED", label: "Checked in" },
+  { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
+  { value: "REQUIRE_NEW_CHECKIN_IMAGES", label: "Require New Check-in Images" },
+  { value: "AWAITING_DISPOSITION_APPROVAL", label: "Decision needed" },
+  { value: "AWAITING_SUPPLIER_APPROVAL", label: "Waiting for admin approval" },
+  { value: "COMPLETED", label: "Completed" },
+  { value: "CANCELLED", label: "Canceled" },
+] as const;
+const STATUS_VALUES = new Set<string>(STATUS_FILTER_OPTIONS.map((opt) => opt.value));
+const DECISION_FILTER_OPTIONS = [
+  { value: "ALL", label: "All decisions" },
+  { value: "RELIST", label: "Relist on eBay" },
+  { value: "RETURN_TO_VENDOR", label: "Return to supplier" },
+  { value: "SCRAP", label: "Scrap" },
+  { value: "UNDECIDED", label: "No decision yet" },
+] as const;
 
 function formatItemCount(count: number | undefined, noun = "item") {
   const quantity = count || 1;
@@ -129,6 +157,7 @@ export default function RmaListPage() {
   const [statusFilter, setStatusFilter] = useStickyState("rma.statusFilter", "ALL");
   const [accountFilter, setAccountFilter] = useStickyState("rma.accountFilter", "ALL");
   const [destinationFilter, setDestinationFilter] = useStickyState("rma.destinationFilter", "ALL");
+  const [trackingFilter, setTrackingFilter] = useStickyState("rma.trackingFilter", "ALL");
   const [decisionFilter, setDecisionFilter] = useStickyState("rma.decisionFilter", "ALL");
   const [page, setPage] = React.useState(1);
   const [pagination, setPagination] = React.useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
@@ -150,6 +179,7 @@ export default function RmaListPage() {
 
   const effectiveStatus = STATUS_VALUES.has(statusFilter) ? statusFilter : "ALL";
   const effectiveDestination = DESTINATION_VALUES.has(destinationFilter) ? destinationFilter : "ALL";
+  const effectiveTracking = TRACKING_VALUES.has(trackingFilter) ? trackingFilter : "ALL";
   const effectiveDecision = DECISION_VALUES.has(decisionFilter) ? decisionFilter : "ALL";
   const effectiveAccount =
     !canViewAccounts || (accountsLoaded && accountFilter !== "ALL" && !accounts.some((acc) => acc.id === accountFilter))
@@ -159,6 +189,7 @@ export default function RmaListPage() {
   React.useEffect(() => {
     if (statusFilter !== effectiveStatus) setStatusFilter(effectiveStatus);
     if (destinationFilter !== effectiveDestination) setDestinationFilter(effectiveDestination);
+    if (trackingFilter !== effectiveTracking) setTrackingFilter(effectiveTracking);
     if (decisionFilter !== effectiveDecision) setDecisionFilter(effectiveDecision);
     if (accountsLoaded && accountFilter !== effectiveAccount) setAccountFilter("ALL");
   }, [
@@ -166,6 +197,8 @@ export default function RmaListPage() {
     effectiveStatus,
     destinationFilter,
     effectiveDestination,
+    trackingFilter,
+    effectiveTracking,
     decisionFilter,
     effectiveDecision,
     accountsLoaded,
@@ -173,6 +206,7 @@ export default function RmaListPage() {
     effectiveAccount,
     setStatusFilter,
     setDestinationFilter,
+    setTrackingFilter,
     setDecisionFilter,
     setAccountFilter,
   ]);
@@ -182,6 +216,7 @@ export default function RmaListPage() {
     effectiveStatus !== "ALL" ||
     effectiveAccount !== "ALL" ||
     effectiveDestination !== "ALL" ||
+    effectiveTracking !== "ALL" ||
     effectiveDecision !== "ALL";
 
   const clearAllFilters = () => {
@@ -189,6 +224,7 @@ export default function RmaListPage() {
     setStatusFilter("ALL");
     setAccountFilter("ALL");
     setDestinationFilter("ALL");
+    setTrackingFilter("ALL");
     setDecisionFilter("ALL");
     setPage(1);
   };
@@ -237,6 +273,7 @@ export default function RmaListPage() {
       if (effectiveStatus !== "ALL") params.set("status", effectiveStatus);
       if (effectiveAccount !== "ALL") params.set("accountId", effectiveAccount);
       if (effectiveDestination !== "ALL") params.set("destination", effectiveDestination);
+      if (effectiveTracking !== "ALL") params.set("trackingStatus", effectiveTracking);
       if (effectiveDecision !== "ALL") params.set("decision", effectiveDecision);
 
       const res = await workflowFetch(`/api/rma?${params.toString()}`);
@@ -261,7 +298,7 @@ export default function RmaListPage() {
         message: e instanceof Error ? e.message : "Couldn't load the returns. Try again.",
       });
     }
-  }, [page, search, effectiveStatus, effectiveAccount, effectiveDestination, effectiveDecision]);
+  }, [page, search, effectiveStatus, effectiveAccount, effectiveDestination, effectiveTracking, effectiveDecision]);
 
   React.useEffect(() => {
     const timer = setTimeout(fetchRmas, 250);
@@ -354,23 +391,20 @@ export default function RmaListPage() {
                     }}
                     placeholder="Filter by status"
                     searchPlaceholder="Search status..."
-                    options={[
-                      { value: "ALL", label: "All statuses" },
-                      { value: "DRAFT", label: "Draft" },
-                      { value: "ACCEPTED", label: "Accepted" },
-                      { value: "AWAITING_SHIPMENT", label: "Waiting for shipment" },
-                      { value: "IN_TRANSIT", label: "On the way" },
-                      { value: "DELIVERED_AWAITING_PHYSICAL_RECEIPT", label: "Ready to check in" },
-                      { value: "RECEIVED", label: "Checked in" },
-                      { value: "INSPECTION_IN_PROGRESS", label: "Being checked" },
-                      { value: "REQUIRE_NEW_CHECKIN_IMAGES", label: "Require New Check-in Images" },
-                      { value: "AWAITING_DISPOSITION_APPROVAL", label: "Decision needed" },
-                      { value: "AWAITING_SUPPLIER_APPROVAL", label: "Waiting for admin approval" },
-                      { value: "APPROVED_FOR_PROCESSING", label: "Decision approved" },
-                      { value: "PROCESSING", label: "Processing" },
-                      { value: "COMPLETED", label: "Completed" },
-                      { value: "CANCELLED", label: "Canceled" },
-                    ]}
+                    options={[...STATUS_FILTER_OPTIONS]}
+                  />
+                </div>
+                <div className="w-full lg:w-44">
+                  <SearchableSelect
+                    aria-label="Filter returns by tracking"
+                    value={effectiveTracking}
+                    onChange={(val) => {
+                      setTrackingFilter(val);
+                      setPage(1);
+                    }}
+                    placeholder="Filter by tracking"
+                    searchPlaceholder="Search tracking..."
+                    options={[...TRACKING_STATUS_OPTIONS]}
                   />
                 </div>
                 <div className="w-full lg:w-48">
@@ -383,16 +417,7 @@ export default function RmaListPage() {
                     }}
                     placeholder="Filter by decision"
                     searchPlaceholder="Search decisions..."
-                    options={[
-                      { value: "ALL", label: "All decisions" },
-                      { value: "RELIST", label: "Relist on eBay" },
-                      { value: "RETURN_TO_VENDOR", label: "Return to supplier" },
-                      { value: "RESTOCK", label: "Restock" },
-                      { value: "REPAIR", label: "Repair" },
-                      { value: "SCRAP", label: "Scrap" },
-                      { value: "HOLD", label: "Hold" },
-                      { value: "UNDECIDED", label: "No decision yet" },
-                    ]}
+                    options={[...DECISION_FILTER_OPTIONS]}
                   />
                 </div>
                 {hasActiveFilters && (

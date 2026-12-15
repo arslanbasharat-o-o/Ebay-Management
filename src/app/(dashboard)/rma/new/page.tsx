@@ -8,6 +8,9 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { ResourceLoadState } from "@/lib/ui/resource-state";
 import { AppShell } from "@/components/layout/AppShell";
+import { useUserPermission } from "@/components/layout/RoleContext";
+import { SupplierFormDialog } from "@/components/vendors/SupplierFormDialog";
+import { PERMISSIONS } from "@/lib/rbac/roles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -110,6 +113,9 @@ const SUPPLIER_DECISIONS = [
 
 function NewRmaForm() {
   const router = useRouter();
+  const canManageSuppliers = useUserPermission(PERMISSIONS.VENDOR_MANAGE);
+  const [supplierDialogOpen, setSupplierDialogOpen] = React.useState(false);
+  const [supplierDraftName, setSupplierDraftName] = React.useState("");
 
   // Intake Path State (Upfront selection)
   const [intakePath, setIntakePath] = React.useState<IntakePath>("WAREHOUSE");
@@ -894,30 +900,61 @@ function NewRmaForm() {
               </CardHeader>
               <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="supplier-name" className="text-sm font-medium">Supplier / Vendor *</label>
-                  <Input
-                    id="supplier-name"
-                    placeholder="Enter supplier name or choose below"
-                    value={supplierName}
-                    onChange={(e) => setSupplierName(e.target.value)}
-                    required
-                    className="mt-1"
-                  />
-                  {vendors.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <span className="text-xs text-muted-foreground mr-1 self-center">Registered:</span>
-                      {vendors.slice(0, 6).map((v) => (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() => setSupplierName(v.vendorName)}
-                          className="rounded-md border border-border bg-muted/30 px-2 py-0.5 text-xs text-secondary-foreground hover:bg-accent hover:text-foreground transition-colors"
-                        >
-                          {v.vendorName}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="supplier-name" className="text-sm font-medium">Supplier / Vendor *</label>
+                    {canManageSuppliers && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs text-primary hover:text-primary"
+                        onClick={() => {
+                          setSupplierDraftName(supplierName.trim());
+                          setSupplierDialogOpen(true);
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add new supplier
+                      </Button>
+                    )}
+                  </div>
+                  <div className="mt-1 space-y-2">
+                    <SearchableSelect
+                      aria-label="Select supplier"
+                      value={vendors.find((v) => v.vendorName === supplierName)?.id ?? ""}
+                      onChange={(vendorId) => {
+                        const selected = vendors.find((v) => v.id === vendorId);
+                        if (selected) setSupplierName(selected.vendorName);
+                      }}
+                      placeholder="Select saved supplier"
+                      searchPlaceholder="Search suppliers..."
+                      emptyText="No suppliers added yet."
+                      footerAction={
+                        canManageSuppliers
+                          ? {
+                              label: "Add new supplier",
+                              icon: <Plus className="size-3.5" aria-hidden="true" />,
+                              onClick: (query) => {
+                                setSupplierDraftName(query || supplierName.trim());
+                                setSupplierDialogOpen(true);
+                              },
+                            }
+                          : undefined
+                      }
+                      options={vendors.map((v) => ({
+                        value: v.id,
+                        label: v.vendorName,
+                        subLabel: v.vendorCode,
+                      }))}
+                    />
+                    <Input
+                      id="supplier-name"
+                      placeholder="Or enter supplier name"
+                      value={supplierName}
+                      onChange={(e) => setSupplierName(e.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -1231,6 +1268,22 @@ function NewRmaForm() {
         isOpen={!!previewFile}
         onClose={() => setPreviewFile(null)}
       />
+      {canManageSuppliers && (
+        <SupplierFormDialog
+          open={supplierDialogOpen}
+          onOpenChange={setSupplierDialogOpen}
+          initialVendorName={supplierDraftName}
+          onSaved={(created) => {
+            setVendors((current) => {
+              const next = current.some((v) => v.id === created.id)
+                ? current
+                : [...current, { id: created.id, vendorName: created.vendorName, vendorCode: created.vendorCode }];
+              return next.sort((a, b) => a.vendorName.localeCompare(b.vendorName));
+            });
+            setSupplierName(created.vendorName);
+          }}
+        />
+      )}
     </AppShell>
   );
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.14.2 — 2026-12-15
+
+### Added
+- **Returns (`/rma`)**: Added a carrier tracking status filter (`trackingStatus`) to `GET /api/rma` and the Returns filter bar.
+- **Suppliers**: Added a shared `SupplierFormDialog` and an inline **Add new supplier** action inside `SearchableSelect` dropdowns on Processing (`/disposition/[id]`) and New Return (`/rma/new`) so staff can add and select a supplier on the same page.
+- **Reports (`/reports`)**: Added a **Total returns** KPI card displaying the filtered return count from `analytics.summary.totalReturnsCount`.
+
+### Fixed
+- **Receive & check (`/receiving`, `/api/receiving`)**: Excluded undelivered returns (`ACCEPTED`, `AWAITING_SHIPMENT`, `IN_TRANSIT` not marked delivered) from the check-in queue and sidebar pending badge while preserving direct physical receipt on `/rma/[id]`, and linked order numbers, tracking info, and status badges on Receive & check to `/rma/[id]`.
+- **Returns (`/rma`)**: Updated Status and Decision filter dropdowns to remove retired options (`DRAFT`, `AWAITING_SHIPMENT`, `APPROVED_FOR_PROCESSING`, `PROCESSING`, `RESTOCK`, `REPAIR`, `HOLD`).
+- **Incoming stock (`/inventory/incoming`)**: Gated the unit cost (`Cost $`) input behind `INVENTORY_PRICE_MANAGE` so staff creating incoming shipments without price permissions are not blocked with `403` on submission.
+
 ## 1.14.1 — 2026-12-09
 
 ### Added

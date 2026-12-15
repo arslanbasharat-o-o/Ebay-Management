@@ -36,6 +36,8 @@ import { getDefaultLocationId } from "@/lib/warehouse/default-location";
 import { z } from "zod";
 import {
   CHECKIN_REUPLOAD_RMA_STATUS,
+  DELIVERED_AWAITING_RECEIPT_STATUS,
+  isDeliveredForReceivingQueue,
   isReceivingClosureEvent,
   PHYSICAL_RECEIPT_SOURCE_STATUSES,
   RECEIVING_CLOSED_RMA_STATUSES,
@@ -111,8 +113,18 @@ export async function GET(req: NextRequest) {
 
     assertPermission(session, PERMISSIONS.RECEIVING_VIEW);
 
-    // Queue open receipts and closed receipts that are ready for inspection.
-    let receivingStatusFilter = inArray(rmaRecords.status, RECEIVING_QUEUE_STATUSES as any);
+    // Queue delivered returns ready for check-in, open receipts, and closed receipts ready for item checks.
+    const readyForCheckinFilter = or(
+      eq(rmaRecords.status, DELIVERED_AWAITING_RECEIPT_STATUS),
+      and(
+        inArray(rmaRecords.status, PHYSICAL_RECEIPT_SOURCE_STATUSES as any),
+        eq(rmaRecords.trackingStatus, "DELIVERED")
+      )
+    )!;
+    let receivingStatusFilter = or(
+      inArray(rmaRecords.status, RECEIVING_QUEUE_STATUSES as any),
+      readyForCheckinFilter
+    )!;
 
     if (isLocationScopedOperationalUser(session)) {
       const assignedLocationIds = session.assignedLocationIds ?? [];
@@ -130,7 +142,7 @@ export async function GET(req: NextRequest) {
           );
 
         receivingStatusFilter = or(
-          inArray(rmaRecords.status, PHYSICAL_RECEIPT_SOURCE_STATUSES as any),
+          readyForCheckinFilter,
           and(
             inArray(
               rmaRecords.status,
@@ -144,6 +156,7 @@ export async function GET(req: NextRequest) {
 
     const incomingRmas = await db.query.rmaRecords.findMany({
       where: and(
+        eq(rmaRecords.isArchived, false),
         receivingStatusFilter,
         or(eq(rmaRecords.intakePath, "WAREHOUSE"), sql`${rmaRecords.intakePath} IS NULL`)
       ),
@@ -158,7 +171,7 @@ export async function GET(req: NextRequest) {
       const receivingClosed = rma.statusHistory.some(isReceivingClosureEvent);
       const needsNewCheckinImages = rma.status === CHECKIN_REUPLOAD_RMA_STATUS;
       const openReceipt =
-        PHYSICAL_RECEIPT_SOURCE_STATUSES.includes(rma.status as (typeof PHYSICAL_RECEIPT_SOURCE_STATUSES)[number]) ||
+        isDeliveredForReceivingQueue(rma) ||
         (rma.status === "RECEIVED" && !receivingClosed);
       const closedAndReady = rma.status === "INSPECTION_IN_PROGRESS" && receivingClosed;
       const legacyRecovery =

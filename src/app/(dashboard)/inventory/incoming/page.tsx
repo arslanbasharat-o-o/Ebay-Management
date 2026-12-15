@@ -106,6 +106,7 @@ export default function IncomingStockPage() {
   const canCreateShipmentOrder = useUserPermission(PERMISSIONS.SHIPPING_CREATE_ORDER);
   const canAdjustInventory = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
+  const canManagePrices = useUserPermission(PERMISSIONS.INVENTORY_PRICE_MANAGE);
   const canCreate = canCreateShipmentOrder || canAdjustInventory;
   const canCheckIn = canConfirmReceiving || canAdjustInventory;
   const [shipments, setShipments] = React.useState<InboundShipmentRow[]>([]);
@@ -203,7 +204,10 @@ export default function IncomingStockPage() {
               sku: found.sku,
               title: found.name,
               expectedQuantity: 1,
-              unitCost: found.unitCostCents != null ? (found.unitCostCents / 100).toFixed(2) : "",
+              unitCost:
+                canManagePrices && found.unitCostCents != null
+                  ? (found.unitCostCents / 100).toFixed(2)
+                  : "",
             },
           ]
     );
@@ -284,7 +288,10 @@ export default function IncomingStockPage() {
             sku: line.sku,
             title: line.title,
             expectedQuantity: line.expectedQuantity,
-            unitCostCents: line.unitCost.trim() ? Math.round(Number(line.unitCost) * 100) : null,
+            unitCostCents:
+              canManagePrices && line.unitCost.trim()
+                ? Math.round(Number(line.unitCost) * 100)
+                : null,
           })),
         }),
       });
@@ -575,22 +582,24 @@ export default function IncomingStockPage() {
                           }}
                           className="h-8 w-20 text-right tabular-nums"
                         />
-                        <Input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          placeholder="Cost $"
-                          aria-label={`Unit cost for ${line.sku}`}
-                          value={line.unitCost}
-                          onChange={(event) =>
-                            setLines((current) =>
-                              current.map((entry) =>
-                                entry.sku === line.sku ? { ...entry, unitCost: event.target.value } : entry
+                        {canManagePrices && (
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            placeholder="Cost $"
+                            aria-label={`Unit cost for ${line.sku}`}
+                            value={line.unitCost}
+                            onChange={(event) =>
+                              setLines((current) =>
+                                current.map((entry) =>
+                                  entry.sku === line.sku ? { ...entry, unitCost: event.target.value } : entry
+                                )
                               )
-                            )
-                          }
-                          className="h-8 w-24 text-right tabular-nums"
-                        />
+                            }
+                            className="h-8 w-24 text-right tabular-nums"
+                          />
+                        )}
                         <Button
                           type="button"
                           size="sm"

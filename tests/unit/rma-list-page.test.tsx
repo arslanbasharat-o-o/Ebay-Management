@@ -144,11 +144,34 @@ describe("Returns page decision display & filters", () => {
     const optionValues = Array.from(statusSelect.options).map((option) => option.value);
     expect(optionValues).toContain("AWAITING_DISPOSITION_APPROVAL");
     expect(optionValues).toContain("COMPLETED");
+    expect(optionValues).not.toContain("DRAFT");
+    expect(optionValues).not.toContain("PROCESSING");
+
+    const decisionSelect = screen.getByLabelText("Filter returns by decision") as HTMLSelectElement;
+    const decisionValues = Array.from(decisionSelect.options).map((option) => option.value);
+    expect(decisionValues).toContain("RELIST");
+    expect(decisionValues).toContain("RETURN_TO_VENDOR");
+    expect(decisionValues).toContain("SCRAP");
+    expect(decisionValues).not.toContain("RESTOCK");
+    expect(decisionValues).not.toContain("REPAIR");
+    expect(decisionValues).not.toContain("HOLD");
 
     // Stale sticky accountFilter resets once /api/accounts resolves
     await waitFor(() => {
       const accountSelect = screen.getByLabelText("Filter returns by eBay account") as HTMLSelectElement;
       expect(accountSelect.value).toBe("ALL");
+    });
+
+    // Filtering by tracking sends trackingStatus=DELIVERED
+    fireEvent.change(screen.getByLabelText("Filter returns by tracking"), {
+      target: { value: "DELIVERED" },
+    });
+
+    await waitFor(() => {
+      const hasTrackingParam = fetchMock.mock.calls.some(([url]) =>
+        typeof url === "string" && url.includes("/api/rma?") && url.includes("trackingStatus=DELIVERED")
+      );
+      expect(hasTrackingParam).toBe(true);
     });
 
     // Filtering by decision sends decision=RELIST

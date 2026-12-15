@@ -23,7 +23,7 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike, inArray, notInArray } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike, inArray, isNull, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
@@ -40,6 +40,16 @@ const RMA_LIST_DECISIONS = [
   "SCRAP",
   "HOLD",
   "UNDECIDED",
+] as const;
+const RMA_LIST_TRACKING_STATUSES = [
+  "ALL",
+  "LABEL_CREATED",
+  "ACCEPTED",
+  "IN_TRANSIT",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "EXCEPTION",
+  "NONE",
 ] as const;
 
 const createRmaSchema = z.object({
@@ -111,6 +121,7 @@ const listRmaQuerySchema = z.object({
   accountId: z.string().uuid().optional(),
   destination: z.enum(["ALL", "WAREHOUSE", "SUPPLIER", "DISPOSED"]).optional(),
   decision: z.enum(RMA_LIST_DECISIONS).optional(),
+  trackingStatus: z.enum(RMA_LIST_TRACKING_STATUSES).optional(),
   q: z.string().trim().max(200).optional(),
 });
 
@@ -144,6 +155,7 @@ export async function GET(req: NextRequest) {
       accountId: searchParams.get("accountId") || undefined,
       destination: searchParams.get("destination") || undefined,
       decision: searchParams.get("decision") || undefined,
+      trackingStatus: searchParams.get("trackingStatus") || undefined,
       q: searchParams.get("q") || undefined,
     });
     if (!parsedQuery.success) {
@@ -159,6 +171,7 @@ export async function GET(req: NextRequest) {
       accountId: accountFilter,
       destination: destinationFilter,
       decision: decisionFilter,
+      trackingStatus: trackingStatusFilter,
       q: query,
     } = parsedQuery.data;
     const offset = (page - 1) * limit;
@@ -182,6 +195,20 @@ export async function GET(req: NextRequest) {
 
     if (statusFilter && statusFilter !== "ALL") {
       conditions.push(eq(rmaRecords.status, statusFilter as any));
+    }
+
+    if (trackingStatusFilter && trackingStatusFilter !== "ALL") {
+      if (trackingStatusFilter === "NONE") {
+        conditions.push(
+          or(
+            isNull(rmaRecords.trackingStatus),
+            eq(rmaRecords.trackingStatus, "UNKNOWN"),
+            eq(rmaRecords.trackingStatus, "")
+          )!
+        );
+      } else {
+        conditions.push(eq(rmaRecords.trackingStatus, trackingStatusFilter));
+      }
     }
 
     if (decisionFilter && decisionFilter !== "ALL") {

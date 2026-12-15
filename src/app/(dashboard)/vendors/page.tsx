@@ -8,8 +8,6 @@ import { PERMISSIONS } from "@/lib/rbac/roles";
 import { ContentSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -20,9 +18,8 @@ import {
   TableBody,
   TableCell,
 } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SupplierFormDialog, type SupplierRecord } from "@/components/vendors/SupplierFormDialog";
 import { Building2, Mail, MapPin, Pencil, Phone, Plus, Search } from "lucide-react";
-import { toast } from "sonner";
 import {
   ColumnVisibilityMenu,
   TablePagination,
@@ -40,32 +37,10 @@ const SUPPLIER_COLUMNS: readonly TableColumnDef[] = [
   { id: "status", label: "Status" },
 ];
 
-interface Supplier {
-  id: string;
-  vendorName: string;
-  vendorCode: string;
-  contactPerson: string;
-  contactEmail: string;
-  contactPhone: string;
-  address: string;
-  rmaPolicyNotes: string | null;
-  isActive: boolean;
+interface Supplier extends SupplierRecord {
   totalReturns: number;
   totalUnitsReturned: number;
 }
-
-type SupplierForm = Omit<Supplier, "id" | "totalReturns" | "totalUnitsReturned">;
-
-const EMPTY_FORM: SupplierForm = {
-  vendorName: "",
-  vendorCode: "",
-  contactPerson: "",
-  contactEmail: "",
-  contactPhone: "",
-  address: "",
-  rmaPolicyNotes: "",
-  isActive: true,
-};
 
 export default function SuppliersPage() {
   const canManageSuppliers = useUserPermission(PERMISSIONS.VENDOR_MANAGE);
@@ -74,9 +49,6 @@ export default function SuppliersPage() {
   const [search, setSearch] = React.useState("");
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingSupplier, setEditingSupplier] = React.useState<Supplier | null>(null);
-  const [form, setForm] = React.useState<SupplierForm>(EMPTY_FORM);
-  const [formError, setFormError] = React.useState<string | null>(null);
-  const [saving, setSaving] = React.useState(false);
   const loadError = getResourceLoadError(loadState);
 
   const fetchSuppliers = React.useCallback(async () => {
@@ -102,52 +74,12 @@ export default function SuppliersPage() {
 
   const openCreateDialog = () => {
     setEditingSupplier(null);
-    setForm(EMPTY_FORM);
-    setFormError(null);
     setDialogOpen(true);
   };
 
   const openEditDialog = (supplier: Supplier) => {
     setEditingSupplier(supplier);
-    setForm({
-      vendorName: supplier.vendorName,
-      vendorCode: supplier.vendorCode,
-      contactPerson: supplier.contactPerson,
-      contactEmail: supplier.contactEmail,
-      contactPhone: supplier.contactPhone,
-      address: supplier.address,
-      rmaPolicyNotes: supplier.rmaPolicyNotes || "",
-      isActive: supplier.isActive,
-    });
-    setFormError(null);
     setDialogOpen(true);
-  };
-
-  const updateField = <K extends keyof SupplierForm>(field: K, value: SupplierForm[K]) => {
-    setForm((current) => ({ ...current, [field]: value }));
-  };
-
-  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setFormError(null);
-    setSaving(true);
-    try {
-      const response = await fetch(editingSupplier ? `/api/vendors/${editingSupplier.id}` : "/api/vendors", {
-        method: editingSupplier ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const json = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(json?.error || "Couldn't save this supplier. Try again.");
-      setDialogOpen(false);
-      toast.success(editingSupplier ? "Supplier updated." : "Supplier added.");
-      await fetchSuppliers();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Couldn't save this supplier. Try again.";
-      setFormError(message);
-    } finally {
-      setSaving(false);
-    }
   };
 
   const searchTerm = search.trim().toLocaleLowerCase();
@@ -320,68 +252,12 @@ export default function SuppliersPage() {
       </div>
 
       {canManageSuppliers && (
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>{editingSupplier ? "Edit supplier" : "Add supplier"}</DialogTitle>
-            </DialogHeader>
-            <form onSubmit={handleSave} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="space-y-1.5 text-sm font-medium" htmlFor="supplier-name">
-                  Supplier name
-                  <Input id="supplier-name" value={form.vendorName} onChange={(event) => updateField("vendorName", event.target.value)} required maxLength={120} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium" htmlFor="supplier-code">
-                  Supplier code
-                  <Input id="supplier-code" value={form.vendorCode} onChange={(event) => updateField("vendorCode", event.target.value)} required maxLength={40} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium" htmlFor="supplier-contact">
-                  Contact name
-                  <Input id="supplier-contact" value={form.contactPerson} onChange={(event) => updateField("contactPerson", event.target.value)} required maxLength={120} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium" htmlFor="supplier-email">
-                  Email
-                  <Input id="supplier-email" type="email" value={form.contactEmail} onChange={(event) => updateField("contactEmail", event.target.value)} required maxLength={254} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium" htmlFor="supplier-phone">
-                  Phone
-                  <Input id="supplier-phone" type="tel" value={form.contactPhone} onChange={(event) => updateField("contactPhone", event.target.value)} required maxLength={40} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium" htmlFor="supplier-address">
-                  Address
-                  <Input id="supplier-address" value={form.address} onChange={(event) => updateField("address", event.target.value)} required maxLength={500} />
-                </label>
-                <label className="space-y-1.5 text-sm font-medium sm:col-span-2" htmlFor="supplier-rma-notes">
-                  Return notes
-                  <Textarea
-                    id="supplier-rma-notes"
-                    value={form.rmaPolicyNotes || ""}
-                    onChange={(event) => updateField("rmaPolicyNotes", event.target.value)}
-                    maxLength={2000}
-                    rows={3}
-                  />
-                </label>
-              </div>
-              {editingSupplier && (
-                <label className="flex items-center gap-2 text-sm font-medium" htmlFor="supplier-active">
-                  <Checkbox
-                    id="supplier-active"
-                    checked={form.isActive}
-                    onChange={(event) => updateField("isActive", event.target.checked)}
-                  />
-                  Active
-                </label>
-              )}
-              {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={saving}>Cancel</Button>
-                <Button type="submit" isPending={saving} loadingText="Saving…">
-                  {editingSupplier ? "Save changes" : "Add supplier"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <SupplierFormDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          editingSupplier={editingSupplier}
+          onSaved={fetchSuppliers}
+        />
       )}
     </AppShell>
   );

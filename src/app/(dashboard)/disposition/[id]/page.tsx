@@ -41,7 +41,8 @@ import {
   RequestCheckinImagesDialog,
 } from "@/components/rma/RequestCheckinImagesDialog";
 import { canRequestNewCheckinImages } from "@/lib/receiving/checkin-image-request";
-import { useUserAuthorization } from "@/components/layout/RoleContext";
+import { useUserAuthorization, useUserPermission } from "@/components/layout/RoleContext";
+import { SupplierFormDialog } from "@/components/vendors/SupplierFormDialog";
 import { hasAnyPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 
@@ -98,6 +99,9 @@ export default function SplitDispositionReviewPage() {
   const id = params?.id as string;
   const router = useRouter();
   const authorization = useUserAuthorization();
+  const canManageSuppliers = useUserPermission(PERMISSIONS.VENDOR_MANAGE);
+  const [supplierDialogOpen, setSupplierDialogOpen] = React.useState(false);
+  const [supplierDraftName, setSupplierDraftName] = React.useState("");
 
   const [rma, setRma] = React.useState<any>(null);
   const [existingApproval, setExistingApproval] = React.useState<any>(null);
@@ -1297,6 +1301,19 @@ export default function SplitDispositionReviewPage() {
                             disabled={!canEditProposal || submitting}
                             placeholder="Choose a supplier"
                             searchPlaceholder="Search suppliers..."
+                            emptyText="No suppliers added yet."
+                            footerAction={
+                              canManageSuppliers && canEditProposal && !submitting
+                                ? {
+                                    label: "Add new supplier",
+                                    icon: <Plus className="size-3.5" aria-hidden="true" />,
+                                    onClick: (query) => {
+                                      setSupplierDraftName(query);
+                                      setSupplierDialogOpen(true);
+                                    },
+                                  }
+                                : undefined
+                            }
                             options={vendors.map((vendor) => ({
                               value: vendor.id,
                               label: vendor.code ? `${vendor.name} (${vendor.code})` : vendor.name,
@@ -1304,9 +1321,26 @@ export default function SplitDispositionReviewPage() {
                             triggerClassName="h-9 text-xs"
                           />
                           {vendors.length === 0 && (
-                            <span role="alert" className="block text-xs text-destructive">
-                              No active suppliers are configured.
-                            </span>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <span role="alert" className="text-xs text-destructive">
+                                No active suppliers are configured.
+                              </span>
+                              {canManageSuppliers && canEditProposal && !submitting && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 gap-1 px-2 text-xs"
+                                  onClick={() => {
+                                    setSupplierDraftName("");
+                                    setSupplierDialogOpen(true);
+                                  }}
+                                >
+                                  <Plus className="size-3" aria-hidden="true" />
+                                  Add new supplier
+                                </Button>
+                              )}
+                            </div>
                           )}
                         </div>
                         <div className="space-y-1.5">
@@ -1467,6 +1501,22 @@ export default function SplitDispositionReviewPage() {
         isOpen={Boolean(previewPhoto)}
         onClose={() => setPreviewPhoto(null)}
       />
+      {canManageSuppliers && (
+        <SupplierFormDialog
+          open={supplierDialogOpen}
+          onOpenChange={setSupplierDialogOpen}
+          initialVendorName={supplierDraftName}
+          onSaved={(created) => {
+            setVendors((current) => {
+              const next = current.some((vendor) => vendor.id === created.id)
+                ? current
+                : [...current, { id: created.id, name: created.vendorName, code: created.vendorCode }];
+              return next.sort((a, b) => a.name.localeCompare(b.name));
+            });
+            setVendorId(created.id);
+          }}
+        />
+      )}
     </AppShell>
   );
 }

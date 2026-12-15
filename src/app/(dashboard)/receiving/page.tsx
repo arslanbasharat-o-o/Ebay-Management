@@ -20,6 +20,7 @@ import {
 import { Search, ArrowRight, CheckCircle } from "lucide-react";
 import { useUserPermission } from "@/components/layout/RoleContext";
 import { PERMISSIONS } from "@/lib/rbac/roles";
+import { formatDisplayValue } from "@/lib/ui/display-labels";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { useStickyState } from "@/lib/ui/use-sticky-state";
 import { TableSkeletonRows } from "@/components/ui/skeleton";
@@ -49,6 +50,7 @@ interface QueueRow {
   accountName: string;
   carrier?: string | null;
   trackingNumber?: string | null;
+  trackingStatus?: string | null;
   itemCount: number;
   status: string;
   priority?: string;
@@ -64,6 +66,7 @@ export default function ReceiveAndCheckQueuePage() {
   const router = useRouter();
   const canViewReceiving = useUserPermission(PERMISSIONS.RECEIVING_VIEW);
   const canConfirmReceiving = useUserPermission(PERMISSIONS.RECEIVING_CONFIRM);
+  const canViewRma = useUserPermission(PERMISSIONS.RMA_VIEW);
   const [queue, setQueue] = React.useState<QueueRow[]>([]);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
   const loading = loadState.status === "loading";
@@ -99,6 +102,7 @@ export default function ReceiveAndCheckQueuePage() {
           accountName: rma.ebayAccount?.accountName || "",
           carrier: rma.carrier,
           trackingNumber: rma.trackingNumber,
+          trackingStatus: rma.trackingStatus,
           itemCount: rma.lineItems?.length ?? 0,
           status: rma.status,
           priority: rma.priority,
@@ -208,16 +212,31 @@ export default function ReceiveAndCheckQueuePage() {
                 </TableStateRow>
               ) : (
                 pageItems.map((row) => {
+                  const detailHref = canViewRma ? `/rma/${row.id}` : `/receiving/${row.id}`;
+                  const trackingLabel =
+                    row.trackingStatus && row.trackingStatus !== "UNKNOWN"
+                      ? formatDisplayValue(row.trackingStatus)
+                      : null;
                   return (
                     <TableRow key={row.id}>
-                      <TableCell className="font-medium">
-                        <div className="font-semibold text-foreground">{row.orderId ? `Order #${row.orderId}` : "Return"}</div>
+                      <TableCell className="font-medium whitespace-nowrap">
+                        <Link
+                          href={detailHref}
+                          className="hover:underline inline-flex items-center gap-1.5 font-semibold text-foreground hover:text-primary whitespace-nowrap"
+                        >
+                          {row.orderId ? `Order #${row.orderId}` : "Return"}
+                        </Link>
                       </TableCell>
                       {isVisible("account") && <TableCell>{row.accountName}</TableCell>}
                       {isVisible("tracking") && (
                         <TableCell>
-                          <div className="text-sm">{row.carrier || "—"}</div>
-                          <div className="font-mono text-xs tabular-nums text-muted-foreground">{row.trackingNumber || "—"}</div>
+                          <Link href={detailHref} className="group block">
+                            <div className="text-sm text-foreground group-hover:text-primary group-hover:underline">
+                              {row.carrier || "—"}
+                              {trackingLabel ? ` · ${trackingLabel}` : ""}
+                            </div>
+                            <div className="font-mono text-xs tabular-nums text-muted-foreground">{row.trackingNumber || "—"}</div>
+                          </Link>
                         </TableCell>
                       )}
                       {isVisible("items") && (
@@ -227,7 +246,9 @@ export default function ReceiveAndCheckQueuePage() {
                       )}
                       {isVisible("status") && (
                         <TableCell>
-                          <RmaStatusBadge status={row.status} />
+                          <Link href={detailHref} className="inline-block hover:opacity-80">
+                            <RmaStatusBadge status={row.status} />
+                          </Link>
                           {row.priority && row.priority !== "NORMAL" && (
                             <div className="mt-1 text-xs text-muted-foreground">
                               {row.priority.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase())}

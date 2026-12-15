@@ -11,7 +11,13 @@ import {
 import { executeInventoryMovement } from "@/lib/inventory/ledger";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
-import { assertPermission, hasAnyPermission, hasPermission, type UserSessionContext } from "@/lib/rbac/permissions";
+import {
+  assertPermission,
+  ForbiddenError,
+  hasAnyPermission,
+  hasPermission,
+  type UserSessionContext,
+} from "@/lib/rbac/permissions";
 import { PERMISSIONS, ROLES } from "@/lib/rbac/roles";
 import { assertLocationAccess } from "@/lib/rbac/scoping";
 import { getDefaultLocationId } from "@/lib/warehouse/default-location";
@@ -86,8 +92,11 @@ export async function createInboundStockShipment(params: {
     throw new InboundStockError("Add at least one item to the incoming shipment.");
   }
 
-  if (params.items.some((item) => item.unitCostCents != null)) {
-    assertPermission(params.actor, PERMISSIONS.INVENTORY_PRICE_MANAGE);
+  if (
+    params.items.some((item) => item.unitCostCents != null) &&
+    !hasPermission(params.actor, PERMISSIONS.INVENTORY_PRICE_MANAGE)
+  ) {
+    throw new ForbiddenError("You don't have access to manage product prices or unit costs.");
   }
 
   const dedupedItems = new Map<

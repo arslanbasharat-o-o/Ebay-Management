@@ -18,6 +18,12 @@ function matchesQuery(option: SearchableSelectOption, query: string) {
     .some((text) => text?.toLowerCase().includes(query));
 }
 
+export interface SearchableSelectFooterAction {
+  label: string;
+  onClick: (searchQuery: string) => void;
+  icon?: React.ReactNode;
+}
+
 export interface SearchableSelectProps {
   id?: string;
   name?: string;
@@ -28,6 +34,7 @@ export interface SearchableSelectProps {
   placeholder?: string;
   searchPlaceholder?: string;
   emptyText?: string;
+  footerAction?: SearchableSelectFooterAction;
   disabled?: boolean;
   required?: boolean;
   className?: string;
@@ -47,6 +54,7 @@ export function SearchableSelect({
   placeholder = "Select an option",
   searchPlaceholder = "Search...",
   emptyText = "No results found.",
+  footerAction,
   disabled = false,
   required = false,
   className = "",
@@ -261,8 +269,25 @@ export function SearchableSelect({
               className="min-h-0 max-h-60 overflow-y-auto overscroll-contain p-1"
             >
               {filteredOptions.length === 0 ? (
-                <div className="py-6 text-center text-sm text-muted-foreground line-prose mx-auto">
-                  {emptyText}
+                <div className="py-5 px-3 text-center text-sm text-muted-foreground line-prose mx-auto space-y-3">
+                  <p>{emptyText}</p>
+                  {footerAction && (
+                    <button
+                      type="button"
+                      onPointerDown={(event) => {
+                        if (event.pointerType === "mouse") event.preventDefault();
+                      }}
+                      onClick={() => {
+                        const query = searchQuery;
+                        changeOpen(false);
+                        footerAction.onClick(query);
+                      }}
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15"
+                    >
+                      {footerAction.icon}
+                      <span>{footerAction.label}</span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 filteredOptions.map((opt, index) => {
@@ -316,6 +341,25 @@ export function SearchableSelect({
                 })
               )}
             </div>
+            {footerAction && filteredOptions.length > 0 && (
+              <div className="shrink-0 border-t border-border/60 p-1">
+                <button
+                  type="button"
+                  onPointerDown={(event) => {
+                    if (event.pointerType === "mouse") event.preventDefault();
+                  }}
+                  onClick={() => {
+                    const query = searchQuery;
+                    changeOpen(false);
+                    footerAction.onClick(query);
+                  }}
+                  className="flex min-h-[38px] w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/10"
+                >
+                  {footerAction.icon}
+                  <span>{footerAction.label}</span>
+                </button>
+              </div>
+            )}
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>

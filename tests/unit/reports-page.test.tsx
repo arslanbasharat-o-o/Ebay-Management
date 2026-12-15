@@ -20,6 +20,38 @@ describe("Reports Page UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("/api/reports/analytics")) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              analytics: {
+                summary: {
+                  totalInventoryValuationCents: 150000,
+                  totalReturnsValueCents: 45000,
+                  restockedRecoveryCents: 12000,
+                  supplierCreditsCents: 8000,
+                  scrapLossCents: 3000,
+                  totalStockUnits: 19,
+                  totalReturnsCount: 42,
+                  averageReturnValueCents: 1071,
+                  recoveryRatePercent: 44,
+                },
+                trendOverTime: [],
+                accountBreakdown: [],
+                dispositionBreakdown: [],
+                supplierBreakdown: [],
+                topReturnedItems: [],
+                financialAllocation: {
+                  restockedCents: 12000,
+                  supplierRefundsCents: 8000,
+                  scrapLossCents: 3000,
+                  pendingCents: 22000,
+                },
+              },
+            }),
+        });
+      }
       if (url.includes("/api/reports/")) {
         return Promise.resolve({
           ok: true,
@@ -104,8 +136,10 @@ describe("Reports Page UI", () => {
     expect(screen.getByLabelText("To date")).toBeDefined();
     expect(screen.getByTestId("run-report-button")).toBeDefined();
 
-    // Wait for table data to render
+    // Wait for table data and Total returns KPI card to render
     await waitFor(() => {
+      expect(screen.getByText("Total returns")).toBeDefined();
+      expect(screen.getByText("42")).toBeDefined();
       expect(screen.getByText("RMA-001")).toBeDefined();
       expect(screen.getByText("RMA-002")).toBeDefined();
       expect(screen.getByText("2 rows")).toBeDefined();

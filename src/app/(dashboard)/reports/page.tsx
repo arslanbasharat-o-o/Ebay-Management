@@ -759,7 +759,7 @@ export default function ReportsPage() {
             {/* Executive Summary Row (KPI Cards adhering to AGENTS.md: no filler descriptions) */}
             <section
               aria-label="Report summary metrics"
-              className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 2xl:grid-cols-6"
+              className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-4 2xl:grid-cols-7"
             >
               <Card className="min-w-0 rounded-xl border border-border/60 bg-card p-3.5 sm:p-4 shadow-xs">
                 <h2 className="type-caption truncate text-muted-foreground">Inventory valuation</h2>
@@ -768,6 +768,17 @@ export default function ReportsPage() {
                     <Skeleton className="h-7 w-24" />
                   ) : (
                     formatMoney(analytics?.summary.totalInventoryValuationCents)
+                  )}
+                </div>
+              </Card>
+
+              <Card className="min-w-0 rounded-xl border border-border/60 bg-card p-3.5 sm:p-4 shadow-xs">
+                <h2 className="type-caption truncate text-muted-foreground">Total returns</h2>
+                <div className="type-metric-value mt-2 truncate tabular-nums text-foreground">
+                  {analyticsLoading ? (
+                    <Skeleton className="h-7 w-16" />
+                  ) : (
+                    countFormat.format(analytics?.summary.totalReturnsCount ?? 0)
                   )}
                 </div>
               </Card>
