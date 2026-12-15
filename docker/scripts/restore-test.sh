@@ -37,11 +37,15 @@ compose() {
     docker compose --project-directory "${PROJECT_ROOT}" "${COMPOSE_FILE_ARGS[@]}" "$@"
 }
 
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib-compose.sh"
+
 BACKUP_DIR="${BACKUP_DIR:?Set BACKUP_DIR}"
 TEST_DB="${TEST_DB:?Set TEST_DB to an isolated temporary database name}"
 : "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}"
-DB_NAME="$(compose exec -T db printenv POSTGRES_DB)"
-DB_USER="$(compose exec -T db printenv POSTGRES_USER)"
+DB_CONTAINER="$(resolve_service_container db)"
+DB_NAME="$(db_exec printenv POSTGRES_DB)"
+DB_USER="$(db_exec printenv POSTGRES_USER)"
 TEST_DB_CREATED=0
 
 # Safety guard: strictly prohibit using production database name as test target
@@ -55,7 +59,7 @@ if [[ "$(printf '%s' "${TEST_DB}" | tr '[:upper:]' '[:lower:]')" == "$(printf '%
     exit 1
 fi
 
-EXISTING_TEST_DB="$(compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -t -A -c "SELECT 1 FROM pg_database WHERE datname = '${TEST_DB}';")"
+EXISTING_TEST_DB="$(db_exec psql -U "${DB_USER}" -d "${DB_NAME}" -t -A -c "SELECT 1 FROM pg_database WHERE datname = '${TEST_DB}';")"
 if [[ "${EXISTING_TEST_DB}" == "1" ]]; then
     echo "ERROR: TEST_DB '${TEST_DB}' already exists. Choose a new isolated name; existing databases are never overwritten." >&2
     exit 1
@@ -85,7 +89,7 @@ cleanup() {
     log "Executing teardown and temporary file cleanup..."
     rm -f "${TEMP_RESTORE_DUMP}" "${TEMP_RESTORE_RUSTFS}"
     if [[ "${TEST_DB_CREATED}" == "1" ]]; then
-        compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE ${TEST_DB};" >/dev/null 2>&1 || true
+        db_exec psql -U "${DB_USER}" -d "${DB_NAME}" -c "DROP DATABASE ${TEST_DB};" >/dev/null 2>&1 || true
     fi
 }
 trap cleanup EXIT INT TERM
@@ -136,17 +140,17 @@ fi
 
 # 4. Provision Isolated Test Database
 log "Creating temporary validation database: ${TEST_DB}..."
-compose exec -T db psql -U "${DB_USER}" -d "${DB_NAME}" -c "CREATE DATABASE ${TEST_DB};"
+db_exec psql -U "${DB_USER}" -d "${DB_NAME}" -c "CREATE DATABASE ${TEST_DB};"
 TEST_DB_CREATED=1
 
 # 5. Restore Database
 log "Restoring pg_dump into ${TEST_DB}..."
-compose exec -T db pg_restore -U "${DB_USER}" -d "${TEST_DB}" --no-owner --clean --if-exists < "${TEMP_RESTORE_DUMP}"
+db_exec pg_restore -U "${DB_USER}" -d "${TEST_DB}" --no-owner --clean --if-exists < "${TEMP_RESTORE_DUMP}"
 
 # 6. Execute Automated Verification Assertions
 log "Running integrity queries across core entities..."
 
-CORE_STATS=$(compose exec -T db psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
+CORE_STATS=$(db_exec psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
     SELECT 
         (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public') AS total_tables,
         (SELECT count(*) FROM users) AS users_count,
@@ -167,7 +171,7 @@ fi
 
 # 7. Invariant 1: Negative Inventory Balances Prohibition
 log "Validating negative inventory balance invariant..."
-NEGATIVE_BALANCES=$(compose exec -T db psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
+NEGATIVE_BALANCES=$(db_exec psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
     SELECT count(*) FROM inventory_balances WHERE quantity_on_hand < 0;
 ")
 NEGATIVE_BALANCES=$(echo "${NEGATIVE_BALANCES}" | tr -d '[:space:]')
@@ -180,7 +184,7 @@ log "Negative inventory check passed: 0 negative balances."
 
 # 8. Invariant 2: Audit Logs Immutability Triggers Exist
 log "Validating audit log immutability triggers..."
-TRIGGER_COUNT=$(compose exec -T db psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
+TRIGGER_COUNT=$(db_exec psql -U "${DB_USER}" -d "${TEST_DB}" -t -A -c "
     SELECT count(*) FROM pg_trigger WHERE tgname IN ('trg_audit_logs_immutable_update_delete', 'trg_audit_logs_immutable_truncate');
 " 2>/dev/null || echo "0")
 

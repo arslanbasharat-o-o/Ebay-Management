@@ -34,12 +34,16 @@ compose() {
     docker compose --project-directory "${PROJECT_ROOT}" "${COMPOSE_FILE_ARGS[@]}" "$@"
 }
 
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/lib-compose.sh"
+
 BACKUP_DIR="${BACKUP_DIR:?Set BACKUP_DIR}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 : "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY}"
-DB_NAME="$(compose exec -T db printenv POSTGRES_DB)"
-DB_USER="$(compose exec -T db printenv POSTGRES_USER)"
-RUSTFS_CONTAINER="$(compose ps -q rustfs)"
+DB_CONTAINER="$(resolve_service_container db)"
+DB_NAME="$(db_exec printenv POSTGRES_DB)"
+DB_USER="$(db_exec printenv POSTGRES_USER)"
+RUSTFS_CONTAINER="$(resolve_service_container rustfs)"
 
 if [[ -z "${DB_NAME}" || -z "${DB_USER}" || -z "${RUSTFS_CONTAINER}" ]]; then
     echo "ERROR: Database and RustFS Compose services must be running." >&2
@@ -88,7 +92,7 @@ fi
 BACKUP_SET_STARTED=1
 
 log "Executing pg_dump from the database service..."
-compose exec -T db pg_dump -U "${DB_USER}" -d "${DB_NAME}" -Fc > "${TEMP_DB_DUMP}"
+db_exec pg_dump -U "${DB_USER}" -d "${DB_NAME}" -Fc > "${TEMP_DB_DUMP}"
 
 if [[ ! -s "${TEMP_DB_DUMP}" ]]; then
     echo "ERROR: pg_dump produced an empty database dump!" >&2
