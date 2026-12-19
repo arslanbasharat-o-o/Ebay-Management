@@ -7,6 +7,11 @@ import { handleCarrierDeliveryUpdate } from "@/lib/receiving/session";
 import type { Carrier } from "@/lib/shipping/engine";
 import { publishWorkflowNotification } from "@/lib/notifications/service";
 import { recordAuditLog } from "@/lib/audit/logger";
+import {
+  buildLabelChangeSummary,
+  formatShipmentRef,
+  getRelatedShipmentUserIds,
+} from "@/lib/shipping/label-change";
 import { ROLES } from "@/lib/rbac/roles";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import { query17Track, TrackingError } from "./seventeen-track";
@@ -358,7 +363,7 @@ export async function refreshOutboundShipmentTracking(
 export async function updateOutboundShipmentTracking(
   shipmentId: string,
   input: { carrier: Carrier; trackingNumber: string },
-  actor: Pick<UserSessionContext, "userId" | "email" | "role">
+  actor: Pick<UserSessionContext, "userId" | "email" | "role"> & { name?: string }
 ): Promise<{
   carrier: Carrier;
   trackingNumber: string;
@@ -413,9 +418,34 @@ export async function updateOutboundShipmentTracking(
           entityId: shipmentId,
           oldValues: { carrier: current.carrier, trackingNumber: current.trackingNumber },
           newValues: { carrier: input.carrier, trackingNumber: cleanNumber },
+          metadata: {
+            shipmentNumber: current.shipmentNumber,
+            externalOrderId: current.externalOrderId,
+          },
         },
         tx
       );
+
+      if ((current.trackingNumber || current.carrier) && current.status !== "DRAFT") {
+        const orderRef = formatShipmentRef(current.externalOrderId, current.shipmentNumber);
+        await publishWorkflowNotification(
+          {
+            category: "SHIPPING",
+            type: "SHIPPING_TRACKING_CHANGED",
+            title: `Tracking changed: ${orderRef}`,
+            message: buildLabelChangeSummary(
+              { carrier: current.carrier, trackingNumber: current.trackingNumber },
+              { carrier: input.carrier, trackingNumber: cleanNumber }
+            ),
+            linkUrl: `/shipping/${shipmentId}`,
+            userIds: getRelatedShipmentUserIds(current),
+            excludeUserId: actor.userId,
+            excludeActor: true,
+            actorName: actor.name,
+          },
+          tx
+        );
+      }
     }
   });
 

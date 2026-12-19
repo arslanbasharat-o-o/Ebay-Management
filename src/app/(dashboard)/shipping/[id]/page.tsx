@@ -175,6 +175,7 @@ export default function ShippingWorkstationDetailPage() {
   const [cancelReason, setCancelReason] = React.useState("");
   const [cancelLoading, setCancelLoading] = React.useState(false);
   const [cancelError, setCancelError] = React.useState<string | null>(null);
+  const [showLabelHistory, setShowLabelHistory] = React.useState(false);
 
   const fetchShipment = React.useCallback(async () => {
     const currentRequestId = ++requestId.current;
@@ -755,6 +756,116 @@ export default function ShippingWorkstationDetailPage() {
             ))}
           </ol>
         )}
+
+        {Array.isArray(shipment.labelChangeEvents) && shipment.labelChangeEvents.length > 0 && (() => {
+          const events = shipment.labelChangeEvents as Array<{
+            id: string;
+            action: string;
+            actorName: string;
+            actorEmail: string;
+            actorRole: string;
+            oldValues: Record<string, unknown> | null;
+            newValues: Record<string, unknown> | null;
+            createdAt: string;
+          }>;
+          const formatEventLabel = (action: string) =>
+            action === "SHIPMENT_LABEL_REMOVED"
+              ? "Label removed"
+              : action === "SHIPMENT_TRACKING_UPDATED"
+              ? "Tracking updated"
+              : "Label changed";
+          const formatDiff = (event: (typeof events)[number]) => {
+            const oldVals = event.oldValues ?? {};
+            const newVals = event.newValues ?? {};
+            const parts: string[] = [];
+            if (oldVals.fileName !== newVals.fileName && (oldVals.fileName || newVals.fileName)) {
+              parts.push(`Label: ${String(oldVals.fileName ?? "none")} → ${String(newVals.fileName ?? "removed")}`);
+            }
+            if (oldVals.carrier !== newVals.carrier && (oldVals.carrier || newVals.carrier)) {
+              parts.push(`Carrier: ${String(oldVals.carrier ?? "none")} → ${String(newVals.carrier ?? "none")}`);
+            }
+            if (oldVals.trackingNumber !== newVals.trackingNumber && (oldVals.trackingNumber || newVals.trackingNumber)) {
+              parts.push(`Tracking: ${String(oldVals.trackingNumber ?? "none")} → ${String(newVals.trackingNumber ?? "none")}`);
+            }
+            return parts;
+          };
+          const latest = events[0]!;
+          const latestParts = formatDiff(latest);
+          const olderEvents = showLabelHistory ? events.slice(1) : [];
+
+          return (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/[0.07] p-3.5 text-sm"
+              data-testid="shipment-label-change-banner"
+            >
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-destructive text-destructive-foreground">
+                    <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="destructive" className="text-[10px] leading-tight">
+                        {formatEventLabel(latest.action)}
+                      </Badge>
+                      <span className="font-semibold text-foreground">{latest.actorName}</span>
+                      <time
+                        dateTime={latest.createdAt}
+                        className="text-xs tabular-nums text-muted-foreground"
+                      >
+                        {new Date(latest.createdAt).toLocaleString()}
+                      </time>
+                    </div>
+                    {latestParts.length > 0 && (
+                      <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-xs text-foreground">
+                        {latestParts.map((part) => (
+                          <span key={part}>{part}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {events.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 shrink-0 border-destructive/30 bg-background px-2.5 text-xs"
+                    onClick={() => setShowLabelHistory((prev) => !prev)}
+                  >
+                    {showLabelHistory ? "Hide history" : `History (${events.length})`}
+                  </Button>
+                )}
+              </div>
+              {olderEvents.length > 0 && (
+                <div className="mt-3 space-y-2 border-t border-destructive/20 pt-2.5 pl-9">
+                  {olderEvents.map((event) => {
+                    const parts = formatDiff(event);
+                    return (
+                      <div key={event.id} className="space-y-0.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-destructive">{formatEventLabel(event.action)}</span>
+                          <span className="font-medium text-foreground">{event.actorName}</span>
+                          <time dateTime={event.createdAt} className="tabular-nums text-muted-foreground">
+                            {new Date(event.createdAt).toLocaleString()}
+                          </time>
+                        </div>
+                        {parts.length > 0 && (
+                          <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-muted-foreground">
+                            {parts.map((part) => (
+                              <span key={part}>{part}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {awaitingSupplierLabel && (
           <Card>

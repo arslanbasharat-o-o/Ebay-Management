@@ -3,6 +3,7 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { Navbar } from "./Navbar";
+import { CriticalAlertDrop } from "./CriticalAlertDrop";
 import { Sidebar } from "./Sidebar";
 import { useUserAuthorization, RoleProvider } from "./RoleContext";
 import { SidebarContext, SidebarProvider } from "./SidebarContext";
@@ -71,6 +72,7 @@ function AppShellInner({
         assignedAccountsCount={assignedAccountsCount}
         onLogout={onLogout}
       />
+      <CriticalAlertDrop />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <Sidebar role={effectiveRole} permissions={effectivePermissions} />
         <main className="min-w-0 flex-1 px-3 py-3.5 sm:px-5 sm:py-5 lg:px-6 lg:py-6">

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0 — 2026-12-20
+
+### Added
+- **Shipping label change alerts**: Added audit logging (`SHIPMENT_LABEL_CHANGED`, `SHIPMENT_LABEL_REMOVED`) and critical workflow notifications (`SHIPPING_LABEL_CHANGED`, `SHIPPING_LABEL_REMOVED`, `SHIPPING_TRACKING_CHANGED`) for all related shipping users whenever a published shipping label is replaced, removed, or has its carrier/tracking number changed.
+- **Global critical page drop (`CriticalAlertDrop`)**: Mounted a persistent slide-down banner below the top navigation bar in `AppShell` fed by `/api/sidebar/alerts` so affected users see unread label/tracking changes on every page until individually acknowledged, even if regular shipping notifications are muted.
+- **Shipment detail change banner (`/shipping/[id]`)**: Returned `labelChangeEvents` from `GET /api/shipping/[id]` and displayed a persistent destructive alert banner showing who changed or removed the label, when, and the old → new values with expandable history.
+- **Notifications & Activity logs**: Highlighted critical label/tracking events with destructive styling on `/notifications` and added `SHIPMENT_LABEL_CHANGED`, `SHIPMENT_LABEL_REMOVED`, and `SHIPMENT_TRACKING_UPDATED` action filters in `LogsViewer`.
+
 ## 1.14.2 — 2026-12-15
 
 ### Added

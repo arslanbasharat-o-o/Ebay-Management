@@ -13,6 +13,7 @@ import { formatDistanceToNow, isValid } from "date-fns";
 import { toast } from "sonner";
 import { getResourceLoadError, type ResourceLoadState } from "@/lib/ui/resource-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isCriticalAlertType } from "@/lib/notifications/critical";
 import type { LucideIcon } from "lucide-react";
 
 interface NotificationItem {
@@ -52,15 +53,27 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   RMA_SUPPLIER_REVIEW: Building2,
   SUPPLIER_RETURN_DRAFTED: Package,
   SUPPLIER_RETURN_LABEL_ADDED: Package,
+  SHIPPING_LABEL_CHANGED: AlertTriangle,
+  SHIPPING_LABEL_REMOVED: AlertTriangle,
+  SHIPPING_TRACKING_CHANGED: AlertTriangle,
   STALE_INVENTORY_WARNING: Clock,
 };
 
 function notificationMeta(notification: NotificationItem) {
   const category = CATEGORY_META[notification.category ?? "GENERAL"] ?? FALLBACK_CATEGORY;
+  if (isCriticalAlertType(notification.type)) {
+    return {
+      label: "Critical",
+      tone: "bg-destructive/15 text-destructive",
+      Icon: TYPE_ICONS[notification.type] ?? AlertTriangle,
+      critical: true,
+    };
+  }
   return {
     label: category.label,
     tone: category.tone,
     Icon: TYPE_ICONS[notification.type] ?? category.icon,
+    critical: false,
   };
 }
 
@@ -287,7 +300,7 @@ export default function NotificationsPage() {
               <div className="divide-y">
                 {notifications.map((n) => {
                   const isUnread = !n.readAt;
-                  const { label, tone, Icon } = notificationMeta(n);
+                  const { label, tone, Icon, critical } = notificationMeta(n);
                   const createdAt = new Date(n.createdAt);
                   const relativeTime = isValid(createdAt)
                     ? formatDistanceToNow(createdAt, { addSuffix: true })
@@ -296,7 +309,11 @@ export default function NotificationsPage() {
                     <div
                       key={n.id}
                       className={`relative flex items-start gap-3 px-4 py-4 transition-colors sm:px-5 ${
-                        isUnread ? "bg-primary/[0.04]" : "hover:bg-muted/30"
+                        critical && isUnread
+                          ? "border-l-2 border-l-destructive bg-destructive/[0.06]"
+                          : isUnread
+                          ? "bg-primary/[0.04]"
+                          : "hover:bg-muted/30"
                       }`}
                     >
                       <span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>

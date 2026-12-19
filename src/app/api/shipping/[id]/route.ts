@@ -13,13 +13,15 @@ import { assertShipmentLocationAccess, getShipmentById, ShipmentNotFoundError, S
 import { db } from "@/lib/db";
 import {
   attachments,
+  auditLogs,
   inventoryMovements,
   outboundShipmentItems,
   outboundShipments,
   serializedUnits,
   shipmentPicks,
+  users,
 } from "@/lib/db/schema";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { SHIPMENT_RESERVATION_STATUSES } from "@/lib/shipping/states";
 
 async function getSession(req: NextRequest) {
@@ -166,9 +168,49 @@ export async function GET(
       }
     }
 
+    const labelChangeRows = await db
+      .select({
+        id: auditLogs.id,
+        action: auditLogs.action,
+        actorId: auditLogs.actorId,
+        actorName: users.name,
+        actorEmail: auditLogs.actorEmail,
+        actorRole: auditLogs.actorRole,
+        oldValues: auditLogs.oldValues,
+        newValues: auditLogs.newValues,
+        createdAt: auditLogs.createdAt,
+      })
+      .from(auditLogs)
+      .leftJoin(users, eq(auditLogs.actorId, users.id))
+      .where(
+        and(
+          eq(auditLogs.entityType, "SHIPMENT_ORDER"),
+          eq(auditLogs.entityId, shipment.id),
+          inArray(auditLogs.action, [
+            "SHIPMENT_LABEL_CHANGED",
+            "SHIPMENT_LABEL_REMOVED",
+            "SHIPMENT_TRACKING_UPDATED",
+          ])
+        )
+      )
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(20);
+
+    const labelChangeEvents = labelChangeRows.map((row) => ({
+      id: row.id,
+      action: row.action,
+      actorId: row.actorId,
+      actorName: row.actorName || row.actorEmail || "Unknown user",
+      actorEmail: row.actorEmail,
+      actorRole: row.actorRole,
+      oldValues: row.oldValues,
+      newValues: row.newValues,
+      createdAt: row.createdAt,
+    }));
+
     return NextResponse.json({
       success: true,
-      data: { ...shipment, shippingLabelAttachment, availableSerials },
+      data: { ...shipment, shippingLabelAttachment, availableSerials, labelChangeEvents },
     });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {

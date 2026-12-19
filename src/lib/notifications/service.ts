@@ -15,6 +15,7 @@ import {
 } from "@/lib/db/schema";
 import type { UserSessionContext } from "@/lib/rbac/permissions";
 import type { Permission, Role } from "@/lib/rbac/roles";
+import { CRITICAL_ALERT_TYPES, isCriticalAlertType } from "./critical";
 
 export const NOTIFICATION_CATEGORIES = [
   "INTAKE",
@@ -120,6 +121,9 @@ export async function publishWorkflowNotification(
     SHIPPING_NEEDS_LABEL: [PERMISSIONS.SHIPPING_CREATE_LABEL],
     SHIPPING_READY_TO_DISPATCH: [PERMISSIONS.SHIPPING_DISPATCH],
     SHIPPING_LABEL_READY: [PERMISSIONS.SHIPPING_DISPATCH],
+    SHIPPING_LABEL_CHANGED: [PERMISSIONS.SHIPPING_DISPATCH, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_CREATE_LABEL],
+    SHIPPING_LABEL_REMOVED: [PERMISSIONS.SHIPPING_DISPATCH, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_CREATE_LABEL],
+    SHIPPING_TRACKING_CHANGED: [PERMISSIONS.SHIPPING_DISPATCH, PERMISSIONS.SHIPPING_PACK, PERMISSIONS.SHIPPING_CREATE_LABEL],
     SUPPLIER_RETURN_DRAFTED: [PERMISSIONS.DISPOSITION_PROPOSE],
     SUPPLIER_RETURN_LABEL_ADDED: [PERMISSIONS.SHIPPING_PICK],
     INBOUND_STOCK_PENDING: [PERMISSIONS.RECEIVING_CONFIRM, PERMISSIONS.INVENTORY_ADJUST],
@@ -199,10 +203,12 @@ export async function publishWorkflowNotification(
     .from(notificationPreferences)
     .where(inArray(notificationPreferences.userId, recipientIds));
   const preferencesByUserId = new Map(savedPreferences.map((preference) => [preference.userId, preference]));
+  const isCritical = isCriticalAlertType(params.type);
   const enabledRecipients = recipientIds.filter((userId) => {
     const preference = preferencesByUserId.get(userId);
     const categoryKey = preferenceColumnForCategory[params.category];
-    return (preference?.inAppEnabled ?? true) && (preference?.[categoryKey] ?? true);
+    if (!(preference?.inAppEnabled ?? true)) return false;
+    return isCritical || (preference?.[categoryKey] ?? true);
   });
   if (enabledRecipients.length === 0) return 0;
 
@@ -273,7 +279,10 @@ export async function getUserNotifications(
     return preferences[key];
   });
   const categorySet = new Set<string>([...enabledCategories, "GENERAL"]);
-  const categoryCondition = inArray(notifications.category, Array.from(categorySet));
+  const categoryCondition = or(
+    inArray(notifications.category, Array.from(categorySet)),
+    inArray(notifications.type, [...CRITICAL_ALERT_TYPES])
+  );
 
   // Shared (role/broadcast) rows are read per user; direct rows keep their own mark.
   const readForUser = and(
@@ -305,6 +314,40 @@ export async function getUserNotifications(
     notifications: records,
     unreadCount: Number(countResult?.count ?? 0),
   };
+}
+
+/**
+ * Returns unread critical alerts (such as changed or removed shipping labels)
+ * visible to the user so the global page drop can surface them immediately.
+ */
+export async function getCriticalAlerts(
+  user: UserSessionContext,
+  limit = 10
+): Promise<NotificationRecord[]> {
+  const preferences = await getNotificationPreferences(user.userId);
+  if (!preferences.inAppEnabled) return [];
+
+  const visibilityCondition = notificationVisibility(user);
+  const readForUser = and(
+    eq(notificationReads.notificationId, notifications.id),
+    eq(notificationReads.userId, user.userId)
+  );
+  const effectiveReadAt = sql`coalesce(case when ${notifications.userId} is not null then ${notifications.readAt} end, ${notificationReads.readAt})`
+    .mapWith(notifications.readAt);
+
+  return db
+    .select({ ...getTableColumns(notifications), readAt: effectiveReadAt })
+    .from(notifications)
+    .leftJoin(notificationReads, readForUser)
+    .where(
+      and(
+        visibilityCondition,
+        inArray(notifications.type, [...CRITICAL_ALERT_TYPES]),
+        isNull(effectiveReadAt)
+      )
+    )
+    .orderBy(desc(notifications.createdAt))
+    .limit(limit);
 }
 
 export async function markNotificationRead(notificationId: string, user: UserSessionContext): Promise<boolean> {

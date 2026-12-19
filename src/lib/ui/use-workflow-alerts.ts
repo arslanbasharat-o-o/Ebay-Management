@@ -2,8 +2,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 
-interface WorkflowAlerts { counts: Record<string, number>; unreadCount: number | null }
-const empty: WorkflowAlerts = { counts: {}, unreadCount: null };
+import type { CriticalAlertItem } from "@/lib/notifications/critical";
+
+interface WorkflowAlerts {
+  counts: Record<string, number>;
+  unreadCount: number | null;
+  criticalAlerts: CriticalAlertItem[];
+}
+const empty: WorkflowAlerts = { counts: {}, unreadCount: null, criticalAlerts: [] };
 let snapshot = empty;
 const listeners = new Set<() => void>();
 let activeRequest: Promise<void> | undefined;
@@ -33,7 +39,19 @@ export function refreshWorkflowAlerts(): void {
         counts[key] = value;
       }
       if (typeof data.unreadCount !== "number" || !Number.isSafeInteger(data.unreadCount) || data.unreadCount < 0) return;
-      snapshot = { counts, unreadCount: data.unreadCount };
+      const criticalAlerts: CriticalAlertItem[] = Array.isArray(data.criticalAlerts)
+        ? data.criticalAlerts.filter(
+            (item: unknown): item is CriticalAlertItem =>
+              Boolean(item) &&
+              typeof item === "object" &&
+              typeof (item as CriticalAlertItem).id === "string" &&
+              typeof (item as CriticalAlertItem).type === "string" &&
+              typeof (item as CriticalAlertItem).title === "string" &&
+              typeof (item as CriticalAlertItem).message === "string" &&
+              typeof (item as CriticalAlertItem).createdAt === "string"
+          )
+        : [];
+      snapshot = { counts, unreadCount: data.unreadCount, criticalAlerts };
       listeners.forEach(listener => listener());
     } catch {
       // Preserve the last successful snapshot during network failures.
