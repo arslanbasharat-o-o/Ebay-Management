@@ -8,20 +8,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
-import { assertAccountAccess } from "@/lib/rbac/scoping";
+import { assertAccountAccess, buildRmaReadScopeFilter } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess, getShipmentById, ShipmentNotFoundError, ShippingError } from "@/lib/shipping/engine";
 import { db } from "@/lib/db";
 import {
   attachments,
   auditLogs,
   inventoryMovements,
+  inventoryProducts,
   outboundShipmentItems,
   outboundShipments,
+  physicalReceivingSessions,
+  rmaLineItems,
+  rmaRecords,
   serializedUnits,
   shipmentPicks,
   users,
 } from "@/lib/db/schema";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { SHIPMENT_RESERVATION_STATUSES } from "@/lib/shipping/states";
 
 async function getSession(req: NextRequest) {
@@ -208,9 +212,153 @@ export async function GET(
       createdAt: row.createdAt,
     }));
 
+    const uniqueUpperSkus = [
+      ...new Set(
+        (shipment.items ?? [])
+          .map((item: any) => (typeof item.sku === "string" ? item.sku.trim().toUpperCase() : ""))
+          .filter(Boolean)
+      ),
+    ];
+
+    const productsByUpperSku = new Map<string, { id: string; sku: string; name: string }>();
+    const catalogImageByProductId = new Map<string, typeof attachments.$inferSelect>();
+    const checkinPhotosByUpperSku = new Map<
+      string,
+      Array<{
+        id: string;
+        url: string;
+        fileName: string;
+        mimeType: string;
+        fileSizeBytes: number;
+        category: string;
+      }>
+    >();
+
+    if (uniqueUpperSkus.length > 0) {
+      const productRows = await db
+        .select({
+          id: inventoryProducts.id,
+          sku: inventoryProducts.sku,
+          name: inventoryProducts.name,
+        })
+        .from(inventoryProducts)
+        .where(inArray(sql`UPPER(${inventoryProducts.sku})`, uniqueUpperSkus));
+
+      for (const product of productRows) {
+        productsByUpperSku.set(product.sku.toUpperCase(), product);
+      }
+
+      const productIds = productRows.map((product) => product.id);
+      if (productIds.length > 0) {
+        const imageRows = await db
+          .select()
+          .from(attachments)
+          .where(
+            and(
+              eq(attachments.entityType, "INVENTORY_ITEM"),
+              eq(attachments.category, "OTHER"),
+              inArray(attachments.entityId, productIds)
+            )
+          )
+          .orderBy(desc(attachments.createdAt));
+
+        for (const image of imageRows) {
+          if (!catalogImageByProductId.has(image.entityId)) {
+            catalogImageByProductId.set(image.entityId, image);
+          }
+        }
+      }
+
+      const fallbackUpperSkus = uniqueUpperSkus.filter((upperSku) => {
+        const product = productsByUpperSku.get(upperSku);
+        return !(product && catalogImageByProductId.has(product.id));
+      });
+
+      if (fallbackUpperSkus.length > 0) {
+        const canReadRmas = hasPermission(session, PERMISSIONS.RMA_VIEW);
+        const fallbackRows = await db
+          .select({
+            sku: rmaLineItems.sku,
+            id: attachments.id,
+            fileName: attachments.fileName,
+            mimeType: attachments.mimeType,
+            fileSizeBytes: attachments.fileSizeBytes,
+            category: attachments.category,
+          })
+          .from(rmaLineItems)
+          .innerJoin(rmaRecords, eq(rmaLineItems.rmaId, rmaRecords.id))
+          .innerJoin(physicalReceivingSessions, eq(physicalReceivingSessions.rmaId, rmaRecords.id))
+          .innerJoin(
+            attachments,
+            and(
+              eq(attachments.entityType, "RECEIVING_SESSION"),
+              eq(attachments.entityId, physicalReceivingSessions.id),
+              eq(attachments.category, "RECEIVING_PHOTO")
+            )
+          )
+          .where(
+            and(
+              inArray(sql`UPPER(${rmaLineItems.sku})`, fallbackUpperSkus),
+              gt(rmaLineItems.receivedQuantity, 0),
+              eq(rmaRecords.isArchived, false),
+              canReadRmas ? buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId) : undefined
+            )
+          )
+          .orderBy(desc(rmaRecords.updatedAt), desc(attachments.createdAt));
+
+        const seenByUpperSku = new Map<string, Set<string>>();
+        for (const row of fallbackRows) {
+          const upperSku = row.sku.toUpperCase();
+          const seen = seenByUpperSku.get(upperSku) ?? new Set<string>();
+          if (seen.has(row.id) || seen.size >= 10) continue;
+          seen.add(row.id);
+          seenByUpperSku.set(upperSku, seen);
+
+          const list = checkinPhotosByUpperSku.get(upperSku) ?? [];
+          list.push({
+            id: row.id,
+            url: `/api/storage/attachment/${row.id}`,
+            fileName: row.fileName,
+            mimeType: row.mimeType,
+            fileSizeBytes: row.fileSizeBytes,
+            category: row.category,
+          });
+          checkinPhotosByUpperSku.set(upperSku, list);
+        }
+      }
+    }
+
+    const enrichedItems = (shipment.items ?? []).map((item: any) => {
+      const upperSku = typeof item.sku === "string" ? item.sku.trim().toUpperCase() : "";
+      const product = productsByUpperSku.get(upperSku);
+      const catalogImage = product ? catalogImageByProductId.get(product.id) : undefined;
+      const checkinPhotos = catalogImage ? [] : (checkinPhotosByUpperSku.get(upperSku) ?? []);
+      const fallbackPhoto = checkinPhotos[0] ?? null;
+
+      return {
+        ...item,
+        productId: product?.id ?? null,
+        title: product?.name ?? null,
+        imageUrl: catalogImage
+          ? `/api/storage/attachment/${catalogImage.id}`
+          : fallbackPhoto?.url ?? null,
+        imageFileName: catalogImage?.fileName ?? fallbackPhoto?.fileName ?? null,
+        imageMimeType: catalogImage?.mimeType ?? fallbackPhoto?.mimeType ?? null,
+        imageSizeBytes: catalogImage?.fileSizeBytes ?? fallbackPhoto?.fileSizeBytes ?? null,
+        imageSource: catalogImage ? "CATALOG" : fallbackPhoto ? "CHECKIN" : null,
+        checkinPhotos,
+      };
+    });
+
     return NextResponse.json({
       success: true,
-      data: { ...shipment, shippingLabelAttachment, availableSerials, labelChangeEvents },
+      data: {
+        ...shipment,
+        items: enrichedItems,
+        shippingLabelAttachment,
+        availableSerials,
+        labelChangeEvents,
+      },
     });
   } catch (error: any) {
     if (error instanceof ForbiddenError) {

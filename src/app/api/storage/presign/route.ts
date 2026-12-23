@@ -18,9 +18,10 @@ import { assertPermission, ForbiddenError, hasAnyPermission, hasPermission } fro
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess, assertEbayAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess } from "@/lib/shipping/engine";
+import { hasAccessibleShipmentWithSku } from "@/lib/shipping/item-photo-access";
 import { db } from "@/lib/db";
-import { inspectionSessions, inventoryProducts, outboundShipments, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { attachments, inspectionSessions, inventoryProducts, outboundShipments, physicalReceivingSessions, rmaRecords } from "@/lib/db/schema";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 const presignRequestSchema = z.object({
@@ -109,6 +110,29 @@ export async function POST(req: NextRequest) {
         ])
       ) {
         throw new ForbiddenError("You don't have permission to upload shipping labels.");
+      }
+    } else if (entityType === "INVENTORY_ITEM" && entityId && !hasPermission(session, PERMISSIONS.INVENTORY_ADJUST)) {
+      const product = await db.query.inventoryProducts.findFirst({
+        where: eq(inventoryProducts.id, entityId),
+        columns: { id: true, sku: true },
+      });
+      if (!product) {
+        return NextResponse.json({ error: "Couldn't find this inventory item. Reload the page and try again." }, { status: 404 });
+      }
+      const existingPhoto = await db.query.attachments.findFirst({
+        where: and(
+          eq(attachments.entityType, "INVENTORY_ITEM"),
+          eq(attachments.entityId, entityId),
+          eq(attachments.category, "OTHER")
+        ),
+        columns: { id: true },
+      });
+      const canAddMissingForPick =
+        !existingPhoto &&
+        hasPermission(session, PERMISSIONS.SHIPPING_PICK) &&
+        (await hasAccessibleShipmentWithSku(session, [product.sku]));
+      if (!canAddMissingForPick) {
+        assertPermission(session, PERMISSIONS.INVENTORY_ADJUST);
       }
     } else {
       const requiredPermission =

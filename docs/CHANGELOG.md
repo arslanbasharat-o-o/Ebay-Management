@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.0 — 2026-12-23
+
+### Added
+- **Shipping detail item photos (`/shipping/[id]`, `/api/shipping/[id]`)**: Enriched shipment line items with catalog product names and photos (falling back to check-in photos when no catalog image exists), displaying clickable zoomable thumbnails inside the **Gather items** table with gallery cycling in `DocumentPreviewModal`.
+- **Mandatory photo before gathering**: Non-gift shipment items without a photo now show an inline **Add photo \*** action and keep **Gather item** disabled until a photo is attached.
+- **Scoped shipping photo access**: Allowed `SHIPPING_VIEW` users to view catalog and check-in fallback photos for SKUs on accessible shipments via `GET /api/storage/attachment/[id]`, and allowed `SHIPPING_PICK` users to upload a missing catalog photo (only when none exists yet) through `/api/storage/presign` and `POST /api/inventory/items/[id]/image`.
+
 ## 1.15.0 — 2026-12-20
 
 ### Added

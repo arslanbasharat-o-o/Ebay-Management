@@ -38,13 +38,16 @@ import {
   FileText,
   Printer,
   Pencil,
+  Eye,
+  Camera,
+  ImagePlus,
 } from "lucide-react";
 import { CarrierTrackingProgressBar, type TrackingScanEvent } from "@/components/rma/CarrierTrackingProgressBar";
 import { printShippingParcelSlip } from "@/lib/ui/print-label";
 import { DocumentPreviewModal, type DocumentPreviewFile } from "@/components/ui/document-preview-modal";
 import { FilePreviewCard } from "@/components/ui/file-preview-card";
 import { FileUploadDropzone } from "@/components/ui/file-upload-dropzone";
-import { resolveLabelMimeType } from "@/lib/storage/mime";
+import { resolveLabelMimeType, resolvePhotoMimeType } from "@/lib/storage/mime";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useUserPermission, useUserAuthorization } from "@/components/layout/RoleContext";
@@ -80,6 +83,7 @@ export default function ShippingWorkstationDetailPage() {
   const canDispatch = useUserPermission(PERMISSIONS.SHIPPING_DISPATCH);
   const canCancel = useUserPermission(PERMISSIONS.SHIPPING_CANCEL);
   const canSubmitDisposition = useUserPermission(PERMISSIONS.DISPOSITION_PROPOSE);
+  const canAdjustInventory = useUserPermission(PERMISSIONS.INVENTORY_ADJUST);
 
   const [shipment, setShipment] = React.useState<any>(null);
   const [loadState, setLoadState] = React.useState<ResourceLoadState>({ status: "loading" });
@@ -108,6 +112,18 @@ export default function ShippingWorkstationDetailPage() {
   const [labelCarrier, setLabelCarrier] = React.useState("");
   const [labelTracking, setLabelTracking] = React.useState("");
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
+  const [previewGallery, setPreviewGallery] = React.useState<{
+    files: DocumentPreviewFile[];
+    index: number;
+  } | null>(null);
+  const [itemPhotoTarget, setItemPhotoTarget] = React.useState<{
+    productId: string;
+    sku: string;
+    title: string | null;
+    hasExistingCatalogImage: boolean;
+  } | null>(null);
+  const [itemPhotoUploading, setItemPhotoUploading] = React.useState(false);
+  const [itemPhotoError, setItemPhotoError] = React.useState<string | null>(null);
 
   // Dispatch & Tracking Form States
   const [carrier, setCarrier] = React.useState("");
@@ -366,6 +382,10 @@ export default function ShippingWorkstationDetailPage() {
 
   const gatherItem = async (item: any) => {
     if (pickLoading) return;
+    if (!isGiftShipment && !item.imageUrl) {
+      setPickMessage({ text: "Upload an item photo before gathering this item.", type: "error" });
+      return;
+    }
     const serialUnitId = selectedSerials[item.id];
     if (item.isSerialized && !serialUnitId) {
       setPickMessage({ text: "Choose the serial number for this item first.", type: "error" });
@@ -399,6 +419,76 @@ export default function ShippingWorkstationDetailPage() {
       setPickMessage({ text: err.message || "Couldn't gather this item. Try again.", type: "error" });
     } finally {
       setPickLoading(false);
+    }
+  };
+
+  const handleItemPhotoUpload = async (file: File) => {
+    if (!file || !itemPhotoTarget || itemPhotoUploading) return;
+    const mimeType = resolvePhotoMimeType(file.name, file.type);
+    if (!mimeType) {
+      setItemPhotoError("Choose a JPG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setItemPhotoError("Choose an image smaller than 25 MB.");
+      return;
+    }
+
+    setItemPhotoUploading(true);
+    setItemPhotoError(null);
+    try {
+      const presignRes = await workflowFetch("/api/storage/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType,
+          fileSizeBytes: file.size,
+          category: "OTHER",
+          entityType: "INVENTORY_ITEM",
+          entityId: itemPhotoTarget.productId,
+        }),
+      });
+      const presignData = await presignRes.json().catch(() => null);
+      if (!presignRes.ok) {
+        throw new Error(presignData?.error || "Couldn't prepare the photo upload. Try again.");
+      }
+
+      const uploaded = await workflowFetch(presignData.data.uploadUrl, {
+        method: "PUT",
+        headers: presignData.data.uploadHeaders || { "Content-Type": mimeType },
+        body: file,
+      });
+      if (!uploaded.ok) {
+        throw new Error(`Couldn't upload the item photo (storage returned ${uploaded.status}). Try again.`);
+      }
+
+      const saveRes = await workflowFetch(`/api/inventory/items/${itemPhotoTarget.productId}/image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileKey: presignData.data.fileKey,
+          mimeType,
+          fileSizeBytes: file.size,
+        }),
+      });
+      const saveData = await saveRes.json().catch(() => null);
+      if (!saveRes.ok) {
+        throw new Error(saveData?.error || "Couldn't save this item photo. Try again.");
+      }
+
+      setItemPhotoTarget(null);
+      setPickMessage({ text: `Photo saved for ${itemPhotoTarget.sku}.`, type: "success" });
+      await fetchShipment();
+    } catch (uploadError: any) {
+      setItemPhotoError(
+        uploadError?.name === "TypeError"
+          ? "Couldn't reach secure file storage. Check the connection and try again."
+          : uploadError?.message || "Couldn't save this item photo. Try again."
+      );
+    } finally {
+      setItemPhotoUploading(false);
     }
   };
 
@@ -1206,7 +1296,7 @@ export default function ShippingWorkstationDetailPage() {
               <Table caption="Items in this shipment">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Item ID</TableHead>
+                    <TableHead>Item</TableHead>
                     <TableHead>Item type</TableHead>
                     <TableHead className="text-right">Needed</TableHead>
                     <TableHead className="text-right">Gathered</TableHead>
@@ -1224,10 +1314,150 @@ export default function ShippingWorkstationDetailPage() {
                     const serialOptions = (shipment.availableSerials ?? []).filter(
                       (option: any) => option.itemId === item.id
                     );
+                    const checkinPhotos = (
+                      item.imageSource === "CHECKIN" && Array.isArray(item.checkinPhotos)
+                        ? item.checkinPhotos
+                        : []
+                    ) as Array<{
+                      id: string;
+                      url: string;
+                      fileName: string;
+                      mimeType?: string | null;
+                      fileSizeBytes?: number | null;
+                      category?: string | null;
+                    }>;
+                    const hasPhoto = Boolean(item.imageUrl);
+                    const needsMandatoryPhoto = !isGiftShipment && !hasPhoto;
+                    const canUploadPhoto =
+                      Boolean(item.productId) &&
+                      (canAdjustInventory || (canPick && item.imageSource !== "CATALOG"));
+                    const itemDisplayName = item.title || item.sku;
+                    const previewFiles: DocumentPreviewFile[] =
+                      item.imageSource === "CHECKIN" && checkinPhotos.length > 0
+                        ? checkinPhotos.map((photo) => ({
+                            url: photo.url,
+                            fileName: photo.fileName || `${itemDisplayName} (${item.sku})`,
+                            mimeType: photo.mimeType ?? undefined,
+                            fileSizeBytes: photo.fileSizeBytes ?? undefined,
+                            category: photo.category ?? "RECEIVING_PHOTO",
+                          }))
+                        : item.imageUrl
+                        ? [
+                            {
+                              url: item.imageUrl,
+                              fileName: item.imageFileName || `${itemDisplayName} (${item.sku})`,
+                              mimeType: item.imageMimeType ?? undefined,
+                              fileSizeBytes: item.imageSizeBytes ?? undefined,
+                              category: "INVENTORY_ITEM",
+                            },
+                          ]
+                        : [];
+                    const openItemPreview = () => {
+                      if (previewFiles.length > 0) {
+                        setPreviewFile(null);
+                        setPreviewGallery({ files: previewFiles, index: 0 });
+                      }
+                    };
+                    const openPhotoDialog = () => {
+                      if (!item.productId) return;
+                      setItemPhotoError(null);
+                      setItemPhotoTarget({
+                        productId: item.productId,
+                        sku: item.sku,
+                        title: item.title ?? null,
+                        hasExistingCatalogImage: item.imageSource === "CATALOG",
+                      });
+                    };
 
                     return (
                       <TableRow key={item.id}>
-                        <TableCell className="font-mono font-medium">{item.sku}</TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-3 min-w-0">
+                            {hasPhoto ? (
+                              <button
+                                type="button"
+                                onClick={openItemPreview}
+                                aria-label={
+                                  item.imageSource === "CHECKIN"
+                                    ? `Preview check-in photo for ${itemDisplayName}`
+                                    : `Preview photo for ${itemDisplayName}`
+                                }
+                                title={item.imageSource === "CHECKIN" ? "Check-in photo" : `Preview photo of ${itemDisplayName}`}
+                                className="group relative flex size-10 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-border bg-muted"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={item.imageUrl}
+                                  alt={itemDisplayName}
+                                  width={40}
+                                  height={40}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="size-full object-cover transition-transform group-hover:scale-110"
+                                />
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
+                                  <Eye className="size-3.5 text-white" aria-hidden="true" />
+                                </span>
+                              </button>
+                            ) : canUploadPhoto && !isGiftShipment ? (
+                              <button
+                                type="button"
+                                onClick={openPhotoDialog}
+                                aria-label={`Add required photo for ${item.sku}`}
+                                title={`Add required photo for ${item.sku}`}
+                                className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-warning/60 bg-warning/10 text-warning transition-colors hover:bg-warning/20"
+                              >
+                                <ImagePlus className="size-4" aria-hidden="true" />
+                              </button>
+                            ) : (
+                              <span
+                                className={`flex size-10 shrink-0 items-center justify-center rounded-lg border ${
+                                  needsMandatoryPhoto
+                                    ? "border-dashed border-warning/60 bg-warning/10 text-warning"
+                                    : "border-border bg-muted text-muted-foreground"
+                                }`}
+                              >
+                                <Package className="size-4" aria-hidden="true" />
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-mono font-medium text-foreground">{item.sku}</div>
+                              {item.title && (
+                                <p className="max-w-[240px] truncate text-xs text-muted-foreground" title={item.title}>
+                                  {item.title}
+                                </p>
+                              )}
+                              {item.imageSource === "CHECKIN" && checkinPhotos.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={openItemPreview}
+                                  className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                                >
+                                  <Camera className="size-3 shrink-0" aria-hidden="true" />
+                                  Check-in photo{checkinPhotos.length > 1 ? `s (${checkinPhotos.length})` : ""}
+                                </button>
+                              )}
+                              {needsMandatoryPhoto && (
+                                canUploadPhoto ? (
+                                  <button
+                                    type="button"
+                                    onClick={openPhotoDialog}
+                                    className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-warning hover:underline"
+                                  >
+                                    Add photo *
+                                  </button>
+                                ) : (
+                                  <Link
+                                    href="/inventory"
+                                    className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-warning hover:underline"
+                                  >
+                                    Photo required
+                                  </Link>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        </TableCell>
                         <TableCell className="text-sm">
                           {item.isSerialized ? (
                             <span className="text-xs font-mono text-primary">
@@ -1293,8 +1523,10 @@ export default function ShippingWorkstationDetailPage() {
                                 disabled={
                                   isItemFull ||
                                   pickLoading ||
+                                  needsMandatoryPhoto ||
                                   (item.isSerialized && !selectedSerials[item.id])
                                 }
+                                title={needsMandatoryPhoto ? "Add an item photo before gathering" : undefined}
                                 onClick={() => gatherItem(item)}
                               >
                                 Gather item
@@ -1806,10 +2038,96 @@ export default function ShippingWorkstationDetailPage() {
         )}
       </div>
 
+      <Dialog
+        open={Boolean(itemPhotoTarget)}
+        onOpenChange={(open) => {
+          if (!open && !itemPhotoUploading) {
+            setItemPhotoTarget(null);
+            setItemPhotoError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {itemPhotoTarget?.hasExistingCatalogImage ? "Update item photo" : "Add item photo"}
+            </DialogTitle>
+            <DialogDescription>
+              {itemPhotoTarget
+                ? itemPhotoTarget.title
+                  ? `${itemPhotoTarget.sku} · ${itemPhotoTarget.title}`
+                  : itemPhotoTarget.sku
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <FileUploadDropzone
+              title="Item photo *"
+              hint="JPG, PNG, or WebP · max 25 MB"
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              maxSizeBytes={25 * 1024 * 1024}
+              uploading={itemPhotoUploading}
+              uploadingText="Uploading photo…"
+              error={itemPhotoError}
+              disabled={itemPhotoUploading}
+              onFileSelect={handleItemPhotoUpload}
+              aria-label="Choose item photo"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={itemPhotoUploading}
+              onClick={() => {
+                setItemPhotoTarget(null);
+                setItemPhotoError(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <DocumentPreviewModal
-        file={previewFile}
-        isOpen={!!previewFile}
-        onClose={() => setPreviewFile(null)}
+        file={previewGallery ? previewGallery.files[previewGallery.index] ?? null : previewFile}
+        isOpen={Boolean(previewGallery?.files[previewGallery.index] ?? previewFile)}
+        onClose={() => {
+          setPreviewFile(null);
+          setPreviewGallery(null);
+        }}
+        positionLabel={
+          previewGallery && previewGallery.files.length > 1
+            ? `${previewGallery.index + 1} / ${previewGallery.files.length}`
+            : undefined
+        }
+        onPrevious={
+          previewGallery && previewGallery.files.length > 1
+            ? () =>
+                setPreviewGallery((current) =>
+                  current
+                    ? {
+                        ...current,
+                        index: (current.index - 1 + current.files.length) % current.files.length,
+                      }
+                    : null
+                )
+            : undefined
+        }
+        onNext={
+          previewGallery && previewGallery.files.length > 1
+            ? () =>
+                setPreviewGallery((current) =>
+                  current
+                    ? {
+                        ...current,
+                        index: (current.index + 1) % current.files.length,
+                      }
+                    : null
+                )
+            : undefined
+        }
       />
     </AppShell>
   );

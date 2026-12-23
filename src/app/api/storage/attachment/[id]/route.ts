@@ -28,6 +28,7 @@ import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/perm
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { assertAccountAccess, assertLocationAccess, assertRmaReadAccess } from "@/lib/rbac/scoping";
 import { assertShipmentLocationAccess } from "@/lib/shipping/engine";
+import { hasAccessibleShipmentWithSku } from "@/lib/shipping/item-photo-access";
 import { z } from "zod";
 
 async function getSession(req: NextRequest) {
@@ -132,46 +133,60 @@ export async function GET(
       if (hasPermission(session, PERMISSIONS.RMA_VIEW)) {
         assertRmaReadAccess(session, scope.ebayAccountId, "view this check-in photo");
       } else {
-        assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
-        assertPermission(session, PERMISSIONS.INVENTORY_MARK_ITEM_ID);
-        if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
-          assertAccountAccess(session, scope.ebayAccountId, "view this check-in photo");
-        }
-        if (!hasPermission(session, PERMISSIONS.LOCATION_MANAGE)) {
-          const lineSkus = await db
-            .select({ sku: rmaLineItems.sku })
-            .from(rmaLineItems)
-            .where(eq(rmaLineItems.rmaId, scope.rmaId));
-          const skus = lineSkus.map((row) => row.sku).filter(Boolean);
-          const balances = skus.length
-            ? await db
-                .select({
-                  locationId: inventoryBalances.locationId,
-                  locationType: warehouseLocations.locationType,
-                })
-                .from(inventoryBalances)
-                .innerJoin(warehouseLocations, eq(inventoryBalances.locationId, warehouseLocations.id))
-                .where(and(inArray(inventoryBalances.sku, skus), gt(inventoryBalances.quantityOnHand, 0)))
-            : [];
-          let hasAccessibleStock = false;
-          for (const balance of balances) {
-            try {
-              assertLocationAccess(session, balance.locationId, balance.locationType);
-              hasAccessibleStock = true;
-              break;
-            } catch (error) {
-              if (!(error instanceof ForbiddenError)) throw error;
-            }
+        const lineSkus = await db
+          .select({ sku: rmaLineItems.sku })
+          .from(rmaLineItems)
+          .where(eq(rmaLineItems.rmaId, scope.rmaId));
+        const skus = lineSkus.map((row) => row.sku).filter(Boolean);
+        const canViewForShipment =
+          attachment.category === "RECEIVING_PHOTO" &&
+          (await hasAccessibleShipmentWithSku(session, skus));
+
+        if (!canViewForShipment) {
+          assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
+          assertPermission(session, PERMISSIONS.INVENTORY_MARK_ITEM_ID);
+          if (hasPermission(session, PERMISSIONS.EBAY_ACCOUNT_VIEW)) {
+            assertAccountAccess(session, scope.ebayAccountId, "view this check-in photo");
           }
-          if (!hasAccessibleStock) {
-            throw new ForbiddenError("You don't have access to view this item's check-in photo.");
+          if (!hasPermission(session, PERMISSIONS.LOCATION_MANAGE)) {
+            const balances = skus.length
+              ? await db
+                  .select({
+                    locationId: inventoryBalances.locationId,
+                    locationType: warehouseLocations.locationType,
+                  })
+                  .from(inventoryBalances)
+                  .innerJoin(warehouseLocations, eq(inventoryBalances.locationId, warehouseLocations.id))
+                  .where(and(inArray(inventoryBalances.sku, skus), gt(inventoryBalances.quantityOnHand, 0)))
+              : [];
+            let hasAccessibleStock = false;
+            for (const balance of balances) {
+              try {
+                assertLocationAccess(session, balance.locationId, balance.locationType);
+                hasAccessibleStock = true;
+                break;
+              } catch (error) {
+                if (!(error instanceof ForbiddenError)) throw error;
+              }
+            }
+            if (!hasAccessibleStock) {
+              throw new ForbiddenError("You don't have access to view this item's check-in photo.");
+            }
           }
         }
       }
     } else if (attachment.entityType === "INVENTORY_ITEM") {
-      assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
-      const product = await db.query.inventoryProducts.findFirst({ where: eq(inventoryProducts.id, attachment.entityId), columns: { id: true } });
+      const product = await db.query.inventoryProducts.findFirst({
+        where: eq(inventoryProducts.id, attachment.entityId),
+        columns: { id: true, sku: true },
+      });
       if (!product) return NextResponse.json({ error: "File not found." }, { status: 404 });
+      if (!hasPermission(session, PERMISSIONS.INVENTORY_VIEW)) {
+        const canViewForShipment = await hasAccessibleShipmentWithSku(session, [product.sku]);
+        if (!canViewForShipment) {
+          assertPermission(session, PERMISSIONS.INVENTORY_VIEW);
+        }
+      }
     } else {
       return NextResponse.json({ error: "File access is unavailable for this record." }, { status: 403 });
     }

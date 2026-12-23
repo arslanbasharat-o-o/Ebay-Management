@@ -4,10 +4,11 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { attachments, inventoryProducts } from "@/lib/db/schema";
 import { getInventorySession } from "@/lib/inventory/http";
-import { assertPermission, ForbiddenError } from "@/lib/rbac/permissions";
+import { assertPermission, ForbiddenError, hasPermission } from "@/lib/rbac/permissions";
 import { PERMISSIONS } from "@/lib/rbac/roles";
 import { recordAuditLog } from "@/lib/audit/logger";
 import { deleteStorageObject, resolveBucketName, verifyUploadedObject } from "@/lib/storage/s3";
+import { hasAccessibleShipmentWithSku } from "@/lib/shipping/item-photo-access";
 
 const imageSchema = z.object({
   fileName: z.string().min(1).max(255),
@@ -20,13 +21,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const session = await getInventorySession(req);
     if (!session) return NextResponse.json({ error: "Sign in again to continue." }, { status: 401 });
-    assertPermission(session, PERMISSIONS.INVENTORY_ADJUST);
     const { id } = await params;
     const product = await db.query.inventoryProducts.findFirst({
       where: eq(inventoryProducts.id, id),
       columns: { id: true, sku: true, name: true },
     });
     if (!product) return NextResponse.json({ error: "Couldn't find this inventory item." }, { status: 404 });
+
+    const previous = await db.select().from(attachments).where(and(
+      eq(attachments.entityType, "INVENTORY_ITEM"),
+      eq(attachments.entityId, id),
+      eq(attachments.category, "OTHER"),
+    ));
+
+    if (!hasPermission(session, PERMISSIONS.INVENTORY_ADJUST)) {
+      const canAddMissingForPick =
+        previous.length === 0 &&
+        hasPermission(session, PERMISSIONS.SHIPPING_PICK) &&
+        (await hasAccessibleShipmentWithSku(session, [product.sku]));
+      if (!canAddMissingForPick) {
+        assertPermission(session, PERMISSIONS.INVENTORY_ADJUST);
+      }
+    }
 
     const parsed = imageSchema.safeParse(await req.json().catch(() => undefined));
     if (!parsed.success) return NextResponse.json({ error: "Choose a JPG, PNG, or WebP image and try again." }, { status: 400 });
@@ -44,11 +60,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     });
     if (!validUpload) return NextResponse.json({ error: "Choose an image uploaded for this item." }, { status: 400 });
 
-    const previous = await db.select().from(attachments).where(and(
-      eq(attachments.entityType, "INVENTORY_ITEM"),
-      eq(attachments.entityId, id),
-      eq(attachments.category, "OTHER"),
-    ));
     const savedAttachment = await db.transaction(async (tx) => {
       await tx.delete(attachments).where(and(
         eq(attachments.entityType, "INVENTORY_ITEM"),
