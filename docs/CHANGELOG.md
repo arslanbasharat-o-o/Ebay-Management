@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.1 — 2026-12-29
+
+### Changed
+
+- Advertise the separately credentialed return action API in agent discovery.
+
 ## 1.18.0 — 2026-12-28
 
 ### Added

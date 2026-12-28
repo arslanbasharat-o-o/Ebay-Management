@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0",
   "application": "eBay Management",
-  "checkedAt": "2026-12-28",
+  "checkedAt": "2026-12-29",
   "baseUrl": "https://ebay.txparts.io",
   "status": "reporting-live",
   "authentication": {
@@ -21,9 +21,21 @@
   },
   "mutations": {
     "supported": false,
-    "note": "Reporting keys cannot change returns, inventory or settings."
+    "note": "Reporting keys cannot change returns, inventory or settings. A separate action credential can enable the action API."
   },
   "limitations": [
     "Use only report IDs and filters advertised by the catalog."
-  ]
+  ],
+  "actionApi": {
+    "method": "POST",
+    "path": "/api/reporting/actions",
+    "openapiPath": "/api/reporting/openapi",
+    "authentication": "Separate action bearer credential, configured by an administrator",
+    "confirmation": "Propose first, show the proposed change to the user, then confirm with the returned token.",
+    "supportedTransitions": [
+      "DRAFT to ACCEPTED",
+      "ACCEPTED to AWAITING_SHIPMENT"
+    ],
+    "configuration": "Disabled until an authorized user and action secrets are configured."
+  }
 }
