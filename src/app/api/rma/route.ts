@@ -23,12 +23,13 @@ import {
   DuplicateTrackingWarningError,
   RmaValidationError,
 } from "@/lib/rma/intake";
-import { eq, and, sql, desc, or, ilike, inArray, isNull, notInArray } from "drizzle-orm";
+import { eq, and, sql, desc, or, ilike, inArray, isNull, notInArray, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { RMA_STATUSES } from "@/lib/rma/states";
 import { summarizeRmaDecision } from "@/lib/rma/decision-summary";
 import { loadListingMarkingRecordsForRmas } from "@/lib/rma/listing-marking";
 import { refreshRmaTracking, validateCarrierTrackingNumber, TrackingError } from "@/lib/tracking/carrier-tracker";
+import { isLabelIdentifier, MAX_LABEL_IDENTIFIERS, normalizeLabelIdentifier } from "@/lib/rma/label-identifiers";
 
 const RMA_LIST_STATUSES = ["ALL", ...RMA_STATUSES] as const;
 const RMA_LIST_DECISIONS = [
@@ -123,6 +124,11 @@ const listRmaQuerySchema = z.object({
   decision: z.enum(RMA_LIST_DECISIONS).optional(),
   trackingStatus: z.enum(RMA_LIST_TRACKING_STATUSES).optional(),
   q: z.string().trim().max(200).optional(),
+  labelIds: z.string().max(1000).optional().refine((value) => {
+    if (value === undefined) return true;
+    const ids = value.split(",");
+    return ids.length <= MAX_LABEL_IDENTIFIERS && ids.every(isLabelIdentifier);
+  }, "Check the label identifiers."),
 });
 
 // GET /api/rma: Scoped query listing
@@ -157,6 +163,7 @@ export async function GET(req: NextRequest) {
       decision: searchParams.get("decision") || undefined,
       trackingStatus: searchParams.get("trackingStatus") || undefined,
       q: searchParams.get("q") || undefined,
+      labelIds: searchParams.get("labelIds") ?? undefined,
     });
     if (!parsedQuery.success) {
       return NextResponse.json(
@@ -173,12 +180,25 @@ export async function GET(req: NextRequest) {
       decision: decisionFilter,
       trackingStatus: trackingStatusFilter,
       q: query,
+      labelIds: labelSearchIds,
     } = parsedQuery.data;
     const offset = (page - 1) * limit;
 
     // Enforce account scoping
     const scopeFilter = buildRmaReadScopeFilter(session, rmaRecords.ebayAccountId);
-    const conditions = [eq(rmaRecords.isArchived, false)];
+    // Label lookup also includes archived returns so a scanned label can find historical records.
+    const conditions = labelSearchIds ? [] : [eq(rmaRecords.isArchived, false)];
+    if (labelSearchIds) {
+      const identifiers = [...new Set(labelSearchIds.split(",").map(normalizeLabelIdentifier))];
+      const normalized = (column: SQLWrapper) =>
+        sql<string>`upper(regexp_replace(coalesce(${column}, ''), '[^A-Za-z0-9]', '', 'g'))`;
+      conditions.push(or(
+        inArray(normalized(rmaRecords.trackingNumber), identifiers),
+        inArray(normalized(rmaRecords.orderId), identifiers),
+        inArray(normalized(rmaRecords.returnRequestId), identifiers),
+        inArray(normalized(rmaRecords.rmaNumber), identifiers)
+      )!);
+    }
 
     if (scopeFilter) {
       conditions.push(scopeFilter);

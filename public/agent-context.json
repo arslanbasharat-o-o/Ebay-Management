@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0",
+  "application": "eBay Management",
+  "checkedAt": "2026-12-28",
+  "baseUrl": "https://ebay.txparts.io",
+  "status": "reporting-live",
+  "authentication": {
+    "type": "bearer",
+    "keyCreation": "Settings > Profile > Reporting API access",
+    "storage": "Agent secret store only"
+  },
+  "openapiPath": "/api/reporting/openapi",
+  "discovery": {
+    "method": "GET",
+    "path": "/api/reporting"
+  },
+  "invoke": {
+    "method": "GET",
+    "path": "/api/reporting/reports/{reportId}",
+    "analyticsPath": "/api/reporting/analytics"
+  },
+  "mutations": {
+    "supported": false,
+    "note": "Reporting keys cannot change returns, inventory or settings."
+  },
+  "limitations": [
+    "Use only report IDs and filters advertised by the catalog."
+  ]
+}

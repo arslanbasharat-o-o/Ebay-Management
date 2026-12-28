@@ -38,7 +38,7 @@ RUN pnpm build
 # Stage 4: Production runner with unprivileged user
 FROM node:22-alpine AS runner
 WORKDIR /app
-RUN apk add --no-cache libc6-compat openssl
+RUN apk add --no-cache libc6-compat openssl poppler-utils tesseract-ocr tesseract-ocr-data-eng zbar
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000

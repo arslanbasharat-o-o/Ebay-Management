@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { AppShell } from "@/components/layout/AppShell";
 import { useHasFullAccessRole, useUserPermission, useUserRole } from "@/components/layout/RoleContext";
 import { PasskeyManagement } from "@/components/settings/PasskeyManagement";
+import { ReportAccess } from "@/components/settings/ReportAccess";
 import { UserManagement } from "@/components/settings/UserManagement";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
@@ -187,6 +188,8 @@ export default function SettingsPage() {
   const canViewOperations = canViewSystem || canManageUsers;
   const canViewLogs = useUserPermission(PERMISSIONS.AUDIT_LOG_VIEW);
   const canViewAllAccounts = useUserPermission(PERMISSIONS.RMA_VIEW_ALL_ACCOUNTS);
+  const canViewAllReports = useUserPermission(PERMISSIONS.REPORT_VIEW_ALL);
+  const canViewScopedReports = useUserPermission(PERMISSIONS.REPORT_VIEW_SCOPED);
   const settingsTabCount = 3 + Number(canViewOperations) + Number(canManageUsers) + Number(canViewLogs);
   const settingsTabColumns = {
     3: "lg:grid-cols-3",
@@ -700,6 +703,8 @@ export default function SettingsPage() {
                 </Card>
 
                 <PasskeyManagement />
+
+                {(canViewAllReports || canViewScopedReports) && <ReportAccess />}
 
                 {/* Change Password */}
                 <Card>

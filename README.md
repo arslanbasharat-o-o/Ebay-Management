@@ -46,6 +46,8 @@ pnpm db:bootstrap-admin
 pnpm dev
 ```
 
+Label search also requires Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`), Tesseract with English language data, and ZBar (`zbarimg`) on the server's PATH. The Docker image includes them. On macOS, install them with `brew install poppler tesseract zbar`. On Debian or Ubuntu, install `poppler-utils tesseract-ocr tesseract-ocr-eng zbar-tools`.
+
 Open [http://localhost:3000](http://localhost:3000). Demo-data commands are available for local development; never run them against production data.
 
 Useful checks:
