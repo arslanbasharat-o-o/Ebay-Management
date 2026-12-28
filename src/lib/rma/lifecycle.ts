@@ -203,6 +203,7 @@ export interface TransitionRmaParams {
   notes?: string | null;
   metadata?: Record<string, unknown> | null;
   actorUser?: UserSessionContext;
+  expectedStatus?: RmaStatus;
 }
 
 /**
@@ -238,6 +239,9 @@ async function executeTransition(
   }
 
   const currentStatus = rma.status as RmaStatus;
+  if (params.expectedStatus && currentStatus !== params.expectedStatus) {
+    throw new RmaValidationError("The return changed. Request a new action proposal.");
+  }
 
   // 2. Validate transition legality
   assertValidTransition(currentStatus, toStatus, rma.id, rma.rmaNumber);
