@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.2 — 2026-12-28
+
+- Patch vulnerable spreadsheet and test-tool dependencies.
+- Commit each database migration separately so fresh installs can use new enum values.
+
 ## 1.18.1 — 2026-12-29
 
 ### Changed
