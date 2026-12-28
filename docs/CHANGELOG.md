@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.0 — 2026-12-28
+
+### Added
+
+- Added a separately credentialed agent action endpoint for proposing and confirming permitted return acceptance and shipment-waiting transitions.
+
 ## 1.17.0 — 2026-12-28
 
 ### Added

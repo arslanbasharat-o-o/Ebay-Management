@@ -25,7 +25,7 @@ const specification = {
   info: {
     title: "eBay Management Reporting API",
     version: packageJson.version,
-    description: "Read-only reporting for connected agents. Create a scoped bearer key in Settings, then discover available reports with the catalog operation.",
+    description: "Reporting for connected agents. Read-only keys are created in Settings. Return actions require a separate administrator-configured credential and explicit confirmation.",
   },
   servers: [{ url: "/api" }],
   security: [{ reportingBearer: [] }],
@@ -51,6 +51,30 @@ const specification = {
         responses: responses("Report"),
       },
     },
+    "/reporting/actions": {
+      post: {
+        operationId: "proposeOrConfirmReturnAction",
+        summary: "Propose or confirm a permitted return transition",
+        description: "Requires a separate action credential. Show the proposal to the user and obtain confirmation before confirming. Only DRAFT to ACCEPTED and ACCEPTED to AWAITING_SHIPMENT are supported.",
+        security: [{ actionBearer: [] }],
+        requestBody: { required: true, content: { "application/json": { schema: {
+          oneOf: [
+            { type: "object", required: ["mode", "rmaId", "toStatus", "reason"], properties: {
+              mode: { const: "propose" }, rmaId: { type: "string", format: "uuid" },
+              toStatus: { type: "string", enum: ["ACCEPTED", "AWAITING_SHIPMENT"] },
+              reason: { type: "string", minLength: 1, maxLength: 255 },
+            } },
+            { type: "object", required: ["mode", "confirmationToken"], properties: {
+              mode: { const: "confirm" }, confirmationToken: { type: "string", maxLength: 2048 },
+            } },
+          ],
+        } } } },
+        responses: {
+          "200": { description: "Proposal or completed transition", content: { "application/json": { schema: { type: "object", additionalProperties: true } } } },
+          ...Object.fromEntries(["400", "401", "403", "404", "409", "429", "500", "503"].map(status => [status, { description: "Action request failed" }])),
+        },
+      },
+    },
     "/reporting/analytics": {
       get: {
         operationId: "getReportingAnalytics",
@@ -66,7 +90,7 @@ const specification = {
     },
   },
   components: {
-    securitySchemes: { reportingBearer: { type: "http", scheme: "bearer", description: "Scoped reporting key created in Settings." } },
+    securitySchemes: { reportingBearer: { type: "http", scheme: "bearer", description: "Scoped reporting key created in Settings." }, actionBearer: { type: "http", scheme: "bearer", description: "Separately configured action credential." } },
     schemas: {
       Error: { type: "object", properties: { error: { type: "string" } }, required: ["error"] },
       Catalog: {
