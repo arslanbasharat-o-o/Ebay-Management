@@ -1362,6 +1362,26 @@ export const integrationSettings = pgTable("integration_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+/** Read-only credentials for external reporting clients. Only token hashes are stored. */
+export const reportAccessKeys = pgTable(
+  "report_access_keys",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenHint: text("token_hint").notNull(),
+    ownerSessionVersion: integer("owner_session_version").notNull(),
+    reportIds: text("report_ids").array().notNull(),
+    allowAnalytics: boolean("allow_analytics").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [index("idx_report_access_keys_user_id").on(table.userId)]
+);
+
 /**
  * Supplier Returns & Refunds Tracking Table
  */

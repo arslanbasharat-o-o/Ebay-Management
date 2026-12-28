@@ -56,6 +56,12 @@ Each user can also have specific permissions allowed or blocked on top of their 
 
 The eBay return request number can only be used once for the same eBay account. If a tracking number is already attached to another return, the app asks for a manager or administrator to approve the exception and record why it is valid.
 
+### Find a return from its label
+
+On **Returns**, select **Upload label** and choose or drop a PDF, JPG, PNG, or WebP file. PDFs can contain up to three pages and files can be up to 12 MB. The app reads the label and shows matching returns, including archived returns within your access scope.
+
+Use **Edit** beside the label search to correct the extracted identifiers. If the label cannot be read, enter a tracking or order number in the dialog. Select the clear button to return to the usual list. Uploaded search files are processed temporarily and are not attached to a return.
+
 ### 2. Follow the parcel
 
 Open the return record. Configure 17TRACK in **Settings → App status** to refresh carrier scans and advance warehouse deliveries automatically.

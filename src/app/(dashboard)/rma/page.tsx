@@ -9,6 +9,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { useHasFullAccessRole, useUserPermission } from "@/components/layout/RoleContext";
 import { RmaStatusBadge } from "@/components/rma/RmaStatusBadge";
+import { ReturnLabelSearchDialog } from "@/components/rma/ReturnLabelSearchDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,7 +23,7 @@ import {
   TableCell,
   TableStateRow,
 } from "@/components/ui/table";
-import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag, X, Check } from "lucide-react";
+import { Plus, Search, AlertTriangle, PackageCheck, Building2, Trash2, Printer, FileText, Tag, X, Check, Upload } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -162,6 +163,8 @@ export default function RmaListPage() {
   const [page, setPage] = React.useState(1);
   const [pagination, setPagination] = React.useState({ page: 1, limit: 25, total: 0, totalPages: 1 });
   const [showTypeModal, setShowTypeModal] = React.useState(false);
+  const [labelDialogOpen, setLabelDialogOpen] = React.useState(false);
+  const [labelIdentifiers, setLabelIdentifiers] = React.useState<string[]>([]);
   const [previewFile, setPreviewFile] = React.useState<DocumentPreviewFile | null>(null);
   const [deleteRma, setDeleteRma] = React.useState<any | null>(null);
   const [deletingRma, setDeletingRma] = React.useState(false);
@@ -212,6 +215,7 @@ export default function RmaListPage() {
   ]);
 
   const hasActiveFilters =
+    labelIdentifiers.length > 0 ||
     Boolean(search.trim()) ||
     effectiveStatus !== "ALL" ||
     effectiveAccount !== "ALL" ||
@@ -220,6 +224,7 @@ export default function RmaListPage() {
     effectiveDecision !== "ALL";
 
   const clearAllFilters = () => {
+    setLabelIdentifiers([]);
     setSearch("");
     setStatusFilter("ALL");
     setAccountFilter("ALL");
@@ -270,6 +275,7 @@ export default function RmaListPage() {
       params.set("page", String(page));
       params.set("limit", "25");
       if (search.trim()) params.set("q", search.trim());
+      if (labelIdentifiers.length) params.set("labelIds", labelIdentifiers.join(","));
       if (effectiveStatus !== "ALL") params.set("status", effectiveStatus);
       if (effectiveAccount !== "ALL") params.set("accountId", effectiveAccount);
       if (effectiveDestination !== "ALL") params.set("destination", effectiveDestination);
@@ -298,7 +304,7 @@ export default function RmaListPage() {
         message: e instanceof Error ? e.message : "Couldn't load the returns. Try again.",
       });
     }
-  }, [page, search, effectiveStatus, effectiveAccount, effectiveDestination, effectiveTracking, effectiveDecision]);
+  }, [page, search, labelIdentifiers, effectiveStatus, effectiveAccount, effectiveDestination, effectiveTracking, effectiveDecision]);
 
   React.useEffect(() => {
     const timer = setTimeout(fetchRmas, 250);
@@ -315,17 +321,34 @@ export default function RmaListPage() {
           <div>
             <h1 className="type-page-title">Returns</h1>
           </div>
-          {canCreateRma && (
-            <Button onClick={() => setShowTypeModal(true)} className="gap-2">
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              New return
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" onClick={() => setLabelDialogOpen(true)}>
+              <Upload aria-hidden="true" />
+              Upload label
             </Button>
-          )}
+            {canCreateRma && (
+              <Button onClick={() => setShowTypeModal(true)}>
+                <Plus aria-hidden="true" />
+                New return
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Filters and Search Bar */}
         <Card>
           <CardContent className="p-4 flex flex-col gap-3">
+            {labelIdentifiers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
+                <Tag className="size-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium">Label search</span>
+                <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">{labelIdentifiers.join(" · ")}</span>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setLabelDialogOpen(true)}>Edit</Button>
+                <Button type="button" size="icon" variant="ghost" aria-label="Clear label search" onClick={() => { setLabelIdentifiers([]); setPage(1); }}>
+                  <X aria-hidden="true" />
+                </Button>
+              </div>
+            )}
             <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
               <div className="relative w-full lg:max-w-sm">
                 <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -336,6 +359,7 @@ export default function RmaListPage() {
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
+                    if (labelIdentifiers.length) setLabelIdentifiers([]);
                     setPage(1);
                   }}
                 />
@@ -491,6 +515,7 @@ export default function RmaListPage() {
                 rmas.map((rma) => (
                   <TableRow key={rma.id}>
                     <TableCell className="font-medium whitespace-nowrap">
+                      {rma.isArchived && <Badge variant="secondary" className="mr-2">Archived</Badge>}
                       <Link href={`/rma/${rma.id}`} className="hover:underline inline-flex items-center gap-1.5 font-semibold text-foreground hover:text-primary whitespace-nowrap">
                         <span>{rma.orderId ? `Order #${rma.orderId}` : "Return"}</span>
                         {rma.duplicateWarningFlag && (
@@ -687,6 +712,17 @@ export default function RmaListPage() {
         </Card>
       </div>
 
+      {labelDialogOpen && (
+        <ReturnLabelSearchDialog
+          initialIdentifiers={labelIdentifiers}
+          onClose={() => setLabelDialogOpen(false)}
+          onSearch={(identifiers) => {
+            clearAllFilters();
+            setLabelIdentifiers(identifiers);
+            setLabelDialogOpen(false);
+          }}
+        />
+      )}
       <Dialog open={showTypeModal} onOpenChange={setShowTypeModal}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl p-0 gap-0 overflow-y-auto">
           <DialogHeader className="p-6 pb-2">

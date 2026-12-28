@@ -2,11 +2,13 @@
 
 Authentication, authorization headers, error structures, and the core REST endpoints.
 
+For external agent access, see [Reporting API](REPORTING-API.md) for scoped keys, endpoints, and OpenAPI setup.
+
 ---
 
 ## 1. Authentication & Security
 
-All API routes under `/api/*` (except `/api/health` and `/api/auth/*`) require an active authenticated session.
+Most API routes require an active authenticated session. Reporting endpoints accept scoped reporting bearer keys, and the OpenAPI specification is public.
 
 ### 1.1 Session Delivery
 Sessions can be authenticated via:

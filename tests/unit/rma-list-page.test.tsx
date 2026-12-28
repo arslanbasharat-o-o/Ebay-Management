@@ -195,4 +195,29 @@ describe("Returns page decision display & filters", () => {
       expect(hasPage2Param).toBe(true);
     });
   });
+
+  it("replaces existing filters with a label lookup and clears it", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url === "/api/rma/label-search") {
+        return Promise.resolve({ ok: true, json: async () => ({ identifiers: ["9400100200300400500601"] }) });
+      }
+      if (url === "/api/accounts") return Promise.resolve({ ok: true, json: async () => ({ accounts: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ data: sampleRmas, pagination: { page: 1, limit: 25, total: 2, totalPages: 1 } }) });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<RmaListPage />);
+    await screen.findByText("ID: 257879046924");
+    fireEvent.change(screen.getByLabelText("Search returns"), { target: { value: "old search" } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload label" }));
+    fireEvent.change(screen.getByLabelText("Choose return label file"), {
+      target: { files: [new File(["label"], "label.png", { type: "image/png" })] },
+    });
+    await screen.findByText("Label search");
+    await waitFor(() => {
+      const calls = fetchMock.mock.calls.map(([url]) => String(url));
+      expect(calls.some((url) => url.includes("labelIds=9400100200300400500601") && !url.includes("q=old"))).toBe(true);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Clear label search" }));
+    await waitFor(() => expect(screen.queryByText("Label search")).toBeNull());
+  });
 });

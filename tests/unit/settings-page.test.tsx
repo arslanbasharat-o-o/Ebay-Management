@@ -109,6 +109,12 @@ describe("Settings Page UI", () => {
           json: () => Promise.resolve(mockSystem),
         });
       }
+      if (url === "/api/user/report-access") {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ keys: [], reports: [], analyticsAllowed: true, lifetimeDays: 90 }),
+        });
+      }
       return Promise.resolve({
         ok: true,
         json: () => Promise.resolve({}),

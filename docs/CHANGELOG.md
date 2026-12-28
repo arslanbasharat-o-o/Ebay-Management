@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.17.0 — 2026-12-28
+
+### Added
+
+- Added **Upload label** to Returns. PDF and photo labels are scanned for tracking and order identifiers, then matched against accessible returns, including archived records. Staff can edit identifiers or search manually.
+
+- Added read-only reporting API access for external agents, with scoped, expiring keys managed in Settings and a discoverable OpenAPI description.
+- Added report catalog, report data and analytics endpoints that enforce the key owner's current permissions and record report access in the audit log.
+
 ## 1.16.0 — 2026-12-23
 
 ### Added
