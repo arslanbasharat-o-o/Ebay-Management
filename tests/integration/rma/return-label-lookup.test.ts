@@ -35,7 +35,7 @@ describe("scoped return label lookup", () => {
         rmaNumber: `RMA-2099-${String(Date.now()).padStart(13, "0")}${i}`,
         ebayAccountId: accounts[i === 2 ? 1 : 0]!,
         returnRequestId: `RETURN-${run}-${i}`,
-        orderId: `ORDER-${run}-${i}`,
+        orderId: i === 0 ? "24-15367-37868" : `ORDER-${run}-${i}`,
         buyerUsername: "label-test",
         trackingNumber: i === 1 ? "9400 9999 8888 7777 6666 55" : tracking,
         reasonCategory: "OTHER", createdBy: userId, isArchived: i === 1,
@@ -61,6 +61,13 @@ describe("scoped return label lookup", () => {
     const second = await secondResponse.json();
     const ids = [...first.data, ...second.data].map((r: { id: string }) => r.id);
     expect(ids.sort()).toEqual(records.slice(0, 2).sort());
+  });
+
+  it("finds a return using only its order number", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/rma?labelIds=24-15367-37868"));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.data.map((record: { id: string }) => record.id)).toEqual([records[0]]);
   });
 
   it("rejects invalid identifiers and excludes archived records from ordinary listings", async () => {

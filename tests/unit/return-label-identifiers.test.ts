@@ -18,6 +18,13 @@ describe("return label identifiers", () => {
     expect(ids.map(normalizeLabelIdentifier).filter((id) => id === "9400100200300400500601")).toHaveLength(1);
   });
 
+  it("reads a single order or tracking number across OCR line breaks", () => {
+    expect(extractLabelIdentifiers("Order ID:\n\n24 - 15367 - 37868")).toEqual(["24-15367-37868"]);
+    expect(extractLabelIdentifiers("Tracking number:\n9400 1002 0030 0400 5006 01").map(normalizeLabelIdentifier))
+      .toContain("9400100200300400500601");
+    expect(extractLabelIdentifiers("24 – 15367 – 37868")).toContain("24-15367-37868");
+  });
+
   it("recognizes international postal and DHL tracking numbers", () => {
     expect(extractLabelIdentifiers("AB123456789US GM1234567890123456 T1234567890")).toEqual(
       expect.arrayContaining(["AB123456789US", "GM1234567890123456", "T1234567890"])

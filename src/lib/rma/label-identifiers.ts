@@ -26,19 +26,27 @@ export function extractLabelIdentifiers(text: string): string[] {
   };
 
   const upper = text.toUpperCase().replace(/\r/g, "");
-  // Prefer identifiers next to their printed field names.
-  for (const match of upper.matchAll(/(?:TRACKING\s*(?:NUMBER|NO\.?|ID|#)?|(?:EBAY\s+)?(?:ORDER|RETURN)\s*(?:NUMBER|NO\.?|ID|#)|RMA\s*(?:NUMBER|NO\.?|ID|#))\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{5,39})/g)) {
-    if (match[1]) add(match[1]);
+  // OCR often puts a field name and its value on separate lines or inserts
+  // spaces around the separators in an eBay order number.
+  const fields = /\b(?:TRACKING(?:[ \t]*(?:NUMBER|NO\.?|ID|#))?|(?:EBAY[ \t]+)?(?:ORDER|RETURN)[ \t]*(?:NUMBER|NO\.?|ID|#)|RMA[ \t]*(?:NUMBER|NO\.?|ID|#))/g;
+  const orderNumber = /^\d{2}[ \t]*[-–—][ \t]*\d{5}[ \t]*[-–—][ \t]*\d{5}\b/;
+  const groupedNumber = /^\d{4,6}(?:[ \t-]+\d{2,6}){2,7}\b/;
+  for (const field of upper.matchAll(fields)) {
+    const remainder = upper.slice(field.index! + field[0].length)
+      .replace(/^[ \t]*[:#]?[ \t]*(?:\n[ \t]*){0,2}/, "");
+    const value = remainder.match(orderNumber)?.[0] || remainder.match(groupedNumber)?.[0] ||
+      remainder.match(/^[A-Z0-9][A-Z0-9-]{5,39}(?![A-Z0-9-])/)?.[0];
+    if (value) add(value.replace(/[ \t]*[-–—][ \t]*/g, "-"));
   }
   for (const pattern of [
     /\bRMA-\d{4}-\d{6,}\b/g,
-    /\b\d{2}-\d{5}-\d{5}\b/g,
+    /\b\d{2}[ \t]*[-–—][ \t]*\d{5}[ \t]*[-–—][ \t]*\d{5}\b/g,
     /\b1Z(?:[ \t-]*[A-Z0-9]){16}\b/g,
     /\b(?:[A-Z]{2}\d{9}[A-Z]{2}|GM\d{16}|T\d{10})\b/g,
     /\b\d{10,34}\b/g,
     /\b(?:\d{4,6}[ \t-]+){2,7}\d{2,6}\b/g,
   ]) {
-    for (const match of upper.matchAll(pattern)) add(match[0]);
+    for (const match of upper.matchAll(pattern)) add(match[0].replace(/[ \t]*[-–—][ \t]*/g, "-"));
   }
   return [...found.values()];
 }

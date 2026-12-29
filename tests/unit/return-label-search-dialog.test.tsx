@@ -39,6 +39,17 @@ describe("return label search", () => {
     expect(onSearch).toHaveBeenCalledWith(["1Z999AA10123456784"]);
   });
 
+  it("searches from a label with only an order number", async () => {
+    const onSearch = vi.fn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ identifiers: ["24-15367-37868"] }) }));
+    render(<ReturnLabelSearchDialog initialIdentifiers={[]} onClose={vi.fn()} onSearch={onSearch} />);
+    expect(screen.queryByLabelText("Tracking or order identifiers")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Choose return label file"), {
+      target: { files: [new File(["label"], "label.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(onSearch).toHaveBeenCalledWith(["24-15367-37868"]));
+  });
+
   it("rejects invalid files and identifiers", () => {
     const onSearch = vi.fn();
     render(<ReturnLabelSearchDialog initialIdentifiers={[]} onClose={vi.fn()} onSearch={onSearch} />);
@@ -46,6 +57,7 @@ describe("return label search", () => {
       target: { files: [new File(["label"], "label.svg", { type: "image/svg+xml" })] },
     });
     expect(screen.getByRole("alert").textContent).toContain("Choose a PDF");
+    fireEvent.click(screen.getByRole("button", { name: "Enter identifiers manually" }));
     fireEvent.change(screen.getByLabelText("Tracking or order identifiers"), { target: { value: "bad" } });
     fireEvent.click(screen.getByRole("button", { name: "Search returns" }));
     expect(onSearch).not.toHaveBeenCalled();

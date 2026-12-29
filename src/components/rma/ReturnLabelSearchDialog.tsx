@@ -15,6 +15,7 @@ interface Props {
 
 export function ReturnLabelSearchDialog({ initialIdentifiers, onClose, onSearch }: Props) {
   const [input, setInput] = React.useState(initialIdentifiers.join("\n"));
+  const [manualEntry, setManualEntry] = React.useState(initialIdentifiers.length > 0);
   const [fileName, setFileName] = React.useState("");
   const [scanning, setScanning] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -47,10 +48,14 @@ export function ReturnLabelSearchDialog({ initialIdentifiers, onClose, onSearch 
       if (identifiers.length) {
         onSearch(identifiers);
       } else {
-        setError("No identifiers were found. Enter the tracking or order number to search.");
+        setManualEntry(true);
+        setError("No readable identifier was found. Try a clearer label or enter one number manually.");
       }
     } catch (err) {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Couldn't read the label.");
+      if (!controller.signal.aborted) {
+        setManualEntry(true);
+        setError(err instanceof Error ? err.message : "Couldn't read the label.");
+      }
     } finally {
       if (!controller.signal.aborted) setScanning(false);
     }
@@ -102,14 +107,19 @@ export function ReturnLabelSearchDialog({ initialIdentifiers, onClose, onSearch 
           <span className="text-xs text-muted-foreground">PDF (up to 3 pages), JPG, PNG or WebP · up to 12 MB</span>
           {fileName && <span className="max-w-full break-all text-sm">{fileName}</span>}
         </div>
-        <div className="flex flex-col gap-2">
-          <label htmlFor="label-identifiers" className="text-sm font-medium">Tracking or order identifiers</label>
-          <Textarea id="label-identifiers" value={input} onChange={(event) => setInput(event.target.value)} disabled={scanning} />
-        </div>
+        <Button type="button" variant="ghost" className="self-start" aria-expanded={manualEntry} aria-controls="label-manual-entry" onClick={() => setManualEntry(!manualEntry)}>
+          {manualEntry ? "Hide manual entry" : "Enter identifiers manually"}
+        </Button>
+        {manualEntry && (
+          <div id="label-manual-entry" className="flex flex-col gap-2">
+            <label htmlFor="label-identifiers" className="text-sm font-medium">Tracking or order identifiers</label>
+            <Textarea id="label-identifiers" value={input} onChange={(event) => setInput(event.target.value)} disabled={scanning} />
+          </div>
+        )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="button" disabled={scanning || !input.trim()} onClick={search}>Search returns</Button>
+          {manualEntry && <Button type="button" disabled={scanning || !input.trim()} onClick={search}>Search returns</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

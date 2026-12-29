@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.3 — 2026-12-29
+
+- Read spaced order numbers and split label fields during Returns searches.
+- Keep manual identifier entry optional when uploading a label.
+
 ## 1.18.2 — 2026-12-28
 
 - Patch vulnerable spreadsheet and test-tool dependencies.
